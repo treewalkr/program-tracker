@@ -1,6 +1,6 @@
 import { STALE_PENDING_MS, type GenerationKind, type GenerationStatus } from "./ai";
 import { addDays } from "./importHistory";
-import { blockAnchorDate, weekOf } from "./metrics";
+import { blockAnchorDate, localDateOf, weekOf } from "./metrics";
 
 /**
  * The plan chat (`/plan`): pure rules its thread list and landing read. No AI call lives here: the
@@ -47,6 +47,8 @@ export interface PlanThreadLike {
     plannedWeeks: number;
     /** An active program's last day (YYYY-MM-DD); null otherwise. */
     endsOn: string | null;
+    /** The block's set first day (YYYY-MM-DD), if it has one. */
+    startsOn?: string | null;
   } | null;
   /** The member's newest AI draft, whatever its status. */
   generation: {
@@ -65,6 +67,12 @@ export interface PlanThreadLike {
  * - `mid`: a live block with weeks still to go.
  */
 export type PlanStage = "first" | "next" | "mid";
+
+/** An active block's first day while it is still ahead (YYYY-MM-DD); null once it has started. */
+export function planStartsLater(p: { status: string; startsOn?: string | null } | null, now = Date.now()): string | null {
+  const day = p?.status === "active" ? p.startsOn?.slice(0, 10) : null;
+  return day && day > localDateOf(now) ? day : null;
+}
 
 export function planStage(t: Pick<PlanThreadLike, "program">): PlanStage {
   const p = t.program;
@@ -100,6 +108,10 @@ export function planThreadState(t: PlanThreadLike, now = Date.now()): PlanThread
   }
   if (g?.status === "validated") {
     return { kind: "draft", label: `Draft v${g.version}`, detail: `${KIND_NOUN[g.kind]} draft v${g.version} · not approved`, needsPlan: true };
+  }
+  const later = planStartsLater(p, now);
+  if (p && later) {
+    return { kind: "live", label: `Starts ${shortDay(later)}`, detail: `${p.name} · starts ${shortDay(later)}`, needsPlan: false };
   }
   if (p?.status === "active" && p.week != null) {
     if (p.week < p.plannedWeeks) {
@@ -188,6 +200,8 @@ export interface PlanLandingContext {
   week: number | null;
   plannedWeeks: number | null;
   sessionsPerWeek: number | null;
+  /** A live block's first day while it is still ahead (`planStartsLater`); null or absent once started. */
+  startsOn?: string | null;
 }
 
 /** One example prompt under a chip. `prompt` is what is sent; `intent` says what it starts. */
@@ -214,6 +228,7 @@ export interface PlanChip {
 /** The landing's greeting, by stage. */
 export function landingGreeting(c: PlanLandingContext): string {
   if (c.stage === "first") return `Let's plan ${c.firstName}'s first block`;
+  if (c.startsOn && c.programName) return `${c.firstName}'s ${c.programName} starts ${shortDay(c.startsOn)}`;
   if (c.stage === "mid" && c.week != null && c.programName) return `${c.firstName} is in week ${c.week} of ${c.programName}`;
   return `What's next for ${c.firstName}?`;
 }

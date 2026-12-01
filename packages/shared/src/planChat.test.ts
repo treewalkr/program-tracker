@@ -97,6 +97,12 @@ describe("planThreadState", () => {
     const g = { kind: "block" as const, status: "approved" as const, version: 3, createdAt: "2026-11-01T09:00:00Z" };
     expect(planThreadState(thread({ program: active(2), generation: g }), NOW).kind).toBe("live");
   });
+  test("a block that hasn't started says when it starts, not week 1", () => {
+    const later = { ...active(1), startsOn: "2026-12-08" };
+    expect(planThreadState(thread({ program: later }), NOW)).toEqual({ kind: "live", label: "Starts Tue 8 Dec", detail: "Strength II · starts Tue 8 Dec", needsPlan: false });
+    expect(planThreadState(thread({ program: { ...later, startsOn: "2026-12-01" } }), NOW).detail).toBe("Strength II · week 1 of 6");
+    expect(planThreadState(thread({ program: { ...later, status: "draft", week: null } }), NOW).kind).toBe("none");
+  });
   test("a hand draft program still needs a plan", () => {
     expect(planThreadState(thread({ program: { name: "Base", status: "draft", week: null, plannedWeeks: 4, endsOn: null } }), NOW)).toMatchObject({
       kind: "none",
@@ -145,6 +151,7 @@ describe("landing", () => {
     expect(landingGreeting(ctx())).toBe("What's next for Ada?");
     expect(landingGreeting(ctx({ firstName: "Mali", stage: "first", programName: null, week: null }))).toBe("Let's plan Mali's first block");
     expect(landingGreeting(ctx({ firstName: "Boon", stage: "mid", programName: "Strength II", week: 3 }))).toBe("Boon is in week 3 of Strength II");
+    expect(landingGreeting(ctx({ firstName: "Boon", stage: "mid", programName: "Strength II", week: 1, startsOn: "2026-12-08" }))).toBe("Boon's Strength II starts Tue 8 Dec");
   });
 
   test("first block: plan, example, paste, ask", () => {

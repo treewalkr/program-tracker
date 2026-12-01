@@ -24,6 +24,7 @@
     landingStarters,
     planIntent,
     planStage,
+    planStartsLater,
     selectExamples,
     weekRangeLabel,
     type PlanIntent,
@@ -774,6 +775,7 @@
           week: thread.program?.week ?? null,
           plannedWeeks: thread.program?.plannedWeeks ?? null,
           sessionsPerWeek: thread.client.sessionsPerWeek,
+          startsOn: planStartsLater(thread.program),
         }
       : null,
   );
