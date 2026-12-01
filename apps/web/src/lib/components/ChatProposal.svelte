@@ -19,9 +19,11 @@
     elapsed?: string | null;
     onbuild?: () => void;
     onadjust?: () => void;
+    /** The Build button's words, e.g. "Build · makes v3" (default "Build"). */
+    buildLabel?: string;
   }
 
-  let { proposal, tags = [], status, elapsed = null, onbuild, onadjust }: Props = $props();
+  let { proposal, tags = [], status, elapsed = null, onbuild, onadjust, buildLabel = "Build" }: Props = $props();
 
   const n = $derived(proposal.changes.length);
 </script>
@@ -54,7 +56,7 @@
   <p class="keep">Everything else stays as it is.</p>
   <div class="foot">
     {#if status === "open"}
-      <Button variant="primary" small onclick={() => onbuild?.()}>Build</Button>
+      <Button variant="primary" small onclick={() => onbuild?.()}>{buildLabel}</Button>
       <Button small onclick={() => onadjust?.()}>Adjust</Button>
       <span class="hint"><Icon name="lock" />2–4 min · the current version stays until the new one lands</span>
     {:else if status === "building"}
