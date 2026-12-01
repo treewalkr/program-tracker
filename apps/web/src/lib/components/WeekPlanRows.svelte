@@ -79,7 +79,6 @@
           {#if r.metric !== ""}
             <span class="c fig"><InputCell
               figure
-              width={5}
               step={1}
               min={-100}
               signed
@@ -107,7 +106,6 @@
             {#if r.progKind}
               <span class="c fig"><InputCell
                 figure
-                width={5}
                 step={PROG_STEP[r.progKind]}
                 min={-50}
                 signed
@@ -139,7 +137,7 @@
         </span>
 
         {#if r.note || noteOpen[i]}
-          <span class="note">
+          <span class="cnote">
             <InputCell maxlength={500} placeholder="Note for week {i + 1}, e.g. RPE ≤ 7" label="Week {i + 1} note" bind:value={() => r.note ?? "", (v) => (r.note = v)} />
           </span>
         {/if}
@@ -193,17 +191,15 @@
   .wk.dl { color: var(--blue); }
   .wk.test { color: var(--ink); }
 
-  .push { grid-area: push; display: flex; min-width: 0; padding-left: 6px; }
+  .push { grid-area: push; display: flex; min-width: 0; }
   .tgt { grid-area: tgt; }
   .rule { grid-area: rule; }
-  .tgt, .rule { display: flex; align-items: center; gap: 0 4px; min-width: 0; }
+  .tgt, .rule { display: flex; align-items: center; gap: 4px 6px; min-width: 0; }
   .acts { grid-area: acts; display: inline-flex; gap: 2px; }
-  .note { grid-area: note; display: block; padding: 2px 6px 0; }
+  .cnote { grid-area: note; display: block; padding-top: 4px; }
 
   .lbl { width: 52px; flex: none; font-size: 12px; color: var(--muted); }
-  /* the quiet cells pull 6px into their gutter; give it back so neighbours don't touch */
-  .c { display: inline-flex; padding: 0 6px; }
-  .c.fig { padding-right: 0; }
+  .c { display: inline-flex; min-width: 0; }
   .unit { font: 400 12px var(--font-mono); color: var(--muted); }
   .start { font-size: 12px; color: var(--faint); }
 
@@ -224,19 +220,16 @@
       font: 600 11px/1.2 var(--font-ui);
       color: var(--muted);
     }
-    /* line the labels up with the text inside the quiet cells */
-    .hd span + span { padding-left: 6px; }
     .wrow {
       grid-template-areas:
         "wk push tgt  rule acts"
         ".  note note note note";
       padding-block: 4px;
     }
-    .wrow.first .rule.start { display: block; padding-left: 6px; }
+    .wrow.first .rule.start { display: block; }
     .lbl { display: none; }
-    .push { padding-left: 6px; }
     .acts { justify-content: flex-end; }
-    .note { padding: 0 6px 4px; }
+    .cnote { padding: 0 0 4px; }
   }
 
   .add-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

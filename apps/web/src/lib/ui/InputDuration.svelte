@@ -10,7 +10,7 @@
 	 * digits get the colon from the right ("3510" → 35:10), since the iPhone
 	 * numeric keypad has no ":"; one or two digits are minutes. The value is whole seconds; the field shows it back
 	 * in the clock format on blur. ↑/↓ step by `step` seconds (Shift ×10).
-	 * `cell` is the quiet table-cell look of Input 04, for interval rows.
+	 * `cell` is the framed table-cell look of Input 04, for interval rows.
 	 * Focus selects the time, so typing replaces a prefilled plan; Enter moves
 	 * to the next field (a cell just closes) and never submits the form.
 	 */
@@ -31,7 +31,7 @@
 		disabled?: boolean;
 		/** `auto` fits a clock time; `fill` takes the column. */
 		width?: 'auto' | 'fill';
-		/** Quiet cell inside a dense table: no label row (the label is the accessible name). */
+		/** Framed cell inside a dense table (Input 04's look): no label row (the label is the accessible name). */
 		cell?: boolean;
 		/** The "type a time" message, in the page's language. */
 		junkText?: string;
@@ -178,18 +178,22 @@
 	.auto .in { flex: none; width: calc(8ch + 24px); }
 	.in:focus { outline: none; }
 	.in:disabled { cursor: not-allowed; }
-	/* Input 04's quiet cell: text at rest, field on hover, ring on focus */
+	/* Input 04's framed cell: white fill, hairline frame, 28px (40px on touch), figures centred */
 	.cellin {
 		flex: none;
-		width: calc(100% + 12px);
-		padding: 2px 6px;
-		margin: 0 -6px;
-		border: 1px solid transparent;
-		border-radius: var(--radius);
-		line-height: 17px;
-		min-height: var(--field-h, auto);
+		box-sizing: border-box;
+		width: 100%;
+		min-width: 46px;
+		height: var(--field-h, 28px);
+		padding: 0 4px;
+		border: 1px solid var(--line);
+		border-radius: 4px;
+		background: var(--bg);
+		font: 500 var(--field-font, 12px) var(--font-mono);
+		text-align: center;
 	}
-	.cellin:hover:not(:disabled):not(:focus) { border-color: var(--line); background: var(--well); }
-	.cellin:focus { border-color: var(--blue); background: var(--surface); box-shadow: 0 0 0 3px var(--focus-ring); }
+	.cellin:hover:not(:disabled):not(:focus):not(.bad) { border-color: var(--line-strong); }
+	.cellin:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--focus-ring); }
 	.cellin.bad { border-color: var(--bad); }
+	.cellin:disabled { border-color: transparent; background: none; }
 </style>

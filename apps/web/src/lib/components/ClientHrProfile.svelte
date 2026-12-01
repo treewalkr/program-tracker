@@ -167,9 +167,9 @@
           <td class="r num">
             {#if editable && z}
               <span class="pair">
-                <InputCell label="Zone {n} min bpm" figure numeric width={4} placeholder="min" bind:value={() => (z.min ? String(z.min) : ""), (v) => setZone(z, "min", v)} />
+                <InputCell label="Zone {n} min bpm" figure numeric placeholder="min" bind:value={() => (z.min ? String(z.min) : ""), (v) => setZone(z, "min", v)} />
                 <span class="dash">–</span>
-                <InputCell label="Zone {n} max bpm" figure numeric width={4} placeholder="max" bind:value={() => (z.max ? String(z.max) : ""), (v) => setZone(z, "max", v)} />
+                <InputCell label="Zone {n} max bpm" figure numeric placeholder="max" bind:value={() => (z.max ? String(z.max) : ""), (v) => setZone(z, "max", v)} />
               </span>
             {:else if z}
               {z.min}–{z.max}
@@ -215,16 +215,8 @@
   .history li { display: grid; grid-template-columns: 3ch 20ch 18ch 1fr; gap: 8px; }
   .live { margin-left: 6px; color: var(--blue); font-weight: 600; }
   .warn { margin: 6px 0 0; max-width: 46ch; font-size: 12px; color: var(--warn); }
-  /* Touch has no hover to reveal a quiet cell: show the empty ones as fields. */
-  @media (max-width: 720px), (pointer: coarse) {
-    .pair :global(.cell:not(:focus):not([aria-invalid='true'])) { border-color: var(--line); background: var(--surface); }
-  }
-  /* A finger on an iPad: the desk's 23px quiet cells grow to a tappable height, apart from each other. */
   @media (pointer: coarse) {
-    .pair { gap: 2px; }
     .zones td.r { padding-inline: 4px; }
-    /* InputCell bleeds 6px each side for the desk's hover; here that hides the dash. */
-    .pair :global(.cell) { min-height: 40px; font-size: 16px; margin: 0; width: 100%; }
   }
   .mono { font-family: var(--font-mono); }
   @media (max-width: 640px) {

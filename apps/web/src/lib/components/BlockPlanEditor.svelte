@@ -102,7 +102,6 @@
               {#if w.target}
                 <InputCell
                   figure
-                  width={6}
                   step={0.5}
                   signed
                   label="Week {i + 1} target percent"
@@ -123,7 +122,6 @@
                 {#if w.progression}
                   <InputCell
                     figure
-                    width={6}
                     step={PROGRESSION_STEP[w.progression.kind]}
                     signed
                     label="Week {i + 1} progression amount"
@@ -193,7 +191,7 @@
     vertical-align: top;
   }
   .w {
-    font: 600 12px/2.2 var(--font-mono);
+    font: 600 12px/var(--field-h, 28px) var(--font-mono);
     color: var(--muted);
     width: 44px;
   }
@@ -202,13 +200,17 @@
   }
   .tgt {
     display: flex;
-    gap: 12px;
+    gap: 6px;
     align-items: center;
     white-space: nowrap;
   }
   .vs {
     color: var(--muted);
     font-size: 12px;
+  }
+  /* "base" sits on the cells' line */
+  .prog-cell > .vs {
+    line-height: var(--field-h, 28px);
   }
   .msg {
     font-size: 12px;

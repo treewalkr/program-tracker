@@ -192,12 +192,12 @@
             {/if}
             <span class="tg"><span class="lbl">HR</span>
             <span class="band">
-              <InputCell label="Lowest bpm of {name}" figure width={4} placeholder="—" value={iv.hrBpm ? String(iv.hrBpm.min) : ""} oncommit={(v) => patch(i, { hrBpm: bandWith(iv.hrBpm, "min", v) })} />
+              <InputCell label="Lowest bpm of {name}" figure placeholder="—" value={iv.hrBpm ? String(iv.hrBpm.min) : ""} oncommit={(v) => patch(i, { hrBpm: bandWith(iv.hrBpm, "min", v) })} />
               <span aria-hidden="true">–</span>
-              <InputCell label="Highest bpm of {name}" figure width={4} placeholder="—" value={iv.hrBpm ? String(iv.hrBpm.max) : ""} oncommit={(v) => patch(i, { hrBpm: bandWith(iv.hrBpm, "max", v) })} />
+              <InputCell label="Highest bpm of {name}" figure placeholder="—" value={iv.hrBpm ? String(iv.hrBpm.max) : ""} oncommit={(v) => patch(i, { hrBpm: bandWith(iv.hrBpm, "max", v) })} />
               <span class="unit">bpm</span>
             </span></span>
-            <span class="note"><InputCell label="Note for {name}" placeholder="Note" value={iv.notes ?? ""} oncommit={(v) => patch(i, { notes: v.trim() ? v.trim().slice(0, 280) : undefined })} /></span>
+            <span class="cnote"><InputCell label="Note for {name}" placeholder="Note" value={iv.notes ?? ""} oncommit={(v) => patch(i, { notes: v.trim() ? v.trim().slice(0, 280) : undefined })} /></span>
           {/snippet}
           {#snippet distCell()}
             <InputCell label="Distance in metres of {name}" figure placeholder="—" value={iv.distanceM != null ? String(iv.distanceM) : ""} oncommit={(v) => patch(i, { distanceM: numOrUndef(v) })} />
@@ -214,7 +214,7 @@
               <button type="button" class="icon-btn" aria-label="Move {name} down" disabled={i === intervals.length - 1} onclick={() => move(i, 1)}><Icon name="arrow-down" size={12} /></button>
             </td>
             <td class="type"><SelectCell label="Type of {name}" options={TYPE_OPTIONS} value={iv.type} onchange={(t) => patch(i, { type: t })} /></td>
-            <td class="r w-rep"><InputCell label="Repeats of {name}" figure value={String(iv.repeat ?? 1)} oncommit={(v) => patch(i, { repeat: Math.min(50, Math.max(1, numOrUndef(v) ?? 1)) })} /></td>
+            <td class="r w-rep"><InputCell label="Repeats of {name}" figure width={narrow ? 3 : undefined} value={String(iv.repeat ?? 1)} oncommit={(v) => patch(i, { repeat: Math.min(50, Math.max(1, numOrUndef(v) ?? 1)) })} /></td>
             <td class="r w-time"><InputDuration label="Time of {name}" cell step={15} value={iv.durationSec ?? null} onchange={(s) => patch(i, { durationSec: s && s > 0 ? s : undefined })} /></td>
             {#if !tiny}<td class="r w-dist">{@render distCell()}</td>{/if}
             {#if !narrow}
@@ -294,7 +294,7 @@
   {#if pace?.kind === "duration"}
     <span class="pace"><span class="pace-in"><InputDuration {label} cell step={5} min={pace.min} max={pace.max} placeholder="m:ss" value={secPerKm != null ? pace.show(secPerKm) : null} onchange={(v) => set(v != null && v > 0 ? pace.store(v) : undefined)} /></span><span class="unit">{pace.unit}</span></span>
   {:else if pace?.kind === "speed"}
-    <span class="pace speed"><InputCell {label} figure width={5} placeholder="—" value={secPerKm != null ? String(pace.show(secPerKm)) : ""} oncommit={(v) => { const n = numOrUndef(v, false); set(n != null ? pace.store(n) : undefined); }} /><span class="unit">{pace.unit}</span></span>
+    <span class="pace speed"><InputCell {label} figure placeholder="—" value={secPerKm != null ? String(pace.show(secPerKm)) : ""} oncommit={(v) => { const n = numOrUndef(v, false); set(n != null ? pace.store(n) : undefined); }} /><span class="unit">{pace.unit}</span></span>
   {/if}
 {/snippet}
 
@@ -348,31 +348,27 @@
   .sheet.tiny { min-width: 0; }
   .sheet.tiny .type { width: auto; }
   .sheet.tiny tbody td:first-child { padding-left: 2px; }
-  /* the cell input reaches past its padding; keep that inside the box at the right edge */
-  .sheet.tiny tr > :last-child { padding-right: 6px; }
   /* move up / down stacked, so the order column takes one arrow's width */
   .sheet.tiny .ord .icon-btn { display: flex; padding: 2px 1px; }
-  .dist { display: inline-block; width: 6ch; }
+  .dist { display: inline-block; }
   .end { margin-left: auto; }
   tr.has-sub td { border-bottom: 0; }
   tr.sub td { padding-top: 0; }
   .sub-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
   .lbl { font: 500 12px var(--font-ui); color: var(--muted); }
-  /* the cell inputs reach past their own box; keep them off the label */
-  .sub-line .lbl { margin-right: 4px; }
   .sub-line .zone { min-width: 52px; }
   .band, .pace { display: inline-flex; align-items: center; gap: 2px; }
   /* the dash between the bpm boxes keeps its own room, never drawn over them */
   .band { gap: 6px; }
-  .band > span[aria-hidden] { flex-shrink: 0; padding-inline: 2px; }
+  .band > span[aria-hidden] { flex-shrink: 0; }
   /* an iPhone SE card: the second line wraps its chip rather than pushing the table wide */
   .sheet.tiny .after :global(button) { white-space: normal; text-align: left; }
   .pace-in { display: inline-block; width: 8ch; }
   .unit { font: 400 12px var(--font-mono); color: var(--muted); margin-left: 2px; }
-  .note { flex: 1 1 200px; min-width: 160px; }
+  .cnote { flex: 1 1 200px; min-width: 160px; }
   .after { margin-left: auto; }
   .tg { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; margin-right: 10px; }
-  .rpe { display: inline-block; width: 6ch; }
+  .rpe { display: inline-block; }
   .zone { display: inline-block; min-width: 72px; }
   .bpm { margin-left: 6px; font: 400 12px var(--font-mono); color: var(--muted); }
   tr.row-work td.type { font-weight: 600; }

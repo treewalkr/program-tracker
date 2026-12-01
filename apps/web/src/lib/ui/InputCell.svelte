@@ -3,9 +3,10 @@
 	import { selectOnTap } from './input/entry';
 
 	/**
-	 * Input 04 · Quiet cell — text or a figure edited inside a dense table or
-	 * week row. Plain text at rest (aligned with the column), the field on
-	 * hover, the full focus ring on focus — the same rhythm as Select 04.
+	 * Input 04 · Framed cell — text or a figure edited inside a dense table,
+	 * week row or session header. Always framed (white fill, hairline border,
+	 * 28px; 40px with 16px type on touch), so the value reads as editable
+	 * before any hover; a read-only or disabled cell drops the frame.
 	 * Enter commits, Esc reverts; `oncommit` fires only when the value changed.
 	 * A figure cell with `step` steps on ↑/↓ like a number field. Tapping any
 	 * figure cell selects its figure, so typing replaces it.
@@ -15,11 +16,13 @@
 		label: string;
 		value?: string;
 		placeholder?: string;
-		/** Mono, tabular, right-aligned. */
+		/** Mono, tabular, centred, in a 46px cell (56px on touch). */
 		figure?: boolean;
-		/** Width in `ch`; omit to fill the cell. */
+		/** Width in `ch` of the cell's own type; omit for the default (46px figure, or fill the column for text). */
 		width?: number;
 		disabled?: boolean;
+		/** Shown, not editable: the frame drops away. */
+		readonly?: boolean;
 		maxlength?: number;
 		/** Marks the cell as holding a value that can't be saved; the message sits outside the cell. */
 		invalid?: boolean;
@@ -34,7 +37,7 @@
 		oncommit?: (value: string) => void;
 	}
 
-	let { label, value = $bindable(''), placeholder, figure = false, width, disabled = false, maxlength, invalid = false, step, min, max, signed = false, numeric = false, oncommit }: Props = $props();
+	let { label, value = $bindable(''), placeholder, figure = false, width, disabled = false, readonly = false, maxlength, invalid = false, step, min, max, signed = false, numeric = false, oncommit }: Props = $props();
 
 	let start = '';
 	let el = $state<HTMLInputElement>();
@@ -68,11 +71,12 @@
 	aria-label={label}
 	{placeholder}
 	{disabled}
+	{readonly}
 	{maxlength}
 	aria-invalid={invalid || undefined}
 	autocomplete="off"
 	enterkeyhint="done"
-	style:width={width ? `calc(${width}ch + 14px)` : undefined}
+	style:width={width ? `calc(${width}ch + ${figure ? 6 : 18}px)` : undefined}
 	bind:value
 	onfocus={() => (start = value)}
 	{onblur}
@@ -81,25 +85,35 @@
 />
 
 <style>
+	/* DESIGN.md › In-row cells: framed at rest, never waiting for hover. */
 	.cell {
-		width: calc(100% + 12px);
+		box-sizing: border-box;
+		width: 100%;
 		min-width: 0;
-		padding: 2px 6px;
-		margin: 0 -6px;
-		border: 1px solid transparent;
-		border-radius: var(--radius);
-		background: transparent;
+		height: var(--field-h, 28px);
+		padding: 0 8px;
+		border: 1px solid var(--line);
+		border-radius: 4px;
+		background: var(--bg);
 		color: var(--ink);
-		font: 400 var(--field-font, 14px)/17px var(--font-ui);
-		min-height: var(--field-h, auto);
+		font: 400 var(--field-font, 13px) var(--font-ui);
 		caret-color: var(--blue);
 	}
 	.cell::placeholder { color: var(--muted); }
-	.fig { font: 400 var(--field-font, 13px)/17px var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
-	.cell:hover:not(:disabled):not(:focus) { border-color: var(--line); background: var(--well); }
-	.cell:focus { outline: none; border-color: var(--blue); background: var(--surface); box-shadow: 0 0 0 3px var(--focus-ring); }
-	.cell[aria-invalid='true'], .cell[aria-invalid='true']:hover { border-color: var(--bad); }
-	.cell:disabled { cursor: not-allowed; opacity: 0.55; }
-	/* No hover on touch: a resting hairline marks the field as editable. */
-	@media (hover: none) { .cell:not(:focus) { border-color: var(--line-soft); } }
+	.fig {
+		width: 46px;
+		/* five figures ("10–12", "102.5") fit at 12px and at touch's 16px in 56px */
+		padding: 0 2px;
+		font: 500 var(--field-font, 12px) var(--font-mono);
+		font-variant-numeric: tabular-nums;
+		text-align: center;
+	}
+	.cell:hover:not(:disabled):not(:read-only):not(:focus):not([aria-invalid='true']) { border-color: var(--line-strong); }
+	.cell:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px var(--focus-ring); }
+	.cell[aria-invalid='true'] { border-color: var(--bad); }
+	/* read-only or disabled: just the value, no frame */
+	.cell:disabled, .cell:read-only { border-color: transparent; background: none; box-shadow: none; }
+	.cell:disabled { color: var(--muted); cursor: not-allowed; }
+	/* touch type (the same switch as --field-h / --field-font): a finger-size figure cell */
+	@media (max-width: 720px), (pointer: coarse) { .fig { width: 56px; } }
 </style>
