@@ -185,6 +185,22 @@ function mockUnits(): DisplayUnits {
 }
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Demo-only switches a brief can carry, for trying the slow and broken paths in the browser:
+ * `#slow` holds a draft for 20 s (time to press Cancel), `#fail` ends it as a provider error.
+ */
+function demoSwitches(instructions: string | null | undefined): { slow: boolean; fail: boolean } {
+  const s = instructions ?? "";
+  return { slow: /#slow\b/i.test(s), fail: /#fail\b/i.test(s) };
+}
+
+/** A draft that hit `#fail`: a provider error, as the real API stores one. */
+function demoFail(gen: GenerationDto): GenerationDto {
+  gen.status = "failed_provider";
+  gen.error = "The model stopped responding before the draft was finished. (demo: the brief asked to fail)";
+  return structuredClone(gen);
+}
+
 /** A stored log as the API serializes it — copies, so callers can't reach into state. */
 const logDto = (l: StoredLog): SessionLogDto => ({
   id: l.sessionLogId,
@@ -1568,11 +1584,13 @@ const rawMockApi: TrainerApi = {
     state.generations.unshift(gen);
 
     // Simulated model latency — the demo should feel like real work is happening.
-    await delay(2200);
+    const demo = demoSwitches(input.instructions);
+    await delay(demo.slow ? 20_000 : 2200);
 
     if (gen.status !== "pending") {
       return structuredClone(gen);
     }
+    if (demo.fail) return demoFail(gen);
 
     const routine = client?.id === "cl-maya" ? mayaDraft(basedOn) : genericDraft();
     let draft: AiDraftDto;
@@ -1665,8 +1683,10 @@ const rawMockApi: TrainerApi = {
       createdAt: new Date().toISOString(),
     };
     state.generations.unshift(gen);
-    await delay(2200);
+    const demo = demoSwitches(input.instructions);
+    await delay(demo.slow ? 20_000 : 2200);
     if (gen.status !== "pending") return structuredClone(gen);
+    if (demo.fail) return demoFail(gen);
     const lockedWeeks = program.weeks
       .filter((w) => locked.includes(w.week))
       .map((w) => programWeekToDraftWeek(w as never, { locked: true }) as unknown as AiDraftWeekDto);

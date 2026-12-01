@@ -36,6 +36,15 @@ describe("mockApi generation and cancellation", () => {
   });
 });
 
+describe("mockApi demo switches", () => {
+  test("a brief with #fail ends as a provider error with no draft", async () => {
+    const row = await mockApi.generate({ clientId: "cl-maya", plannedWeeks: 4, instructions: "Squat focus #fail" });
+    expect(row.status).toBe("failed_provider");
+    expect(row.draft).toBeNull();
+    expect(row.error).toMatch(/stopped responding/);
+  });
+});
+
 describe("mockApi pendingGenerations", () => {
   test("lists a running generation without its draft, and drops it once settled", async () => {
     const promise = mockApi.generate({ clientId: "cl-maya", instructions: "pending list" });
