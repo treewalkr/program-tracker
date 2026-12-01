@@ -43,5 +43,5 @@
 </Story>
 
 <Story name="Failed to load" asChild>
-  <div style="height: 320px; width: 264px;"><PlanSidebar threads={null} error="Couldn't load the members. Reload to try again." /></div>
+  <div style="height: 320px; width: 264px;"><PlanSidebar threads={null} error="Network error." onretry={() => {}} /></div>
 </Story>

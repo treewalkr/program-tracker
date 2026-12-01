@@ -10,6 +10,8 @@ import { loadPlanThreads } from "$lib/pageLoads";
 export class PlanShell {
   threads = $state<PlanThreadDto[] | null>(null);
   error = $state<string | null>(null);
+  /** The list is being (re)read: a Retry shows the skeleton, and a second load waits its turn. */
+  loading = $state(false);
   drawerOpen = $state(false);
   /** The draft canvas is open beside the chat: below 1600px the thread column folds into the drawer to make room. */
   canvasOpen = $state(false);
@@ -26,12 +28,17 @@ export class PlanShell {
     this.lead = lead;
   }
 
+  /** Read the thread list; also the Retry after a failed read. */
   async load() {
+    if (this.loading) return;
+    this.loading = true;
     this.error = null;
     try {
       this.threads = await loadPlanThreads(this.api);
     } catch (err) {
       this.error = (err as Error).message || "Couldn't load the members";
+    } finally {
+      this.loading = false;
     }
   }
 

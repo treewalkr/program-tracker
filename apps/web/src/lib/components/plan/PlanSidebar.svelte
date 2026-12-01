@@ -4,6 +4,7 @@
   import Icon from "$lib/ui/Icon.svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
+  import Button from "$lib/ui/Button.svelte";
 
   /**
    * The plan chat's thread column: one row per member (their conversation), "Needs a plan" first,
@@ -15,6 +16,8 @@
     /** null while loading. */
     threads: PlanThreadDto[] | null;
     error?: string | null;
+    /** Read the list again after `error`. */
+    onretry?: () => void;
     /** The open member. */
     activeId?: string | null;
     /** Clears the open member's chat; absent or `canClear` false = New chat is off. */
@@ -27,7 +30,7 @@
     now?: number;
   }
 
-  let { threads, error = null, activeId = null, onnew, canClear = false, onclose, onpick, now = Date.now() }: Props = $props();
+  let { threads, error = null, onretry, activeId = null, onnew, canClear = false, onclose, onpick, now = Date.now() }: Props = $props();
 
   const rows = $derived((threads ?? []).map((t) => ({ t, s: planThreadState(t, now) })));
   const needs = $derived(rows.filter((r) => r.s.needsPlan));
@@ -73,7 +76,10 @@
 
   <nav class="side-list" aria-label="Members">
     {#if error}
-      <p class="err" role="alert">{error}</p>
+      <div class="err" role="alert">
+        <p>Couldn't load the members. {error}</p>
+        {#if onretry}<Button small onclick={onretry}>Retry</Button>{/if}
+      </div>
     {:else if threads === null}
       <div class="side-label">Needs a plan</div>
       {#each [0, 1, 2, 3] as i (i)}
@@ -258,6 +264,12 @@
     color: var(--muted);
   }
   .err {
+    display: grid;
+    justify-items: start;
+    gap: 8px;
+  }
+  .err p {
+    margin: 0;
     color: var(--bad);
   }
   .side-foot {

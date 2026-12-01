@@ -65,6 +65,7 @@
       <PlanSidebar
         threads={shell.threads}
         error={shell.error}
+        onretry={() => shell.load()}
         {activeId}
         onnew={shell.clear
           ? () => {

@@ -249,6 +249,12 @@
     }
   }
 
+  /** Retry after a failed load: the skeleton shows while it reads again. */
+  function retryLoad() {
+    loadedFor = null;
+    void load(id);
+  }
+
   // Verdicts for the rateable replies, in one call per batch (never one per message).
   $effect(() => {
     const missing = messages.filter((m) => rateable(m) && !(m.id in verdicts)).map((m) => m.id);
@@ -994,6 +1000,14 @@
 
     {#if shell.threads && !thread}
       <div class="pad"><EmptyState>Member not found.</EmptyState></div>
+    {:else if shell.error && !thread}
+      <div class="pad" role="alert">
+        <EmptyState>
+          <strong>Couldn't load the members.</strong>
+          {shell.error}
+          {#snippet actions()}<Button variant="primary" onclick={() => shell.load()}>Retry</Button>{/snippet}
+        </EmptyState>
+      </div>
     {:else if loading || !thread}
       <div class="thread-wrap" aria-busy="true">
         <div class="land-sk" aria-hidden="true">
@@ -1003,7 +1017,13 @@
         </div>
       </div>
     {:else if loadError}
-      <div class="pad"><Note tone="bad">{loadError}</Note></div>
+      <div class="pad" role="alert">
+        <EmptyState>
+          <strong>Couldn't load this conversation.</strong>
+          {loadError}
+          {#snippet actions()}<Button variant="primary" onclick={retryLoad}>Retry</Button>{/snippet}
+        </EmptyState>
+      </div>
     {:else if empty}
       <PlanLanding
         {greeting}
