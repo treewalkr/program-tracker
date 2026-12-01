@@ -1,0 +1,55 @@
+<script module lang="ts">
+  import { defineMeta } from '@storybook/addon-svelte-csf';
+  import BriefCard from './BriefCard.svelte';
+  import BriefCardStory from '../stories/BriefCardStory.svelte';
+  import type { PlanBrief } from '$lib/plan/brief';
+
+  const { Story } = defineMeta({
+    title: 'Domain/Plan/BriefCard',
+    component: BriefCard,
+    parameters: {
+      docs: {
+        description: {
+          component:
+            'The brief an AI draft is written from, in the plan chat. Block mode: weeks and Same / A/B; week mode: the week to draft; fill mode: the weeks kept and the weeks written. Then the note, the rules, the size meter, what the AI reads, and the button. Sent or replaced, it locks to one line.',
+        },
+      },
+    },
+  });
+
+  const block: PlanBrief = { mode: 'block', weeks: 6, choice: 'same', note: 'Deload this week, then an intensification block.', keep: false, selected: ['builtin:weekly-volume'], targetWeek: null };
+  const ab: PlanBrief = { ...block, choice: 'alternate', weeks: 5 };
+  const week: PlanBrief = { mode: 'week', weeks: 6, choice: 'same', note: '', keep: false, selected: [], targetWeek: 3 };
+  const fill: PlanBrief = { mode: 'fill', weeks: 6, choice: 'same', note: '', keep: false, selected: [], targetWeek: null };
+  const long: PlanBrief = { ...block, note: 'Hold loads flat. '.repeat(130) };
+</script>
+
+<Story name="Next block" asChild>
+  <BriefCardStory start={block} lead="Strength Base A ends this week. 6 weeks, 4 sessions a week, from what Maya logged." />
+</Story>
+<!-- An odd block length with A/B weeks: the hint says the last week is an A week. -->
+<Story name="A/B weeks, odd length" asChild>
+  <BriefCardStory start={ab} />
+</Story>
+<Story name="One week" asChild>
+  <BriefCardStory start={week} source="adds to Hypertrophy Block 2 · live" standing="Build squat volume; keep upper body at maintenance." programWeeks={6} />
+</Story>
+<Story name="Fill the rest" asChild>
+  <BriefCardStory start={fill} source="adds to Hypertrophy Block 2 · live" kept={[1, 2]} writes={[3, 4, 5, 6]} />
+</Story>
+<!-- Over the size limit: the meter turns red and the button waits. -->
+<Story name="Too long" asChild>
+  <BriefCardStory start={long} />
+</Story>
+<Story name="Inputs loading" asChild>
+  <BriefCardStory start={block} loading />
+</Story>
+<Story name="Sending" asChild>
+  <BriefCardStory start={block} status="sending" />
+</Story>
+<Story name="Sent" asChild>
+  <BriefCardStory start={block} status="sent" />
+</Story>
+<Story name="Replaced" asChild>
+  <BriefCardStory start={block} status="superseded" />
+</Story>

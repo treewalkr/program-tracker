@@ -1,0 +1,554 @@
+<script lang="ts">
+  import { MAX_AI_BLOCK_WEEKS, MIN_BLOCK_WEEKS, NOTE_MAX, weekRangeLabel } from "@pt/shared";
+  import type { InstructionTemplateDto } from "$lib/api/types";
+  import type { LedgerRow } from "$lib/generateForm";
+  import { briefHeading, ledgerFold, type BriefCheck, type PlanBrief } from "$lib/plan/brief";
+  import InputLedger from "$lib/components/InputLedger.svelte";
+  import Button from "$lib/ui/Button.svelte";
+  import Icon from "$lib/ui/Icon.svelte";
+  import InputNote from "$lib/ui/InputNote.svelte";
+  import Note from "$lib/ui/Note.svelte";
+  import Pill from "$lib/ui/Pill.svelte";
+  import Segmented from "$lib/ui/Segmented.svelte";
+  import SelectStepper from "$lib/ui/SelectStepper.svelte";
+  import Skeleton from "$lib/ui/Skeleton.svelte";
+  import ToggleChip from "$lib/ui/ToggleChip.svelte";
+
+  /**
+   * The brief the AI drafts from, as a card in the plan chat. Three modes, as the API's three
+   * kinds of draft: a block (length, Same or A/B weeks), one week of the live program, or the
+   * live program's remaining weeks (a fill). Every mode has the note, the rules and "What the AI
+   * reads". Nothing is sent until Generate; once sent the card locks to a one-line summary, and a
+   * newer brief below replaces it. The checks (size limit, A/B hint, the button) come from
+   * `lib/plan/brief.ts`, the same rules the Generate page reads.
+   */
+  interface Props {
+    brief: PlanBrief;
+    check: BriefCheck;
+    templates: InstructionTemplateDto[];
+    /** "What the AI reads" rows; null while the inputs load. */
+    ledger: LedgerRow[] | null;
+    /** The instructions as the AI gets them (the fold under the rules). */
+    preview: string;
+    firstName: string;
+    /** One line under the heading: what this draft writes and from what. */
+    lead: string;
+    /** Where the brief's evidence comes from: "from the logs", "adds to Hypertrophy Block 2 · live". */
+    source: string;
+    limitations?: string | null;
+    /** Week mode: the block's standing direction, which this week follows. */
+    standing?: string | null;
+    /** Week mode: the live program's length (the week picked runs 2 to this). */
+    programWeeks?: number;
+    /** Fill mode: the weeks kept as they are, and the ones the AI writes. */
+    kept?: number[];
+    writes?: number[];
+    /** open: editable; sending: Generate pressed; sent: locked (a draft came of it); superseded: a newer brief replaced it. */
+    status?: "open" | "sending" | "sent" | "superseded";
+    /** The inputs (rules, logs) are still loading. */
+    loading?: boolean;
+    ongo: () => void;
+  }
+
+  let {
+    brief = $bindable(),
+    check,
+    templates,
+    ledger,
+    preview,
+    firstName,
+    lead,
+    source,
+    limitations = null,
+    standing = null,
+    programWeeks = 0,
+    kept = [],
+    writes = [],
+    status = "open",
+    loading = false,
+    ongo,
+  }: Props = $props();
+
+  const uid = $props.id();
+  const locked = $derived(status === "sent" || status === "superseded");
+  const busy = $derived(status === "sending");
+  let peek = $state(false);
+  const fmt = (n: number) => n.toLocaleString("en-US");
+  const BLOCK_WEEKS = Array.from({ length: MAX_AI_BLOCK_WEEKS - MIN_BLOCK_WEEKS + 1 }, (_, i) => i + MIN_BLOCK_WEEKS);
+  const title = $derived(briefHeading(brief, writes));
+
+  function toggle(id: string) {
+    brief.selected = brief.selected.includes(id) ? brief.selected.filter((s) => s !== id) : [...brief.selected, id];
+  }
+
+  /** The locked card's one line. */
+  const summary = $derived(
+    [
+      brief.mode === "block" ? `${brief.weeks} weeks · ${brief.choice === "alternate" ? "A/B weeks" : "same every week"}` : null,
+      check.rules.length ? `${check.rules.length} rule${check.rules.length === 1 ? "" : "s"}` : "no rules",
+      brief.note.trim() ? `“${brief.note.trim().length > 80 ? `${brief.note.trim().slice(0, 77)}…` : brief.note.trim()}”` : "no note",
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
+</script>
+
+<section class="brief" class:locked aria-label={title}>
+  <header class="head">
+    <h3>{title}</h3>
+    <span class="grow"></span>
+    {#if status === "sent"}
+      <Pill tone="good"><Icon name="check" />Sent</Pill>
+    {:else if status === "superseded"}
+      <Pill>Replaced by the brief below</Pill>
+    {:else}
+      <span class="src">{source}</span>
+    {/if}
+  </header>
+
+  {#if locked}
+    <p class="locked-line">{summary}</p>
+  {:else}
+    <p class="lead">{lead}</p>
+
+    {#if brief.mode === "block"}
+      <div class="sec">
+        <h4>Weeks</h4>
+        <div class="shape">
+          <div class="len">
+            <span class="lbl">Block length</span>
+            <SelectStepper
+              layout="count"
+              label="Block length in weeks"
+              values={BLOCK_WEEKS}
+              value={brief.weeks}
+              onchange={(v) => (brief.weeks = v)}
+              disabled={busy}
+            />
+            <span class="unit">weeks · {MIN_BLOCK_WEEKS}–{MAX_AI_BLOCK_WEEKS}</span>
+          </div>
+          <Segmented
+            label="Weeks"
+            value={brief.choice}
+            onchange={(v) => (brief.choice = v)}
+            disabled={busy}
+            items={[
+              { value: "same", label: "Same every week" },
+              { value: "alternate", label: "A/B weeks", title: "Odd weeks run routine A, even weeks routine B. The AI writes both and progresses each." },
+            ]}
+          />
+        </div>
+        {#if check.abHint}
+          <div class="gap"><Note tone="warn">
+            Your note mentions A/B weeks, but Weeks is set to Same every week.
+            <button type="button" class="linkish" onclick={() => (brief.choice = "alternate")}>Turn on A/B weeks</button>
+          </Note></div>
+        {/if}
+      </div>
+    {:else if brief.mode === "week" && programWeeks >= 2}
+      <div class="sec">
+        <h4>Week</h4>
+        <div class="len">
+          <span class="lbl">Week to draft</span>
+          <SelectStepper
+            layout="count"
+            label="Week to draft"
+            values={Array.from({ length: programWeeks - 1 }, (_, i) => i + 2)}
+            value={brief.targetWeek}
+            onchange={(v) => (brief.targetWeek = v)}
+            disabled={busy}
+          />
+          <span class="unit">of {programWeeks}</span>
+        </div>
+      </div>
+    {:else if brief.mode === "fill" && kept.length}
+      <div class="sec">
+        <p class="kept"><Icon name="lock" />{weekRangeLabel(kept)} stay{kept.length === 1 ? "s" : ""} exactly as {kept.length === 1 ? "it is" : "they are"}: yours or logged.</p>
+      </div>
+    {/if}
+
+    <div class="sec">
+      <h4>Focus and direction</h4>
+      <InputNote
+        label="Anything else"
+        bind:value={brief.note}
+        rows={2}
+        maxRows={8}
+        maxlength={NOTE_MAX}
+        disabled={busy}
+        placeholder={brief.mode === "block" ? "Like “no barbell on Fridays” or “she travels in week 3”" : "Like “hold loads flat” or “a session was missed, spread its volume”"}
+      />
+      {#if brief.mode === "week" && standing}
+        <p class="standing"><strong>Block direction</strong> · {standing}</p>
+      {:else if brief.mode === "block"}
+        <label class="check" class:on={brief.keep}>
+          <input type="checkbox" bind:checked={brief.keep} disabled={busy} />Keep this as the block's direction for later changes
+        </label>
+      {/if}
+      {#if check.request.directionTooLong}
+        <div class="gap"><Note tone="bad">A block direction is limited to 500 characters. Shorten it or untick Keep.</Note></div>
+      {/if}
+
+      <div class="rules-h">
+        <span class="lbl" id="{uid}-rules">Rules to follow</span>
+        {#if check.meter.show}
+          <span class="meter" class:over={check.meter.over}>
+            <span class="split">note {fmt(check.meter.split.note)} · rules {fmt(check.meter.split.rules)}</span>
+            <span class="fig">{fmt(check.meter.used)} / {fmt(check.meter.max)}</span>
+          </span>
+        {/if}
+      </div>
+      {#if loading}
+        <div class="rules" aria-hidden="true">
+          {#each [118, 184, 140, 128, 126, 152] as w, i (i)}<Skeleton shape="round" h="28px" w={`${w}px`} />{/each}
+        </div>
+      {:else}
+        <div class="rules" role="group" aria-labelledby="{uid}-rules">
+          {#each templates as t (t.id)}
+            <ToggleChip on={brief.selected.includes(t.id)} title={t.content} disabled={busy} onclick={() => toggle(t.id)}>
+              {#if brief.selected.includes(t.id)}<Icon name="check" />{/if}
+              {t.name}
+              {#if check.meter.over}<span class="sz">{fmt(t.content.length)}</span>{/if}
+            </ToggleChip>
+          {/each}
+          <button type="button" class="linkish" aria-expanded={peek} onclick={() => (peek = !peek)}>{peek ? "Hide rules" : "Read rules"}</button>
+          <a class="linkish" href="/templates">Manage templates</a>
+        </div>
+      {/if}
+      {#if check.meter.over}
+        {@const noteCounts = !(brief.mode === "block" && brief.keep)}
+        {@const canCut = noteCounts && check.meter.overBy <= check.meter.split.note}
+        <div class="gap">
+          <Note tone="bad" role="status">
+            {noteCounts ? "The note and rules come to" : "The rules come to"} <span class="fig">{fmt(check.meter.used)}</span> characters; the AI reads up to <span class="fig">{fmt(check.meter.max)}</span>.
+            {#if check.meter.fixRule}
+              {@const fix = check.meter.fixRule}
+              <button type="button" class="linkish" onclick={() => (brief.selected = brief.selected.filter((s) => s !== fix.id))}>Turn off “{fix.name}”</button>{#if canCut}&#32;or cut <span class="fig">{fmt(check.meter.overBy)}</span> from the note.{/if}
+            {:else}
+              Turn off a rule{#if canCut}&#32;or cut <span class="fig">{fmt(check.meter.overBy)}</span> from the note{/if}.
+            {/if}
+          </Note>
+        </div>
+      {/if}
+      {#if peek}
+        <div class="peek">
+          {#each check.rules as t (t.id)}
+            <div><strong>{t.name}</strong><p>{t.content}</p></div>
+          {:else}
+            <p class="muted">No rules on.</p>
+          {/each}
+        </div>
+      {/if}
+      {#if limitations}
+        <div class="gap"><Note tone="bad"><Icon name="lock" />{firstName}'s limitations always apply, whatever the brief says: “{limitations}”</Note></div>
+      {/if}
+      <details class="fold">
+        <summary><Icon name="chevron" />Your instructions as the AI gets them</summary>
+        <pre class="merged">{preview}</pre>
+      </details>
+    </div>
+
+    <details class="sec reads">
+      <summary>
+        <Icon name="chevron" />
+        <h4>What the AI reads</h4>
+        {#if ledger}<span class="muted">{ledgerFold(ledger)}</span>{:else}<Skeleton shape="line" h="11px" w="140px" />{/if}
+      </summary>
+      <div class="ledger">
+        {#if ledger}<InputLedger rows={ledger} compact />{/if}
+      </div>
+    </details>
+
+    <footer class="foot">
+      <span class="wait"><Icon name="timer" />{check.wait} · every week arrives at once</span>
+      <span class="grow"></span>
+      {#if check.blocked}<span class="why" id="{uid}-why">{check.blocked}</span>{/if}
+      <Button variant="primary" disabled={!!check.blocked || busy || loading} aria-describedby={check.blocked ? `${uid}-why` : undefined} onclick={ongo}>
+        {#snippet icon()}<Icon name="sparkle" />{/snippet}
+        {busy ? "Starting…" : check.go}
+      </Button>
+    </footer>
+  {/if}
+</section>
+
+<style>
+  .brief {
+    margin-top: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+    font-size: 13px;
+    min-width: 0;
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+    background: var(--well);
+    border-radius: 8px 8px 0 0;
+  }
+  .locked .head {
+    border-radius: 8px 8px 0 0;
+  }
+  .head h3 {
+    margin: 0;
+    font: 600 14px/1.3 var(--font-ui);
+  }
+  .head :global(.pill svg) {
+    width: 12px;
+    height: 12px;
+    margin-right: 3px;
+    vertical-align: -2px;
+  }
+  .grow {
+    flex: 1;
+  }
+  .src {
+    color: var(--muted);
+    font-size: 12px;
+    text-align: right;
+  }
+  .lead,
+  .locked-line {
+    margin: 0;
+    padding: 12px 14px;
+    color: var(--muted);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .lead {
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .sec {
+    padding: 12px 14px 14px;
+    border-bottom: 1px solid var(--line-soft);
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+  }
+  h4 {
+    margin: 0;
+    font: 600 13px/1.3 var(--font-ui);
+  }
+  .shape {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+  }
+  .len {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .lbl {
+    font: 500 12px/1.3 var(--font-ui);
+    color: var(--ink);
+  }
+  .unit {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .kept {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+  }
+  .kept :global(svg),
+  .wait :global(svg) {
+    width: 13px;
+    height: 13px;
+    flex: none;
+  }
+  .standing {
+    margin: 0;
+    color: var(--muted);
+  }
+  .check {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    cursor: pointer;
+    min-height: 28px;
+  }
+  .check.on {
+    color: var(--ink);
+  }
+  .rules-h {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin-top: 2px;
+  }
+  .meter {
+    margin-left: auto;
+    display: inline-flex;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .meter.over .fig {
+    color: var(--bad);
+    font-weight: 600;
+  }
+  .rules {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .rules :global(.tchip svg) {
+    width: 12px;
+    height: 12px;
+  }
+  .sz {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    margin-left: 4px;
+  }
+  .linkish {
+    appearance: none;
+    background: none;
+    border: 0;
+    padding: 4px 2px;
+    color: var(--blue);
+    font: 500 12px/1.3 var(--font-ui);
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .linkish:hover {
+    text-decoration: underline;
+  }
+  .linkish:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--focus);
+    border-radius: 4px;
+  }
+  .fig {
+    font-variant-numeric: tabular-nums;
+  }
+  .peek {
+    display: grid;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--line-soft);
+    border-radius: 6px;
+    background: var(--well);
+  }
+  .peek p {
+    margin: 2px 0 0;
+    color: var(--muted);
+    white-space: pre-wrap;
+  }
+  .muted {
+    color: var(--muted);
+    font-weight: 400;
+  }
+  .gap :global(.note) {
+    margin: 0;
+  }
+  .gap :global(.note svg) {
+    width: 12px;
+    height: 12px;
+    margin-right: 4px;
+    vertical-align: -1px;
+  }
+  details summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  details summary::-webkit-details-marker {
+    display: none;
+  }
+  details summary :global(svg) {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    rotate: -90deg;
+    transition: rotate 0.15s ease;
+  }
+  details[open] > summary :global(svg) {
+    rotate: 0deg;
+  }
+  .fold summary {
+    color: var(--muted);
+    font-size: 12px;
+    min-height: 28px;
+  }
+  .merged {
+    margin: 6px 0 0;
+    padding: 10px 12px;
+    border: 1px solid var(--line-soft);
+    border-radius: 6px;
+    background: var(--well);
+    font: 12px/1.5 var(--font-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 260px;
+    overflow-y: auto;
+  }
+  .reads summary {
+    min-height: 28px;
+    flex-wrap: wrap;
+  }
+  .reads summary h4 {
+    display: inline;
+  }
+  .ledger {
+    padding-top: 4px;
+  }
+  .foot {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 10px 14px;
+  }
+  .wait {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .why {
+    color: var(--bad);
+    font-size: 12px;
+    flex: 1 1 200px;
+    text-align: right;
+  }
+  @media (max-width: 720px), (pointer: coarse) {
+    .linkish {
+      min-height: 40px;
+    }
+    .check,
+    .fold summary,
+    .reads summary {
+      min-height: 40px;
+    }
+  }
+  @media (max-width: 520px) {
+    .foot :global(.btn) {
+      flex: 1 1 100%;
+      justify-content: center;
+    }
+    .why {
+      text-align: left;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    details summary :global(svg) {
+      transition: none;
+    }
+  }
+</style>
