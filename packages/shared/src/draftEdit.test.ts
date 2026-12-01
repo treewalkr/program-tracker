@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { AiProgramDraft } from "./ai";
+import { AiProgramDraft } from "./ai";
 import {
   applyDraftEdit,
+  canonicalDraft,
   canApplyDraftEdit,
   DraftEditError,
   type DraftEditOp,
@@ -462,5 +463,205 @@ describe("session blocks in hand edits", () => {
   test("prep is listed first when the order is the trainer's", () => {
     const d = draft([aux("Squat"), prep("Band")]);
     expect(shape(applyDraftEdit(d, [{ op: "move", refs: [{ day: 1, slot: 1 }], dir: "down" }], undefined, { keepOrder: true }).draft)).toBe("Band·Squat");
+  });
+});
+
+describe("content edits", () => {
+  const prep = (name: string) => ({ ...aux(name), block: "prep" as const });
+  const blocks = (d: AiProgramDraft, day = 1) => d.weeks[0].sessions[day - 1].exercises.map((e) => `${e.exerciseName}:${e.block ?? "-"}`).join(" ");
+  const w = (n: number, sessions: AiProgramDraft["weeks"][number]["sessions"], extra: Partial<AiProgramDraft["weeks"][number]> = {}) => ({
+    week: n,
+    sessions: structuredClone(sessions),
+    ...extra,
+  });
+  /** Three weeks of the same two sessions (Squat·Row, Bench), keepOrder so nothing re-sorts. */
+  const block = (weeks = 3, extra: (n: number) => Partial<AiProgramDraft["weeks"][number]> = () => ({})): AiProgramDraft => {
+    const d = draft([aux("Squat"), aux("Row")], [aux("Bench")]);
+    return { ...d, weeks: Array.from({ length: weeks }, (_, i) => w(i + 1, d.weeks[0].sessions, extra(i + 1))) };
+  };
+  const names = (d: AiProgramDraft, week = 1, day = 1) => d.weeks[week - 1].sessions[day - 1].exercises.map((e) => e.exerciseName).join("·");
+  const keep = { keepOrder: true };
+  const heavy = (n: number) => Array.from({ length: n }, (_, i) => ({ setNumber: i + 1, type: "working" as const, reps: 6, amrap: false, targetWeightKg: 100, targetRpe: 8 }));
+  /** Apply, then check the result passes the draft schema and its undo puts the input back. */
+  function roundTrip(d: AiProgramDraft, ops: DraftEditOp[]) {
+    const res = applyDraftEdit(d, ops, undefined, keep);
+    expect(AiProgramDraft.safeParse(res.draft).success).toBe(true);
+    expect(res.inverse.op).toBe("revert");
+    const back = applyDraftEdit(res.draft, [res.inverse], undefined, keep);
+    expect(sameDraft(back.draft, canonicalDraft(d, undefined, keep))).toBe(true);
+    expect(back.changes).toEqual(["undid the last hand edit"]);
+    return res;
+  }
+
+  test("sets: count, reps, load and RPE, worded, with undo", () => {
+    const res = roundTrip(draft([aux("Squat"), aux("Row")]), [{ op: "sets", ref: { day: 1, slot: 1 }, sets: heavy(4) }]);
+    expect(res.draft.weeks[0].sessions[0].exercises[0].prescribedSets).toHaveLength(4);
+    expect(res.changes).toEqual(["Squat: 4×6 @RPE 8 · 100 kg"]);
+    expect(res.changed).toBe(true);
+  });
+
+  test("sets: 21 sets are refused; the same sets change nothing", () => {
+    expect(DraftEditOps.safeParse([{ op: "sets", ref: { day: 1, slot: 1 }, sets: heavy(21) }]).success).toBe(false);
+    expect(DraftEditOps.safeParse([{ op: "sets", ref: { day: 1, slot: 1 }, sets: heavy(20) }]).success).toBe(true);
+    const d = draft([aux("Squat")]);
+    expect(applyDraftEdit(d, [{ op: "sets", ref: { day: 1, slot: 1 }, sets: d.weeks[0].sessions[0].exercises[0].prescribedSets }]).changed).toBe(false);
+  });
+
+  test("sets: a new count in a superset is the group's rounds", () => {
+    const d = draft([aux("A", "A"), aux("B", "A"), aux("C")]);
+    const res = roundTrip(d, [{ op: "sets", ref: { day: 1, slot: 1 }, sets: heavy(5) }]);
+    const l = res.draft.weeks[0].sessions[0].exercises;
+    expect(l.map((e) => e.prescribedSets.length)).toEqual([5, 5, 3]);
+    expect(groupIssues(l)).toEqual([]);
+    const fewer = applyDraftEdit(d, [{ op: "sets", ref: { day: 1, slot: 2 }, sets: heavy(2) }]);
+    expect(fewer.draft.weeks[0].sessions[0].exercises.map((e) => e.prescribedSets.length)).toEqual([2, 2, 3]);
+  });
+
+  test("swap keeps the sets; a name-only exercise drops the catalog id", () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const d = draft([{ ...aux("Squat"), exerciseId: id } as ReturnType<typeof aux>, aux("Row")]);
+    const res = roundTrip(d, [{ op: "swap", ref: { day: 1, slot: 1 }, exerciseName: "Box Squat" }]);
+    const e = res.draft.weeks[0].sessions[0].exercises[0];
+    expect(e).toMatchObject({ exerciseName: "Box Squat", prescribedSets: d.weeks[0].sessions[0].exercises[0].prescribedSets });
+    expect(e.exerciseId).toBeUndefined();
+    expect(res.changes).toEqual(["swapped Squat for Box Squat in Session 1"]);
+    expect(() => applyDraftEdit(d, [{ op: "swap", ref: { day: 1, slot: 1 } }])).toThrow(DraftEditError);
+  });
+
+  test("add: to the end of main work or movement prep; limits hold", () => {
+    const d = draft([prep("Band"), aux("Squat")]);
+    const main = roundTrip(d, [{ op: "add", day: 1, exercise: { exerciseName: "Lunge", prescribedSets: heavy(3) } }]);
+    expect(blocks(main.draft)).toBe("Band:prep Squat:- Lunge:-");
+    expect(main.changes).toEqual(["added Lunge to Session 1"]);
+    const p = roundTrip(d, [{ op: "add", day: 1, block: "prep", exercise: { exerciseName: "Hip", prescribedSets: heavy(1) } }]);
+    expect(blocks(p.draft)).toBe("Band:prep Hip:prep Squat:-");
+    expect(p.changes).toEqual(["added Hip to movement prep in Session 1"]);
+    const full = draft(Array.from({ length: 20 }, (_, i) => aux(`M${i}`)));
+    expect(() => applyDraftEdit(full, [{ op: "add", day: 1, exercise: { exerciseName: "X", prescribedSets: heavy(1) } }])).toThrow("more than 20");
+  });
+
+  test("remove: never the last exercise, nor the last main work", () => {
+    const d = draft([aux("Squat"), aux("Row")]);
+    const res = roundTrip(d, [{ op: "remove", ref: { day: 1, slot: 2 } }]);
+    expect(names(res.draft)).toBe("Squat");
+    expect(res.changes).toEqual(["removed Row from Session 1"]);
+    expect(() => applyDraftEdit(draft([aux("Squat")]), [{ op: "remove", ref: { day: 1, slot: 1 } }])).toThrow("would have no exercises");
+    expect(() => applyDraftEdit(draft([prep("Band"), aux("Squat")]), [{ op: "remove", ref: { day: 1, slot: 2 } }])).toThrow("no main work");
+  });
+
+  test("cue and role", () => {
+    const d = draft([aux("Squat"), aux("Row")]);
+    const cue = roundTrip(d, [{ op: "cue", ref: { day: 1, slot: 1 }, notes: "  Brace first " }]);
+    expect(cue.draft.weeks[0].sessions[0].exercises[0].notes).toBe("Brace first");
+    expect(cue.changes).toEqual(["Squat: cue “Brace first”"]);
+    const role = roundTrip(d, [{ op: "role", ref: { day: 1, slot: 1 }, role: "primary" }]);
+    expect(role.draft.weeks[0].sessions[0].exercises[0].role).toBe("primary");
+    expect(role.changes).toEqual(["Squat: role primary"]);
+    expect(applyDraftEdit(d, [{ op: "role", ref: { day: 1, slot: 1 }, role: null }]).draft.weeks[0].sessions[0].exercises[0].role).toBeUndefined();
+  });
+
+  test("session: name, type, day and notes", () => {
+    const res = roundTrip(draft([aux("Squat")]), [{ op: "session", day: 1, name: "Lower A", type: "Loaded strength", weekday: 1, notes: "Short on Fridays" }]);
+    expect(res.draft.weeks[0].sessions[0]).toMatchObject({ name: "Lower A", type: "Loaded strength", weekday: 1, notes: "Short on Fridays" });
+    expect(res.changes).toEqual(["renamed Session 1 to “Lower A”", "Session 1: type Loaded strength", "Session 1: Monday", "Session 1: note “Short on Fridays”"]);
+  });
+
+  test("add a cardio session, remove a session; a week keeps one and holds 14", () => {
+    const d = draft([aux("Squat")]);
+    const cardio = { modality: "Bike", durationMin: 30 };
+    const res = roundTrip(d, [{ op: "addSession", session: { name: "Zone 2", kind: "cardio", cardio, exercises: [] } }]);
+    expect(res.draft.weeks[0].sessions.map((s) => s.kind)).toEqual(["exercises", "cardio"]);
+    expect(res.changes).toEqual(["added Cardio 1 “Zone 2”"]);
+    const parsed = DraftEditOps.safeParse([{ op: "addSession", session: { name: "Empty", kind: "exercises", exercises: [] } }]);
+    expect(parsed.success).toBe(false);
+    const gone = roundTrip(res.draft, [{ op: "removeSession", day: 2 }]);
+    expect(gone.draft.weeks[0].sessions).toHaveLength(1);
+    expect(() => applyDraftEdit(d, [{ op: "removeSession", day: 1 }])).toThrow("at least one session");
+    const many = draft(...Array.from({ length: 14 }, (_, i) => [aux(`E${i}`)]));
+    expect(() => applyDraftEdit(many, [{ op: "addSession", session: { name: "One more", kind: "cardio", cardio, exercises: [] } }])).toThrow("at most 14");
+  });
+
+  test("cardio: a cardio session's prescription; never on an exercise session", () => {
+    const d = draft([aux("Squat")]);
+    const withCardio = applyDraftEdit(d, [{ op: "addSession", session: { name: "Zone 2", kind: "cardio", cardio: { modality: "Bike" }, exercises: [] } }]).draft;
+    const res = roundTrip(withCardio, [{ op: "cardio", day: 2, cardio: { modality: "Run", durationMin: 40 } }]);
+    expect(res.draft.weeks[0].sessions[1].cardio).toMatchObject({ modality: "Run", durationMin: 40 });
+    expect(res.changes).toEqual(["changed the cardio in Cardio 1"]);
+    expect(() => applyDraftEdit(withCardio, [{ op: "cardio", day: 1, cardio: { modality: "Run" } }])).toThrow("not a cardio session");
+  });
+
+  test("forward: structure goes to later weeks, sets stay in their week; one undo reverts them all", () => {
+    const d = block(3);
+    const swap = roundTrip(d, [{ op: "swap", ref: { day: 1, slot: 1 }, exerciseName: "Box Squat", week: 2, forward: true }]);
+    expect([1, 2, 3].map((n) => names(swap.draft, n))).toEqual(["Squat·Row", "Box Squat·Row", "Box Squat·Row"]);
+    expect(swap.changes).toEqual(["swapped Squat for Box Squat in Session 1 (W2, W3)"]);
+    expect(swap.inverse).toMatchObject({ op: "revert" });
+    expect((swap.inverse as Extract<DraftEditOp, { op: "revert" }>).weeks.map((x) => x.week)).toEqual([2, 3]);
+
+    const thisWeek = applyDraftEdit(d, [{ op: "swap", ref: { day: 1, slot: 1 }, exerciseName: "Box Squat", week: 2 }], undefined, keep);
+    expect([1, 2, 3].map((n) => names(thisWeek.draft, n))).toEqual(["Squat·Row", "Box Squat·Row", "Squat·Row"]);
+    expect(thisWeek.changes).toEqual(["swapped Squat for Box Squat in Session 1 (W2)"]);
+
+    // Sets never go forward, even when asked.
+    const sets = applyDraftEdit(d, [{ op: "sets", ref: { day: 1, slot: 1 }, sets: heavy(5), forward: true } as DraftEditOp], undefined, keep);
+    expect(sets.draft.weeks.map((x) => x.sessions[0].exercises[0].prescribedSets.length)).toEqual([5, 3, 3]);
+
+    const add = roundTrip(d, [{ op: "add", day: 2, exercise: { exerciseName: "Fly", prescribedSets: heavy(3) }, forward: true }]);
+    expect([1, 2, 3].map((n) => names(add.draft, n, 2))).toEqual(["Bench·Fly", "Bench·Fly", "Bench·Fly"]);
+    const rename = roundTrip(d, [{ op: "session", day: 2, name: "Upper", weekday: 3, forward: true }]);
+    expect(rename.draft.weeks.map((x) => [x.sessions[1].name, x.sessions[1].weekday ?? null])).toEqual([["Upper", 3], ["Upper", null], ["Upper", null]]);
+    const rm = roundTrip(d, [{ op: "removeSession", day: 2, forward: true }]);
+    expect(rm.draft.weeks.map((x) => x.sessions.length)).toEqual([1, 1, 1]);
+  });
+
+  test("forward: an added exercise follows the block's progression", () => {
+    const d: AiProgramDraft = {
+      ...block(3),
+      phasing: { plannedWeeks: 3, phase: "base", weeks: [{ week: 2, directive: "+intensity", progression: { kind: "kg", amount: 5 } }] },
+    } as AiProgramDraft;
+    const res = applyDraftEdit(d, [{ op: "add", day: 2, exercise: { exerciseName: "Fly", prescribedSets: heavy(3) }, forward: true }], undefined, keep);
+    const kg = (n: number) => res.draft.weeks[n - 1].sessions[1].exercises[1].prescribedSets[0].targetWeightKg;
+    expect([kg(1), kg(2), kg(3)]).toEqual([100, 105, 105]);
+  });
+
+  test("forward: A/B weeks only reach their letter; locked weeks are never touched or edited", () => {
+    const ab = block(4, (n) => ({ rotation: n % 2 ? "A" : "B" }));
+    const res = applyDraftEdit(ab, [{ op: "remove", ref: { day: 1, slot: 2 }, forward: true }], undefined, keep);
+    expect([1, 2, 3, 4].map((n) => names(res.draft, n))).toEqual(["Squat", "Squat·Row", "Squat", "Squat·Row"]);
+    expect(res.changes).toEqual(["removed Row from Session 1 (W1, W3)"]);
+
+    const fill = block(3, (n) => (n === 2 ? { locked: true } : {}));
+    const fwd = applyDraftEdit(fill, [{ op: "swap", ref: { day: 1, slot: 1 }, exerciseName: "Box Squat", forward: true }], undefined, keep);
+    expect([1, 2, 3].map((n) => names(fwd.draft, n))).toEqual(["Box Squat·Row", "Squat·Row", "Box Squat·Row"]);
+    expect(() => applyDraftEdit(fill, [{ op: "sets", ref: { day: 1, slot: 1 }, sets: heavy(4), week: 2 }])).toThrow("week 2 is yours");
+    expect(() => applyDraftEdit(fill, [{ op: "revert", weeks: [fill.weeks[1]] }])).toThrow("week 2 is yours");
+  });
+
+  test("forward: a later week that would lose its last main work keeps it", () => {
+    const d = block(2);
+    d.weeks[1].sessions[0].exercises = [ex("Band", { role: "accessory" }), aux("Row")].map((e, i) => (i === 0 ? { ...e, block: "prep" as const } : e)) as AiProgramDraft["weeks"][number]["sessions"][number]["exercises"];
+    const res = applyDraftEdit(d, [{ op: "remove", ref: { day: 1, slot: 2 }, forward: true }], undefined, keep);
+    expect([names(res.draft, 1), names(res.draft, 2)]).toEqual(["Squat", "Band·Row"]);
+  });
+
+  test("revert is sent on its own and names weeks the draft has", () => {
+    const d = block(2);
+    expect(() => applyDraftEdit(d, [{ op: "revert", weeks: [{ ...d.weeks[0], week: 9 }] }])).toThrow("no week 9");
+    expect(() =>
+      applyDraftEdit(d, [
+        { op: "revert", weeks: [d.weeks[0]] },
+        { op: "remove", ref: { day: 1, slot: 1 } },
+      ])
+    ).toThrow("on its own");
+  });
+
+  test("a mixed request (move, then sets) undoes with one revert", () => {
+    const d = draft([aux("Squat"), aux("Row")]);
+    const res = roundTrip(d, [
+      { op: "move", refs: [{ day: 1, slot: 2 }], dir: "up" },
+      { op: "sets", ref: { day: 1, slot: 1 }, sets: heavy(2) },
+    ]);
+    expect(names(res.draft)).toBe("Row·Squat");
+    expect(res.changes).toEqual(["moved Row up in Session 1", "Row: 2×6 @RPE 8 · 100 kg"]);
   });
 });
