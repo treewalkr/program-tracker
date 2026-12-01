@@ -1,8 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { groupKind } from "@pt/shared";
-  import InputCell from "$lib/ui/InputCell.svelte";
-  import { parseFigure } from "$lib/ui/input/figure";
+  import SelectStepper from "$lib/ui/SelectStepper.svelte";
 
   /**
    * A superset / circuit: a hairline box with a well-gray header
@@ -35,6 +34,8 @@
   } = $props();
 
   const kind = $derived(groupKind(count));
+  /** Rounds a group can run: 1–20. */
+  const ROUNDS = Array.from({ length: 20 }, (_, i) => i + 1);
 </script>
 
 <div class="xgroup" role="group" aria-label="{kind} {group}, {rounds} rounds">
@@ -43,16 +44,14 @@
     <strong>{kind}</strong>
     <span class="sep">·</span>
     {#if onrounds}
-      <span class="rounds"><InputCell
-        figure
-        width={3}
-        step={1}
-        min={1}
-        max={20}
+      <SelectStepper
+        layout="count"
+        values={ROUNDS}
+        columns={5}
         label="Rounds for {kind.toLowerCase()} {group}"
-        value={String(rounds)}
-        oncommit={(v) => onrounds(parseFigure(v) ?? 0)}
-      /></span>
+        value={rounds}
+        onchange={(n) => onrounds(n)}
+      />
       <span>rounds</span>
     {:else}
       <span>{rounds} {rounds === 1 ? "round" : "rounds"}</span>
@@ -91,7 +90,6 @@
   .ghead strong { color: var(--ink); font-weight: 600; }
   .letter { font: 600 11px/1 var(--font-mono); color: var(--muted); }
   .sep { color: var(--faint); }
-  .rounds { display: inline-flex; padding: 0 6px; }
   .act {
     border: 1px solid transparent;
     background: none;
