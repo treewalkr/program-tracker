@@ -129,27 +129,38 @@ export type PlanIntent = "ask" | "plan";
 
 /** Polite lead-ins stripped before the first word is read ("Could you draft…" reads as "draft…"). */
 const LEAD_IN = /^(please|pls|ok(ay)?|so|now|hey|hi|then|and|also|can you|could you|would you|will you|let'?s|lets|i('d| would)? (like|want) (you )?to|i need (you )?to|help me|go ahead and|time to)\b[\s,]*/i;
+/** The lead-ins that make what follows a request ("Could you draft week 4?"), not filler ("so", "ok"). */
+const REQUEST = /^(please|pls|can you|could you|would you|will you|let'?s|lets|i('d| would)? (like|want)|i need|help me|go ahead and|time to)\b/i;
 /** Verbs that start a request for a draft or a change. */
-const PLAN_VERB = /^(plan|draft|write|build|make|create|generate|fill|start|copy|reuse|program|set up|put|add|swap|replace|move|turn|redo|rewrite|prepare|design|lay out|map out)\b/i;
+const PLAN_VERB = /^(plan|draft|build|create|generate|fill|start|copy|reuse|program|set up|put|swap|replace|move|turn|redo|rewrite|prepare|design|lay out|map out)\b/i;
+/** Everyday verbs that start a plan request only with a plan noun after them ("Write a deload week", not "Write me a summary"). */
+const SOFT_VERB = /^(make|add|write)\b/i;
+/** Words that open a message and also name a plan ("Draft v2 looks heavy?"): with a closing `?` and no request lead-in, a question. */
+const PLAN_NOUN_START = /^(plan|draft|program|programme)\b/i;
 /** Opening words of a question. */
 const QUESTION = /^(why|what|what's|whats|how|who|when|where|which|does|do|did|is|are|was|were|can|could|should|would|will|has|have|tell me|show me|explain|compare)\b/i;
 /** Plan verb + plan noun anywhere: "…and draft the next block for her". */
-const PLAN_PHRASE = /\b(plan|draft|write|build|make|create|generate|fill)\b[^.?!]{0,40}\b(block|week|weeks|program|programme|plan|draft|mesocycle|cycle)\b/i;
+const PLAN_PHRASE = /\b(plan|draft|write|build|make|add|create|generate|fill)\b[^.?!]{0,40}\b(block|week|weeks|program|programme|plan|draft|mesocycle|cycle)\b/i;
 
 /**
  * Whether a typed message asks a question ("ask", Q&A) or asks for a draft ("plan"). A keyword rule,
  * no AI call: a request led by a plan verb ("Draft week 4", "Could you plan Ada's next block") is a
- * plan; a question ("How did week 3 go?", "Which scheme fits next?") is an ask, even when it names
- * a block. Anything unclear is an ask: a wrong ask costs one tap to switch, a wrong plan an AI draft.
+ * plan; a question ("How did week 3 go?", "Which scheme fits next?", "Draft v2 looks heavy?") is an
+ * ask, even when it names a block. Anything unclear is an ask: a wrong ask costs one tap to switch,
+ * a wrong plan an AI draft.
  */
 export function planIntent(text: string): PlanIntent {
   let s = text.trim();
   if (!s) return "ask";
+  let request = false;
   for (let i = 0; i < 3; i++) {
     const next = s.replace(LEAD_IN, "");
     if (next === s) break;
+    if (REQUEST.test(s)) request = true;
     s = next;
   }
+  if (!request && s.endsWith("?") && PLAN_NOUN_START.test(s)) return "ask";
+  if (SOFT_VERB.test(s)) return PLAN_PHRASE.test(s) ? "plan" : "ask";
   if (PLAN_VERB.test(s)) return "plan";
   if (QUESTION.test(s) || s.endsWith("?")) return "ask";
   return PLAN_PHRASE.test(s) ? "plan" : "ask";

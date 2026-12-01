@@ -32,6 +32,8 @@ describe("planIntent", () => {
     "Let's build a 4 week strength block",
     "ok so I'd like you to draft the next block",
     "Next up she needs a new block, draft the program around her squat",
+    "Add a deload week",
+    "Make her a 4 week block",
   ];
   const asks = [
     "How has Ada's squat moved this block?",
@@ -45,6 +47,12 @@ describe("planIntent", () => {
     "Compare periodization schemes",
     "Her squat looks stuck",
     "tell me about her last block",
+    "Draft v2 looks heavy, is that right?",
+    "Program feels too hard for her?",
+    "Plan for next week ok?",
+    "Make sure she deloads",
+    "Add a note that her knee hurts",
+    "Write me a summary of her last month",
     "",
     "   ",
   ];
