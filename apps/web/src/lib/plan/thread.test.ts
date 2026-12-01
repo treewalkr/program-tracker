@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ChatMessageDto, GenerationDto } from "$lib/api/types";
-import { chainTip, draftEventLabel, openDraftChain, planTimeline, proposalStates } from "./thread";
+import { chainTip, draftEventLabel, draftFollowUps, openDraftChain, planTimeline, proposalStates } from "./thread";
 
 const msg = (id: string, at: string, over: Partial<ChatMessageDto> = {}): ChatMessageDto => ({
   id,
@@ -142,5 +142,31 @@ describe("chainTip", () => {
   test("a draft that was never written has no tip", () => {
     expect(chainTip([gen("f", "09:00", { status: "failed_provider" })], "f")).toBeNull();
     expect(chainTip([], "nope")).toBeNull();
+  });
+});
+
+describe("draftFollowUps", () => {
+  const set = (reps: number, type: "working" | "warmup" = "working") => ({ setNumber: 1, type, reps, amrap: false });
+  const week = (n: number, main: { reps: number; sets: number }) => ({
+    week: n,
+    sessions: [
+      {
+        name: "Lower",
+        exercises: [
+          { exerciseName: "Glute bridge", block: "prep" as const, prescribedSets: [set(10)] },
+          { exerciseName: "Back squat", prescribedSets: [set(5, "warmup"), ...Array.from({ length: main.sets }, () => set(main.reps))] },
+        ],
+      },
+    ],
+  });
+
+  test("the last hard week: lighten it, and ask why its main scheme", () => {
+    const draft = { weeks: [week(1, { sets: 4, reps: 5 }), week(2, { sets: 4, reps: 2 }), week(3, { sets: 3, reps: 5 })], phasing: { plannedWeeks: 3, weeks: [{ week: 3, directive: "deload" }] } };
+    expect(draftFollowUps(draft as never)).toEqual(["Make week 2 lighter", "Why 4×2 in week 2?"]);
+  });
+
+  test("no deload: the last week; no draft: nothing", () => {
+    expect(draftFollowUps({ weeks: [week(4, { sets: 3, reps: 8 })] } as never)).toEqual(["Make week 4 lighter", "Why 3×8 in week 4?"]);
+    expect(draftFollowUps(null)).toEqual([]);
   });
 });

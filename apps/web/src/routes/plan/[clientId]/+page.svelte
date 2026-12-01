@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { api } from "$lib/api";
@@ -54,12 +55,13 @@
   import { effectivePreferences } from "$lib/preferences";
   import { roleLabels } from "$lib/roleLabelStore.svelte";
   import { loadPlanBrief, loadPlanCanvas, loadPlanChat } from "$lib/pageLoads";
-  import { chainTip, planTimeline, proposalStates } from "$lib/plan/thread";
-  import { briefAsk, briefCheck, briefDefaults, briefPreview, briefTemplates, fillPlan, periodContextLine, sendBrief, upcomingWeek, type HandStart, type PlanBrief } from "$lib/plan/brief";
+  import { chainTip, draftFollowUps, planTimeline, proposalStates } from "$lib/plan/thread";
+  import { briefAsk, briefCheck, briefDefaults, briefPreview, briefTemplates, fillPlan, periodContextLine, sendBrief, upcomingWeek, weeksPhrase, type HandStart, type PlanBrief } from "$lib/plan/brief";
   import { planShell } from "$lib/plan/shell.svelte";
   import { clearDraft, readDraft, writeDraft } from "$lib/localDraft";
   import { liftFeedback } from "$lib/feedback/lift";
   import Composer from "$lib/ui/Composer.svelte";
+  import SuggestChips, { type SuggestChip } from "$lib/ui/SuggestChips.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Note from "$lib/ui/Note.svelte";
@@ -283,6 +285,8 @@
 
   /* ---------------- drafts: the canvas, the editor, builds ---------------- */
 
+  /** From 921px the canvas sits beside the chat; below, it is a sheet over it. */
+  const wide = new MediaQuery("min-width: 921px");
   let catalogById = $state(new Map<string, ExerciseDto>());
   let catalogLoaded = false;
   /** Version shown in the canvas; null = the one in the URL (else the latest). */
@@ -436,7 +440,8 @@
     gens = gens.some((g) => g.id === row.id) ? gens.map((g) => (g.id === row.id ? row : g)) : [row, ...gens];
     const turn = turns.find((t): t is BriefTurn => t.type === "brief" && t.generationId === row.id);
     if (turn && row.status === "cancelled") turn.state = "open";
-    if (row.status === "validated" && open) void openDraft(row.id);
+    // A phone keeps the chat and the card: the header's Draft toggle opens the sheet.
+    if (row.status === "validated" && open && wide.current) void openDraft(row.id);
     void shell.refresh(row.clientId);
   }
 
@@ -861,6 +866,7 @@
     void timeline.length;
     void mine.length;
     void sending;
+    void followAt;
     tick().then(() => {
       if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
     });
@@ -889,21 +895,55 @@
   const writing = $derived(gens.find((g) => isLivePending(g) && !g.parentGenerationId) ?? null);
   const DRAFT_WORDS = { block: "the next block", week: "week", fill: "the rest of the block" } as const;
 
-  /** The banner pinned above the thread: a draft being written or built. */
+  /** The banner pinned above the thread: a draft being written or built, else the newest draft waiting for review. */
   const pin = $derived.by(() => {
     if (building) return { tone: "waiting" as const, title: `Building v${nextVersion(building.parentGenerationId)}`, text: "The change is being built in the background. It keeps going even if you switch members.", act: "watch" as const };
     if (writing) {
-      const w = fill.writes;
       const what =
         writing.kind === "week"
           ? `week ${writing.targetWeek ?? ""}`.trim()
-          : writing.kind === "fill" && w.length
-            ? w.length > 1 ? `weeks ${w[0]}–${w[w.length - 1]}` : `week ${w[0]}`
+          : writing.kind === "fill" && fill.writes.length
+            ? weeksPhrase(fill.writes).toLowerCase()
             : DRAFT_WORDS[writing.kind ?? "block"];
       return { tone: "waiting" as const, title: `Writing ${what}`, text: "The AI draft is written in the background. It keeps going even if you switch members.", act: "watch" as const };
     }
+    if (target) {
+      const text =
+        target.kind === "week"
+          ? `${firstName}'s week ${target.targetWeek ?? ""} is waiting for your review.`.replace(" week  ", " week ")
+          : target.kind === "fill"
+            ? `${firstName}'s fill is waiting for your review.`
+            : `${firstName}'s next block is waiting for your review.`;
+      return { tone: "waiting" as const, title: `Draft v${targetVersion} ready`, text, act: "review" as const };
+    }
     return null;
   });
+  const targetVersion = $derived(target ? revisionChain(gens, target.id).length : 0);
+
+  /** The follow-up chips sit under the thread's last row when it is the newest draft's (its card or a new version). */
+  const followAt = $derived.by(() => {
+    if (!target) return null;
+    const last = rows[rows.length - 1];
+    if (!last || last.type !== "item") return null;
+    const chain = new Set(revisionChain(gens, target.id).map((g) => g.id));
+    const it = last.item;
+    if (it.type === "draft") return it.card && chainTip(gens, it.generation.id)?.id === target.id ? it.id : null;
+    return it.message.kind === "draft" && it.message.generationId && chain.has(it.message.generationId) ? it.id : null;
+  });
+  const followChips = $derived<SuggestChip[]>(
+    target
+      ? [
+          ...draftFollowUps(target.draft).map((label, i) => ({ key: `f${i}`, label })),
+          { key: "review", label: "Review & approve", icon: "check" as const, href: `/clients/${id}/generate`, go: true },
+        ]
+      : [],
+  );
+
+  /** A follow-up chip: its words go to the chat turn on the newest draft (an answer, or a proposal to build). */
+  function followUp(c: SuggestChip) {
+    if (!target || c.href) return;
+    void ask(c.label, target);
+  }
 
   /** Watch progress: the running draft's card (or, for a build, the canvas with its building row). */
   function watchProgress() {
@@ -940,6 +980,12 @@
       {#if providers.length}<ModelMenu {providers} bind:providerId bind:model bind:effort up={!raised} />{/if}
     {/snippet}
   </Composer>
+{/snippet}
+
+{#snippet followRow(key: string)}
+  {#if followAt === key && followChips.length}
+    <div class="follow"><SuggestChips chips={followChips} align="start" label="Next steps on the draft" disabled={busy} onpick={(c) => followUp(c)} /></div>
+  {/if}
 {/snippet}
 
 {#snippet errorNote()}
@@ -991,6 +1037,7 @@
             <Button small onclick={() => showDraft(stamp.generationId)}>{#snippet icon()}<Icon name="layers" />{/snippet}Open v{stamp.version}</Button>
           </div>
         {/if}
+        {@render followRow(m.id)}
       </div>
     </div>
   {:else}
@@ -1109,6 +1156,7 @@
         onretry={turn ? () => retry(g) : undefined}
         onbrief={() => changeBrief(g)}
       />
+      {@render followRow(`draft-${g.id}`)}
     </div>
   </div>
 {/snippet}
@@ -1124,7 +1172,7 @@
       {#if canvasOpen}
         <Button small class="draft-toggle" aria-label="Hide draft" onclick={closeCanvas}>{#snippet icon()}<Icon name="sidebar" />{/snippet}<span class="label">Hide draft</span></Button>
       {:else if target && !loading}
-        <Button small class="draft-toggle" aria-label="Show draft" onclick={() => showDraft(target.id)}>{#snippet icon()}<Icon name="sidebar" />{/snippet}<span class="label">Show draft</span></Button>
+        <Button small class="draft-toggle shown-label" aria-label={`Show draft v${targetVersion}`} onclick={() => showDraft(target.id)}>{#snippet icon()}<Icon name="sidebar" />{/snippet}<span class="label"><span class="word">Draft&nbsp;</span>v{targetVersion}</span></Button>
       {/if}
     </header>
 
@@ -1171,7 +1219,13 @@
       {#if pin}
         <div class="pin">
           <DraftBanner tone={pin.tone} title={pin.title} text={pin.text}>
-            {#snippet actions()}<Button small onclick={watchProgress}>Watch progress</Button>{/snippet}
+            {#snippet actions()}
+              {#if pin.act === "review"}
+                <Button small variant="primary" onclick={() => target && showDraft(target.id)}>Review</Button>
+              {:else}
+                <Button small onclick={watchProgress}>Watch progress</Button>
+              {/if}
+            {/snippet}
           </DraftBanner>
         </div>
       {/if}
@@ -1253,6 +1307,9 @@
   .stamp {
     margin-top: 10px;
   }
+  .follow {
+    margin-top: 12px;
+  }
   /* The draft's banner stays above the thread while it scrolls. */
   .pin {
     flex: none;
@@ -1307,8 +1364,15 @@
     overflow-y: auto;
     overscroll-behavior: contain;
   }
-  /* On a phone the member's name keeps the header; the draft toggle drops to its icon. */
+  /* On a phone the member's name keeps the header: Hide draft drops to its icon, the Draft toggle to its version ("v1"). */
   @media (max-width: 520px) {
+    .plan-head :global(.draft-toggle:not(.shown-label) .label),
+    .plan-head :global(.draft-toggle .word) {
+      display: none;
+    }
+  }
+  /* The narrowest phones: the Draft toggle drops to its icon too. */
+  @media (max-width: 359px) {
     .plan-head :global(.draft-toggle .label) {
       display: none;
     }

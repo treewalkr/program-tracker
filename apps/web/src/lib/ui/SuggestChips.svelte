@@ -10,12 +10,15 @@
     pill?: string;
   }
 
-  /** An action chip: with `items` it opens their list; without, a click is the action itself. */
+  /** An action chip: with `items` it opens their list; with `href` it is a link; else a click is the action itself. */
   export interface SuggestChip {
     key: string;
     label: string;
     icon?: IconName;
     items?: SuggestItem[];
+    href?: string;
+    /** The row's main next step, filled in ink ("Review & approve"). */
+    go?: boolean;
   }
 </script>
 
@@ -25,7 +28,8 @@
   /**
    * A chat landing's action chips (Claude / ChatGPT style): a centred row of pills under the
    * composer. A chip with example prompts opens them in a panel below (one chip at a time; the chip
-   * shows as pressed); picking a prompt, or a chip with no prompts, calls `onpick`.
+   * shows as pressed); picking a prompt, or a chip with no prompts, calls `onpick`. Under a chat
+   * reply the row starts at the left (`align="start"`), as follow-ups.
    */
   interface Props {
     chips: SuggestChip[];
@@ -35,9 +39,11 @@
     label?: string;
     /** The open chip's key. */
     open?: string | null;
+    align?: "center" | "start";
+    disabled?: boolean;
   }
 
-  let { chips, onpick, label = "Suggestions", open = $bindable(null) }: Props = $props();
+  let { chips, onpick, label = "Suggestions", open = $bindable(null), align = "center", disabled = false }: Props = $props();
 
   const uid = $props.id();
   const shown = $derived(chips.find((c) => c.key === open && c.items?.length) ?? null);
@@ -51,14 +57,18 @@
   }
 </script>
 
-<div class="chips" role="group" aria-label={label}>
+<div class="chips" class:start={align === "start"} role="group" aria-label={label}>
   {#each chips as c (c.key)}
-    {#if c.items?.length}
+    {#if c.href}
+      <a class="chip" class:go={c.go} href={c.href}>
+        {#if c.icon}<Icon name={c.icon} />{/if}{c.label}
+      </a>
+    {:else if c.items?.length}
       <button type="button" class="chip" aria-expanded={open === c.key} aria-controls={`${uid}-list`} onclick={() => press(c)}>
         {#if c.icon}<Icon name={c.icon} />{/if}{c.label}
       </button>
     {:else}
-      <button type="button" class="chip" onclick={() => press(c)}>
+      <button type="button" class="chip" class:go={c.go} {disabled} onclick={() => press(c)}>
         {#if c.icon}<Icon name={c.icon} />{/if}{c.label}
       </button>
     {/if}
@@ -108,9 +118,34 @@
     height: 14px;
     color: var(--muted);
   }
+  .chips.start {
+    justify-content: flex-start;
+  }
+  a.chip {
+    text-decoration: none;
+  }
   .chip:hover {
     background: var(--well);
     border-color: var(--line-strong);
+  }
+  .chip:disabled {
+    cursor: default;
+    opacity: 0.55;
+  }
+  .chip:disabled:hover {
+    background: var(--bg);
+    border-color: var(--line);
+  }
+  .chip.go {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--bg);
+  }
+  .chip.go:hover {
+    opacity: 0.9;
+  }
+  .chip.go :global(svg) {
+    color: inherit;
   }
   .chip[aria-expanded="true"] {
     background: var(--ink);

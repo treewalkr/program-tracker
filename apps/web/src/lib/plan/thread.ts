@@ -1,4 +1,4 @@
-import type { ChatMessageDto, GenerationDto } from "$lib/api/types";
+import type { AiDraftDto, ChatMessageDto, GenerationDto } from "$lib/api/types";
 import { revisionChain } from "$lib/generation";
 
 /**
@@ -114,4 +114,24 @@ export function chainTip(gens: readonly GenerationDto[], id: string): Generation
     if (!best || g.createdAt > best.createdAt) best = g;
   }
   return best;
+}
+
+/**
+ * The follow-up prompts under the newest draft (the mock's chips): lighten its last hard week, and
+ * ask why the main lift's scheme in that week. Each sends as a change or a question on the draft.
+ */
+export function draftFollowUps(draft: Pick<AiDraftDto, "weeks" | "phasing"> | null | undefined): string[] {
+  const weeks = draft?.weeks ?? [];
+  if (!weeks.length) return [];
+  const deload = (w: number) => draft?.phasing?.weeks?.find((p) => p.week === w)?.directive === "deload";
+  const hard = [...weeks].reverse().find((w) => !deload(w.week)) ?? weeks[weeks.length - 1];
+  const out = [`Make week ${hard.week} lighter`];
+  for (const s of hard.sessions) {
+    for (const e of s.exercises) {
+      if (e.block === "prep") continue;
+      const sets = e.prescribedSets.filter((x) => x.type === "working");
+      if (sets.length && sets[0].reps > 0) return [...out, `Why ${sets.length}×${sets[0].reps} in week ${hard.week}?`];
+    }
+  }
+  return out;
 }

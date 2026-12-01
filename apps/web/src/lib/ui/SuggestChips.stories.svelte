@@ -9,7 +9,7 @@
       docs: {
         description: {
           component:
-            'Action chips under a chat landing’s composer. A chip with example prompts opens them in a panel (one at a time, the chip shown pressed); a chip without prompts is the action itself. 40px chips on phones and touch screens.',
+            'Action chips under a chat landing’s composer. A chip with example prompts opens them in a panel (one at a time, the chip shown pressed); a chip without prompts is the action itself, and a chip with `href` is a link. Under a chat reply the row starts at the left as follow-ups, with the main next step filled in ink (`go`). 40px chips on phones and touch screens.',
         },
       },
     },
@@ -29,6 +29,12 @@
     { key: 'reuse', label: 'Reuse a block', icon: 'swap', items: [{ title: 'Copy Accumulation and move the loads up', sub: 'Same sessions · working weights up a step' }] },
     { key: 'paste', label: 'Paste notes', icon: 'file' },
     { key: 'ask', label: 'Ask about Ada', icon: 'comment', items: [{ title: "How has Ada's squat moved this block?" }, { title: 'Which sessions did Ada miss?' }] },
+  ];
+
+  const follow: SuggestChip[] = [
+    { key: 'f0', label: 'Make week 5 lighter' },
+    { key: 'f1', label: 'Why 4×2 in week 4?' },
+    { key: 'review', label: 'Review & approve', icon: 'check', href: '#review', go: true },
   ];
 </script>
 
@@ -53,5 +59,13 @@
 <Story name="Narrow (phone)" asChild>
   <div style="max-width: 320px;">
     <SuggestChips {chips} open="ask" onpick={() => {}} />
+  </div>
+</Story>
+
+<!-- Under the AI's draft message: follow-ups from the left, then the review link. -->
+<Story name="Follow-ups under a draft" asChild>
+  <div style="max-width: 560px;">
+    <SuggestChips chips={follow} align="start" label="Next steps" onpick={(c) => (picked = c.label)} />
+    <p style="font-size: 13px; color: var(--muted);">Picked: {picked || '—'}</p>
   </div>
 </Story>
