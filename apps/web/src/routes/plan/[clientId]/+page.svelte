@@ -150,7 +150,8 @@
   /* ---------------- the brief's inputs (loaded when the first brief opens) ---------------- */
 
   let briefFor = $state<string | null>(null);
-  let briefLoading = $state(false);
+  /** The member whose inputs are loading: a switch mid-load starts the other member's own load. */
+  let briefLoadingFor = $state<string | null>(null);
   let logs = $state<SessionLogDto[]>([]);
   let own = $state<InstructionTemplateDto[]>([]);
   let prefs = $state<PreferencesDto[]>([]);
@@ -160,8 +161,8 @@
   const learned = $derived(effectivePreferences(prefs, id));
 
   async function ensureBriefInputs(clientId: string) {
-    if (briefFor === clientId || briefLoading) return;
-    briefLoading = true;
+    if (briefFor === clientId || briefLoadingFor === clientId) return;
+    briefLoadingFor = clientId;
     try {
       const res = await loadPlanBrief(api, clientId);
       if (clientId !== id) return;
@@ -172,11 +173,19 @@
       lastChoice = res.weeksChoice;
       briefFor = clientId;
     } catch (err) {
-      sendError = (err as Error).message || "Couldn't load the brief's inputs";
+      if (clientId === id) sendError = (err as Error).message || "Couldn't load the brief's inputs";
     } finally {
-      briefLoading = false;
+      if (briefLoadingFor === clientId) briefLoadingFor = null;
     }
   }
+
+  // An open brief whose inputs are another member's (a switch away and back): load this member's.
+  $effect(() => {
+    const clientId = id;
+    if (briefFor === clientId || briefLoadingFor === clientId) return;
+    if (!turns.some((t) => t.type === "brief" && t.clientId === clientId && t.state === "open")) return;
+    untrack(() => void ensureBriefInputs(clientId));
+  });
 
   /* ---------------- unsent text and the model pick ---------------- */
 
