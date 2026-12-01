@@ -86,7 +86,7 @@
     <span class="meta">{failed ? "Didn't finish" : cancelled ? "Cancelled · nothing was saved" : meta}</span>
   </button>
   {#if cells.length}
-    <div class="cells" aria-label={ready ? `${plural(cells.length, "week")} written` : writing ? `${plural(cells.length, "week")} being written` : "No weeks written"}>
+    <div class="cells" role="img" aria-label={ready ? `${plural(cells.length, "week")} written` : writing ? `${plural(cells.length, "week")} being written` : "No weeks written"}>
       {#each cells as w (w)}
         <span class="cell" class:done={ready} class:wait={writing}><i></i><span>W{w}</span></span>
       {/each}
