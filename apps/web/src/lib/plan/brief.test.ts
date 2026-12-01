@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { INSTRUCTIONS_MAX } from "@pt/shared";
 import type { GenerationDto, InstructionTemplateDto, ProgramDto } from "$lib/api/types";
-import { briefAsk, briefCheck, briefDefaults, briefHeading, briefTemplates, fillPlan, ledgerFold, sendBrief, type PlanBrief } from "./brief";
+import { briefAsk, briefCheck, briefDefaults, briefHeading, briefTemplates, fillPlan, ledgerFold, sendBrief, upcomingWeek, weekNotice, type PlanBrief } from "./brief";
 
 const week = (n: number, rotation?: "A" | "B") => ({ week: n, ...(rotation ? { rotation } : {}), sessions: [] });
 
@@ -167,7 +167,7 @@ test("ledgerFold and briefHeading", () => {
 });
 
 describe("briefAsk", () => {
-  const live = { plannedWeeks: 6 };
+  const live = { plannedWeeks: 6, currentWeek: 4 };
   test("a request for the next block opens a block brief with no note", () => {
     expect(briefAsk("Plan Maya's next block", null)).toEqual({ kind: "brief", mode: "block", targetWeek: null, note: "" });
     expect(briefAsk("Draft a 6-week block for Maya, 4 sessions a week", null)).toMatchObject({ mode: "block", note: "Draft a 6-week block for Maya, 4 sessions a week" });
@@ -175,7 +175,21 @@ describe("briefAsk", () => {
   test("with a live program, week N opens a week brief and fill opens a fill", () => {
     expect(briefAsk("Draft week 5", live)).toEqual({ kind: "brief", mode: "week", targetWeek: 5, note: "" });
     expect(briefAsk("Fill weeks 5–6", live)).toEqual({ kind: "brief", mode: "fill", targetWeek: null, note: "" });
-    expect(briefAsk("Draft week 9", live)).toMatchObject({ mode: "week", targetWeek: null });
+  });
+  test("a week brief drafts only the upcoming week: another N keeps it as asked", () => {
+    const jonas = { plannedWeeks: 6, currentWeek: 2 };
+    expect(briefAsk("Draft week 3", jonas)).toEqual({ kind: "brief", mode: "week", targetWeek: 3, note: "" });
+    expect(briefAsk("Draft week 5", jonas)).toEqual({ kind: "brief", mode: "week", targetWeek: 3, note: "", asked: 5 });
+    expect(briefAsk("Draft week 9", jonas)).toMatchObject({ mode: "week", targetWeek: 3, asked: 9 });
+    expect(briefAsk("Draft week 6", { plannedWeeks: 6, currentWeek: 6 })).toMatchObject({ mode: "week", targetWeek: null, asked: 6 });
+  });
+  test("the week notice says which week can be drafted", () => {
+    expect(weekNotice(5, 3)).toBe("Only week 3 can be drafted now.");
+    expect(weekNotice(3, 3)).toBeNull();
+    expect(weekNotice(undefined, 3)).toBeNull();
+    expect(weekNotice(6, null)).toBe("No week is left to draft in this block.");
+    expect(upcomingWeek({ plannedWeeks: 6, currentWeek: 2 })).toBe(3);
+    expect(upcomingWeek({ plannedWeeks: 6, currentWeek: 6 })).toBeNull();
   });
   test("a typed request keeps its words as the note", () => {
     expect(briefAsk("Draft week 5 and hold the bench load flat", live)).toMatchObject({ mode: "week", targetWeek: 5, note: "Draft week 5 and hold the bench load flat" });

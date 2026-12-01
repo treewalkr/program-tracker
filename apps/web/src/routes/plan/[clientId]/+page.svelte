@@ -54,7 +54,7 @@
   import { roleLabels } from "$lib/roleLabelStore.svelte";
   import { loadPlanBrief, loadPlanCanvas, loadPlanChat } from "$lib/pageLoads";
   import { chainTip, planTimeline, proposalStates } from "$lib/plan/thread";
-  import { briefAsk, briefCheck, briefDefaults, briefPreview, briefTemplates, fillPlan, periodContextLine, sendBrief, type HandStart, type PlanBrief } from "$lib/plan/brief";
+  import { briefAsk, briefCheck, briefDefaults, briefPreview, briefTemplates, fillPlan, periodContextLine, sendBrief, upcomingWeek, type HandStart, type PlanBrief } from "$lib/plan/brief";
   import { planShell } from "$lib/plan/shell.svelte";
   import { clearDraft, readDraft, writeDraft } from "$lib/localDraft";
   import { liftFeedback } from "$lib/feedback/lift";
@@ -136,6 +136,8 @@
     generationId: string | null;
     /** Block length or written weeks, for the draft card's cells before the draft lands. */
     cells: number[];
+    /** Week mode: the week the request named, when it isn't the upcoming one. */
+    asked: number | null;
   };
   type HandTurn = { type: "hand"; id: string; clientId: string; at: string; prompt: string; start: HandStart };
   type LocalTurn = BriefTurn | HandTurn;
@@ -382,6 +384,8 @@
   /* ---------------- briefs ---------------- */
 
   const liveProgram = $derived(current?.status === "active" ? current : null);
+  /** The live program's length and today's block week: a week brief drafts the week after it. */
+  const liveWeeks = $derived(liveProgram ? { plannedWeeks: liveProgram.weeks.length, currentWeek: thread?.program?.week ?? 1 } : null);
   const fill = $derived(fillPlan(liveProgram, logs));
   const pending = $derived(pendingProgram(gens, programs));
   const matched = $derived(
@@ -429,8 +433,11 @@
   }
 
   /** Open a brief card for a "plan this" request (or a training signal). Older open briefs are replaced. */
-  async function openBrief(prompt: string | null, ask: { mode: PlanBrief["mode"]; targetWeek: number | null; note: string; templateHint?: string | null }) {
+  async function openBrief(prompt: string | null, ask: { mode: PlanBrief["mode"]; targetWeek: number | null; note: string; templateHint?: string | null; asked?: number }) {
     const clientId = id;
+    // A week brief drafts the upcoming week only (the API refuses any other); the week asked for stays, to say so.
+    const asked = ask.mode === "week" ? (ask.asked ?? ask.targetWeek) : null;
+    if (ask.mode === "week") ask = { ...ask, targetWeek: liveWeeks ? upcomingWeek(liveWeeks) : null };
     for (const t of turns) if (t.type === "brief" && t.clientId === clientId && t.state === "open") t.state = "superseded";
     const turn: BriefTurn = {
       type: "brief",
@@ -442,6 +449,7 @@
       state: "open",
       generationId: null,
       cells: [],
+      asked,
     };
     turns = [...turns, turn];
     if (prompt && text.trim() === prompt.trim()) text = "";
@@ -570,7 +578,7 @@
 
   /** A "plan this" request: a brief, or the hand-built start it names (a later step). */
   function plan(message: string) {
-    const a = briefAsk(message, liveProgram ? { plannedWeeks: liveProgram.weeks.length } : null);
+    const a = briefAsk(message, liveWeeks);
     if (a.kind === "hand") {
       turns = [...turns, { type: "hand", id: `hand-${Date.now()}`, clientId: id, at: new Date().toISOString(), prompt: message, start: a.start }];
       if (text.trim() === message) text = "";
@@ -919,8 +927,10 @@
     {@render aiMark()}
     <div class="ai-body">
       <div class="text">
-        {#if t.brief.mode === "week"}
-          Week {t.brief.targetWeek ?? "?"} of {liveProgram?.name ?? "the live program"} follows its block plan and {firstName}'s logs so far. Here's what I'll write from.
+        {#if t.brief.mode === "week" && !t.brief.targetWeek}
+          {liveProgram?.name ?? "The live program"} is in its last week, so there's no week left to draft. Plan the next block instead.
+        {:else if t.brief.mode === "week"}
+          Week {t.brief.targetWeek} of {liveProgram?.name ?? "the live program"} follows its block plan and {firstName}'s logs so far. Here's what I'll write from.
         {:else if t.brief.mode === "fill"}
           {liveProgram?.name ?? "The program"} has {fill.writes.length ? weekRangeLabel(fill.writes) : "no weeks"} left to write. I'll write {fill.writes.length > 1 ? "them" : "it"} from what's logged and the block plan. Here's the brief.
         {:else}
@@ -939,6 +949,7 @@
         limitations={client?.limitations ?? null}
         standing={liveProgram?.direction ?? null}
         programWeeks={liveProgram?.weeks.length ?? 0}
+        askedWeek={t.asked}
         kept={fill.kept}
         writes={fill.writes}
         status={t.state}

@@ -16,12 +16,13 @@
     source?: string;
     standing?: string | null;
     programWeeks?: number;
+    askedWeek?: number | null;
     kept?: number[];
     writes?: number[];
     tooLong?: boolean;
   }
 
-  let { start, status = "open", loading = false, lead = "", source = "from the logs", standing = null, programWeeks = 0, kept = [], writes = [], tooLong = false }: Props = $props();
+  let { start, status = "open", loading = false, lead = "", source = "from the logs", standing = null, programWeeks = 0, askedWeek = null, kept = [], writes = [], tooLong = false }: Props = $props();
 
   const own: InstructionTemplateDto[] = [{ id: "t-fri", name: "No barbell Fridays", content: "No barbell work on Fridays.", updatedAt: "" }];
   const templates = briefTemplates(own);
@@ -50,6 +51,7 @@
     limitations="Right shoulder impingement — no barbell overhead pressing."
     {standing}
     {programWeeks}
+    {askedWeek}
     {kept}
     {writes}
     {status}

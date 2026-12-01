@@ -40,8 +40,32 @@ export type BriefMode = "block" | "week" | "fill";
 /** The hand-built ways to start a block (blank, copy, example, pasted notes): a later step, not an AI brief. */
 export type HandStart = "blank" | "copy" | "example" | "paste";
 
-/** What a "plan this" message asks for: an AI brief (and its mode), or a hand-built start. */
-export type BriefAsk = { kind: "brief"; mode: BriefMode; targetWeek: number | null; note: string } | { kind: "hand"; start: HandStart };
+/**
+ * What a "plan this" message asks for: an AI brief (and its mode), or a hand-built start. A week
+ * brief always drafts the upcoming week; `asked` is the week the message named when it was another.
+ */
+export type BriefAsk = { kind: "brief"; mode: BriefMode; targetWeek: number | null; note: string; asked?: number } | { kind: "hand"; start: HandStart };
+
+/** A live program, as a week brief reads it: its length and today's block week. */
+export interface LiveWeeks {
+  plannedWeeks: number;
+  currentWeek: number;
+}
+
+/**
+ * The week a week brief drafts: the upcoming one, as `POST /v1/ai/generate` takes no other (it
+ * answers 422 "target week must be the upcoming week"). null when the block has no week left.
+ */
+export function upcomingWeek(live: LiveWeeks): number | null {
+  const n = live.currentWeek + 1;
+  return n <= live.plannedWeeks ? n : null;
+}
+
+/** The week brief's line when the trainer named a week that can't be drafted now; null when it can. */
+export function weekNotice(asked: number | null | undefined, target: number | null): string | null {
+  if (asked == null || asked === target) return null;
+  return target ? `Only week ${target} can be drafted now.` : "No week is left to draft in this block.";
+}
 
 /** A message that only asks for the draft ("Draft week 5", "Plan Maya's next block") carries no note for the AI. */
 const REQUEST_ONLY =
@@ -49,12 +73,12 @@ const REQUEST_ONLY =
 
 /**
  * Read a "plan this" message (typed, or an example prompt): which brief it opens, and the note it
- * carries. A live program turns "week N" into a week brief (N from 2 to the program's last week)
- * and "fill" into a fill; anything else is a block brief. Blank, copy, example and pasted-notes
- * starts are hand-built (a later step). The message becomes the brief's note unless it only asks
- * for the draft.
+ * carries. A live program turns "week N" into a week brief and "fill" into a fill; anything else is
+ * a block brief. A week brief drafts the upcoming week whatever N says (`asked` keeps N when it
+ * differs). Blank, copy, example and pasted-notes starts are hand-built (a later step). The message
+ * becomes the brief's note unless it only asks for the draft.
  */
-export function briefAsk(text: string, live: { plannedWeeks: number } | null): BriefAsk {
+export function briefAsk(text: string, live: LiveWeeks | null): BriefAsk {
   const t = text.trim();
   if (/\bblank\b/i.test(t)) return { kind: "hand", start: "blank" };
   if (/\b(paste|notes?)\b/i.test(t) && /\b(paste|turn|from|into)\b/i.test(t)) return { kind: "hand", start: "paste" };
@@ -65,7 +89,8 @@ export function briefAsk(text: string, live: { plannedWeeks: number } | null): B
   const week = live && !/\bblock\b/i.test(t) ? /\bweek\s*(\d{1,2})\b/i.exec(t) : null;
   if (week && live) {
     const n = Number(week[1]);
-    return { kind: "brief", mode: "week", targetWeek: n >= 2 && n <= live.plannedWeeks ? n : null, note };
+    const next = upcomingWeek(live);
+    return n === next ? { kind: "brief", mode: "week", targetWeek: next, note } : { kind: "brief", mode: "week", targetWeek: next, note, asked: n };
   }
   return { kind: "brief", mode: "block", targetWeek: null, note };
 }
@@ -159,7 +184,7 @@ export function briefCheck(
   let blocked: string | null = null;
   if (!i.providerId) blocked = "No AI model is set up.";
   else if (b.mode === "block" && !weeksValid) blocked = `AI drafts are ${MIN_BLOCK_WEEKS}–${MAX_AI_BLOCK_WEEKS} weeks. Longer blocks: build them by hand.`;
-  else if (b.mode === "week" && !b.targetWeek) blocked = "Pick the week to draft.";
+  else if (b.mode === "week" && !b.targetWeek) blocked = "No week is left to draft in this block.";
   else if (b.mode === "fill" && i.fill?.tooLong) blocked = `AI fills blocks of up to ${MAX_AI_BLOCK_WEEKS} weeks. Fill the rest by hand.`;
   else if (b.mode === "fill" && writes.length === 0) blocked = "Every week is yours or logged: nothing left to fill.";
   else if (request.directionTooLong) blocked = "A block direction is limited to 500 characters. Shorten it or untick Keep.";

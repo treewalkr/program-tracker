@@ -11,7 +11,7 @@
       docs: {
         description: {
           component:
-            'The brief an AI draft is written from, in the plan chat. Block mode: weeks and Same / A/B; week mode: the week to draft; fill mode: the weeks kept and the weeks written. Then the note, the rules, the size meter, what the AI reads, and the button. Sent or replaced, it locks to one line.',
+            'The brief an AI draft is written from, in the plan chat. Block mode: weeks and Same / A/B; week mode: the upcoming week (the only one the API drafts); fill mode: the weeks kept and the weeks written. Then the note, the rules, the size meter, what the AI reads, and the button. Sent or replaced, it locks to one line.',
         },
       },
     },
@@ -33,6 +33,10 @@
 </Story>
 <Story name="One week" asChild>
   <BriefCardStory start={week} source="adds to Hypertrophy Block 2 · live" standing="Build squat volume; keep upper body at maintenance." programWeeks={6} />
+</Story>
+<!-- The trainer typed "Draft week 5" in week 2: only the upcoming week can be drafted, so the card says so. -->
+<Story name="One week, another asked" asChild>
+  <BriefCardStory start={week} source="adds to Hypertrophy Block 2 · live" programWeeks={6} askedWeek={5} />
 </Story>
 <Story name="Fill the rest" asChild>
   <BriefCardStory start={fill} source="adds to Hypertrophy Block 2 · live" kept={[1, 2]} writes={[3, 4, 5, 6]} />

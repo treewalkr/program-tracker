@@ -1560,6 +1560,14 @@ const rawMockApi: TrainerApi = {
       ? state.programs.find((p) => p.id === input.basedOnProgramId) ?? null
       : null;
     const isWeek = Boolean(input.targetWeek);
+    // Same rules as the API: a week draft is the live program's upcoming week, nothing else.
+    if (isWeek && basedOn) {
+      if (basedOn.status !== "active") throw validationError("weekly generation requires an active program");
+      if (input.targetWeek! > basedOn.weeks.length) throw validationError("target week is beyond the block");
+      const logs = state.logs.filter((l) => l.programId === basedOn.id).map((l) => ({ programId: l.programId, date: l.date, sets: [] }));
+      const currentWeek = weekOf(basedOn, logs);
+      if (input.targetWeek !== currentWeek + 1) throw validationError(`target week must be the upcoming week (week ${currentWeek} + 1)`);
+    }
     const gen: GenerationDto = {
       id: uuid(),
       clientId: input.clientId,

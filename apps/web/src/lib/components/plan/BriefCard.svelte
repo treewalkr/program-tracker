@@ -2,7 +2,7 @@
   import { MAX_AI_BLOCK_WEEKS, MIN_BLOCK_WEEKS, NOTE_MAX, weekRangeLabel } from "@pt/shared";
   import type { InstructionTemplateDto } from "$lib/api/types";
   import type { LedgerRow } from "$lib/generateForm";
-  import { briefHeading, ledgerFold, type BriefCheck, type PlanBrief } from "$lib/plan/brief";
+  import { briefHeading, ledgerFold, weekNotice, type BriefCheck, type PlanBrief } from "$lib/plan/brief";
   import InputLedger from "$lib/components/InputLedger.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -38,8 +38,10 @@
     limitations?: string | null;
     /** Week mode: the block's standing direction, which this week follows. */
     standing?: string | null;
-    /** Week mode: the live program's length (the week picked runs 2 to this). */
+    /** Week mode: the live program's length. */
     programWeeks?: number;
+    /** Week mode: the week the trainer named, when it isn't the upcoming one (the only week the API drafts). */
+    askedWeek?: number | null;
     /** Fill mode: the weeks kept as they are, and the ones the AI writes. */
     kept?: number[];
     writes?: number[];
@@ -62,6 +64,7 @@
     limitations = null,
     standing = null,
     programWeeks = 0,
+    askedWeek = null,
     kept = [],
     writes = [],
     status = "open",
@@ -76,6 +79,7 @@
   const fmt = (n: number) => n.toLocaleString("en-US");
   const BLOCK_WEEKS = Array.from({ length: MAX_AI_BLOCK_WEEKS - MIN_BLOCK_WEEKS + 1 }, (_, i) => i + MIN_BLOCK_WEEKS);
   const title = $derived(briefHeading(brief, writes));
+  const notice = $derived(brief.mode === "week" ? weekNotice(askedWeek, brief.targetWeek) : null);
 
   function toggle(id: string) {
     brief.selected = brief.selected.includes(id) ? brief.selected.filter((s) => s !== id) : [...brief.selected, id];
@@ -145,21 +149,17 @@
           </Note></div>
         {/if}
       </div>
-    {:else if brief.mode === "week" && programWeeks >= 2}
+    {:else if brief.mode === "week"}
       <div class="sec">
         <h4>Week</h4>
-        <div class="len">
-          <span class="lbl">Week to draft</span>
-          <SelectStepper
-            layout="count"
-            label="Week to draft"
-            values={Array.from({ length: programWeeks - 1 }, (_, i) => i + 2)}
-            value={brief.targetWeek}
-            onchange={(v) => (brief.targetWeek = v)}
-            disabled={busy}
-          />
-          <span class="unit">of {programWeeks}</span>
-        </div>
+        {#if brief.targetWeek}
+          <div class="len">
+            <span class="lbl">Week to draft</span>
+            <b class="fixed">Week {brief.targetWeek}</b>
+            <span class="unit">of {programWeeks} · the upcoming week</span>
+          </div>
+        {/if}
+        {#if notice}<Note tone="warn">{notice}</Note>{/if}
       </div>
     {:else if brief.mode === "fill" && kept.length}
       <div class="sec">
@@ -350,6 +350,10 @@
   .unit {
     color: var(--muted);
     font-size: 12px;
+  }
+  .fixed {
+    font: 600 13px/1.3 var(--font-ui);
+    font-variant-numeric: tabular-nums;
   }
   .kept {
     margin: 0;
