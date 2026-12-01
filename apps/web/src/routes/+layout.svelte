@@ -6,7 +6,7 @@
   import { fade } from "svelte/transition";
   import { afterNavigate, beforeNavigate, goto } from "$app/navigation";
   import { api, apiMode } from "$lib/api";
-  import { authApi } from "$lib/api/auth";
+  import { authApi, planChatOn } from "$lib/api/auth";
   import { clearAllNewClientDrafts } from "$lib/newClientDraft";
   import Note from "$lib/ui/Note.svelte";
   import Tooltip from "$lib/ui/Tooltip.svelte";
@@ -82,10 +82,17 @@
       ],
     },
   ];
+  /** "Plan" sits under Members while the plan_chat flag is on. */
+  const planItem: NavGroup["items"][number] = { href: "/plan", label: "Plan", icon: "sparkle" };
+  const workGroups = $derived<NavGroup[]>(
+    planChatOn(data.session)
+      ? baseGroups.map((g, i) => (i === 0 ? { ...g, items: [...g.items, planItem] } : g))
+      : baseGroups,
+  );
   const groups = $derived<NavGroup[]>(
     isAdmin
       ? [
-          ...baseGroups,
+          ...workGroups,
           {
             label: "Platform",
             items: [
@@ -95,7 +102,7 @@
             ],
           },
         ]
-      : baseGroups,
+      : workGroups,
   );
 
   /** Utility destinations sit at the foot of the sidebar, apart from the daily work. */
