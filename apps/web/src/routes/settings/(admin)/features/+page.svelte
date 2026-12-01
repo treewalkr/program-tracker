@@ -18,6 +18,11 @@
       help: "Open the app as a trainer to see what they reported — from a ticket or the Trainers list. Read-only for 30 minutes unless you allow edits; every view lands in that trainer's access log, and a view from a ticket leaves one line in its thread.",
       env: "IMPERSONATION=off",
     },
+    plan_chat: {
+      label: "Plan chat",
+      help: "A chat-first place to plan a member's training, under Plan in the sidebar. Every trainer sees it while it's on; the current program builder stays as it is.",
+      env: "PLAN_CHAT=off",
+    },
   };
   const ONOFF = [
     { value: "off", label: "Off" },

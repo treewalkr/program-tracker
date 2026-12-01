@@ -27,16 +27,23 @@ export interface Impersonator {
   ended: ViewEnded | null;
 }
 
-/** Admin-only feature switches the web reads off the session. */
+/** Feature switches the web reads off the session. */
 export interface SessionFlags {
+  /** Admin-only: View as trainer. */
   impersonation: boolean;
+  /** The /plan chat (Settings › Features), for every trainer while it's on. */
+  planChat: boolean;
 }
 
 /** `signedOut` = the API answered 401; `open` = auth is off server-side (AUTH_DISABLED). */
 export type Session =
   | { kind: "signedIn"; trainer: SessionTrainer; impersonator?: Impersonator | null; flags?: SessionFlags }
   | { kind: "signedOut" }
-  | { kind: "open" };
+  | { kind: "open"; flags?: SessionFlags };
+
+/** Whether the /plan chat is switched on for this session. */
+export const planChatOn = (session: Session | undefined): boolean =>
+  session?.kind !== "signedOut" && session?.flags?.planChat === true;
 
 /** The error text an Eden error carries (`{ error }` bodies), else a status line. */
 function errorText(error: { value: unknown; status?: unknown }): string {
@@ -56,7 +63,7 @@ export const authApi = {
     }
     return data.trainer
       ? { kind: "signedIn", trainer: data.trainer, impersonator: data.impersonator, flags: data.flags }
-      : { kind: "open" };
+      : { kind: "open", flags: data.flags };
   },
   /** End a view as a trainer; where to go next (the ticket, else the admin console). */
   async stopViewing(): Promise<string> {

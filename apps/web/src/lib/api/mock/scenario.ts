@@ -16,3 +16,23 @@ export function mockScenarioName(): string | null {
     return asked && asked !== "off" ? asked : null;
   }
 }
+
+const FLAGS_KEY = "pt.mock.flags";
+
+/**
+ * Feature flags for the demo, kept for the tab like the scenario: `?flags=plan_chat` switches the
+ * plan chat on (a comma list, for more later), `?flags=off` clears them. Off by default, as on a
+ * fresh server. Reads the load's URL, not `location`, so a client-side navigation counts.
+ */
+export function mockFlags(params: URLSearchParams): { impersonation: boolean; planChat: boolean } {
+  const asked = params.get("flags");
+  let on = asked && asked !== "off" ? asked : "";
+  try {
+    if (asked) sessionStorage.setItem(FLAGS_KEY, on);
+    on = sessionStorage.getItem(FLAGS_KEY) ?? "";
+  } catch {
+    // no storage: the URL alone decides
+  }
+  const names = on.split(",").map((s) => s.trim());
+  return { impersonation: false, planChat: names.includes("plan_chat") };
+}
