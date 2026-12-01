@@ -557,6 +557,8 @@
               gens = [row, ...gens.filter((g) => g.id !== row.id)];
               focusDraftCard(row.id);
             }
+            // The sidebar row reads "writing…" while it runs.
+            void shell.refresh(clientId);
           }
         } catch {
           // the held request reports real failures
@@ -883,6 +885,38 @@
   const placeholder = $derived(revising ? "Ask about the draft, or describe a change" : `Ask about ${firstName}, or say what to plan`);
   const live = $derived(thread?.program?.status === "active" ? thread.program : null);
 
+  /** The draft being written for this member (from a brief, here or in another tab). */
+  const writing = $derived(gens.find((g) => isLivePending(g) && !g.parentGenerationId) ?? null);
+  const DRAFT_WORDS = { block: "the next block", week: "week", fill: "the rest of the block" } as const;
+
+  /** The banner pinned above the thread: a draft being written or built. */
+  const pin = $derived.by(() => {
+    if (building) return { tone: "waiting" as const, title: `Building v${nextVersion(building.parentGenerationId)}`, text: "The change is being built in the background. It keeps going even if you switch members.", act: "watch" as const };
+    if (writing) {
+      const w = fill.writes;
+      const what =
+        writing.kind === "week"
+          ? `week ${writing.targetWeek ?? ""}`.trim()
+          : writing.kind === "fill" && w.length
+            ? w.length > 1 ? `weeks ${w[0]}–${w[w.length - 1]}` : `week ${w[0]}`
+            : DRAFT_WORDS[writing.kind ?? "block"];
+      return { tone: "waiting" as const, title: `Writing ${what}`, text: "The AI draft is written in the background. It keeps going even if you switch members.", act: "watch" as const };
+    }
+    return null;
+  });
+
+  /** Watch progress: the running draft's card (or, for a build, the canvas with its building row). */
+  function watchProgress() {
+    if (building) {
+      void showDraft(building.parentGenerationId);
+      return;
+    }
+    if (!writing) return;
+    const card = document.querySelector<HTMLElement>(`[data-gen="${writing.id}"] .dcard`);
+    card?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    card?.focus({ preventScroll: true });
+  }
+
   function fillComposer(s: string) {
     text = s;
     tick().then(() => textarea?.focus());
@@ -1134,6 +1168,13 @@
         {#snippet composer()}{@render chatComposer(true)}{/snippet}
       </PlanLanding>
     {:else}
+      {#if pin}
+        <div class="pin">
+          <DraftBanner tone={pin.tone} title={pin.title} text={pin.text}>
+            {#snippet actions()}<Button small onclick={watchProgress}>Watch progress</Button>{/snippet}
+          </DraftBanner>
+        </div>
+      {/if}
       <div class="scroll" bind:this={scrollEl}>
         <div class="thread" role="log" aria-live="polite" aria-relevant="additions" aria-label={`Conversation about ${firstName}`}>
           {#each rows as r (r.type === "item" ? r.item.id : r.turn.id)}
@@ -1211,6 +1252,14 @@
   }
   .stamp {
     margin-top: 10px;
+  }
+  /* The draft's banner stays above the thread while it scrolls. */
+  .pin {
+    flex: none;
+    width: 100%;
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 0 28px 8px;
   }
   .answer-only {
     font-size: 12px;
@@ -1449,6 +1498,9 @@
     .thread {
       padding: 8px 16px 20px;
       gap: 24px;
+    }
+    .pin {
+      padding: 0 12px 8px;
     }
     .dock {
       padding: 0 12px 10px;
