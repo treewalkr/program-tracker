@@ -9,7 +9,7 @@
       docs: {
         description: {
           component:
-            'Mono tabular value with a unit, stacked step buttons, and a number grid on open. For numbers picked repeatedly: reps, kg, RPE, rest. Closed, ↑/↓ step the value; open, arrows move through the grid. A null value shows the placeholder until it is picked (a required session RPE is never prefilled), and the first step lands on `start`.',
+            'Mono tabular value with a unit, stacked step buttons, and a number grid on open. For numbers picked repeatedly: reps, kg, RPE, rest. Closed, ↑/↓ step the value; open, arrows move through the grid. A null value shows the placeholder until it is picked (a required session RPE is never prefilled), and the first step lands on `start`. `layout="count"` is the small − figure + stepper for a count in a row (sets, rounds): 28px, a hairline frame, a white figure between well-gray step buttons that grow to 40px on touch; the figure still opens the grid.',
         },
       },
     },
@@ -26,6 +26,9 @@
   let rest = $state(120);
   let sessionRpe = $state<number | null>(null);
   let open = $state(true);
+  let sets = $state(3);
+  let rounds = $state(1);
+  const counts = Array.from({ length: 20 }, (_, i) => i + 1);
 </script>
 
 <Story name="RPE (open)" asChild>
@@ -42,4 +45,18 @@
 
 <Story name="Full width (portal)" asChild>
   <div style="width: 358px; min-height: 260px"><SelectStepper label="Session RPE" unit="RPE" values={[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]} columns={5} start={5} block bind:value={sessionRpe} /></div>
+</Story>
+
+<Story name="Count: sets in a row" asChild>
+  <div style="min-height: 190px; display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted)">
+    <SelectStepper layout="count" label="Number of sets" values={counts} columns={5} bind:value={sets} />
+    <span>sets</span>
+  </div>
+</Story>
+
+<Story name="Count: at its limit" asChild>
+  <div style="min-height: 190px; display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted)">
+    <SelectStepper layout="count" label="Rounds for superset A" values={counts} columns={5} bind:value={rounds} />
+    <span>rounds (− is off at 1)</span>
+  </div>
 </Story>
