@@ -151,8 +151,9 @@
   /* Gym-floor routes swap the top-bar toggle for a larger corner menu button
      on phones (≤640px), where the rail is hidden on every page. */
   const focusRoute = $derived(/^\/clients\/[^/]+\/log\/?$/.test(here));
-  /* The plan chat fills the main column edge to edge and draws the toggle in its own header. */
-  const planRoute = $derived(/^\/plan(\/|$)/.test(here));
+  /* The plan chat fills the main column edge to edge and draws the toggle in its own header.
+     With the flag off, /plan is a plain page: the usual top bar and Back. */
+  const planRoute = $derived(/^\/plan(\/|$)/.test(here) && planChatOn(data.session));
   setAppTopbar(() => topbar);
   const sideOpen = $derived(!rail);
   /* Phones hide the rail (and its Feedback dot): the menu button carries the unread dot. */

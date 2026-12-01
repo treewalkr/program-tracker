@@ -83,10 +83,9 @@
     <div class="chat">{@render children()}</div>
   </div>
 {:else}
-  <div class="off">
-    <PageHead title="Plan" />
-    <EmptyState>Plan chat isn't switched on.</EmptyState>
-  </div>
+  <!-- Off, /plan is a plain page: the app layout draws the top bar, Back and the page padding. -->
+  <PageHead title="Plan" />
+  <EmptyState>Plan chat isn't switched on.</EmptyState>
 {/if}
 
 <style>
@@ -135,9 +134,6 @@
   }
   .scrim {
     display: none;
-  }
-  .off {
-    padding: 28px 40px 64px;
   }
   /* Below 1280px the thread column is a drawer over the page; below 1600px too while the canvas is open. */
   @media (max-width: 1599px) {
@@ -210,11 +206,6 @@
     .drawer-btn {
       width: 44px;
       height: 44px;
-    }
-  }
-  @media (max-width: 860px) {
-    .off {
-      padding: 20px 16px 48px;
     }
   }
   @media (prefers-reduced-motion: reduce) {
