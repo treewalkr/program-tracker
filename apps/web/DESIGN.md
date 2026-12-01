@@ -116,6 +116,13 @@ components:
     textColor: "{colors.ink}"
     rounded: "{rounded.md}"
     padding: "5px 12px"
+  input-cell:
+    backgroundColor: "{colors.canvas-white}"
+    textColor: "{colors.ink}"
+    typography: "{typography.mono}"
+    rounded: "{rounded.sm}"
+    padding: "0 4px"
+    height: "28px"
   panel:
     backgroundColor: "{colors.canvas-white}"
     rounded: "{rounded.md}"
@@ -307,6 +314,8 @@ A bordered, quietly rounded form language. Default radius 6px on every control a
 - **Style:** Well Gray field on 1px Hairline Gray border, 6px radius, 5px/12px padding, 14px; placeholder Muted Ink; `.label` 14px/500 with 6px bottom margin
 - **Focus:** background flips to white, border to Link Blue, plus the 3px halo (see Elevation)
 - **Error / read-only:** errors are Danger Red 13px/500 text lines; read-only context renders as a mono `pre` on a well, blue when injected (periodization context)
+- **In-row cells (Input 04 / Select 04: `InputCell`, `SelectCell`):** the fields inside a dense table, a week row or a session header (reps, load, RPE, rest, tempo, week targets, session name, session type, day) are always framed: Canvas White fill, 1px Hairline Gray border, 4px radius, 28px tall. Figures run 12px/500 mono with tabular numerals, centred in a cell about 46px wide; text cells and pickers use 12–13px UI type, and a picker's chevron is always visible. Hover deepens the border to Hairline Gray Strong; focus is the field focus (Link Blue border and the 3px halo); an invalid cell takes a Danger Red border. A read-only cell drops its border and fill. Under 720px or on a touch screen: 40px tall, 16px type, 56px wide figures. The frame is what tells a trainer the value is editable, so it never waits for hover.
+- **Counts in a row (sets, rounds):** a small − / + stepper (Select 05 Figure stepper): 28px, a 1px Hairline Gray frame with 6px radius, Well Gray step buttons around a white figure; the step buttons grow to 40px on touch.
 
 ### Navigation
 - **Sidebar:** see Layout; inline stroke icons (16px, 1.75 stroke, Ink like their labels); sentence-case group labels; the active item is Well Gray Active at 500 weight; rail tooltips sit to the right; ⌘B / Ctrl+B toggles the rail
@@ -458,6 +467,7 @@ The trainer's clients see one surface: `/me` (this week, next week, progress), `
 - **Don't** raise panels on shadows or layer elevation. The button lip, focus halo and `--shadow-overlay` are the entire shadow budget, and the overlay only goes on surfaces that float over content.
 - **Don't** brighten logged week cells past #116329 — the prototype's #4ac26b was deliberately darkened for 4.5:1 contrast on 10px white tags.
 - **Don't** add colored left-edge stripes for emphasis — use a status pill, a lamp, or a full hairline border change instead.
+- **Don't** hide a field's frame until hover. In-row cells keep their 1px Hairline Gray frame at rest; a frameless value reads as plain text.
 - **Don't** load webfonts or add display type — the system stacks are the committed identity.
 - **Don't** add neon accents or hard-coded colors — every color is a token with a value in both the light `:root` and the dark `[data-theme="dark"]` block, so dark mode stays Primer-dark, never the dark-neon athletic-app default.
 - **Don't** show a colored signal without its label — the lamp dot always travels with a title and an evidence line.
