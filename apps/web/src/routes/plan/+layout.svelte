@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { page } from "$app/state";
   import { api } from "$lib/api";
   import { planChatOn } from "$lib/api/auth";
@@ -32,7 +32,25 @@
     if (on && shell.threads === null && !shell.error) shell.load();
   });
 
+  /** The drawer is sliding (open or close): its transition runs only then. */
+  let moving = $state(false);
+  let moveTimer: ReturnType<typeof setTimeout> | undefined;
+  function slide() {
+    moving = true;
+    clearTimeout(moveTimer);
+    moveTimer = setTimeout(() => (moving = false), 300);
+  }
+
+  // The canvas opening or closing changes where the column lives: the drawer starts closed either way.
+  $effect(() => {
+    void shell.canvasOpen;
+    untrack(() => {
+      if (shell.drawerOpen) shell.drawerOpen = false;
+    });
+  });
+
   async function openDrawer() {
+    slide();
     shell.drawerOpen = true;
     await tick();
     (drawerEl?.querySelector<HTMLElement>("[aria-current='page']") ?? focusables()[0])?.focus();
@@ -64,6 +82,7 @@
   }
 
   function closeDrawer(refocus = true) {
+    slide();
     shell.drawerOpen = false;
     if (refocus) drawerBtn?.focus();
   }
@@ -86,7 +105,7 @@
 <svelte:head><title>Plan · Program Tracker</title></svelte:head>
 
 {#if on}
-  <div class="plan" class:drawer-open={shell.drawerOpen} class:canvas-open={shell.canvasOpen}>
+  <div class="plan" class:drawer-open={shell.drawerOpen} class:drawer-moving={moving} class:canvas-open={shell.canvasOpen}>
     <div class="threads" id="plan-threads" bind:this={drawerEl} role={shell.drawerOpen ? "dialog" : undefined} aria-modal={shell.drawerOpen ? "true" : undefined} aria-label="Plan chats">
       <PlanSidebar
         threads={shell.threads}
@@ -176,13 +195,11 @@
       width: min(300px, 86vw);
       transform: translateX(-100%);
       visibility: hidden;
-      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0.25s;
     }
     .canvas-open.drawer-open .threads {
       transform: none;
       visibility: visible;
       box-shadow: var(--shadow-overlay);
-      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
     }
     .canvas-open .scrim {
       display: block;
@@ -209,13 +226,11 @@
       width: min(300px, 86vw);
       transform: translateX(-100%);
       visibility: hidden;
-      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0.25s;
     }
     .drawer-open .threads {
       transform: none;
       visibility: visible;
       box-shadow: var(--shadow-overlay);
-      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
     }
     .scrim {
       display: block;
@@ -235,9 +250,17 @@
       height: 44px;
     }
   }
+  /* Only the drawer's own open and close slide. Opening or closing the canvas folds the column in or out
+     at once, so it never sweeps across the app's menu on the way. */
+  .drawer-moving .threads {
+    transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0.25s;
+  }
+  .drawer-moving.drawer-open .threads {
+    transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  }
   @media (prefers-reduced-motion: reduce) {
-    .threads,
-    .drawer-open .threads {
+    .drawer-moving .threads,
+    .drawer-moving.drawer-open .threads {
       transition: none;
     }
   }
