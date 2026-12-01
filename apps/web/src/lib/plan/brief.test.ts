@@ -1,0 +1,167 @@
+import { describe, expect, test } from "bun:test";
+import { INSTRUCTIONS_MAX } from "@pt/shared";
+import type { GenerationDto, InstructionTemplateDto, ProgramDto } from "$lib/api/types";
+import { briefCheck, briefDefaults, briefHeading, briefTemplates, fillPlan, ledgerFold, sendBrief, type PlanBrief } from "./brief";
+
+const week = (n: number, rotation?: "A" | "B") => ({ week: n, ...(rotation ? { rotation } : {}), sessions: [] });
+
+const program = (o: Partial<ProgramDto> = {}): ProgramDto => ({
+  id: "p1",
+  clientId: "c1",
+  name: "Strength Base A",
+  description: null,
+  status: "active",
+  version: 3,
+  aiAssisted: true,
+  createdFromProgramId: null,
+  weeks: [week(1), week(2), week(3), week(4), week(5), week(6)],
+  createdAt: "2026-11-01T00:00:00Z",
+  ...o,
+});
+
+const own: InstructionTemplateDto[] = [{ id: "t-mine", name: "No barbell Fridays", content: "No barbell work on Fridays.", updatedAt: "" }];
+const templates = briefTemplates(own);
+
+const brief = (o: Partial<PlanBrief> = {}): PlanBrief => ({ mode: "block", weeks: 4, choice: "same", note: "", keep: false, selected: [], targetWeek: null, ...o });
+
+describe("briefDefaults", () => {
+  test("block length and Weeks come from the current program", () => {
+    const b = briefDefaults({ mode: "block", current: program(), lastChoice: "alternate", templates });
+    expect(b.weeks).toBe(6);
+    expect(b.choice).toBe("same");
+  });
+
+  test("an A/B program starts on A/B weeks; its planned length wins over the weeks written", () => {
+    const ab = program({ weeks: [week(1, "A"), week(2, "B"), week(3, "A")], phasing: { plannedWeeks: 8, weeks: [] } as unknown as ProgramDto["phasing"] });
+    const b = briefDefaults({ mode: "block", current: ab, lastChoice: "same", templates });
+    expect(b.weeks).toBe(8);
+    expect(b.choice).toBe("alternate");
+  });
+
+  test("no program: 4 weeks and the trainer's last Weeks choice", () => {
+    expect(briefDefaults({ mode: "block", current: null, lastChoice: "alternate", templates })).toMatchObject({ weeks: 4, choice: "alternate" });
+  });
+
+  test("a program longer than the AI writes is capped at 12 weeks", () => {
+    const long = program({ weeks: Array.from({ length: 16 }, (_, i) => week(i + 1)) });
+    expect(briefDefaults({ mode: "block", current: long, lastChoice: "same", templates }).weeks).toBe(12);
+  });
+
+  test("a signal's note and hinted rule ride in; an unknown rule is dropped", () => {
+    const b = briefDefaults({ mode: "block", current: null, lastChoice: "same", templates, note: "Deload, then build.", templateHint: "t-mine" });
+    expect(b).toMatchObject({ note: "Deload, then build.", selected: ["t-mine"] });
+    expect(briefDefaults({ mode: "block", current: null, lastChoice: "same", templates, templateHint: "gone" }).selected).toEqual([]);
+  });
+
+  test("a week brief keeps its week; a block brief has none", () => {
+    expect(briefDefaults({ mode: "week", current: program(), lastChoice: "same", templates, targetWeek: 4 }).targetWeek).toBe(4);
+    expect(briefDefaults({ mode: "block", current: program(), lastChoice: "same", templates, targetWeek: 4 }).targetWeek).toBeNull();
+  });
+});
+
+describe("briefCheck", () => {
+  const check = (b: PlanBrief, providerId = "deepseek") => briefCheck(b, { templates, providerId });
+
+  test("a note asking for A/B weeks while Weeks says same: the hint shows", () => {
+    expect(check(brief({ note: "Run A/B weeks, upper and lower" })).abHint).toBe(true);
+    expect(check(brief({ note: "Run A/B weeks", choice: "alternate" })).abHint).toBe(false);
+    expect(check(brief({ note: "Heavier squats" })).abHint).toBe(false);
+  });
+
+  test("the A/B hint is a block brief's only: a week and a fill keep the program's weeks", () => {
+    expect(check(brief({ mode: "week", targetWeek: 4, note: "alternate A/B" })).abHint).toBe(false);
+  });
+
+  test("over the size limit: Generate is off and says by how much", () => {
+    const big = brief({ note: "x".repeat(INSTRUCTIONS_MAX + 40) });
+    const c = check(big);
+    expect(c.meter.over).toBe(true);
+    expect(c.meter.overBy).toBe(40);
+    expect(c.blocked).toBe("The brief is 40 characters over the AI's limit.");
+  });
+
+  test("the rules count toward the limit, and turning one off is offered", () => {
+    const rule = templates[0];
+    const c = check(brief({ note: "y".repeat(INSTRUCTIONS_MAX - rule.content.length + 10), selected: [rule.id] }));
+    expect(c.meter.over).toBe(true);
+    expect(c.meter.fixRule?.id).toBe(rule.id);
+  });
+
+  test("a kept note goes as the direction, not the instructions, and only 500 fit", () => {
+    const c = check(brief({ note: "Squat focus", keep: true }));
+    expect(c.request).toMatchObject({ instructions: "", direction: "Squat focus" });
+    expect(check(brief({ note: "z".repeat(501), keep: true })).blocked).toMatch(/500 characters/);
+  });
+
+  test("block length outside 2–12 blocks Generate", () => {
+    expect(check(brief({ weeks: 13 })).blocked).toMatch(/2–12 weeks/);
+    expect(check(brief({ weeks: 6 })).blocked).toBeNull();
+  });
+
+  test("no model: Generate is off", () => {
+    expect(check(brief(), "").blocked).toBe("No AI model is set up.");
+  });
+
+  test("the button and the wait follow the mode", () => {
+    expect(check(brief({ weeks: 6 })).go).toBe("Draft 6 weeks");
+    expect(check(brief({ mode: "week", targetWeek: 4 })).go).toBe("Draft week 4");
+    const fill = briefCheck(brief({ mode: "fill" }), { templates, providerId: "deepseek", fill: { writes: [4, 5, 6], tooLong: false } });
+    expect(fill.go).toBe("Fill W4–W6");
+    expect(check(brief({ weeks: 6 })).wait).toMatch(/^about /);
+  });
+
+  test("a fill with nothing left blocks Generate", () => {
+    expect(briefCheck(brief({ mode: "fill" }), { templates, providerId: "deepseek", fill: { writes: [], tooLong: false } }).blocked).toMatch(/nothing left to fill/);
+  });
+});
+
+describe("fillPlan", () => {
+  test("logged weeks are kept, the rest are written", () => {
+    const p = program();
+    const logs = [{ id: "l1", clientId: "c1", programId: "p1", date: "2026-11-03", sets: [] }, { id: "l2", clientId: "c1", programId: "p1", date: "2026-11-10", sets: [] }];
+    const f = fillPlan({ ...p, startsOn: "2026-11-02" } as ProgramDto, logs as never);
+    expect(f.kept).toEqual([1, 2]);
+    expect(f.writes).toEqual([3, 4, 5, 6]);
+  });
+  test("no program: nothing to fill", () => {
+    expect(fillPlan(null, [])).toEqual({ kept: [], writes: [], tooLong: false });
+  });
+});
+
+describe("sendBrief", () => {
+  const gen = { id: "g" } as GenerationDto;
+  const calls: { path: string; body: unknown }[] = [];
+  const api = {
+    generate: async (body: unknown) => (calls.push({ path: "generate", body }), gen),
+    fillProgram: async (body: unknown) => (calls.push({ path: "fill", body }), gen),
+  };
+  const model = { providerId: "deepseek", model: "", effort: "max" };
+
+  test("a block goes to /generate with its length, weeks and direction", async () => {
+    calls.length = 0;
+    const b = brief({ weeks: 6, choice: "alternate", note: "Squat focus", keep: true });
+    await sendBrief(api, b, { clientId: "c1", current: program(), check: briefCheck(b, { templates, providerId: "deepseek" }), model });
+    expect(calls[0]).toEqual({
+      path: "generate",
+      body: { clientId: "c1", basedOnProgramId: "p1", plannedWeeks: 6, alternate: true, direction: "Squat focus", providerId: "deepseek", model: undefined, effort: "max", instructions: undefined },
+    });
+  });
+
+  test("a week goes to /generate with its week; a fill to /fill", async () => {
+    calls.length = 0;
+    const w = brief({ mode: "week", targetWeek: 4, note: "Hold loads" });
+    await sendBrief(api, w, { clientId: "c1", current: program(), check: briefCheck(w, { templates, providerId: "deepseek" }), model });
+    const f = brief({ mode: "fill" });
+    await sendBrief(api, f, { clientId: "c1", current: program(), check: briefCheck(f, { templates, providerId: "deepseek" }), model });
+    expect(calls.map((c) => c.path)).toEqual(["generate", "fill"]);
+    expect(calls[0].body).toMatchObject({ targetWeek: 4, instructions: "Hold loads" });
+    expect(calls[1].body).toMatchObject({ programId: "p1" });
+  });
+});
+
+test("ledgerFold and briefHeading", () => {
+  expect(ledgerFold([{ key: "a", value: "", lamp: "green" }, { key: "b", value: "", lamp: "gray" }])).toBe("2 sources · 1 with nothing yet");
+  expect(briefHeading(brief())).toBe("Brief");
+  expect(briefHeading(brief({ mode: "week", targetWeek: 4 }))).toBe("Week 4 brief");
+  expect(briefHeading(brief({ mode: "fill" }), [4, 5, 6])).toBe("W4–W6 brief");
+});
