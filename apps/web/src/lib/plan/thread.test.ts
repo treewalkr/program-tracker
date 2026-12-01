@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ChatMessageDto, GenerationDto } from "$lib/api/types";
-import { draftEventLabel, openDraftChain, planTimeline } from "./thread";
+import { draftEventLabel, openDraftChain, planTimeline, proposalStates } from "./thread";
 
 const msg = (id: string, at: string, over: Partial<ChatMessageDto> = {}): ChatMessageDto => ({
   id,
@@ -36,8 +36,15 @@ const gen = (id: string, at: string, over: Partial<GenerationDto> = {}): Generat
 const shape = (items: ReturnType<typeof planTimeline>) => items.map((i) => (i.type === "message" ? i.message.id : i.label));
 
 describe("planTimeline", () => {
-  test("an empty thread is empty, whatever drafts exist (the landing shows)", () => {
-    expect(planTimeline([], [gen("g1", "09:00")])).toEqual([]);
+  test("an empty thread with no open draft is empty (the landing shows)", () => {
+    expect(planTimeline([], [])).toEqual([]);
+    expect(planTimeline([], [gen("g1", "09:00", { status: "approved" }), gen("g2", "09:30", { status: "failed_provider" })])).toEqual([]);
+  });
+
+  test("no messages, but a draft waiting for review: its chain shows, as a card (it outlives a reload)", () => {
+    const items = planTimeline([], [gen("g1", "09:00")]);
+    expect(shape(items)).toEqual(["Block draft v1 ready to review"]);
+    expect(items[0]).toMatchObject({ type: "draft", card: true });
   });
 
   test("messages in time order, whatever order they arrive in", () => {
@@ -67,6 +74,46 @@ describe("planTimeline", () => {
     const gens = [gen("v1", "09:00", { status: "rejected" }), gen("v2", "09:30", { parentGenerationId: "v1" })];
     const items = planTimeline([msg("fresh", "12:00")], gens);
     expect(shape(items)).toEqual(["Block draft v1 rejected", "Block draft v2 ready to review", "fresh"]);
+  });
+});
+
+describe("draft cards", () => {
+  test("a first version is a card; a later version no message speaks for is a line", () => {
+    const items = planTimeline([msg("q", "10:00")], [gen("v1", "10:05"), gen("v2", "10:20", { parentGenerationId: "v1", manualEdit: true })]);
+    expect(items.filter((i) => i.type === "draft").map((i) => (i.type === "draft" ? [i.label, i.card] : null))).toEqual([
+      ["Block draft v1 ready to review", true],
+      ["Block draft v2 ready to review", false],
+    ]);
+  });
+
+  test("a brief sent before any message: drafts from then on show, failed and cancelled ones included", () => {
+    const gens = [gen("old", "08:00", { status: "approved" }), gen("g1", "10:01", { status: "failed_provider" }), gen("g2", "10:03", { status: "cancelled" })];
+    expect(shape(planTimeline([], gens, "2026-12-01T10:00:00.000Z"))).toEqual(["Block draft v1 failed", "Block draft v1 cancelled"]);
+  });
+
+  test("a week draft writing now shows as a busy card", () => {
+    const [item] = planTimeline([], [gen("w", "10:00", { kind: "week", targetWeek: 4, status: "pending" })]);
+    expect(item).toMatchObject({ type: "draft", card: true, tone: "busy", label: "Writing week draft v1…" });
+  });
+});
+
+describe("proposalStates", () => {
+  const proposal = (id: string, at: string, parent: string, built: string | null = null) =>
+    msg(id, at, { role: "assistant", kind: "proposal", proposal: { parentGenerationId: parent, builtGenerationId: built, changes: [] } as unknown as ChatMessageDto["proposal"] });
+
+  test("only the newest unbuilt proposal on the shown draft is open; older ones are superseded", () => {
+    const states = proposalStates([proposal("p1", "10:00", "v1"), proposal("p2", "10:05", "v1")], "v1");
+    expect(Object.fromEntries(states)).toEqual({ p1: "superseded", p2: "open" });
+  });
+
+  test("a built proposal stays built; a proposal on an older version is superseded", () => {
+    const states = proposalStates([proposal("p1", "10:00", "v1", "v2"), proposal("p2", "10:05", "v1")], "v2");
+    expect(Object.fromEntries(states)).toEqual({ p1: "built", p2: "superseded" });
+  });
+
+  test("the one being built says so; no draft on screen means nothing is open", () => {
+    expect(proposalStates([proposal("p1", "10:00", "v1")], "v1", "p1").get("p1")).toBe("building");
+    expect(proposalStates([proposal("p1", "10:00", "v1")], null).get("p1")).toBe("superseded");
   });
 });
 

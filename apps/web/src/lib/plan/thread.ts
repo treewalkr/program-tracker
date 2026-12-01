@@ -9,7 +9,20 @@ import { revisionChain } from "$lib/generation";
 
 export type PlanTimelineItem =
   | { type: "message"; id: string; at: string; message: ChatMessageDto }
-  | { type: "draft"; id: string; at: string; generation: GenerationDto; version: number; label: string; tone: "busy" | "good" | "bad" | "quiet" };
+  | {
+      type: "draft";
+      id: string;
+      at: string;
+      generation: GenerationDto;
+      version: number;
+      label: string;
+      tone: "busy" | "good" | "bad" | "quiet";
+      /**
+       * A first version (written from a brief, not revised from another draft): the thread shows it
+       * as a draft card. Later versions no message speaks for (a block plan edit) are a quiet line.
+       */
+      card: boolean;
+    };
 
 const NOUN: Record<GenerationDto["kind"], string> = { block: "Block", week: "Week", fill: "Fill" };
 
@@ -41,27 +54,50 @@ export function openDraftChain(gens: readonly GenerationDto[]): Set<string> {
 
 /**
  * One timeline in time order: every visible message, plus a line per AI draft that no message
- * already speaks for (a draft written from the brief, not from a chat revision). After New chat
- * (Clear) only drafts newer than the oldest visible message show, and the open draft chain, so a
- * cleared thread doesn't fill back up with old drafts. An empty thread shows nothing: the landing.
+ * already speaks for (a draft written from the brief, not from a chat revision). Only drafts newer
+ * than the thread's start show (the oldest visible message, or `since`: a brief sent from this
+ * page before any message was stored), plus the open draft chain, so a cleared thread doesn't fill
+ * back up with old drafts. With no messages and no `since`, only the open draft chain shows: a
+ * draft waiting for review keeps its card after a reload. Nothing at all: the landing.
  */
-export function planTimeline(messages: readonly ChatMessageDto[], gens: readonly GenerationDto[]): PlanTimelineItem[] {
-  if (messages.length === 0) return [];
+export function planTimeline(messages: readonly ChatMessageDto[], gens: readonly GenerationDto[], since: string | null = null): PlanTimelineItem[] {
   const sorted = [...messages].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const oldest = sorted[0].createdAt;
+  const starts = [sorted[0]?.createdAt, since].filter((x): x is string => !!x).sort();
+  const oldest = starts[0] ?? null;
   const spoken = new Set(messages.map((m) => m.generationId).filter((id): id is string => !!id));
   const open = openDraftChain(gens);
 
   const items: PlanTimelineItem[] = sorted.map((m) => ({ type: "message", id: m.id, at: m.createdAt, message: m }));
   for (const g of gens) {
     if (spoken.has(g.id)) continue;
-    if (g.createdAt < oldest && !open.has(g.id)) continue;
+    if (!open.has(g.id) && (oldest === null || g.createdAt < oldest)) continue;
     const version = revisionChain([...gens], g.id).length;
-    items.push({ type: "draft", id: `draft-${g.id}`, at: g.createdAt, generation: g, version, ...draftEventLabel(g, version) });
+    items.push({ type: "draft", id: `draft-${g.id}`, at: g.createdAt, generation: g, version, card: !g.parentGenerationId, ...draftEventLabel(g, version) });
   }
   // Stable: a message and a draft at the same instant keep the message first.
   return items
     .map((item, i) => ({ item, i }))
     .sort((a, b) => a.item.at.localeCompare(b.item.at) || a.i - b.i)
     .map(({ item }) => item);
+}
+
+export type ProposalState = "open" | "building" | "built" | "superseded";
+
+/**
+ * Where each proposal in the thread stands, as Draft chat reads it: built once a version came from
+ * it; building while its Build runs; open only for the newest proposal, unbuilt, on the draft the
+ * canvas shows (`targetId`); every other one is superseded (a newer proposal or version replaced it).
+ */
+export function proposalStates(messages: readonly ChatMessageDto[], targetId: string | null, buildingId: string | null = null): Map<string, ProposalState> {
+  const out = new Map<string, ProposalState>();
+  let newest: ChatMessageDto | null = null;
+  for (const m of messages) if (m.kind === "proposal" && m.proposal && (!newest || m.createdAt >= newest.createdAt)) newest = m;
+  for (const m of messages) {
+    if (m.kind !== "proposal" || !m.proposal) continue;
+    if (m.proposal.builtGenerationId) out.set(m.id, "built");
+    else if (m.id === buildingId) out.set(m.id, "building");
+    else if (m.id === newest?.id && targetId !== null && m.proposal.parentGenerationId === targetId) out.set(m.id, "open");
+    else out.set(m.id, "superseded");
+  }
+  return out;
 }
