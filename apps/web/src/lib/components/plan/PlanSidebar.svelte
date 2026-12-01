@@ -71,7 +71,9 @@
     {/if}
   </div>
   <div class="new">
-    <ConfirmButton label="New chat" confirmLabel="Clear this chat?" variant="default" armedVariant="danger" small disabled={!onnew || !canClear} onconfirm={() => onnew?.()} />
+    <ConfirmButton label="New chat" confirmLabel="Clear this chat?" variant="default" armedVariant="danger" disabled={!onnew || !canClear} onconfirm={() => onnew?.()}>
+      {#snippet icon()}<Icon name="pencil" />{/snippet}
+    </ConfirmButton>
   </div>
 
   <nav class="side-list" aria-label="Members">
@@ -150,10 +152,19 @@
     padding: 0 10px 8px;
     display: grid;
   }
+  /* As the mock: a full-width button with a pencil, framed on the page colour; disabled, the whole button fades. */
   .new :global(.btn) {
     justify-content: flex-start;
     width: 100%;
     background: var(--bg);
+  }
+  .new :global(.btn:hover:not(:disabled)) {
+    border-color: var(--line-strong);
+  }
+  /* Off, it drops the page-colour fill: a white box with grey text would read as an empty text field. */
+  .new :global(.btn:disabled) {
+    background: transparent;
+    box-shadow: none;
   }
   .side-list {
     flex: 1;

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import Button from './Button.svelte';
 	import { CONFIRM_GUARD_MS, confirmAccepted } from './confirmGuard';
 
@@ -33,6 +34,8 @@
 		class?: string;
 		/** What it acts on, appended to the accessible name ("Delete FB-013") so a list's buttons differ. */
 		subject?: string;
+		/** Decorative icon before the label, as Button's. */
+		icon?: Snippet;
 	}
 
 	let {
@@ -47,6 +50,7 @@
 		disabled = false,
 		class: extra,
 		subject,
+		icon,
 	}: Props = $props();
 
 	let armed = $state(false);
@@ -88,6 +92,7 @@
 	disabled={disabled || undefined}
 	aria-label={subject ? `${text} ${subject}` : undefined}
 	style={armed && idleWidth ? `min-width: ${idleWidth}px` : undefined}
+	{icon}
 	onclick={click}
 >
 	<span class="cb-label" bind:this={labelEl}>{text}</span>

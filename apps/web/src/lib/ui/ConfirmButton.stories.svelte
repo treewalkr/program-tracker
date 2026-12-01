@@ -1,6 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf';
   import ConfirmButton from './ConfirmButton.svelte';
+  import Icon from './Icon.svelte';
 
   const { Story } = defineMeta({
     title: 'UI/ConfirmButton',
@@ -52,6 +53,17 @@
   <div style="display: flex; align-items: center; gap: 8px; width: 240px; border: 1px dashed var(--line); padding: 8px;">
     <span style="flex: 1; min-width: 0;">6-week wave</span>
     <ConfirmButton label="Delete" confirmLabel="Delete 6-week wave (coach's own)?" class="ghost" small onconfirm={() => (deleted += 1)} />
+  </div>
+</Story>
+
+<Story name="With an icon, full width (plan chat's New chat)" asChild>
+  <div style="display: grid; gap: 8px; width: 244px;">
+    <ConfirmButton label="New chat" confirmLabel="Clear this chat?" variant="default" armedVariant="danger" onconfirm={() => (deleted += 1)}>
+      {#snippet icon()}<Icon name="pencil" />{/snippet}
+    </ConfirmButton>
+    <ConfirmButton label="New chat" variant="default" disabled onconfirm={() => {}}>
+      {#snippet icon()}<Icon name="pencil" />{/snippet}
+    </ConfirmButton>
   </div>
 </Story>
 
