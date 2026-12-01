@@ -25,6 +25,7 @@
     planIntent,
     planStage,
     planStartsLater,
+    planThreadState,
     selectExamples,
     weekRangeLabel,
     type PlanIntent,
@@ -291,6 +292,12 @@
   const vrows = $derived(versionRows(chain));
   const stamps = $derived(versionStamps(messages, gens));
   const canvasOpen = $derived(!!vview);
+  /** With the canvas open the header names the version in it ("Block draft v3 · not approved"), as a Build or hand edit moves it on. */
+  const headerDetail = $derived(
+    vview && thread
+      ? planThreadState({ program: thread.program, generation: { kind: vview.generation.kind ?? "block", status: vview.generation.status, version: shown, createdAt: vview.generation.createdAt } }).detail
+      : null,
+  );
   const busy = $derived(sending || building !== null);
 
   $effect(() => {
@@ -316,6 +323,7 @@
       messages = messages.some((m) => m.id === message.id) ? messages.map((m) => (m.id === message.id ? message : m)) : [...messages, message];
       view = null;
       void openDraft(generation.id);
+      void shell.refresh(id);
     },
   });
 
@@ -989,7 +997,7 @@
   <div class="talk">
     <header class="plan-head">
       {@render shell.lead()}
-      <PlanMemberSwitcher threads={shell.threads ?? []} activeId={id} />
+      <PlanMemberSwitcher threads={shell.threads ?? []} activeId={id} detail={headerDetail} />
       <span class="grow"></span>
       {#if canvasOpen}
         <Button small class="draft-toggle" aria-label="Hide draft" onclick={closeCanvas}>{#snippet icon()}<Icon name="sidebar" />{/snippet}<span class="label">Hide draft</span></Button>

@@ -12,10 +12,12 @@
   interface Props {
     threads: PlanThreadDto[];
     activeId: string | null;
+    /** Replaces the open member's status line (the page names the draft version open in its canvas). */
+    detail?: string | null;
     now?: number;
   }
 
-  let { threads, activeId, now = Date.now() }: Props = $props();
+  let { threads, activeId, detail = null, now = Date.now() }: Props = $props();
 
   let open = $state(false);
   let root = $state<HTMLDivElement | null>(null);
@@ -24,7 +26,7 @@
   const uid = $props.id();
 
   const active = $derived(threads.find((t) => t.client.id === activeId) ?? null);
-  const ctx = $derived(active ? planThreadState(active, now).detail : "");
+  const ctx = $derived(detail ?? (active ? planThreadState(active, now).detail : ""));
   const initials = (name: string) =>
     name
       .split(/\s+/)
