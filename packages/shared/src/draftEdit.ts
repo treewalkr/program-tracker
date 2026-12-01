@@ -853,7 +853,7 @@ function applyAddSession(w: Work, session: DraftSession, fx: Forward | null): st
       fx.hit.add(n);
     }
   }
-  return [`added ${tag} ${quote(s.name)}`];
+  return [s.name.trim() === tag ? `added ${tag}` : `added ${tag} ${quote(s.name)}`];
 }
 
 function applyRemoveSession(w: Work, day: number, fx: Forward | null): string[] {

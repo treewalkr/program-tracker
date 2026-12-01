@@ -572,6 +572,8 @@ describe("content edits", () => {
     const res = roundTrip(d, [{ op: "addSession", session: { name: "Zone 2", kind: "cardio", cardio, exercises: [] } }]);
     expect(res.draft.weeks[0].sessions.map((s) => s.kind)).toEqual(["exercises", "cardio"]);
     expect(res.changes).toEqual(["added Cardio 1 “Zone 2”"]);
+    const plain = applyDraftEdit(d, [{ op: "addSession", session: { name: "Cardio 1", kind: "cardio", cardio, exercises: [] } }]);
+    expect(plain.changes).toEqual(["added Cardio 1"]);
     const parsed = DraftEditOps.safeParse([{ op: "addSession", session: { name: "Empty", kind: "exercises", exercises: [] } }]);
     expect(parsed.success).toBe(false);
     const gone = roundTrip(res.draft, [{ op: "removeSession", day: 2 }]);
