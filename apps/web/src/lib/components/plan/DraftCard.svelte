@@ -77,7 +77,8 @@
   const what = $derived(g.kind === "week" ? `Writing week ${g.targetWeek ?? ""}…` : g.kind === "fill" ? `Writing ${range.toLowerCase() || "the weeks"}…` : `Writing ${cells.length ? plural(cells.length, "week") : "the block"}…`);
 </script>
 
-<div class="dcard" class:open class:off={failed || cancelled}>
+<!-- Focusable (not in the tab order) so focus can land here when Generate's button gives way to this card. -->
+<div class="dcard" class:open class:off={failed || cancelled} role="group" aria-label={title} tabindex="-1">
   <button type="button" class="art" disabled={!ready} aria-pressed={ready ? open : undefined} onclick={() => onopen?.()}>
     <span class="ico" aria-hidden="true"><Icon name={failed ? "x" : "layers"} /></span>
     <span class="t">{title}</span>
@@ -131,6 +132,12 @@
   }
   .dcard.open {
     border-color: var(--blue-line);
+  }
+  .dcard:focus {
+    outline: none;
+  }
+  .dcard:focus-visible {
+    box-shadow: 0 0 0 3px var(--focus);
   }
   .art {
     appearance: none;

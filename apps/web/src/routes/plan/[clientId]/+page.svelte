@@ -50,6 +50,7 @@
   import { askNotifyPermission, generationWatch } from "$lib/draftWatch";
   import { DraftEditor } from "$lib/draftEditor.svelte";
   import { draftSessionTags } from "$lib/draftReview";
+  import { followSelection } from "$lib/draftEditMenu";
   import { effectivePreferences } from "$lib/preferences";
   import { roleLabels } from "$lib/roleLabelStore.svelte";
   import { loadPlanBrief, loadPlanCanvas, loadPlanChat } from "$lib/pageLoads";
@@ -74,7 +75,7 @@
   import PlanSignals from "$lib/components/plan/PlanSignals.svelte";
   import BriefCard from "$lib/components/plan/BriefCard.svelte";
   import DraftCard from "$lib/components/plan/DraftCard.svelte";
-  import PlanCanvas from "$lib/components/plan/PlanCanvas.svelte";
+  import PlanCanvas, { focusCanvasHead } from "$lib/components/plan/PlanCanvas.svelte";
 
   /**
    * One member's plan chat. The conversation is the member's one thread, shared with Draft chat
@@ -322,14 +323,46 @@
   const editor = new DraftEditor({
     api,
     target: () => (busy || !tip || tip.id !== target?.id ? null : tip),
-    onsaved: ({ generation, message }) => {
+    onsaved: ({ generation, message, undo }) => {
       gens = [generation, ...gens.filter((g) => g.id !== generation.id)];
       messages = messages.some((m) => m.id === message.id) ? messages.map((m) => (m.id === message.id ? message : m)) : [...messages, message];
       view = null;
-      void openDraft(generation.id);
+      // The rows re-render: focus goes back to the moved row's menu, where the trainer was.
+      const moved = rowKey ? followSelection([rowKey], undo)[0] : undefined;
+      void openDraft(generation.id)
+        .then(() => tick())
+        .then(() => moved && refocusRow(moved));
       void shell.refresh(id);
     },
   });
+
+  /** The canvas row whose menu last had focus ("day:slot"): a hand edit re-renders the rows. */
+  let rowKey: string | null = null;
+  function trackRow(e: FocusEvent) {
+    const row = (e.target as HTMLElement | null)?.closest?.<HTMLElement>("#plan-canvas .exrow[data-slot]");
+    const day = row?.closest<HTMLElement>(".session-slot[data-day]")?.dataset.day;
+    if (row && day) rowKey = `${day}:${row.dataset.slot}`;
+  }
+
+  function refocusRow(key: string) {
+    const at = document.activeElement;
+    // Focus moved on to something else that is still there (the select dock, the composer): leave it.
+    if (at && at !== document.body && at.isConnected && !at.closest("#plan-canvas .exrow")) return;
+    const [day, slot] = key.split(":");
+    document.querySelector<HTMLElement>(`#plan-canvas .session-slot[data-day="${day}"] .exrow[data-slot="${slot}"] .rowmenu .trigger`)?.focus();
+  }
+
+  /** What opened the canvas, so closing it puts focus back there. */
+  let canvasOpener: HTMLElement | null = null;
+
+  /** Open a draft in the canvas at the trainer's request: focus goes to its heading. */
+  async function showDraft(genId: string) {
+    const at = document.activeElement;
+    canvasOpener = at instanceof HTMLElement && at !== document.body ? at : null;
+    await openDraft(genId);
+    await tick();
+    focusCanvasHead();
+  }
 
   /** Open (or move) the canvas onto a draft version; the URL keeps it across a reload. */
   async function openDraft(genId: string | null) {
@@ -343,7 +376,22 @@
   function closeCanvas() {
     view = null;
     editor.setSelecting(false);
-    void openDraft(null);
+    const back = canvasOpener;
+    canvasOpener = null;
+    // Focus goes back to what opened the canvas, else to Show draft in the header.
+    void openDraft(null)
+      .then(() => tick())
+      .then(() => {
+        const el = back?.isConnected && back.getClientRects().length ? back : document.querySelector<HTMLElement>(".plan-head .draft-toggle");
+        el?.focus();
+      });
+  }
+
+  /** The draft's card took over from the brief (Generate unmounts its button): focus goes there, unless the trainer moved on. */
+  function focusDraftCard(genId: string) {
+    const at = document.activeElement;
+    if (at && at !== document.body && at.isConnected && !at.closest("section.brief")) return;
+    void tick().then(() => document.querySelector<HTMLElement>(`[data-gen="${genId}"] .dcard`)?.focus());
   }
 
   function pickVersion(v: number) {
@@ -496,7 +544,10 @@
           if (row && turn.state === "sending") {
             turn.generationId = row.id;
             turn.state = "sent";
-            if (clientId === id) gens = [row, ...gens.filter((g) => g.id !== row.id)];
+            if (clientId === id) {
+              gens = [row, ...gens.filter((g) => g.id !== row.id)];
+              focusDraftCard(row.id);
+            }
           }
         } catch {
           // the held request reports real failures
@@ -894,7 +945,7 @@
         {#if stamp}
           <div class="stamp"><VersionStamp {stamp} onpick={(c) => pickChange(c, stamp)} /></div>
           <div class="switch">
-            <Button small onclick={() => openDraft(stamp.generationId)}>{#snippet icon()}<Icon name="layers" />{/snippet}Open v{stamp.version}</Button>
+            <Button small onclick={() => showDraft(stamp.generationId)}>{#snippet icon()}<Icon name="layers" />{/snippet}Open v{stamp.version}</Button>
           </div>
         {/if}
       </div>
@@ -993,7 +1044,7 @@
 {#snippet draftItem(g: GenerationDto)}
   {@const tipOf = chainTip(gens, g.id) ?? g}
   {@const turn = turns.find((x): x is BriefTurn => x.type === "brief" && x.generationId === g.id)}
-  <div class="m ai">
+  <div class="m ai" data-gen={g.id}>
     {@render aiMark()}
     <div class="ai-body">
       {#if g.status === "pending"}
@@ -1010,7 +1061,7 @@
         open={canvasOpen && tip?.id === tipOf.id}
         providerLabel={providerLabel(g.providerId)}
         cancelling={cancelling === g.id}
-        onopen={() => openDraft(tipOf.id)}
+        onopen={() => showDraft(tipOf.id)}
         oncancel={() => cancelDraft(g)}
         onretry={turn ? () => retry(g) : undefined}
         onbrief={() => changeBrief(g)}
@@ -1018,6 +1069,8 @@
     </div>
   </div>
 {/snippet}
+
+<svelte:document onfocusin={trackRow} />
 
 <div class="work" class:split={canvasOpen}>
   <div class="talk">
@@ -1028,7 +1081,7 @@
       {#if canvasOpen}
         <Button small class="draft-toggle" aria-label="Hide draft" onclick={closeCanvas}>{#snippet icon()}<Icon name="sidebar" />{/snippet}<span class="label">Hide draft</span></Button>
       {:else if target && !loading}
-        <Button small class="draft-toggle" aria-label="Show draft" onclick={() => openDraft(target.id)}>{#snippet icon()}<Icon name="sidebar" />{/snippet}<span class="label">Show draft</span></Button>
+        <Button small class="draft-toggle" aria-label="Show draft" onclick={() => showDraft(target.id)}>{#snippet icon()}<Icon name="sidebar" />{/snippet}<span class="label">Show draft</span></Button>
       {/if}
     </header>
 
