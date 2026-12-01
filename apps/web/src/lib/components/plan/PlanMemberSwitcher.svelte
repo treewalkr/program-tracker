@@ -71,7 +71,8 @@
 <div class="switcher" bind:this={root} {onkeydown}>
   <button bind:this={btn} type="button" class="switch-btn" aria-expanded={open} aria-controls={`${uid}-list`} onclick={toggle}>
     {#if active}
-      <span class="av sm" aria-hidden="true">{initials(active.client.name)}</span><b>{active.client.name}</b><span class="ctx">{ctx}</span>
+      {@const [first, ...rest] = active.client.name.split(/\s+/)}
+      <span class="av sm" aria-hidden="true">{initials(active.client.name)}</span><b>{first}{#if rest.length}<span class="rest"> {rest.join(" ")}</span>{/if}</b><span class="ctx">{ctx}</span>
     {:else}
       <b>Pick a member</b>
     {/if}
@@ -125,12 +126,17 @@
     box-shadow: 0 0 0 3px var(--focus);
   }
   .switch-btn b {
+    flex: 0 1 auto;
+    min-width: 0;
     font: 600 15px/1 var(--font-ui);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* The status gives way first: it shrinks long before the name does. */
   .ctx {
+    flex: 0 1000 auto;
+    min-width: 0;
     font: 400 13px/1 var(--font-ui);
     color: var(--muted);
     white-space: nowrap;
@@ -216,6 +222,13 @@
   }
   @media (max-width: 720px) {
     .ctx {
+      display: none;
+    }
+  }
+  /* A phone's narrowest header keeps the first name whole: the avatar and the surname go. */
+  @media (max-width: 359px) {
+    .switch-btn .av.sm,
+    .switch-btn .rest {
       display: none;
     }
   }
