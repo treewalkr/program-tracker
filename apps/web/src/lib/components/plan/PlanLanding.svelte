@@ -22,11 +22,13 @@
     /** A starter was picked: fill the composer. */
     onstarter: (text: string) => void;
     composer: Snippet;
-    /** Shown above the composer (a send error). */
+    /** Shown above the composer (the live banner, a send error). */
     notice?: Snippet;
+    /** Shown under the chips, before the starters (the member's training signals). */
+    below?: Snippet;
   }
 
-  let { greeting, chips, starters, firstName, onprompt, onstarter, composer, notice }: Props = $props();
+  let { greeting, chips, starters, firstName, onprompt, onstarter, composer, notice, below }: Props = $props();
 
   let open = $state<string | null>(null);
 
@@ -49,6 +51,7 @@
     <div class="chips">
       <SuggestChips {chips} bind:open label="Suggestions" onpick={(c, i) => pick(c.key, i)} />
     </div>
+    {@render below?.()}
     <div class="starters" role="group" aria-label="Starter prompts">
       {#each starters as s (s)}
         <button type="button" class="starter" onclick={() => onstarter(s)}>{s}</button>
