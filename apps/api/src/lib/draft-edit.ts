@@ -53,8 +53,8 @@ class Refused {
 }
 
 /**
- * Save a trainer's hand edit (move, superset, move to session, undo) — no AI
- * call. The ops are replayed here on the stored draft; a client-sent draft is
+ * Save a trainer's hand edit (move, superset, move to session; sets, exercises,
+ * sessions, cardio; undo) — no AI call. The ops are replayed here on the stored draft; a client-sent draft is
  * never trusted. The change list is written to the chat as an "edit" note, so
  * the next chat answer or Build knows the trainer changed the draft on purpose.
  *

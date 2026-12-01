@@ -124,4 +124,31 @@ describe("mock adapter: draft hand edits", () => {
     },
     15000
   );
+
+  test(
+    "content edits replay on demo ids (not uuids): swap, sets and a cardio session, each undone by its revert",
+    async () => {
+      const g = await mockApi.generate({ clientId: "cl-maya" });
+      const day = g.draft!.weeks[0].sessions.findIndex((s) => s.kind !== "cardio") + 1;
+      const swap = await mockApi.editDraft(g.id, [{ op: "swap", ref: { day, slot: 1 }, exerciseId: "ex-bench", exerciseName: "Bench Press" }]);
+      const row = swap.generation.draft!.weeks[0].sessions[day - 1].exercises.find((e) => e.exerciseName === "Bench Press");
+      expect(row?.exerciseId).toBe("ex-bench");
+      expect(swap.undo[0].op).toBe("revert");
+
+      const sets = await mockApi.editDraft(swap.generation.id, [
+        { op: "sets", ref: { day, slot: 1 }, sets: [1, 2, 3, 4].map((n) => ({ setNumber: n, type: "working" as const, reps: 5, amrap: false, targetRpe: 8 })) },
+      ]);
+      expect(sets.folded).toBe(true);
+      expect(sets.changes[0]).toEndWith("4×5 @RPE 8 (W1)");
+
+      const cardio = await mockApi.editDraft(sets.generation.id, [
+        { op: "addSession", session: { name: "Zone 2", kind: "cardio", cardio: { modality: "Bike", durationMin: 30 }, exercises: [] } },
+      ]);
+      expect(cardio.generation.draft!.weeks[0].sessions.at(-1)?.kind).toBe("cardio");
+      const back = await mockApi.editDraft(cardio.generation.id, cardio.undo);
+      expect(back.generation.draft!.weeks[0].sessions.at(-1)?.kind).not.toBe("cardio");
+      expect(back.generation.draft!.weeks[0].sessions[day - 1].exercises.some((e) => e.exerciseId === "ex-bench")).toBe(true);
+    },
+    15000
+  );
 });

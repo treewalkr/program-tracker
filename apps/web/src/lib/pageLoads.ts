@@ -95,3 +95,17 @@ export async function loadPlanBrief(api: TrainerApi, id: string) {
 export function loadPlanCanvas(api: TrainerApi) {
   return api.exercises();
 }
+
+/**
+ * Editing a draft on the canvas, the first time Edit is pressed: the catalogue for swaps and adds,
+ * the trainer's session types, and the cardio modalities and templates — one call each.
+ */
+export async function loadDraftEditing(api: TrainerApi) {
+  const [exercises, sessionTypes, modalities, cardioTemplates] = await Promise.all([
+    api.exercises(),
+    api.sessionTypes(),
+    api.modalities(),
+    api.cardioTemplates(),
+  ]);
+  return { exercises, sessionTypes, modalities, cardioTemplates };
+}

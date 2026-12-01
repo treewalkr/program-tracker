@@ -11,17 +11,43 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
-  import type { SlotChange } from "@pt/shared";
-  import type { VersionRow, VersionView } from "$lib/chatRefine";
+  import { draftWeek, progressionLabel, type SlotChange } from "@pt/shared";
+  import { api } from "$lib/api";
+  import type { AiDraftDto, CardioTemplatesDto, ExerciseDto, ModalityDto, SessionTypeDto } from "$lib/api/types";
+  import { changeSummary, type VersionRow, type VersionView } from "$lib/chatRefine";
   import type { DraftEditor } from "$lib/draftEditor.svelte";
-  import DraftPreview from "$lib/components/DraftPreview.svelte";
+  import { draftSessionTags } from "$lib/draftReview";
+  import { loadDraftEditing } from "$lib/pageLoads";
+  import { changedWeeks, DIRECTIVE_SHORT, draftExercise, namedExercise, nextSessionName, planStrip, weekStatus } from "$lib/plan/draftCanvas";
+  import { roleLabels } from "$lib/roleLabelStore.svelte";
+  import { liftFeedback } from "$lib/feedback/lift";
+  import type { SlotMark } from "$lib/components/SessionCard.svelte";
+  import VersionPicker from "$lib/components/VersionPicker.svelte";
+  import DraftEditDock from "$lib/components/DraftEditDock.svelte";
+  import BlockPlanEditor from "$lib/components/BlockPlanEditor.svelte";
+  import BlockPlanStrip from "$lib/components/BlockPlanStrip.svelte";
+  import DirChip from "$lib/components/DirChip.svelte";
+  import ExercisePicker from "$lib/components/ExercisePicker.svelte";
+  import DraftSessionCard from "./DraftSessionCard.svelte";
+  import type { DraftRowContext } from "./DraftRowEditor.svelte";
+  import SelectButtonPanel from "$lib/ui/SelectButtonPanel.svelte";
+  import Icon from "$lib/ui/Icon.svelte";
 
   /**
    * The canvas beside the plan chat: one AI draft, open on a version. A side panel from 921px; below
-   * that a full-screen sheet over the chat, closed from its head. It holds the Draft chat pane as
-   * is (version picker, week tabs, the session cards with their row menus and select mode, the
-   * hand-edit dock with Undo, the building row with Cancel); approving still happens on the review
-   * page it links to. Escape closes the sheet.
+   * that a full-screen sheet over the chat, closed from its head. Laid out as the mock's canvas:
+   *
+   * - the head: the draft's name, the version picker, the one Undo, Edit / Done and close;
+   * - the plan strip: the phase, how many phases, sessions and days;
+   * - week tabs: a Plan tab (the block plan, saved as the next version) and a tab per week with a
+   *   status square, the A/B letter, the phase in small type and a dot on weeks that changed;
+   * - the week: its plan line, then each session as a card (DraftSessionCard).
+   *
+   * Edit turns the latest version's cards into framed cells; every change is a draft-edit op, saved
+   * as a version (or folded into the latest hand edit), with Undo in the head for as long as the
+   * version it was made on is still the latest. "Edits apply to" sends structure edits to the later
+   * weeks as well. Older versions, a build in flight and a fill's locked weeks stay read-only.
+   * Approving still happens on the review page it links to. Escape closes the sheet.
    *
    * The sheet is a modal dialog: it takes focus when it opens and Tab stays inside it. The side
    * panel is a labelled region; the page moves focus into it when the trainer opens it and back to
@@ -29,6 +55,8 @@
    */
   interface Props {
     view: VersionView;
+    /** The version before the shown one, for the weeks it changed (a dot on their tabs). */
+    previous?: AiDraftDto | null;
     latest: number;
     history: VersionRow[];
     unproposed?: SlotChange[];
@@ -41,9 +69,128 @@
     onclose: () => void;
   }
 
-  let { view, latest, history, unproposed = [], building = null, editor, reviewHref, onview, onweek, oncancel, onclose }: Props = $props();
+  let { view, previous = null, latest, history, unproposed = [], building = null, editor, reviewHref, onview, onweek, oncancel, onclose }: Props = $props();
 
-  const title = $derived(view.generation.draft?.name ?? "Draft");
+  const draft = $derived(view.generation.draft);
+  const title = $derived(draft?.name ?? "Draft");
+  const weeks = $derived(draft?.weeks ?? []);
+  const multiWeek = $derived(weeks.length > 1);
+  /** The op week for hand edits: the shown week when the draft has several. */
+  const opWeek = $derived(multiWeek ? view.week : null);
+  const shownWeek = $derived(draft ? draftWeek(draft, view.week) : null);
+  const shownLocked = $derived(shownWeek?.locked === true);
+  const isLatest = $derived(view.version === latest);
+  const strip = $derived(draft ? planStrip(draft, view.week) : null);
+  const changed = $derived(changedWeeks(previous, draft));
+  const planOf = (n: number) => draft?.phasing?.weeks?.find((w) => w.week === n) ?? null;
+  const weekPlan = $derived(planOf(view.week));
+
+  /** Why hand edits are off right now, or null when they are on. */
+  const lockReason = $derived(
+    building ? `Editing pauses while v${building.next} builds` : !isLatest ? `Only the latest version (v${latest}) can be edited` : null
+  );
+  const canEdit = $derived(lockReason === null && !!draft);
+
+  // —— the Plan tab ————————————————————————————————————————————————
+  const hasPlan = $derived(view.generation.kind === "block" && !!draft?.phasing);
+  let tab = $state<"week" | "plan">("week");
+  let scroller = $state<HTMLDivElement>();
+  /** A new tab opens at its top. */
+  function showTab(t: "week" | "plan") {
+    if (t !== tab) scroller?.scrollTo({ top: 0 });
+    tab = t;
+  }
+  $effect(() => {
+    if (tab === "plan" && !hasPlan) tab = "week";
+  });
+
+  // —— Edit ————————————————————————————————————————————————————————
+  let editing = $state(false);
+  let forward = $state<"week" | "later">("week");
+  let loaded = $state<{ exercises: ExerciseDto[]; sessionTypes: SessionTypeDto[]; modalities: ModalityDto[]; cardioTemplates: CardioTemplatesDto } | null>(null);
+  let loadError = $state<string | null>(null);
+  let loading: Promise<void> | null = null;
+  function load() {
+    loading ??= loadDraftEditing(api)
+      .then((r) => {
+        loaded = r;
+        loadError = null;
+      })
+      .catch((err: Error) => {
+        loadError = err.message || "Couldn't load the exercise library";
+        loading = null;
+      });
+  }
+  function setEditing(on: boolean) {
+    editing = on;
+    editor.setSelecting(on);
+    if (on) load();
+  }
+  // Edit mode outlasts a moment of lock (the URL catching up with a saved version); the cells come back with it.
+
+  const ctx = $derived<DraftRowContext | null>(
+    editing && canEdit && !shownLocked && draft && loaded
+      ? {
+          draft,
+          week: opWeek,
+          labels: roleLabels.all,
+          keepOrder: view.generation.trainerOrder ?? false,
+          forward: forward === "later",
+          busy: editor.busy,
+          catalog: loaded.exercises,
+          run: (ops) => editor.run(ops),
+        }
+      : null
+  );
+  const hasLater = $derived(weeks.some((w) => w.week > view.week && !w.locked));
+  const SCOPES = [
+    { value: "week" as const, label: "This week only" },
+    { value: "later" as const, label: "This week and later" },
+  ];
+
+  function pickWeek(n: number) {
+    showTab("week");
+    editor.clear();
+    onweek(n);
+  }
+
+  // —— sessions ————————————————————————————————————————————————————
+  const tags = $derived(draftSessionTags(shownWeek?.sessions ?? []));
+  const keyOf = (c: SlotChange) => `${c.week ?? ""}:${c.day}:${c.beforeSlot}:${c.afterSlot}:${c.kind}`;
+  const unproposedKeys = $derived(new Set(unproposed.map(keyOf)));
+  let showChanges = $state(true);
+  /** One mark map per session, keyed by the stored slot in the shown version. */
+  const marksByDay = $derived.by(() => {
+    const days: Map<number, SlotMark>[] = view.sessions.map(() => new Map());
+    if (!showChanges) return days;
+    for (const c of view.changes) {
+      if (c.afterSlot == null) continue;
+      days[c.day - 1]?.set(c.afterSlot, {
+        kind: unproposedKeys.has(keyOf(c)) ? "unproposed" : "changed",
+        was: c.kind === "swap" || c.kind === "rx" ? c.from : null,
+      });
+    }
+    return days;
+  });
+  /** Names and patterns per stored slot, per session (the catalogue's name for an id-only row). */
+  const shownBySlot = $derived(view.sessions.map((s) => new Map((s.exercises ?? []).map((e) => [e.slot ?? 0, { name: e.name, movementPatterns: e.movementPatterns }]))));
+
+  // —— adding a session ——————————————————————————————————————————————
+  let addingSession = $state(false);
+  const sessionCount = $derived(shownWeek?.sessions.length ?? 0);
+  const fwdOp = <T extends object>(op: T) => ({ ...op, ...(opWeek != null ? { week: opWeek } : {}), ...(forward === "later" ? { forward: true } : {}) });
+  function addExerciseSession(ex: { id: string; name: string }) {
+    addingSession = false;
+    const name = nextSessionName(shownWeek?.sessions ?? [], "exercises");
+    void editor.run([fwdOp({ op: "addSession" as const, session: { name, kind: "exercises" as const, exercises: [draftExercise(ex, "main")] } })]);
+  }
+  function addCardioSession() {
+    const name = nextSessionName(shownWeek?.sessions ?? [], "cardio");
+    const modality = loaded?.modalities.find((m) => !m.archivedAt)?.name ?? "Bike";
+    void editor.run([fwdOp({ op: "addSession" as const, session: { name, kind: "cardio" as const, cardio: { modality, durationMin: 30 }, exercises: [] } })]);
+  }
+  const createNamed = async (input: Parameters<typeof namedExercise>[0]) => namedExercise(input);
+
   /** Below 921px the canvas is a full-screen sheet over the chat. */
   const sheet = new MediaQuery("max-width: 920px");
   let el = $state<HTMLElement | null>(null);
@@ -97,21 +244,175 @@
   aria-modal={sheet.current ? "true" : undefined}
   aria-label="Draft canvas"
 >
-  <DraftPreview
-    canvas
-    {title}
-    {view}
-    {latest}
-    {history}
-    {unproposed}
-    {building}
-    {reviewHref}
-    {onview}
-    {oncancel}
-    {editor}
-    {onweek}
-    {onclose}
-  />
+  <section class="pane" aria-busy={building !== null} aria-label={title}>
+    <div class="top">
+      <h2>{title}</h2>
+      <VersionPicker rows={history} current={view.version} building={building?.next ?? null} onpick={onview} />
+      <span class="grow"></span>
+      {#if editor.canUndo}
+        <button type="button" class="btn small hbtn" disabled={editor.busy} title="Undo: {editor.canUndo.text}" onclick={() => editor.undo()}><Icon name="undo" />Undo</button>
+      {/if}
+      <button
+        type="button"
+        class="btn small hbtn edit"
+        aria-pressed={editing && canEdit}
+        disabled={!canEdit}
+        title={lockReason ?? (editing ? "Done editing" : "Change sets, exercises and sessions by hand")}
+        onclick={() => setEditing(!editing)}
+      >
+        <Icon name={editing && canEdit ? "check" : "pencil"} />{editing && canEdit ? "Done" : "Edit"}
+      </button>
+      <button type="button" class="close" aria-label="Hide the draft" onclick={onclose}><Icon name="x" /></button>
+    </div>
+
+    {#if strip}
+      <div class="meta">
+        <Icon name="layers" />
+        {#if strip.scheme}<b>{strip.scheme}</b>{/if}
+        {#each strip.parts as p, i (i)}<span class:dot={i > 0 || !!strip.scheme}>{p}</span>{/each}
+        {#if view.generation.manualEdit}<span class="dot you">edited by you</span>{/if}
+      </div>
+    {/if}
+
+    {#if building}
+      <div class="building" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Building <strong>v{building.next}</strong> · v{latest} shown until it lands</span>
+        <span class="elapsed">{building.elapsed}</span>
+        <button type="button" class="btn small" onclick={() => oncancel?.()}>Cancel</button>
+      </div>
+    {/if}
+
+    {#if multiWeek || hasPlan}
+      <div class="wtabs x-scroll" role="tablist" aria-label={hasPlan ? "Plan and weeks" : "Draft week"}>
+        {#if hasPlan}
+          <button type="button" role="tab" class="wtab plan" id="ptab" aria-selected={tab === "plan"} aria-controls="cv-panel" onclick={() => showTab("plan")}>Plan</button>
+        {/if}
+        {#each weeks as w (w.week)}
+          {@const st = weekStatus(w)}
+          {@const dir = planOf(w.week)?.directive}
+          {@const on = tab === "week" && w.week === view.week}
+          <button
+            type="button"
+            role="tab"
+            class="wtab"
+            class:locked={st === "locked"}
+            id="wtab-{w.week}"
+            aria-selected={on}
+            aria-controls="cv-panel"
+            title={st === "locked" ? `Week ${w.week} — yours, kept as written` : undefined}
+            onclick={() => pickWeek(w.week)}
+          >
+            <i class="sq {st}" aria-hidden="true"></i>W{w.week}{#if w.rotation}<span class="ab">·{w.rotation}</span>{/if}
+            {#if st === "locked"}<span class="lk"><Icon name="lock" /></span>{/if}
+            {#if dir}<small>{DIRECTIVE_SHORT[dir]}</small>{/if}
+            {#if changed.has(w.week)}<span class="chg" aria-hidden="true"></span>{/if}
+            <span class="sr">{st === "bare" ? ", a session has no main exercise" : st === "locked" ? ", locked" : ""}{changed.has(w.week) ? `, changed since v${view.version - 1}` : ""}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
+
+    <div class="scroll" bind:this={scroller}>
+      <div class="body" class:dim={building !== null} id="cv-panel" role={multiWeek || hasPlan ? "tabpanel" : undefined} aria-labelledby={multiWeek || hasPlan ? (tab === "plan" ? "ptab" : `wtab-${view.week}`) : undefined}>
+        {#if tab === "plan" && draft?.phasing}
+          {#if canEdit && editor.plans}
+            <BlockPlanEditor
+              phasing={draft.phasing}
+              nextVersion={latest + 1}
+              saving={editor.busy}
+              error={editor.error}
+              onsave={(p) => void editor.savePlan(p)}
+              oncancel={() => (tab = "week")}
+            />
+          {:else}
+            {#if lockReason}<p class="hint"><Icon name="lock" />{lockReason}</p>{/if}
+            <BlockPlanStrip phasing={draft.phasing} />
+          {/if}
+        {:else}
+          <div class="wkhead">
+            <b>Week {view.week}{#if shownWeek?.rotation} · routine {shownWeek.rotation}{/if}</b>
+            {#if weekPlan}<DirChip directive={weekPlan.directive}>{weekPlan.directive}</DirChip>{/if}
+            {#if weekPlan?.progression}<span>{progressionLabel(weekPlan.progression)}</span>{/if}
+            {#if weekPlan?.note}<span class="note">{weekPlan.note}</span>{/if}
+            <label class="marks"><input type="checkbox" bind:checked={showChanges} /> Mark changes</label>
+            <span class="sum">
+              {#if view.version > 1}
+                <strong>{view.changes.length} {view.changes.length === 1 ? "change" : "changes"}</strong>
+                since v{view.version - 1}{multiWeek ? ` in W${view.week}` : ""}{view.changes.length ? ` · ${changeSummary(view.changes)}` : ""}
+              {:else}
+                First draft
+              {/if}
+            </span>
+          </div>
+
+          {#if shownLocked}
+            <p class="hint"><Icon name="lock" />Week {view.week} is yours — it stays as you wrote it. Edits are off here.</p>
+          {:else if lockReason && editor}
+            <p class="hint"><Icon name="lock" />{lockReason}</p>
+          {:else if editing && !loaded}
+            <p class="hint" role="status">{loadError ?? "Loading the exercise library…"}</p>
+          {/if}
+
+          {#if ctx && hasLater}
+            <div class="tools">
+              <SelectButtonPanel
+                label="Edits apply to"
+                title="Where structure edits go"
+                options={SCOPES}
+                bind:value={forward}
+                footer="Swaps, adds, removes and session names also go to the later weeks (same A/B letter, never a locked week). Sets and cues stay in their week."
+              />
+            </div>
+          {/if}
+
+          {#each shownWeek?.sessions ?? [] as s, i (i)}
+            <DraftSessionCard
+              session={s}
+              day={i + 1}
+              tag={tags[i]}
+              shown={shownBySlot[i] ?? new Map()}
+              marks={marksByDay[i]}
+              {ctx}
+              {sessionCount}
+              types={loaded?.sessionTypes ?? []}
+              modalities={loaded?.modalities ?? []}
+              cardioTemplates={loaded?.cardioTemplates ?? null}
+              isSelected={(slot) => editor.isSelected({ day: i + 1, slot })}
+              ontoggle={(slot) => editor.toggle({ day: i + 1, slot })}
+            />
+          {/each}
+
+          {#if ctx}
+            <div class="addsess">
+              {#if addingSession}
+                <div class="picker">
+                  <ExercisePicker value="" catalog={ctx.catalog} label="First exercise of the new session" onpick={addExerciseSession} oncreate={createNamed} />
+                  <button type="button" class="btn ghost small" onclick={() => (addingSession = false)}>Cancel</button>
+                </div>
+              {:else}
+                <button type="button" class="addbtn" disabled={editor.busy || sessionCount >= 14} onclick={() => (addingSession = true)}><Icon name="plus" />Exercise session</button>
+                <button type="button" class="addbtn" disabled={editor.busy || sessionCount >= 14} onclick={addCardioSession}><Icon name="plus" />Cardio session</button>
+                {#if sessionCount >= 14}<span class="hint">14 sessions is the weekly limit.</span>{/if}
+              {/if}
+            </div>
+          {/if}
+        {/if}
+      </div>
+    </div>
+
+    <!-- The Feedback pill rides above the dock and the foot together, so it never covers them. -->
+    <div class="bottom" {@attach liftFeedback}>
+      {#if draft}
+        <DraftEditDock {editor} {draft} week={opWeek} labels={roleLabels.all} keepOrder={view.generation.trainerOrder} toastUndo={false} />
+      {/if}
+      <div class="foot">
+        <Icon name="lock" />
+        <span>Approving creates a draft program. Your member sees nothing until you activate it.</span>
+        <a class="btn primary" href={reviewHref} aria-disabled={building !== null} tabindex={building !== null ? -1 : undefined} class:disabled={building !== null}>Review v{latest} to approve</a>
+      </div>
+    </div>
+  </section>
 </aside>
 
 <style>
@@ -124,9 +425,6 @@
     border-left: 1px solid var(--line);
     background: var(--bg);
   }
-  .canvas > :global(.pane) {
-    flex: 1;
-  }
   /* Below 921px the canvas is a sheet over the whole page, the chat under it. */
   @media (max-width: 920px) {
     .canvas {
@@ -137,6 +435,402 @@
       border-left: 0;
       padding-top: env(safe-area-inset-top);
       padding-bottom: env(safe-area-inset-bottom);
+    }
+  }
+
+  .pane {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .top {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-height: 56px;
+    padding: 8px 12px 8px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .top h2 {
+    margin: 0;
+    min-width: 0;
+    font-size: 15px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .grow {
+    flex: 1;
+  }
+  .hbtn :global(svg) {
+    width: 14px;
+    height: 14px;
+  }
+  .edit[aria-pressed="true"] {
+    background: var(--hover-ink);
+    color: var(--on-ink);
+    border-color: var(--hover-ink);
+  }
+  .close {
+    appearance: none;
+    width: 32px;
+    height: 32px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .close:hover {
+    background: var(--well);
+    color: var(--ink);
+  }
+  .close:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--focus);
+  }
+  .close :global(svg) {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* the plan strip under the title */
+  .meta {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 6px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--line);
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .meta :global(svg) {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
+  .meta b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .meta .dot::before {
+    content: "·";
+    margin-right: 6px;
+    color: var(--faint);
+  }
+  .meta .you {
+    color: var(--blue);
+  }
+
+  .building {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 16px;
+    background: var(--pulse-now-bg);
+    border-bottom: 1px solid var(--blue-line);
+    font-size: 13px;
+  }
+  .building .btn {
+    margin-left: auto;
+  }
+  .elapsed {
+    font: 500 12px/1 var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* week tabs: status square, W1, the phase in small type, a dot on changed weeks */
+  .wtabs {
+    flex: none;
+    display: flex;
+    gap: 2px;
+    overflow-x: auto;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .wtab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+    min-height: 38px;
+    padding: 0 10px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    font: 600 13px var(--font-ui);
+    color: var(--muted);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .wtab[aria-selected="true"] {
+    color: var(--ink);
+    border-bottom-color: var(--orange, var(--ink));
+  }
+  .wtab:hover:not([aria-selected="true"]) {
+    color: var(--ink);
+  }
+  .wtab:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--focus);
+  }
+  .wtab.plan {
+    padding-inline: 12px;
+    margin-right: 6px;
+    border-right: 1px solid var(--line);
+  }
+  .wtab.locked {
+    color: var(--faint);
+  }
+  .wtab small {
+    font: 500 11px var(--font-mono);
+    color: var(--muted);
+  }
+  .sq {
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    flex: none;
+    background: var(--good, #1a7f37);
+  }
+  .sq.bare {
+    background: none;
+    border: 1.5px solid var(--warn, #9a6700);
+  }
+  .sq.locked {
+    background: var(--line);
+  }
+  .ab {
+    font: 500 11px var(--font-mono);
+  }
+  .lk {
+    display: inline-grid;
+  }
+  .lk :global(svg) {
+    width: 11px;
+    height: 11px;
+  }
+  .chg {
+    width: 6px;
+    height: 6px;
+    border-radius: 99px;
+    background: var(--blue);
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px 16px;
+    transition: opacity 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    --rx-cols: 52px 66px 72px 50px;
+  }
+  .body.dim {
+    opacity: 0.5;
+  }
+  .wkhead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .wkhead b {
+    color: var(--ink);
+  }
+  .wkhead .note {
+    flex-basis: 100%;
+  }
+  .marks {
+    margin-left: auto;
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .sum {
+    flex-basis: 100%;
+    font-size: 12px;
+  }
+  .sum strong {
+    color: var(--ink);
+  }
+  .hint {
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .hint :global(svg) {
+    width: 12px;
+    height: 12px;
+    flex: none;
+  }
+  .tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .addsess,
+  .picker {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .addbtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 0 12px;
+    border: 1px dashed var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--blue);
+    font: 500 13px var(--font-ui);
+    cursor: pointer;
+  }
+  .addbtn :global(svg) {
+    width: 13px;
+    height: 13px;
+  }
+  .addbtn:disabled {
+    color: var(--faint);
+    cursor: default;
+  }
+
+  .bottom {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .foot :global(svg) {
+    width: 13px;
+    height: 13px;
+    flex: none;
+  }
+  .foot .btn {
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  .foot .btn.disabled {
+    opacity: 0.55;
+    pointer-events: none;
+  }
+  .spinner {
+    width: 11px;
+    height: 11px;
+    border-radius: 99px;
+    border: 2px solid var(--blue-line);
+    border-top-color: var(--blue);
+    animation: spin 0.9s linear infinite;
+    display: inline-block;
+    flex: none;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .spinner {
+      animation-duration: 3s;
+    }
+    .body {
+      transition: none;
+    }
+  }
+
+  /* Touch screens of any width: the head's buttons and the tabs are finger-size. */
+  @media (pointer: coarse) {
+    .close {
+      width: 40px;
+      height: 40px;
+    }
+    .hbtn {
+      min-height: 40px;
+    }
+    .top :global(.trigger) {
+      height: 40px;
+    }
+    .marks {
+      min-height: 40px;
+    }
+    .wtab {
+      min-height: 44px;
+    }
+    .addbtn {
+      min-height: 40px;
+    }
+  }
+  @media (max-width: 980px) {
+    .close {
+      width: 40px;
+      height: 40px;
+    }
+  }
+  /* Phones: the title takes its own row; the lock note sits small beside the review button. */
+  @media (max-width: 480px) {
+    .top h2 {
+      flex-basis: calc(100% - 48px);
+      order: -2;
+    }
+    .close {
+      order: -1;
+      margin-left: auto;
+    }
+    /* Room under the last buttons so the Feedback pill above the foot never covers them. */
+    .body {
+      padding: 12px 12px 64px;
+    }
+    .foot span {
+      font-size: 11px;
+      line-height: 1.35;
+    }
+  }
+  @media (max-width: 360px) {
+    .foot span {
+      display: none;
     }
   }
 </style>

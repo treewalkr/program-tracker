@@ -323,6 +323,25 @@ const clientDto = (c: ClientDto): ClientDto => ({
 
 /** `?mock=roster`: one trainer with 25 members instead of the three demo ones (bigRoster.ts). */
 const roster = mockScenarioName() === "roster" ? bigRoster() : null;
+/** Demo exercise ids ("ex-squat") as uuids the draft-edit schema takes, and back. */
+const standIns = new Map<string, string>();
+const demoIds = new Map<string, string>();
+function toStandIn(id: string): string {
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) return id;
+  let u = standIns.get(id);
+  if (!u) {
+    u = `00000000-0000-4000-8000-${String(standIns.size + 1).padStart(12, "0")}`;
+    standIns.set(id, u);
+    demoIds.set(u, id);
+  }
+  return u;
+}
+const fromStandIn = (id: string) => demoIds.get(id) ?? id;
+/** A deep copy with every `exerciseId` string mapped. */
+function swapExerciseIds<T>(v: T, map: (id: string) => string): T {
+  return JSON.parse(JSON.stringify(v), (k, x) => (k === "exerciseId" && typeof x === "string" ? map(x) : x)) as T;
+}
+
 /** `?mock=plan`: the demo three plus a member with no program (the plan chat's first-block story). */
 const planScenario = mockScenarioName() === "plan";
 
@@ -1770,11 +1789,13 @@ const rawMockApi: TrainerApi = {
     const child = state.generations.find((g) => g.parentGenerationId === parent.id && (g.status === "pending" || g.status === "validated"));
     if (child?.status === "pending") throw new Error("a revision is already running for this generation");
     if (child) throw new Error("only the latest version can be edited");
-    const parsed = DraftEditOps.safeParse(ops);
+    // Demo exercise ids are not uuids: parse with stand-ins, then put the demo ids back.
+    const parsed = DraftEditOps.safeParse(swapExerciseIds(ops, toStandIn));
     if (!parsed.success) throw new Error("invalid edit");
+    const replay = swapExerciseIds(parsed.data, fromStandIn);
     let edit: ReturnType<typeof applyDraftEdit>;
     try {
-      edit = applyDraftEdit(parent.draft as AiProgramDraftSchema, parsed.data, mergedLabels(), { keepOrder: parent.trainerOrder });
+      edit = applyDraftEdit(parent.draft as AiProgramDraftSchema, replay, mergedLabels(), { keepOrder: parent.trainerOrder });
     } catch (err) {
       if (err instanceof DraftEditError) throw new Error(err.message);
       throw err;

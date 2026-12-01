@@ -345,6 +345,11 @@
         .then(() => moved && refocusRow(moved));
       void shell.refresh(id);
     },
+    onplan: (generation) => {
+      gens = [generation, ...gens];
+      view = null;
+      void openDraft(generation.id);
+    },
   });
 
   /** The canvas row whose menu last had focus ("day:slot"): a hand edit re-renders the rows. */
@@ -1317,6 +1322,7 @@
   {#if vview}
     <PlanCanvas
       view={vview}
+      previous={chain[shown - 2]?.draft ?? null}
       {latest}
       history={vrows}
       unproposed={[...stamps.values()].find((s) => s.generationId === vview.generation.id)?.unproposed ?? []}

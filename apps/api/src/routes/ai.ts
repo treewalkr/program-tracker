@@ -330,8 +330,8 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
     }
   )
   /**
-   * Save a hand edit (move, superset, move to session, undo) as the next draft
-   * version (no AI call), or fold it into the target when that is already the
+   * Save a hand edit (move, superset, move to session; sets, exercises,
+   * sessions, cardio; undo) as the next draft version (no AI call), or fold it into the target when that is already the
    * latest hand-edit version (`folded`, 200). Ops replay on the stored draft
    * (@pt/shared draftEdit); `undo` is the op list that puts the previous draft back.
    */
