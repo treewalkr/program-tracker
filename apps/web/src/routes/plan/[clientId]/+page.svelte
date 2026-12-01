@@ -106,8 +106,10 @@
   let effort = $state("");
 
   let text = $state("");
-  let sending = $state(false);
-  let sentAt = $state(0);
+  /** Members with a question in flight, by when it was sent: a switch mid-reply leaves the other member free. */
+  let sendingAt = $state<Record<string, number>>({});
+  const sending = $derived(id in sendingAt);
+  const sentAt = $derived(sendingAt[id] ?? 0);
   let now = $state(Date.now());
   let sendError = $state<string | null>(null);
   let textarea = $state<HTMLTextAreaElement | null>(null);
@@ -580,8 +582,7 @@
     };
     messages = [...messages, optimistic];
     if (text.trim() === message) text = "";
-    sending = true;
-    sentAt = Date.now();
+    sendingAt[clientId] = Date.now();
     try {
       const res = await submitChatTurn(api, {
         clientId,
@@ -591,18 +592,23 @@
         model: model || undefined,
         effort: effort || undefined,
       });
+      // The thread row moves on whichever member is open now; the reply itself shows on their page.
+      void shell.refresh(clientId);
       if (clientId !== id) return;
       ({ messages, gens } = applyChatTurn({ messages: messages.filter((m) => m.id !== optimistic.id), gens }, res));
       lastAsk = on ? null : { clientId, text: message, after: res.messages[res.messages.length - 1]?.id ?? null };
-      void shell.refresh(clientId);
     } catch (err) {
-      if (clientId !== id) return;
+      if (clientId !== id) {
+        // Switched away meanwhile: keep the words as that member's unsent text, unless they typed more since.
+        if (!readDraft<string>(textKey(clientId))?.data?.trim()) writeDraft(textKey(clientId), message);
+        return;
+      }
       messages = messages.filter((m) => m.id !== optimistic.id);
       if (!text.trim()) text = message;
       sendError = (err as Error).message || "Send failed";
     } finally {
-      sending = false;
-      tick().then(() => textarea?.focus());
+      delete sendingAt[clientId];
+      if (clientId === id) tick().then(() => textarea?.focus());
     }
   }
 
