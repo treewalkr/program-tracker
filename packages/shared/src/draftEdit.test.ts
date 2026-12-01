@@ -556,8 +556,23 @@ describe("content edits", () => {
     expect(cue.changes).toEqual(["Squat: cue “Brace first”"]);
     const role = roundTrip(d, [{ op: "role", ref: { day: 1, slot: 1 }, role: "primary" }]);
     expect(role.draft.weeks[0].sessions[0].exercises[0].role).toBe("primary");
-    expect(role.changes).toEqual(["Squat: role primary"]);
+    expect(role.changes).toEqual(["Squat: role Primary"]);
     expect(applyDraftEdit(d, [{ op: "role", ref: { day: 1, slot: 1 }, role: null }]).draft.weeks[0].sessions[0].exercises[0].role).toBeUndefined();
+  });
+
+  test("role: the note names the label, never its key; a trainer label reads its own name", () => {
+    const d = draft([aux("Squat"), aux("Row")]);
+    const prepRole = applyDraftEdit(d, [{ op: "role", ref: { day: 1, slot: 2 }, role: "movement_prep" }]);
+    expect(prepRole.changes).toEqual(["Row: role Movement Prep"]);
+    const key = "label:3f2b8c1e-1111-4111-8111-111111111111" as const;
+    const labels = [{ key, rank: 5, name: "Speed work" }];
+    expect(applyDraftEdit(d, [{ op: "role", ref: { day: 1, slot: 1 }, role: key }], labels).changes).toEqual(["Squat: role Speed work"]);
+    expect(applyDraftEdit(d, [{ op: "role", ref: { day: 1, slot: 1 }, role: key }]).changes).toEqual(["Squat: role a label of yours"]);
+  });
+
+  test("role: Movement prep on the session's only main exercise is refused", () => {
+    const d = draft([prep("Band"), aux("Squat")]);
+    expect(() => applyDraftEdit(d, [{ op: "role", ref: { day: 1, slot: 2 }, role: "movement_prep" }])).toThrow("Session 1 would have no main work");
   });
 
   test("session: name, type, day and notes", () => {

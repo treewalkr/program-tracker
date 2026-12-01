@@ -22,7 +22,7 @@
 import { z } from "zod";
 import { DraftExerciseRef, DraftSession, DraftWeek, type AiProgramDraft } from "./ai";
 import { blockOf, isPrep, MAX_MAIN_EXERCISES, MAX_PREP_EXERCISES, mainWork, movementPrep, orderByBlock, SESSION_BLOCK_NAMES, SessionBlock } from "./blocks";
-import { CardioPrescription, ExerciseRole, PrescribedSet, sortExercisesByRole, type ProgramExercise, type RoleRank } from "./domain";
+import { CardioPrescription, EXERCISE_ROLE_INFO, ExerciseRole, isBuiltinRole, PrescribedSet, sortExercisesByRole, type ProgramExercise, type RoleRank } from "./domain";
 import { exerciseUnits, groupKind, normalizeGroups, withSetCount } from "./groups";
 import { progressExercise } from "./progression";
 import { rxLabel } from "./slots";
@@ -311,7 +311,7 @@ class Work {
   /** Starts from the week as shown (role-sorted unless `keepOrder`). */
   constructor(
     sessions: DraftSession[],
-    labels: readonly RoleRank[] | undefined,
+    readonly labels: readonly RoleRank[] | undefined,
     keepOrder: boolean
   ) {
     this.sessions = sessions.map((s) => clone(s));
@@ -785,11 +785,20 @@ function applyCue(w: Work, ref: DraftRef, notes: string): string[] {
   return [t ? `${nameOf(e)}: cue ${quote(t)}` : `${nameOf(e)}: cue removed`];
 }
 
+/** A role's name as the trainer reads it ("Movement prep"), never its stored key. */
+function roleName(role: string, labels: readonly RoleRank[] | undefined): string {
+  const named = labels?.find((l) => l.key === role)?.name;
+  if (named) return named;
+  return isBuiltinRole(role) ? EXERCISE_ROLE_INFO[role].name : "a label of yours";
+}
+
 function applyRole(w: Work, ref: DraftRef, role: string | null): string[] {
   const e = w.get(ref);
   if (role) e.role = role as Ex["role"];
   else delete e.role;
-  return [role ? `${nameOf(e)}: role ${role}` : `${nameOf(e)}: no role`];
+  // The legacy Movement prep label moves a row with no block into prep: the session must keep main work.
+  assertNotEmpty(w);
+  return [role ? `${nameOf(e)}: role ${roleName(role, w.labels)}` : `${nameOf(e)}: no role`];
 }
 
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
