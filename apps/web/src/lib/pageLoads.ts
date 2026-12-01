@@ -1,4 +1,4 @@
-import type { GenerationDto, HrProfileDto, SignalDto, TrainerApi } from "$lib/api/types";
+import type { GenerationDto, HrProfileDto, ProviderDto, SignalDto, TrainerApi } from "$lib/api/types";
 import { buildClientStrip, stripWeeks } from "$lib/overview";
 import { nextToLog } from "$lib/logRecap";
 
@@ -50,4 +50,23 @@ export async function loadWhosNext(api: TrainerApi, id: string, today: string) {
     c.id === id || c.status !== "active" ? buildClientStrip(c, null, [], weeks, today) : buildClientStrip(c, currentProgram, logs, weeks, today)
   );
   return nextToLog(strips, id, today);
+}
+
+/** Plan chat thread list (`/plan` layout): every member's row in one call. */
+export function loadPlanThreads(api: TrainerApi) {
+  return api.planThreads();
+}
+
+/**
+ * Plan chat (`/plan/[clientId]`): the member's conversation, their AI drafts (the thread's draft
+ * lines and Q&A context) and the model picker, in one round. The thread list beside it is the
+ * layout's (`loadPlanThreads`), so it isn't read again here.
+ */
+export async function loadPlanChat(api: TrainerApi, id: string) {
+  const [messages, generations, providers] = await Promise.all([
+    api.chatMessages(id),
+    api.generations(id).catch(() => [] as GenerationDto[]),
+    api.providers().catch(() => [] as ProviderDto[]),
+  ]);
+  return { messages, generations, providers };
 }

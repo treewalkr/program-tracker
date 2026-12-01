@@ -3,7 +3,7 @@ import { mockApi, mockState, mockUseBigRoster } from "$lib/api/mock/api";
 import { BIG_ROSTER_SIZE } from "$lib/api/mock/bigRoster";
 import type { TrainerApi } from "$lib/api/types";
 import { localIso } from "$lib/overview";
-import { loadLogPage, loadMember, loadOverview, loadWhosNext } from "./pageLoads";
+import { loadLogPage, loadMember, loadOverview, loadPlanChat, loadPlanThreads, loadWhosNext } from "./pageLoads";
 
 /**
  * No N+1 from the web (AGENTS.md): each page's opening reads run against the demo roster and the
@@ -51,6 +51,17 @@ const pages: Page[] = [
   { name: "Log a session", open: (api, id) => loadLogPage(api, id) },
   // After a save the page re-reads the member's logs, then finds who's next from the whole roster.
   { name: "Log a session, after a save", open: async (api, id) => { await api.sessionLogs(id); await loadWhosNext(api, id, today); } },
+  // The plan chat's thread column lists every member from one call.
+  { name: "Plan sidebar", open: (api) => loadPlanThreads(api) },
+  // A member's plan chat, then a sent question: the turn, the verdicts for its replies and that member's thread row.
+  {
+    name: "Plan chat",
+    open: async (api, id) => {
+      const { messages } = await loadPlanChat(api, id);
+      await api.llmVerdicts(messages.map((m) => m.id));
+      await api.planThreads(id);
+    },
+  },
 ];
 
 async function countsFor(page: Page, id: string): Promise<{ counts: Counts; members: number }> {
