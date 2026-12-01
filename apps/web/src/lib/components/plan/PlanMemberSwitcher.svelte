@@ -74,7 +74,7 @@
   <button bind:this={btn} type="button" class="switch-btn" aria-expanded={open} aria-controls={`${uid}-list`} onclick={toggle}>
     {#if active}
       {@const [first, ...rest] = active.client.name.split(/\s+/)}
-      <span class="av sm" aria-hidden="true">{initials(active.client.name)}</span><b>{first}{#if rest.length}<span class="rest"> {rest.join(" ")}</span>{/if}</b><span class="ctx">{ctx}</span>
+      <span class="av sm" aria-hidden="true">{initials(active.client.name)}</span><b>{first}{#if rest.length}<span class="rest">{` ${rest.join(" ")}`}</span>{/if}</b><span class="ctx">{ctx}</span>
     {:else}
       <b>Pick a member</b>
     {/if}
