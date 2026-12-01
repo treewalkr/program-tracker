@@ -101,7 +101,7 @@
 	}
 	.cell::placeholder { color: var(--muted); }
 	.fig {
-		width: 46px;
+		width: var(--field-fig-w, 46px);
 		/* five figures ("10–12", "102.5") fit at 12px and at touch's 16px in 56px */
 		padding: 0 2px;
 		font: 500 var(--field-font, 12px) var(--font-mono);
@@ -114,6 +114,4 @@
 	/* read-only or disabled: just the value, no frame */
 	.cell:disabled, .cell:read-only { border-color: transparent; background: none; box-shadow: none; }
 	.cell:disabled { color: var(--muted); cursor: not-allowed; }
-	/* touch type (the same switch as --field-h / --field-font): a finger-size figure cell */
-	@media (max-width: 720px), (pointer: coarse) { .fig { width: 56px; } }
 </style>
