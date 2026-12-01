@@ -163,7 +163,9 @@ test("ledgerFold and briefHeading", () => {
   expect(ledgerFold([{ key: "a", value: "", lamp: "green" }, { key: "b", value: "", lamp: "gray" }])).toBe("2 sources · 1 with nothing yet");
   expect(briefHeading(brief())).toBe("Brief");
   expect(briefHeading(brief({ mode: "week", targetWeek: 4 }))).toBe("Week 4 brief");
-  expect(briefHeading(brief({ mode: "fill" }), [4, 5, 6])).toBe("W4–W6 brief");
+  expect(briefHeading(brief({ mode: "fill" }), [4, 5, 6])).toBe("Weeks 4–6 brief");
+  expect(briefHeading(brief({ mode: "fill" }), [6])).toBe("Week 6 brief");
+  expect(briefHeading(brief({ mode: "fill" }), [3, 5, 6])).toBe("Weeks 3, 5 and 6 brief");
 });
 
 describe("briefAsk", () => {

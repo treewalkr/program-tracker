@@ -266,11 +266,18 @@ export function ledgerFold(rows: readonly LedgerRow[]): string {
   return `${n} source${n === 1 ? "" : "s"}${missing ? ` · ${missing} with nothing yet` : ""}`;
 }
 
+/** Weeks in words, as the chat says them: "Week 4", "Weeks 3–6", "Weeks 3, 5 and 6". */
+export function weeksPhrase(weeks: readonly number[]): string {
+  const w = [...new Set(weeks)].sort((a, b) => a - b);
+  if (w.length === 0) return "";
+  if (w.length === 1) return `Week ${w[0]}`;
+  if (w.every((x, i) => i === 0 || x === w[i - 1] + 1)) return `Weeks ${w[0]}–${w[w.length - 1]}`;
+  return `Weeks ${w.slice(0, -1).join(", ")} and ${w[w.length - 1]}`;
+}
+
 /** The card's heading: "Brief", "Week 4 brief", "Weeks 4–6 brief". */
 export function briefHeading(b: PlanBrief, fillWrites: readonly number[] = []): string {
   if (b.mode === "week") return b.targetWeek ? `Week ${b.targetWeek} brief` : "Week brief";
-  if (b.mode === "fill") return fillWrites.length ? `${capital(weekRangeLabel([...fillWrites]))} brief` : "Fill brief";
+  if (b.mode === "fill") return fillWrites.length ? `${weeksPhrase(fillWrites)} brief` : "Fill brief";
   return "Brief";
 }
-
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
