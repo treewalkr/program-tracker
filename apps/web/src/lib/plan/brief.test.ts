@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { INSTRUCTIONS_MAX } from "@pt/shared";
 import type { GenerationDto, InstructionTemplateDto, ProgramDto } from "$lib/api/types";
-import { briefCheck, briefDefaults, briefHeading, briefTemplates, fillPlan, ledgerFold, sendBrief, type PlanBrief } from "./brief";
+import { briefAsk, briefCheck, briefDefaults, briefHeading, briefTemplates, fillPlan, ledgerFold, sendBrief, type PlanBrief } from "./brief";
 
 const week = (n: number, rotation?: "A" | "B") => ({ week: n, ...(rotation ? { rotation } : {}), sessions: [] });
 
@@ -164,4 +164,29 @@ test("ledgerFold and briefHeading", () => {
   expect(briefHeading(brief())).toBe("Brief");
   expect(briefHeading(brief({ mode: "week", targetWeek: 4 }))).toBe("Week 4 brief");
   expect(briefHeading(brief({ mode: "fill" }), [4, 5, 6])).toBe("W4–W6 brief");
+});
+
+describe("briefAsk", () => {
+  const live = { plannedWeeks: 6 };
+  test("a request for the next block opens a block brief with no note", () => {
+    expect(briefAsk("Plan Maya's next block", null)).toEqual({ kind: "brief", mode: "block", targetWeek: null, note: "" });
+    expect(briefAsk("Draft a 6-week block for Maya, 4 sessions a week", null)).toMatchObject({ mode: "block", note: "Draft a 6-week block for Maya, 4 sessions a week" });
+  });
+  test("with a live program, week N opens a week brief and fill opens a fill", () => {
+    expect(briefAsk("Draft week 5", live)).toEqual({ kind: "brief", mode: "week", targetWeek: 5, note: "" });
+    expect(briefAsk("Fill weeks 5–6", live)).toEqual({ kind: "brief", mode: "fill", targetWeek: null, note: "" });
+    expect(briefAsk("Draft week 9", live)).toMatchObject({ mode: "week", targetWeek: null });
+  });
+  test("a typed request keeps its words as the note", () => {
+    expect(briefAsk("Draft week 5 and hold the bench load flat", live)).toMatchObject({ mode: "week", targetWeek: 5, note: "Draft week 5 and hold the bench load flat" });
+  });
+  test("week numbers mean a block brief when there is no live program", () => {
+    expect(briefAsk("Draft week 3", null)).toMatchObject({ mode: "block" });
+  });
+  test("blank, copy, example and pasted notes are hand-built starts", () => {
+    expect(briefAsk("Start a blank draft", null)).toEqual({ kind: "hand", start: "blank" });
+    expect(briefAsk("Copy Strength Base A and move the loads up", null)).toEqual({ kind: "hand", start: "copy" });
+    expect(briefAsk("Start from an example", null)).toEqual({ kind: "hand", start: "example" });
+    expect(briefAsk("Turn my notes into a block", null)).toEqual({ kind: "hand", start: "paste" });
+  });
 });

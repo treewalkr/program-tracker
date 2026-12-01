@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ChatMessageDto, GenerationDto } from "$lib/api/types";
-import { draftEventLabel, openDraftChain, planTimeline, proposalStates } from "./thread";
+import { chainTip, draftEventLabel, openDraftChain, planTimeline, proposalStates } from "./thread";
 
 const msg = (id: string, at: string, over: Partial<ChatMessageDto> = {}): ChatMessageDto => ({
   id,
@@ -130,4 +130,17 @@ describe("openDraftChain", () => {
 test("draftEventLabel says what happened, by status", () => {
   expect(draftEventLabel(gen("g", "09:00", { status: "failed_provider" }), 3)).toEqual({ label: "Block draft v3 failed", tone: "bad" });
   expect(draftEventLabel(gen("g", "09:00", { kind: "fill", status: "cancelled" }), 1).label).toBe("Fill draft v1 cancelled");
+});
+
+describe("chainTip", () => {
+  const d = { name: "B", weeks: [] } as unknown as GenerationDto["draft"];
+  test("a link to an older version opens the chain's newest written version", () => {
+    const gens = [gen("v1", "09:00", { draft: d }), gen("v2", "09:30", { parentGenerationId: "v1", draft: d }), gen("v3", "09:40", { parentGenerationId: "v2", status: "pending" })];
+    expect(chainTip(gens, "v1")?.id).toBe("v2");
+    expect(chainTip(gens, "v2")?.id).toBe("v2");
+  });
+  test("a draft that was never written has no tip", () => {
+    expect(chainTip([gen("f", "09:00", { status: "failed_provider" })], "f")).toBeNull();
+    expect(chainTip([], "nope")).toBeNull();
+  });
 });

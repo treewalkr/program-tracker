@@ -37,6 +37,39 @@ import { blockPulse, pulseSummary, weekOf } from "$lib/metrics";
 
 export type BriefMode = "block" | "week" | "fill";
 
+/** The hand-built ways to start a block (blank, copy, example, pasted notes): a later step, not an AI brief. */
+export type HandStart = "blank" | "copy" | "example" | "paste";
+
+/** What a "plan this" message asks for: an AI brief (and its mode), or a hand-built start. */
+export type BriefAsk = { kind: "brief"; mode: BriefMode; targetWeek: number | null; note: string } | { kind: "hand"; start: HandStart };
+
+/** A message that only asks for the draft ("Draft week 5", "Plan Maya's next block") carries no note for the AI. */
+const REQUEST_ONLY =
+  /^(please\s+)?(plan|draft|write|generate|fill|build|re-?draft)\b[^.!?\n]{0,48}?\b(block|program|programme|week\s*\d+|weeks\s*\d+\s*[–-]\s*\d+(\s+in one go)?|the rest)\s*[.!]?$/i;
+
+/**
+ * Read a "plan this" message (typed, or an example prompt): which brief it opens, and the note it
+ * carries. A live program turns "week N" into a week brief (N from 2 to the program's last week)
+ * and "fill" into a fill; anything else is a block brief. Blank, copy, example and pasted-notes
+ * starts are hand-built (a later step). The message becomes the brief's note unless it only asks
+ * for the draft.
+ */
+export function briefAsk(text: string, live: { plannedWeeks: number } | null): BriefAsk {
+  const t = text.trim();
+  if (/\bblank\b/i.test(t)) return { kind: "hand", start: "blank" };
+  if (/\b(paste|notes?)\b/i.test(t) && /\b(paste|turn|from|into)\b/i.test(t)) return { kind: "hand", start: "paste" };
+  if (/\bexample\b/i.test(t)) return { kind: "hand", start: "example" };
+  if (/^(please\s+)?(copy|reuse)\b/i.test(t)) return { kind: "hand", start: "copy" };
+  const note = REQUEST_ONLY.test(t) ? "" : t;
+  if (live && /\bfill\b/i.test(t)) return { kind: "brief", mode: "fill", targetWeek: null, note };
+  const week = live && !/\bblock\b/i.test(t) ? /\bweek\s*(\d{1,2})\b/i.exec(t) : null;
+  if (week && live) {
+    const n = Number(week[1]);
+    return { kind: "brief", mode: "week", targetWeek: n >= 2 && n <= live.plannedWeeks ? n : null, note };
+  }
+  return { kind: "brief", mode: "block", targetWeek: null, note };
+}
+
 export interface PlanBrief {
   mode: BriefMode;
   /** Block mode: weeks in the block (2–12). */

@@ -101,3 +101,17 @@ export function proposalStates(messages: readonly ChatMessageDto[], targetId: st
   }
   return out;
 }
+
+/**
+ * The newest written version in the chain `id` belongs to (its own descendants included): what the
+ * canvas opens on for a `?draft=<id>` link. null when `id` has no written draft in its chain.
+ */
+export function chainTip(gens: readonly GenerationDto[], id: string): GenerationDto | null {
+  let best: GenerationDto | null = null;
+  for (const g of gens) {
+    if (!g.draft || g.status === "pending") continue;
+    if (!revisionChain([...gens], g.id).some((x) => x.id === id)) continue;
+    if (!best || g.createdAt > best.createdAt) best = g;
+  }
+  return best;
+}
