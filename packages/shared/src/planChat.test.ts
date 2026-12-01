@@ -163,7 +163,13 @@ describe("landing", () => {
   });
 
   test("starters name the member and the sessions a week", () => {
-    expect(landingStarters({ firstName: "Ada", sessionsPerWeek: 3 })[2]).toBe("Draft a 6-week block for Ada, 3 sessions a week");
-    expect(landingStarters({ firstName: "Ada", sessionsPerWeek: null })[2]).toBe("Draft a 6-week block for Ada");
+    expect(landingStarters({ firstName: "Ada", sessionsPerWeek: 3, stage: "next" })[2]).toBe("Draft a 6-week block for Ada, 3 sessions a week");
+    expect(landingStarters({ firstName: "Ada", sessionsPerWeek: null, stage: "mid" })[2]).toBe("Draft a 6-week block for Ada");
+  });
+
+  test("a member with no block gets intake questions, not logged-lift ones", () => {
+    const first = landingStarters({ firstName: "Mali", sessionsPerWeek: 3, stage: "first" });
+    expect(first).toEqual(["What should Mali's first block focus on?", "What do Mali's goals and limits mean for week 1?", "Draft a 6-week block for Mali, 3 sessions a week"]);
+    expect(landingStarters({ firstName: "Ada", sessionsPerWeek: 3, stage: "next" })[0]).toContain("back squat");
   });
 });

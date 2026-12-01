@@ -261,11 +261,14 @@ export function landingChips(c: PlanLandingContext): PlanChip[] {
   return [plan, reuse, paste, ask];
 }
 
-/** The three starter prompts under the chips (as Draft chat's empty state offers). */
-export function landingStarters(c: Pick<PlanLandingContext, "firstName" | "sessionsPerWeek">): string[] {
-  return [
-    `How has ${c.firstName}'s back squat e1RM moved over the last 4 weeks?`,
-    `Which sessions did ${c.firstName} miss this block?`,
-    `Draft a 6-week block for ${c.firstName}${c.sessionsPerWeek ? `, ${c.sessionsPerWeek} sessions a week` : ""}`,
-  ];
+/**
+ * The three starter prompts under the chips (as Draft chat's empty state offers). A member with no
+ * block yet gets questions about the intake, not about lifts and sessions they haven't logged.
+ */
+export function landingStarters(c: Pick<PlanLandingContext, "firstName" | "sessionsPerWeek" | "stage">): string[] {
+  const draft = `Draft a 6-week block for ${c.firstName}${c.sessionsPerWeek ? `, ${c.sessionsPerWeek} sessions a week` : ""}`;
+  if (c.stage === "first") {
+    return [`What should ${c.firstName}'s first block focus on?`, `What do ${c.firstName}'s goals and limits mean for week 1?`, draft];
+  }
+  return [`How has ${c.firstName}'s back squat e1RM moved over the last 4 weeks?`, `Which sessions did ${c.firstName} miss this block?`, draft];
 }
