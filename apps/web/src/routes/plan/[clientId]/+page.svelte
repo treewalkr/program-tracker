@@ -1,19 +1,58 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { api } from "$lib/api";
-  import type { ChatMessageDto, GenerationDto, LlmVerdictDto, ProviderDto } from "$lib/api/types";
+  import type {
+    ChatMessageDto,
+    ClientDto,
+    ExerciseDto,
+    GenerationDto,
+    InstructionTemplateDto,
+    LlmVerdictDto,
+    PreferencesDto,
+    ProgramDto,
+    ProgramExampleDto,
+    ProviderDto,
+    SessionLogDto,
+    SignalDto,
+  } from "$lib/api/types";
   import {
+    FEED_ONLY_KINDS,
     landingChips,
     landingGreeting,
     landingStarters,
     planIntent,
     planStage,
+    selectExamples,
+    weekRangeLabel,
     type PlanIntent,
+    type SlotChange,
+    type WeeksChoice,
   } from "@pt/shared";
-  import { applyChatTurn, fmtElapsed, renderMarkdown, stripDraftNotice, submitChatTurn } from "$lib/chatRefine";
-  import { loadPlanChat } from "$lib/pageLoads";
-  import { planTimeline } from "$lib/plan/thread";
+  import {
+    applyChatTurn,
+    findBuildingChild,
+    fmtElapsed,
+    renderMarkdown,
+    stripDraftNotice,
+    submitBuild,
+    submitChatTurn,
+    versionRows,
+    versionStamps,
+    versionView,
+    type VersionStamp as Stamp,
+  } from "$lib/chatRefine";
+  import { generateSubtitle, ledgerRows, pendingProgram, recentLogCount } from "$lib/generateForm";
+  import { isLivePending, latestValidatedDraft, revisionChain } from "$lib/generation";
+  import { askNotifyPermission, generationWatch } from "$lib/draftWatch";
+  import { DraftEditor } from "$lib/draftEditor.svelte";
+  import { draftSessionTags } from "$lib/draftReview";
+  import { effectivePreferences } from "$lib/preferences";
+  import { roleLabels } from "$lib/roleLabelStore.svelte";
+  import { loadPlanBrief, loadPlanCanvas, loadPlanChat } from "$lib/pageLoads";
+  import { chainTip, planTimeline, proposalStates } from "$lib/plan/thread";
+  import { briefAsk, briefCheck, briefDefaults, briefPreview, briefTemplates, fillPlan, periodContextLine, sendBrief, type HandStart, type PlanBrief } from "$lib/plan/brief";
   import { planShell } from "$lib/plan/shell.svelte";
   import { clearDraft, readDraft, writeDraft } from "$lib/localDraft";
   import { liftFeedback } from "$lib/feedback/lift";
@@ -24,15 +63,25 @@
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import EmptyState from "$lib/ui/EmptyState.svelte";
   import Verdict from "$lib/components/Verdict.svelte";
+  import ChatProposal from "$lib/components/ChatProposal.svelte";
+  import VersionStamp from "$lib/components/VersionStamp.svelte";
+  import DraftBanner from "$lib/components/DraftBanner.svelte";
   import ModelMenu from "$lib/components/plan/ModelMenu.svelte";
   import PlanLanding from "$lib/components/plan/PlanLanding.svelte";
   import PlanMemberSwitcher from "$lib/components/plan/PlanMemberSwitcher.svelte";
+  import PlanSignals from "$lib/components/plan/PlanSignals.svelte";
+  import BriefCard from "$lib/components/plan/BriefCard.svelte";
+  import DraftCard from "$lib/components/plan/DraftCard.svelte";
+  import PlanCanvas from "$lib/components/plan/PlanCanvas.svelte";
 
   /**
    * One member's plan chat. The conversation is the member's one thread, shared with Draft chat
-   * (`chat_messages`); New chat clears it as Draft chat's Clear does. Phase 2: questions go through
-   * the chat turn as Q&A; a message that asks for a draft gets a placeholder line, with a one-tap
-   * "Just ask" that sends it as a question instead.
+   * (`chat_messages`); New chat clears it as Draft chat's Clear does. A question goes to Q&A; a
+   * request for a draft opens a brief card (block, week or fill), which Generate sends through
+   * the existing draft endpoints. The draft lands whole (no streaming): a progress card with
+   * elapsed time and Cancel, then the draft card, which opens the canvas beside the chat
+   * (`?draft=<generationId>`, so a reload reopens it). With a draft open, messages go to the chat
+   * turn on it: a change comes back as a proposal, Build makes the next version.
    */
   const shell = planShell();
   const id = $derived(page.params.clientId ?? "");
@@ -44,6 +93,10 @@
   let messages = $state<ChatMessageDto[]>([]);
   let gens = $state<GenerationDto[]>([]);
   let providers = $state<ProviderDto[]>([]);
+  let client = $state<ClientDto | null>(null);
+  let current = $state<ProgramDto | null>(null);
+  let programs = $state<ProgramDto[]>([]);
+  let signals = $state<SignalDto[]>([]);
   let verdicts = $state<Record<string, LlmVerdictDto | null>>({});
   const loading = $derived(loadedFor !== id);
 
@@ -56,12 +109,69 @@
   let sentAt = $state(0);
   let now = $state(Date.now());
   let sendError = $state<string | null>(null);
-  /** "Plan this" turns, not stored yet (drafts come in a later step): the request and its placeholder. */
-  let localTurns = $state<{ id: string; at: string; text: string; clientId: string }[]>([]);
   let textarea = $state<HTMLTextAreaElement | null>(null);
   let scrollEl = $state<HTMLDivElement | null>(null);
 
   const rateable = (m: ChatMessageDto) => m.role === "assistant" && (m.kind === "chat" || m.kind === "proposal");
+
+  /* ---------------- local turns: briefs and hand-built starts (browser only) ---------------- */
+
+  /**
+   * A turn kept in the browser until it becomes a generation: a brief card (with the request that
+   * opened it), or a hand-built start that a later step builds. Per member, for this visit.
+   */
+  type BriefTurn = {
+    type: "brief";
+    id: string;
+    clientId: string;
+    at: string;
+    prompt: string | null;
+    brief: PlanBrief;
+    state: "open" | "sending" | "sent" | "superseded";
+    /** The generation the last Generate made. */
+    generationId: string | null;
+    /** Block length or written weeks, for the draft card's cells before the draft lands. */
+    cells: number[];
+  };
+  type HandTurn = { type: "hand"; id: string; clientId: string; at: string; prompt: string; start: HandStart };
+  type LocalTurn = BriefTurn | HandTurn;
+  let turns = $state<LocalTurn[]>([]);
+  const mine = $derived(turns.filter((t) => t.clientId === id));
+  /** A brief sent before any message was stored: drafts from then on belong in the thread (a minute's slack for clock skew). */
+  const since = $derived(mine.length ? new Date(Date.parse(mine[0].at) - 60_000).toISOString() : null);
+
+  /* ---------------- the brief's inputs (loaded when the first brief opens) ---------------- */
+
+  let briefFor = $state<string | null>(null);
+  let briefLoading = $state(false);
+  let logs = $state<SessionLogDto[]>([]);
+  let own = $state<InstructionTemplateDto[]>([]);
+  let prefs = $state<PreferencesDto[]>([]);
+  let examples = $state<ProgramExampleDto[]>([]);
+  let lastChoice = $state<WeeksChoice>("same");
+  const templates = $derived(briefTemplates(own));
+  const learned = $derived(effectivePreferences(prefs, id));
+
+  async function ensureBriefInputs(clientId: string) {
+    if (briefFor === clientId || briefLoading) return;
+    briefLoading = true;
+    try {
+      const res = await loadPlanBrief(api, clientId);
+      if (clientId !== id) return;
+      logs = res.logs;
+      own = res.templates;
+      prefs = res.preferences;
+      examples = res.examples;
+      lastChoice = res.weeksChoice;
+      briefFor = clientId;
+    } catch (err) {
+      sendError = (err as Error).message || "Couldn't load the brief's inputs";
+    } finally {
+      briefLoading = false;
+    }
+  }
+
+  /* ---------------- unsent text and the model pick ---------------- */
 
   /* Unsent text is kept per member (the same key as Draft chat: one conversation per member). */
   const textKey = (clientId: string) => `pt.chat.text.${clientId}`;
@@ -101,8 +211,11 @@
       providerId = list.find((x) => x.configured)?.id ?? list[0]?.id ?? "";
     }
   }
+  const providerLabel = (pid: string) => providers.find((p) => p.id === pid)?.label ?? pid;
 
-  // Load (and reload on a member switch) the conversation, drafts and providers in one round.
+  /* ---------------- load ---------------- */
+
+  // Load (and reload on a member switch) the conversation, drafts, member and providers in one round.
   $effect(() => {
     const clientId = id;
     untrack(() => load(clientId));
@@ -115,6 +228,12 @@
       if (clientId !== id) return; // switched again meanwhile
       messages = res.messages;
       gens = res.generations;
+      client = res.detail?.client ?? null;
+      current = res.detail?.currentProgram ?? null;
+      programs = res.detail?.programs ?? [];
+      signals = res.notifications.filter((s) => s.clientId === clientId && !FEED_ONLY_KINDS.has(s.kind));
+      view = null;
+      draftWeekShown = null;
       if (!providers.length) {
         providers = res.providers;
         restorePick(res.providers);
@@ -140,26 +259,500 @@
       .catch(() => {});
   });
 
+  /* ---------------- drafts: the canvas, the editor, builds ---------------- */
+
+  let catalogById = $state(new Map<string, ExerciseDto>());
+  let catalogLoaded = false;
+  /** Version shown in the canvas; null = the one in the URL (else the latest). */
+  let view = $state<number | null>(null);
+  let draftWeekShown = $state<number | null>(null);
+  let building = $state<{ messageId: string; parentGenerationId: string; startedAt: number; childId: string | null } | null>(null);
+  let cancelling = $state<string | null>(null);
+
+  /** The draft chat turns revise: the newest written AI draft. */
+  const target = $derived(latestValidatedDraft(gens));
+  const draftParam = $derived(page.url.searchParams.get("draft"));
+  /** The chain the canvas shows: the newest written version of the linked draft's chain. */
+  const tip = $derived(draftParam && !loading ? chainTip(gens, draftParam) : null);
+  const chain = $derived(tip ? revisionChain(gens, tip.id) : []);
+  const latest = $derived(chain.length);
+  const linkedVersion = $derived(draftParam ? chain.findIndex((g) => g.id === draftParam) + 1 : 0);
+  const shown = $derived(view !== null && view <= latest ? view : linkedVersion || latest);
+  const vview = $derived(tip ? versionView(gens, tip.id, shown, catalogById, roleLabels.all, draftWeekShown) : null);
+  const vrows = $derived(versionRows(chain));
+  const stamps = $derived(versionStamps(messages, gens));
+  const canvasOpen = $derived(!!vview);
+  const busy = $derived(sending || building !== null);
+
+  $effect(() => {
+    shell.canvasOpen = canvasOpen;
+    return () => (shell.canvasOpen = false);
+  });
+
+  // The canvas reads movement patterns from the catalogue, loaded the first time it opens.
+  $effect(() => {
+    if (!canvasOpen || catalogLoaded) return;
+    catalogLoaded = true;
+    loadPlanCanvas(api)
+      .then((list) => (catalogById = new Map(list.map((e) => [e.id, e]))))
+      .catch(() => (catalogLoaded = false));
+  });
+
+  /** Hand edits on the latest version of the draft chat turns revise; other chains are read-only. */
+  const editor = new DraftEditor({
+    api,
+    target: () => (busy || !tip || tip.id !== target?.id ? null : tip),
+    onsaved: ({ generation, message }) => {
+      gens = [generation, ...gens.filter((g) => g.id !== generation.id)];
+      messages = messages.some((m) => m.id === message.id) ? messages.map((m) => (m.id === message.id ? message : m)) : [...messages, message];
+      view = null;
+      void openDraft(generation.id);
+    },
+  });
+
+  /** Open (or move) the canvas onto a draft version; the URL keeps it across a reload. */
+  async function openDraft(genId: string | null) {
+    const url = new URL(page.url);
+    if (genId) url.searchParams.set("draft", genId);
+    else url.searchParams.delete("draft");
+    if (url.search === page.url.search) return;
+    await goto(url, { replaceState: true, noScroll: true, keepFocus: true });
+  }
+
+  function closeCanvas() {
+    view = null;
+    editor.setSelecting(false);
+    void openDraft(null);
+  }
+
+  function pickVersion(v: number) {
+    view = null;
+    const g = chain[v - 1];
+    if (g) void openDraft(g.id);
+  }
+
+  // Elapsed time on the thinking row and a running build.
+  $effect(() => {
+    if (!sending && !building) return;
+    now = Date.now();
+    const t = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(t);
+  });
+
+  /** Running drafts this page didn't start (a reload, another tab): wait on the app's one poll. */
+  const following = new Set<string>();
+  $effect(() => {
+    for (const g of gens) {
+      if (!isLivePending(g) || following.has(g.id) || g.parentGenerationId) continue;
+      following.add(g.id);
+      const clientId = g.clientId;
+      void generationWatch.follow(g.id, { clientId, clientName: thread?.client.name ?? "", href: `/plan/${clientId}` }).then((row) => {
+        following.delete(g.id);
+        if (row && clientId === id) settle(row);
+      });
+    }
+  });
+
+  /** A draft settled: put the row in place; a written draft opens in the canvas. */
+  function settle(row: GenerationDto, open = false) {
+    gens = gens.some((g) => g.id === row.id) ? gens.map((g) => (g.id === row.id ? row : g)) : [row, ...gens];
+    const turn = turns.find((t): t is BriefTurn => t.type === "brief" && t.generationId === row.id);
+    if (turn && row.status === "cancelled") turn.state = "open";
+    if (row.status === "validated" && open) void openDraft(row.id);
+    void shell.refresh(row.clientId);
+  }
+
+  /* ---------------- briefs ---------------- */
+
+  const liveProgram = $derived(current?.status === "active" ? current : null);
+  const fill = $derived(fillPlan(liveProgram, logs));
+  const pending = $derived(pendingProgram(gens, programs));
+  const matched = $derived(
+    client
+      ? selectExamples(examples, { goals: client.goals ?? null, daysPerWeek: client.sessionsPerWeek ?? null, level: client.experience ?? null }, { excludeProgramId: current?.id ?? null, limit: 2 }).map((e) => e.program.name)
+      : [],
+  );
+
+  function checkOf(t: BriefTurn) {
+    return briefCheck(t.brief, { templates, providerId, fill: t.brief.mode === "fill" ? fill : null });
+  }
+
+  function ledgerOf(t: BriefTurn) {
+    if (!client || briefFor !== id) return null;
+    const weekMode = t.brief.mode === "week" ? t.brief.targetWeek : null;
+    return ledgerRows({
+      clientId: id,
+      client,
+      current,
+      pending,
+      weekMode,
+      plannedWeeks: current?.phasing?.plannedWeeks ?? current?.weeks.length ?? 4,
+      recentLogs: recentLogCount(logs),
+      periodContext: periodContextLine(current, logs, weekMode),
+      templates: checkOf(t).rules,
+      learned,
+      matchedExamples: matched,
+    });
+  }
+
+  function leadOf(t: BriefTurn): string {
+    const b = t.brief;
+    const plannedWeeks = current?.phasing?.plannedWeeks ?? current?.weeks.length ?? 4;
+    if (b.mode === "fill") {
+      return fill.writes.length
+        ? `Writes ${firstName}'s ${weekRangeLabel(fill.writes)} in full from ${weekRangeLabel(fill.kept) || "the block plan"}, following the block plan.`
+        : "Every week is yours or logged: nothing left to fill.";
+    }
+    return generateSubtitle({ firstName, current, weekMode: b.mode === "week" ? b.targetWeek : null, plannedWeeks, recentLogs: recentLogCount(logs) });
+  }
+
+  function sourceOf(t: BriefTurn): string {
+    if (t.brief.mode !== "block") return liveProgram ? `adds to ${liveProgram.name} · live` : "";
+    return current ? "from the logs" : "from the intake";
+  }
+
+  /** Open a brief card for a "plan this" request (or a training signal). Older open briefs are replaced. */
+  async function openBrief(prompt: string | null, ask: { mode: PlanBrief["mode"]; targetWeek: number | null; note: string; templateHint?: string | null }) {
+    const clientId = id;
+    for (const t of turns) if (t.type === "brief" && t.clientId === clientId && t.state === "open") t.state = "superseded";
+    const turn: BriefTurn = {
+      type: "brief",
+      id: `brief-${Date.now()}`,
+      clientId,
+      at: new Date().toISOString(),
+      prompt,
+      brief: briefDefaults({ mode: ask.mode, current: ask.mode === "block" ? current : liveProgram, lastChoice, templates, note: ask.note, templateHint: ask.templateHint, targetWeek: ask.targetWeek }),
+      state: "open",
+      generationId: null,
+      cells: [],
+    };
+    turns = [...turns, turn];
+    if (prompt && text.trim() === prompt.trim()) text = "";
+    await ensureBriefInputs(clientId);
+    // The inputs landed: Weeks and the hinted rule start from them, unless the trainer already changed them.
+    const live = turns.find((t) => t.id === turn.id);
+    if (live?.type === "brief" && live.state === "open") {
+      const fresh = briefDefaults({ mode: ask.mode, current: ask.mode === "block" ? current : liveProgram, lastChoice, templates, note: ask.note, templateHint: ask.templateHint, targetWeek: ask.targetWeek });
+      if (live.brief.choice === turn.brief.choice) live.brief.choice = fresh.choice;
+      if (live.brief.selected.length === 0) live.brief.selected = fresh.selected;
+    }
+  }
+
+  /** Generate: send the brief; the draft card shows progress until the draft lands. */
+  async function go(turnId: string) {
+    const turn = turns.find((t): t is BriefTurn => t.type === "brief" && t.id === turnId);
+    if (!turn || turn.state === "sending") return;
+    const check = checkOf(turn);
+    if (check.blocked) return;
+    const clientId = turn.clientId;
+    sendError = null;
+    turn.state = "sending";
+    turn.cells = turn.brief.mode === "block" ? Array.from({ length: turn.brief.weeks }, (_, i) => i + 1) : turn.brief.mode === "week" ? [turn.brief.targetWeek ?? 0] : [...fill.writes];
+    askNotifyPermission();
+    const startedAt = Date.now();
+    let request: Promise<GenerationDto>;
+    try {
+      request = sendBrief(api, turn.brief, { clientId, current: turn.brief.mode === "block" ? current : liveProgram, check, model: { providerId, model, effort } });
+    } catch (err) {
+      turn.state = "open";
+      sendError = (err as Error).message;
+      return;
+    }
+    const held = generationWatch.watch(request, { clientId, clientName: thread?.client.name ?? "", href: `/plan/${clientId}` });
+    // The row is written a moment after the request starts: show its progress card as soon as it exists.
+    void (async () => {
+      for (let i = 0; i < 6 && turn.state === "sending"; i++) {
+        await new Promise((r) => setTimeout(r, i === 0 ? 400 : 1000));
+        try {
+          const list = await api.generations(clientId);
+          const row = list.find((g) => g.status === "pending" && Date.parse(g.createdAt) >= startedAt - 5_000 && !g.parentGenerationId);
+          if (row && turn.state === "sending") {
+            turn.generationId = row.id;
+            turn.state = "sent";
+            if (clientId === id) gens = [row, ...gens.filter((g) => g.id !== row.id)];
+          }
+        } catch {
+          // the held request reports real failures
+        }
+      }
+    })();
+    try {
+      const row = await held;
+      turn.generationId = row.id;
+      turn.state = row.status === "cancelled" ? "open" : "sent";
+      if (clientId === id) settle(row, true);
+    } catch (err) {
+      // The request dropped: find the row it made, as Generate does.
+      try {
+        const list = await api.generations(clientId);
+        const row = list.find((g) => Date.parse(g.createdAt) >= startedAt - 5_000 && !g.parentGenerationId) ?? null;
+        if (row) {
+          turn.generationId = row.id;
+          turn.state = row.status === "cancelled" ? "open" : "sent";
+          if (clientId === id) gens = [row, ...gens.filter((g) => g.id !== row.id)];
+          return;
+        }
+      } catch {
+        // fall through to the error below
+      }
+      turn.state = "open";
+      if (clientId === id) sendError = (err as Error).message || "The draft didn't start";
+    }
+  }
+
+  async function cancelDraft(g: GenerationDto) {
+    if (cancelling) return;
+    cancelling = g.id;
+    try {
+      const row = await api.cancelGeneration(g.id);
+      settle(row);
+    } catch (err) {
+      sendError = (err as Error).message || "Couldn't cancel";
+    } finally {
+      cancelling = null;
+    }
+  }
+
+  /** Try again: re-send the brief that made this draft (as it stands), or open a fresh one. */
+  function retry(g: GenerationDto) {
+    const turn = turns.find((t): t is BriefTurn => t.type === "brief" && t.generationId === g.id);
+    if (turn) {
+      turn.state = "open";
+      void go(turn.id);
+    } else {
+      changeBrief(g);
+    }
+  }
+
+  /** Change the brief: reopen the one that made this draft, else open a fresh one of its kind. */
+  function changeBrief(g: GenerationDto) {
+    const turn = turns.find((t): t is BriefTurn => t.type === "brief" && t.generationId === g.id);
+    if (turn) {
+      for (const t of turns) if (t.type === "brief" && t.clientId === turn.clientId && t.state === "open") t.state = "superseded";
+      turn.state = "open";
+      return;
+    }
+    void openBrief(null, { mode: g.kind === "week" ? "week" : g.kind === "fill" ? "fill" : "block", targetWeek: g.targetWeek, note: "" });
+  }
+
+  /* ---------------- sending a message ---------------- */
+
+  /**
+   * Send: with a draft open, every message goes to the chat turn on it (a question gets an answer,
+   * a change a proposal). Otherwise a question goes to Q&A and a request for a draft opens a brief.
+   */
+  function send(input: string, intent: PlanIntent = planIntent(input)) {
+    const message = input.trim();
+    if (!message || sending) return;
+    if (target || intent === "ask") {
+      void ask(message, target);
+      return;
+    }
+    plan(message);
+  }
+
+  /** A "plan this" request: a brief, or the hand-built start it names (a later step). */
+  function plan(message: string) {
+    const a = briefAsk(message, liveProgram ? { plannedWeeks: liveProgram.weeks.length } : null);
+    if (a.kind === "hand") {
+      turns = [...turns, { type: "hand", id: `hand-${Date.now()}`, clientId: id, at: new Date().toISOString(), prompt: message, start: a.start }];
+      if (text.trim() === message) text = "";
+      return;
+    }
+    void openBrief(message, a);
+  }
+
+  async function ask(message: string, on: GenerationDto | null = null) {
+    if (!providerId) {
+      sendError = "No AI model is set up.";
+      return;
+    }
+    sendError = null;
+    const clientId = id;
+    const optimistic: ChatMessageDto = {
+      id: `pending-${Date.now()}`,
+      role: "trainer",
+      kind: on ? "revision" : "chat",
+      content: message,
+      generationId: null,
+      createdAt: new Date().toISOString(),
+    };
+    messages = [...messages, optimistic];
+    if (text.trim() === message) text = "";
+    sending = true;
+    sentAt = Date.now();
+    try {
+      const res = await submitChatTurn(api, {
+        clientId,
+        target: on,
+        message,
+        providerId: providerId || undefined,
+        model: model || undefined,
+        effort: effort || undefined,
+      });
+      if (clientId !== id) return;
+      ({ messages, gens } = applyChatTurn({ messages: messages.filter((m) => m.id !== optimistic.id), gens }, res));
+      lastAsk = on ? null : { clientId, text: message, after: res.messages[res.messages.length - 1]?.id ?? null };
+      void shell.refresh(clientId);
+    } catch (err) {
+      if (clientId !== id) return;
+      messages = messages.filter((m) => m.id !== optimistic.id);
+      if (!text.trim()) text = message;
+      sendError = (err as Error).message || "Send failed";
+    } finally {
+      sending = false;
+      tick().then(() => textarea?.focus());
+    }
+  }
+
+  /** The last plain question sent from here, so its answer offers "Draft instead". */
+  let lastAsk = $state<{ clientId: string; text: string; after: string | null } | null>(null);
+
+  /** "Just ask": a brief or hand start's one-tap switch sends the same words as a question. */
+  function justAsk(turnId: string) {
+    const turn = turns.find((t) => t.id === turnId);
+    if (!turn || !turn.prompt) return;
+    turns = turns.filter((t) => t.id !== turnId);
+    void ask(turn.prompt);
+  }
+
+  /** "Draft instead": the answer's one-tap switch opens a brief from the same words. */
+  function draftInstead() {
+    if (!lastAsk) return;
+    const words = lastAsk.text;
+    lastAsk = null;
+    plan(words);
+  }
+
+  /* ---------------- proposals and builds (as Draft chat) ---------------- */
+
+  const states = $derived(proposalStates(messages, target?.id ?? null, building?.messageId ?? null));
+  const tagsFor = (genId: string | null | undefined) => draftSessionTags(gens.find((g) => g.id === genId)?.draft?.weeks[0]?.sessions ?? []);
+  const nextVersion = (parentId: string) => revisionChain(gens, parentId).length + 1;
+
+  async function build(m: ChatMessageDto) {
+    if (!m.proposal || busy) return;
+    sendError = null;
+    const clientId = id;
+    const parentGenerationId = m.proposal.parentGenerationId;
+    building = { messageId: m.id, parentGenerationId, startedAt: Date.now(), childId: null };
+    void openDraft(parentGenerationId);
+    const poll = setInterval(async () => {
+      try {
+        const child = findBuildingChild(await api.generations(clientId), parentGenerationId);
+        if (child && building) building.childId = child.id;
+      } catch {
+        // polling is best-effort; the build request reports real failures
+      }
+    }, 3000);
+    try {
+      const req = submitBuild(api, { messageId: m.id, providerId: providerId || undefined, model: model || undefined, effort: effort || undefined });
+      askNotifyPermission();
+      generationWatch.watch(req.then((r) => r.generation), { clientId, clientName: thread?.client.name ?? "", href: `/plan/${clientId}` }).catch(() => {});
+      const res = await req;
+      if (clientId !== id) return;
+      ({ messages, gens } = applyChatTurn({ messages, gens }, res));
+      [messages, gens] = await Promise.all([api.chatMessages(clientId), api.generations(clientId)]);
+      view = null;
+      if (res.generation) void openDraft(res.generation.id);
+      void shell.refresh(clientId);
+    } catch (err) {
+      if (clientId === id) sendError = (err as Error).message || "Build failed";
+    } finally {
+      clearInterval(poll);
+      building = null;
+    }
+  }
+
+  async function cancelBuild() {
+    if (!building) return;
+    if (!building.childId) {
+      sendError = "Still starting. Try Cancel again in a few seconds.";
+      return;
+    }
+    try {
+      await api.cancelGeneration(building.childId);
+    } catch (err) {
+      if (building) sendError = (err as Error).message;
+    }
+  }
+
+  /** Adjust: put the request that produced this proposal back in the composer. */
+  function adjust(m: ChatMessageDto) {
+    void api.recordLlmSignal({ subjectKind: "chat_message", subjectId: m.id, signal: "proposal_adjusted" }).catch(() => {});
+    const i = messages.findIndex((x) => x.id === m.id);
+    for (let j = i - 1; j >= 0; j--) {
+      if (messages[j].role === "trainer") {
+        text = messages[j].content;
+        break;
+      }
+    }
+    textarea?.focus();
+  }
+
+  /** A change row in a version stamp: show that version and point at the row. */
+  async function pickChange(c: SlotChange, s: Stamp) {
+    await openDraft(s.generationId);
+    view = null;
+    if (c.week != null) draftWeekShown = c.week;
+    await tick();
+    const day = document.querySelector<HTMLElement>(`#plan-canvas .session-slot[data-day="${c.day}"]`);
+    const row = c.afterSlot != null ? day?.querySelector<HTMLElement>(`.exrow[data-slot="${c.afterSlot}"]`) : null;
+    const el = row ?? day;
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    if (row) {
+      row.classList.add("flash");
+      setTimeout(() => row.classList.remove("flash"), 1600);
+    }
+  }
+
+  /* ---------------- New chat, signals, the landing ---------------- */
+
   // The sidebar's New chat clears this member's conversation.
   $effect(() => {
     shell.clear = clearChat;
-    shell.canClear = !loading && !sending && (messages.length > 0 || localTurns.some((t) => t.clientId === id));
+    shell.canClear = !loading && !busy && (messages.length > 0 || mine.length > 0);
     return () => {
       shell.clear = null;
       shell.canClear = false;
     };
   });
 
-  // Elapsed time on the thinking row.
-  $effect(() => {
-    if (!sending) return;
-    now = Date.now();
-    const t = setInterval(() => (now = Date.now()), 1000);
-    return () => clearInterval(t);
-  });
+  async function clearChat() {
+    try {
+      await api.clearChat(id);
+      messages = await api.chatMessages(id);
+      turns = turns.filter((t) => t.clientId !== id);
+      lastAsk = null;
+      sendError = null;
+      void shell.refresh(id);
+    } catch (err) {
+      sendError = (err as Error).message || "Couldn't clear the chat";
+    }
+  }
 
-  const timeline = $derived(planTimeline(messages, gens));
-  const mine = $derived(localTurns.filter((t) => t.clientId === id));
+  let snoozing = $state<string | null>(null);
+  let snoozeErrors = $state<Record<string, string>>({});
+  async function snooze(s: SignalDto) {
+    snoozing = s.id;
+    snoozeErrors[s.id] = "";
+    try {
+      await api.snoozeSignal(s.id, new Date(Date.now() + 7 * 86400_000).toISOString());
+      signals = signals.filter((x) => x.id !== s.id);
+    } catch (err) {
+      snoozeErrors[s.id] = (err as Error).message || "try again";
+    } finally {
+      snoozing = null;
+    }
+  }
+
+  function signalGo(s: SignalDto) {
+    if (s.targetWeek) void openBrief(`Generate week ${s.targetWeek}`, { mode: "week", targetWeek: s.targetWeek, note: s.prefillNote ?? "" });
+    else void openBrief("Draft next block", { mode: "block", targetWeek: null, note: s.prefillNote ?? "", templateHint: s.templateHint ?? null });
+  }
+
+  const timeline = $derived(planTimeline(messages, gens, since));
   const empty = $derived(timeline.length === 0 && mine.length === 0 && !sending);
 
   // Keep the newest line in view.
@@ -187,96 +780,24 @@
   const chips = $derived(ctx ? landingChips(ctx) : []);
   const greeting = $derived(ctx ? landingGreeting(ctx) : "");
   const starters = $derived(ctx ? landingStarters(ctx) : []);
-  const placeholder = $derived(`Ask about ${firstName}, or say what to plan`);
-
-  async function clearChat() {
-    try {
-      await api.clearChat(id);
-      messages = await api.chatMessages(id);
-      localTurns = localTurns.filter((t) => t.clientId !== id);
-      sendError = null;
-      void shell.refresh(id);
-    } catch (err) {
-      sendError = (err as Error).message || "Couldn't clear the chat";
-    }
-  }
-
-  /** Send: a question goes to Q&A; a request for a draft gets the placeholder line for now. */
-  function send(input: string, intent: PlanIntent = planIntent(input)) {
-    const message = input.trim();
-    if (!message || sending) return;
-    if (intent === "plan") {
-      localTurns = [...localTurns, { id: `local-${Date.now()}`, at: new Date().toISOString(), text: message, clientId: id }];
-      if (text.trim() === message) text = "";
-      return;
-    }
-    void ask(message);
-  }
-
-  async function ask(message: string) {
-    if (!providerId) {
-      sendError = "No AI model is set up.";
-      return;
-    }
-    sendError = null;
-    const clientId = id;
-    const optimistic: ChatMessageDto = {
-      id: `pending-${Date.now()}`,
-      role: "trainer",
-      kind: "chat",
-      content: message,
-      generationId: null,
-      createdAt: new Date().toISOString(),
-    };
-    messages = [...messages, optimistic];
-    if (text.trim() === message) text = "";
-    sending = true;
-    sentAt = Date.now();
-    try {
-      const res = await submitChatTurn(api, {
-        clientId,
-        target: null,
-        message,
-        providerId: providerId || undefined,
-        model: model || undefined,
-        effort: effort || undefined,
-      });
-      if (clientId !== id) return;
-      ({ messages, gens } = applyChatTurn({ messages: messages.filter((m) => m.id !== optimistic.id), gens }, res));
-      void shell.refresh(clientId);
-    } catch (err) {
-      if (clientId !== id) return;
-      messages = messages.filter((m) => m.id !== optimistic.id);
-      if (!text.trim()) text = message;
-      sendError = (err as Error).message || "Send failed";
-    } finally {
-      sending = false;
-      tick().then(() => textarea?.focus());
-    }
-  }
-
-  /** "Just ask": the placeholder's one-tap switch sends the same words as a question. */
-  function justAsk(turnId: string) {
-    const turn = localTurns.find((t) => t.id === turnId);
-    if (!turn) return;
-    localTurns = localTurns.filter((t) => t.id !== turnId);
-    void ask(turn.text);
-  }
+  const placeholder = $derived(target ? "Ask about the draft, or describe a change" : `Ask about ${firstName}, or say what to plan`);
+  const live = $derived(thread?.program?.status === "active" ? thread.program : null);
 
   function fillComposer(s: string) {
     text = s;
     tick().then(() => textarea?.focus());
   }
 
-  type Row =
-    | { type: "item"; at: string; item: (typeof timeline)[number] }
-    | { type: "local"; at: string; turn: (typeof mine)[number] };
+  type Row = { type: "item"; at: string; item: (typeof timeline)[number] } | { type: "local"; at: string; turn: LocalTurn };
   const rows = $derived<Row[]>(
-    [
-      ...timeline.map((item) => ({ type: "item" as const, at: item.at, item })),
-      ...mine.map((turn) => ({ type: "local" as const, at: turn.at, turn })),
-    ].sort((a, b) => a.at.localeCompare(b.at)),
+    [...timeline.map((item) => ({ type: "item" as const, at: item.at, item })), ...mine.map((turn) => ({ type: "local" as const, at: turn.at, turn }))].sort((a, b) => a.at.localeCompare(b.at)),
   );
+  const HAND_WORDS: Record<HandStart, string> = {
+    blank: "a blank draft",
+    copy: "a copy of a past block",
+    example: "an example program",
+    paste: "your pasted notes",
+  };
 </script>
 
 {#snippet chatComposer(raised: boolean)}
@@ -291,8 +812,29 @@
   {#if sendError}<div class="send-error"><Note tone="bad">{sendError}</Note></div>{/if}
 {/snippet}
 
+{#snippet landingNotice()}
+  {#if live && !target}
+    <div class="banner">
+      <DraftBanner tone="done" title={`“${live.name}” is live`} text={`${firstName} can see it now. New drafts build on it.`}>
+        {#snippet actions()}<Button small href={`/programs/${live.id}`}>Open program</Button>{/snippet}
+      </DraftBanner>
+    </div>
+  {/if}
+  {@render errorNote()}
+{/snippet}
+
+{#snippet landingSignals()}
+  <PlanSignals {signals} {snoozing} errors={snoozeErrors} ongo={signalGo} onsnooze={snooze} />
+{/snippet}
+
 {#snippet aiMark()}
   <span class="mark" aria-hidden="true"><Icon name="sparkle" /></span>
+{/snippet}
+
+{#snippet justAskButton(turnId: string)}
+  <div class="switch">
+    <Button small variant="ghost" onclick={() => justAsk(turnId)}>{#snippet icon()}<Icon name="comment" />{/snippet}Just ask</Button>
+  </div>
 {/snippet}
 
 {#snippet message(m: ChatMessageDto)}
@@ -304,11 +846,17 @@
     <div class="m ai">{@render aiMark()}<div class="ai-body"><Note tone="bad">{m.content}</Note></div></div>
   {:else if m.kind === "draft"}
     {@const body = stripDraftNotice(m.content)}
+    {@const stamp = stamps.get(m.id)}
     <div class="m ai">
       {@render aiMark()}
       <div class="ai-body">
         {#if body}<div class="text md">{@html renderMarkdown(body)}</div>{/if}
-        <p class="aside"><Icon name="layers" />A new draft version. <a href={`/clients/${id}/chat`}>Open it in Draft chat</a></p>
+        {#if stamp}
+          <div class="stamp"><VersionStamp {stamp} onpick={(c) => pickChange(c, stamp)} /></div>
+          <div class="switch">
+            <Button small onclick={() => openDraft(stamp.generationId)}>{#snippet icon()}<Icon name="layers" />{/snippet}Open v{stamp.version}</Button>
+          </div>
+        {/if}
       </div>
     </div>
   {:else}
@@ -316,88 +864,240 @@
       {@render aiMark()}
       <div class="ai-body">
         <div class="text md">{@html renderMarkdown(m.content)}</div>
-        {#if m.kind === "proposal"}
-          <p class="aside"><Icon name="layers" />A proposed change to a draft. <a href={`/clients/${id}/chat`}>Build it in Draft chat</a></p>
+        {#if m.kind === "proposal" && m.proposal}
+          {@const st = states.get(m.id) ?? "superseded"}
+          <ChatProposal
+            proposal={m.proposal}
+            tags={tagsFor(m.proposal.parentGenerationId)}
+            status={st}
+            buildLabel={`Build · makes v${nextVersion(m.proposal.parentGenerationId)}`}
+            elapsed={building?.messageId === m.id ? fmtElapsed(now - building.startedAt) : null}
+            onbuild={() => build(m)}
+            onadjust={() => adjust(m)}
+          />
         {/if}
         <div class="ai-foot">
           <Verdict subjectKind="chat_message" subjectId={m.id} initial={verdicts[m.id] ?? null} noun={m.kind === "proposal" ? "proposal" : "reply"} clientId={id} clientName={firstName} />
+          {#if target && m.kind === "chat"}<span class="answer-only">Answer only · draft unchanged</span>{/if}
         </div>
+        {#if lastAsk && lastAsk.clientId === id && lastAsk.after === m.id && !target}
+          <div class="switch">
+            <Button small variant="ghost" onclick={draftInstead}>{#snippet icon()}<Icon name="sparkle" />{/snippet}Draft instead</Button>
+          </div>
+        {/if}
       </div>
     </div>
   {/if}
 {/snippet}
 
-<header class="plan-head">
-  {@render shell.lead()}
-  <PlanMemberSwitcher threads={shell.threads ?? []} activeId={id} />
-</header>
-
-{#if shell.threads && !thread}
-  <div class="pad"><EmptyState>Member not found.</EmptyState></div>
-{:else if loading || !thread}
-  <div class="thread-wrap" aria-busy="true">
-    <div class="land-sk" aria-hidden="true">
-      <Skeleton shape="line" h="26px" w="min(420px, 80%)" />
-      <Skeleton h="104px" w="100%" />
-      <div class="sk-chips">{#each [128, 112, 104, 120] as w, i (i)}<Skeleton h="32px" w={`${w}px`} />{/each}</div>
-    </div>
-  </div>
-{:else if loadError}
-  <div class="pad"><Note tone="bad">{loadError}</Note></div>
-{:else if empty}
-  <PlanLanding
-    {greeting}
-    {chips}
-    {starters}
-    {firstName}
-    onprompt={(prompt, intent) => send(prompt, intent)}
-    onstarter={fillComposer}
-    notice={errorNote}
-  >
-    {#snippet composer()}{@render chatComposer(true)}{/snippet}
-  </PlanLanding>
-{:else}
-  <div class="scroll" bind:this={scrollEl}>
-    <div class="thread" role="log" aria-live="polite" aria-label={`Conversation about ${firstName}`}>
-      {#each rows as r (r.type === "item" ? r.item.id : r.turn.id)}
-        {#if r.type === "local"}
-          <div class="m you"><div class="bubble">{r.turn.text}</div></div>
-          <div class="m ai">
-            {@render aiMark()}
-            <div class="ai-body">
-              <div class="text">Drafting comes in a later step. For now I can answer questions about {firstName}'s training; to draft a block today, use <a href={`/clients/${id}/generate`}>Generate</a> or <a href={`/clients/${id}/chat`}>Draft chat</a>.</div>
-              <div class="switch">
-                <Button small onclick={() => justAsk(r.turn.id)}>{#snippet icon()}<Icon name="comment" />{/snippet}Just ask</Button>
-              </div>
-            </div>
-          </div>
-        {:else if r.item.type === "message"}
-          {@render message(r.item.message)}
+{#snippet briefTurn(t: BriefTurn)}
+  {@const check = checkOf(t)}
+  {#if t.prompt}<div class="m you"><div class="bubble">{t.prompt}</div></div>{/if}
+  <div class="m ai">
+    {@render aiMark()}
+    <div class="ai-body">
+      <div class="text">
+        {#if t.brief.mode === "week"}
+          Week {t.brief.targetWeek ?? "?"} of {liveProgram?.name ?? "the live program"} follows its block plan and {firstName}'s logs so far. Here's what I'll write from.
+        {:else if t.brief.mode === "fill"}
+          {liveProgram?.name ?? "The program"} has {fill.writes.length ? weekRangeLabel(fill.writes) : "no weeks"} left to write. I'll write {fill.writes.length > 1 ? "them" : "it"} from what's logged and the block plan. Here's the brief.
         {:else}
-          <div class="m sys" class:bad={r.item.tone === "bad"} class:busy={r.item.tone === "busy"}>
-            <Icon name={r.item.tone === "bad" ? "x" : r.item.tone === "busy" ? "timer" : "check"} /><span>{r.item.label}</span>
-          </div>
+          Here's the brief I'd draft {firstName}'s {current ? "next" : "first"} block from. Change anything, then I'll write it.
         {/if}
-      {/each}
-      {#if sending}
-        <div class="m ai" role="status">
-          {@render aiMark()}
-          <div class="ai-body"><div class="think"><span class="spinner" aria-hidden="true"></span>Thinking… {fmtElapsed(now - sentAt)}</div></div>
-        </div>
-      {/if}
+      </div>
+      <BriefCard
+        bind:brief={t.brief}
+        {check}
+        {templates}
+        ledger={ledgerOf(t)}
+        preview={briefPreview(t.brief, check, current, learned)}
+        {firstName}
+        lead={leadOf(t)}
+        source={sourceOf(t)}
+        limitations={client?.limitations ?? null}
+        standing={liveProgram?.direction ?? null}
+        programWeeks={liveProgram?.weeks.length ?? 0}
+        kept={fill.kept}
+        writes={fill.writes}
+        status={t.state}
+        loading={briefFor !== id}
+        ongo={() => go(t.id)}
+      />
+      {#if t.prompt && t.state === "open"}{@render justAskButton(t.id)}{/if}
     </div>
   </div>
-  <div class="dock" {@attach liftFeedback}>
-    <div class="dock-in">
-      {@render errorNote()}
-      {@render chatComposer(false)}
-      <p class="fine"><Icon name="lock" />Nothing reaches {firstName} until you approve a draft.</p>
-    </div>
-  </div>
-{/if}
+{/snippet}
 
+{#snippet handTurn(t: HandTurn)}
+  <div class="m you"><div class="bubble">{t.prompt}</div></div>
+  <div class="m ai">
+    {@render aiMark()}
+    <div class="ai-body">
+      <div class="text">
+        Starting from {HAND_WORDS[t.start]} is built by hand, and that comes to this chat in a later step. For now, use
+        <a href={`/clients/${id}/programs/new`}>New program</a>, or ask me to draft the block with AI.
+      </div>
+      {@render justAskButton(t.id)}
+    </div>
+  </div>
+{/snippet}
+
+{#snippet draftItem(g: GenerationDto)}
+  {@const tipOf = chainTip(gens, g.id) ?? g}
+  {@const turn = turns.find((x): x is BriefTurn => x.type === "brief" && x.generationId === g.id)}
+  <div class="m ai">
+    {@render aiMark()}
+    <div class="ai-body">
+      {#if g.status === "pending"}
+        <div class="text">Writing it now. Every week arrives at once, so the card fills when the draft is done.</div>
+      {:else if tipOf.draft?.rationale}
+        <div class="text md">{@html renderMarkdown(tipOf.draft.rationale)}</div>
+      {/if}
+      <DraftCard
+        generation={g}
+        latest={tipOf}
+        version={revisionChain(gens, tipOf.id).length}
+        programName={g.kind !== "block" ? (liveProgram?.name ?? null) : null}
+        weeks={turn?.cells ?? (g.targetWeek ? [g.targetWeek] : [])}
+        open={canvasOpen && tip?.id === tipOf.id}
+        providerLabel={providerLabel(g.providerId)}
+        cancelling={cancelling === g.id}
+        onopen={() => openDraft(tipOf.id)}
+        oncancel={() => cancelDraft(g)}
+        onretry={turn ? () => retry(g) : undefined}
+        onbrief={() => changeBrief(g)}
+      />
+    </div>
+  </div>
+{/snippet}
+
+<div class="work" class:split={canvasOpen}>
+  <div class="talk">
+    <header class="plan-head">
+      {@render shell.lead()}
+      <PlanMemberSwitcher threads={shell.threads ?? []} activeId={id} />
+      <span class="grow"></span>
+      {#if canvasOpen}
+        <Button small class="draft-toggle" aria-label="Hide draft" onclick={closeCanvas}>{#snippet icon()}<Icon name="sidebar" />{/snippet}<span class="label">Hide draft</span></Button>
+      {:else if target && !loading}
+        <Button small class="draft-toggle" aria-label="Show draft" onclick={() => openDraft(target.id)}>{#snippet icon()}<Icon name="sidebar" />{/snippet}<span class="label">Show draft</span></Button>
+      {/if}
+    </header>
+
+    {#if shell.threads && !thread}
+      <div class="pad"><EmptyState>Member not found.</EmptyState></div>
+    {:else if loading || !thread}
+      <div class="thread-wrap" aria-busy="true">
+        <div class="land-sk" aria-hidden="true">
+          <Skeleton shape="line" h="26px" w="min(420px, 80%)" />
+          <Skeleton h="104px" w="100%" />
+          <div class="sk-chips">{#each [128, 112, 104, 120] as w, i (i)}<Skeleton h="32px" w={`${w}px`} />{/each}</div>
+        </div>
+      </div>
+    {:else if loadError}
+      <div class="pad"><Note tone="bad">{loadError}</Note></div>
+    {:else if empty}
+      <PlanLanding
+        {greeting}
+        {chips}
+        {starters}
+        {firstName}
+        onprompt={(prompt, intent) => send(prompt, intent)}
+        onstarter={fillComposer}
+        notice={landingNotice}
+        below={landingSignals}
+      >
+        {#snippet composer()}{@render chatComposer(true)}{/snippet}
+      </PlanLanding>
+    {:else}
+      <div class="scroll" bind:this={scrollEl}>
+        <div class="thread" role="log" aria-live="polite" aria-label={`Conversation about ${firstName}`}>
+          {#each rows as r (r.type === "item" ? r.item.id : r.turn.id)}
+            {#if r.type === "local"}
+              {#if r.turn.type === "brief"}{@render briefTurn(r.turn)}{:else}{@render handTurn(r.turn)}{/if}
+            {:else if r.item.type === "message"}
+              {@render message(r.item.message)}
+            {:else if r.item.card}
+              {@render draftItem(r.item.generation)}
+            {:else}
+              <div class="m sys" class:bad={r.item.tone === "bad"} class:busy={r.item.tone === "busy"}>
+                <Icon name={r.item.tone === "bad" ? "x" : r.item.tone === "busy" ? "timer" : "check"} /><span>{r.item.label}</span>
+              </div>
+            {/if}
+          {/each}
+          {#if sending}
+            <div class="m ai" role="status">
+              {@render aiMark()}
+              <div class="ai-body"><div class="think"><span class="spinner" aria-hidden="true"></span>Thinking… {fmtElapsed(now - sentAt)}</div></div>
+            </div>
+          {/if}
+        </div>
+      </div>
+      <div class="dock" {@attach canvasOpen ? undefined : liftFeedback}>
+        <div class="dock-in">
+          {@render errorNote()}
+          {@render chatComposer(false)}
+          <p class="fine"><Icon name="lock" />Nothing reaches {firstName} until you approve a draft.</p>
+        </div>
+      </div>
+    {/if}
+  </div>
+
+  {#if vview}
+    <PlanCanvas
+      view={vview}
+      {latest}
+      history={vrows}
+      unproposed={[...stamps.values()].find((s) => s.generationId === vview.generation.id)?.unproposed ?? []}
+      building={building ? { next: nextVersion(building.parentGenerationId), elapsed: fmtElapsed(now - building.startedAt) } : null}
+      {editor}
+      reviewHref={`/clients/${id}/generate`}
+      onview={pickVersion}
+      onweek={(w) => (draftWeekShown = w)}
+      oncancel={cancelBuild}
+      onclose={closeCanvas}
+    />
+  {/if}
+</div>
 
 <style>
+  .work {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* From 921px the canvas is a side panel; below that it is a sheet over the page (PlanCanvas). */
+  @media (min-width: 921px) {
+    .work.split {
+      grid-template-columns: minmax(0, 1fr) clamp(380px, 48%, 680px);
+    }
+  }
+  .talk {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .grow {
+    flex: 1;
+  }
+  .banner {
+    margin-bottom: 14px;
+  }
+  .stamp {
+    margin-top: 10px;
+  }
+  .answer-only {
+    font-size: 12px;
+    color: var(--faint);
+  }
+  .ai-foot {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
   .plan-head {
     display: flex;
     align-items: center;
@@ -434,10 +1134,17 @@
     overflow-y: auto;
     overscroll-behavior: contain;
   }
+  /* On a phone the member's name keeps the header; the draft toggle drops to its icon. */
+  @media (max-width: 520px) {
+    .plan-head :global(.draft-toggle .label) {
+      display: none;
+    }
+  }
   .thread {
     max-width: 760px;
     margin: 0 auto;
-    padding: 12px 28px 24px;
+    /* The bottom room lets the last card scroll clear of the Feedback pill, which rides above the composer. */
+    padding: 12px 28px 72px;
     display: flex;
     flex-direction: column;
     gap: 28px;
@@ -517,19 +1224,6 @@
   }
   .ai-foot {
     margin-top: 8px;
-  }
-  .aside {
-    margin: 10px 0 0;
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .aside :global(svg) {
-    width: 14px;
-    height: 14px;
   }
   .switch {
     margin-top: 10px;

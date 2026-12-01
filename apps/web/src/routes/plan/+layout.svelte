@@ -13,7 +13,8 @@
 
   /**
    * The plan chat's frame: the thread column beside the open conversation. The column is open from
-   * 1280px; below that it is a drawer the header's chats button opens. Behind the plan_chat flag
+   * 1280px; below that it is a drawer the header's chats button opens. While the draft canvas is
+   * open it folds into the drawer below 1600px too, so the chat and the canvas share the width. Behind the plan_chat flag
    * (Settings › Features); off, the route says so and loads nothing.
    */
   let { children }: { children: Snippet } = $props();
@@ -59,7 +60,7 @@
 <svelte:head><title>Plan · Program Tracker</title></svelte:head>
 
 {#if on}
-  <div class="plan" class:drawer-open={shell.drawerOpen}>
+  <div class="plan" class:drawer-open={shell.drawerOpen} class:canvas-open={shell.canvasOpen}>
     <div class="threads" id="plan-threads" bind:this={drawerEl} role={shell.drawerOpen ? "dialog" : undefined} aria-modal={shell.drawerOpen ? "true" : undefined} aria-label="Plan chats">
       <PlanSidebar
         threads={shell.threads}
@@ -138,7 +139,40 @@
   .off {
     padding: 28px 40px 64px;
   }
-  /* Below 1280px the thread column is a drawer over the page. */
+  /* Below 1280px the thread column is a drawer over the page; below 1600px too while the canvas is open. */
+  @media (max-width: 1599px) {
+    .plan.canvas-open {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .canvas-open .threads {
+      position: fixed;
+      z-index: 60;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: min(300px, 86vw);
+      transform: translateX(-100%);
+      visibility: hidden;
+      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0.25s;
+    }
+    .canvas-open.drawer-open .threads {
+      transform: none;
+      visibility: visible;
+      box-shadow: var(--shadow-overlay);
+      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .canvas-open .scrim {
+      display: block;
+      position: fixed;
+      inset: 0;
+      z-index: 55;
+      border: 0;
+      background: var(--scrim);
+    }
+    .canvas-open .drawer-btn {
+      display: grid;
+    }
+  }
   @media (max-width: 1279px) {
     .plan {
       grid-template-columns: minmax(0, 1fr);

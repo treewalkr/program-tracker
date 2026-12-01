@@ -11,6 +11,8 @@ export class PlanShell {
   threads = $state<PlanThreadDto[] | null>(null);
   error = $state<string | null>(null);
   drawerOpen = $state(false);
+  /** The draft canvas is open beside the chat: below 1600px the thread column folds into the drawer to make room. */
+  canvasOpen = $state(false);
   /** The open member page's Clear; null on `/plan` itself. */
   clear = $state<(() => void) | null>(null);
   canClear = $state(false);
