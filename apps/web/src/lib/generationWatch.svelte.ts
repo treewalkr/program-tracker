@@ -44,6 +44,8 @@ export interface WatchInfo {
   clientName: string;
   /** Where Review/Open goes (default: the client's generate page). */
   href?: string;
+  /** A ready notice opens the draft itself: `href?draft=<id>` (the plan chat's canvas link). */
+  linkDraft?: boolean;
 }
 
 export interface WatchDeps {
@@ -138,6 +140,7 @@ export function createGenerationWatch(deps: WatchDeps) {
     settled.add(gen.id);
     watching.delete(gen.id);
     if (!tone) return;
+    const href = info.href ?? `/clients/${gen.clientId}/generate`;
     const notice: DraftNotice = {
       id: gen.id,
       tone,
@@ -145,7 +148,7 @@ export function createGenerationWatch(deps: WatchDeps) {
       clientName: info.clientName,
       title: noticeTitle(gen, info.clientName, tone),
       reason: tone === "failed" ? shortReason(gen.error) : null,
-      href: info.href ?? `/clients/${gen.clientId}/generate`,
+      href: tone === "ready" && info.linkDraft ? `${href}${href.includes("?") ? "&" : "?"}draft=${encodeURIComponent(gen.id)}` : href,
     };
     if (deps.hidden()) deps.notify?.(notice);
     if (onDraftPage(deps.path(), gen.clientId)) return;
@@ -176,7 +179,7 @@ export function createGenerationWatch(deps: WatchDeps) {
     for (const row of rows) {
       if (settled.has(row.id)) continue;
       const prev = watching.get(row.id);
-      watching.set(row.id, { clientId: row.clientId, clientName: row.clientName, href: prev?.href, gen: row });
+      watching.set(row.id, { clientId: row.clientId, clientName: row.clientName, href: prev?.href, linkDraft: prev?.linkDraft, gen: row });
     }
     const gone = [...watching].filter(([id]) => !live.has(id));
     await Promise.all(gone.map(([id, info]) => settle(id, info)));
@@ -245,7 +248,7 @@ export function createGenerationWatch(deps: WatchDeps) {
           inFlight--;
           if (row) {
             const known = watching.get(row.id);
-            report(row, { ...info, ...known, href: info.href ?? known?.href });
+            report(row, { ...info, ...known, href: info.href ?? known?.href, linkDraft: info.linkDraft ?? known?.linkDraft });
           }
           schedule();
         },

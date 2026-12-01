@@ -212,6 +212,22 @@ describe("createGenerationWatch", () => {
     expect(env.timers).toHaveLength(0);
   });
 
+  test("a plan chat draft's ready notice opens the draft itself (?draft=<id>), also once the poll has seen it", async () => {
+    const { env, watch, tick, flush } = harness();
+    await watch.start();
+    await watch.watch(Promise.resolve(gen()), { clientId: "c1", clientName: "Ada", href: "/plan/c1", linkDraft: true });
+    await flush();
+    expect(watch.notices[0].href).toBe("/plan/c1?draft=g1");
+
+    void watch.follow("g2", { clientId: "c1", clientName: "Ada", href: "/plan/c1", linkDraft: true });
+    env.pending = [pendingRow({ id: "g2" })];
+    await tick();
+    env.pending = [];
+    env.rows.g2 = gen({ id: "g2" });
+    await tick();
+    expect(watch.notices.find((n) => n.id === "g2")?.href).toBe("/plan/c1?draft=g2");
+  });
+
   test("watch(): a failed request finds its row (failed or still pending)", async () => {
     const { env, watch, flush } = harness();
     await watch.start();
