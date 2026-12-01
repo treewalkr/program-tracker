@@ -27,7 +27,8 @@
    * trigger ("DeepSeek Flash · Max ▾"), a plain list where only a tick marks the chosen model, and
    * "Thinking effort ›" opening the effort list in the same menu. The same providers, models and
    * defaults as Draft chat's picker; "" model or effort = the provider's default. Picking closes the
-   * menu; arrow keys move, Esc closes, a tap outside closes.
+   * menu; arrow keys move (→ opens the effort list, ← goes back), Esc closes, and Tab, focus leaving
+   * or a tap outside closes.
    */
   interface Props {
     providers: ProviderDto[];
@@ -58,7 +59,7 @@
 
   async function focusFirst(selector = "[aria-checked='true'], button") {
     await tick();
-    menu?.querySelector<HTMLButtonElement>(selector)?.focus();
+    (menu?.querySelector<HTMLButtonElement>(selector) ?? menu?.querySelector<HTMLButtonElement>("button"))?.focus();
   }
 
   function toggle() {
@@ -86,9 +87,11 @@
     close();
   }
 
+  /** Swap the menu's list; back on the models list, focus lands on the effort row it came from. */
   function showView(v: "models" | "effort") {
+    const back = view === "effort" && v === "models";
     view = v;
-    focusFirst();
+    focusFirst(back ? ".row" : v === "effort" ? ".item[aria-checked='true']" : undefined);
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -97,6 +100,22 @@
       e.preventDefault();
       if (view === "effort") showView("models");
       else close();
+      return;
+    }
+    // Tab leaves the menu: it closes and focus moves on as usual.
+    if (e.key === "Tab") {
+      close(false);
+      return;
+    }
+    // → opens the effort list from its row, ← goes back to the models.
+    if (e.key === "ArrowRight" && view === "models" && (document.activeElement as HTMLElement | null)?.classList.contains("row")) {
+      e.preventDefault();
+      showView("effort");
+      return;
+    }
+    if (e.key === "ArrowLeft" && view === "effort") {
+      e.preventDefault();
+      showView("models");
       return;
     }
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End") return;
@@ -117,7 +136,16 @@
 />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="mm" bind:this={root} {onkeydown}>
+<div
+  class="mm"
+  bind:this={root}
+  {onkeydown}
+  onfocusout={(e) => {
+    // Focus moved out of the menu (a click elsewhere, a screen reader jump): close it.
+    const to = e.relatedTarget as Node | null;
+    if (open && to && root && !root.contains(to)) close(false);
+  }}
+>
   <button
     bind:this={btn}
     type="button"
