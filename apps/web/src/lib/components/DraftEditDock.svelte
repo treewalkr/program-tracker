@@ -24,9 +24,11 @@
     variant?: "pane" | "page";
     /** `page`: height of a fixed bar under the page (the phone approve bar) to float above. */
     lift?: number;
+    /** The toast carries Undo; off where the head already holds the one Undo (the plan canvas). */
+    toastUndo?: boolean;
   }
 
-  let { editor, draft, week = null, labels, keepOrder = false, variant = "pane", lift = 0 }: Props = $props();
+  let { editor, draft, week = null, labels, keepOrder = false, variant = "pane", lift = 0, toastUndo = true }: Props = $props();
 
   const refs = $derived(editor.refs);
   const acts = $derived(selectionActions(draft, refs, labels, { keepOrder, week }));
@@ -64,7 +66,7 @@
       <div class="line toast" role="status">
         <Icon name="pencil" />
         <span class="msg"><strong>v{editor.toast.version}</strong> · {editor.toast.text}</span>
-        {#if editor.toast.undo}
+        {#if editor.toast.undo && toastUndo}
           <button type="button" class="btn small" disabled={editor.busy} onclick={() => editor.undo()}>
             <Icon name="undo" />Undo
           </button>
