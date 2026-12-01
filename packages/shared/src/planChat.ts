@@ -142,16 +142,24 @@ const QUESTION = /^(why|what|what's|whats|how|who|when|where|which|does|do|did|i
 /** Plan verb + plan noun anywhere: "…and draft the next block for her". */
 const PLAN_PHRASE = /\b(plan|draft|write|build|make|add|create|generate|fill)\b[^.?!]{0,40}\b(block|week|weeks|program|programme|plan|draft|mesocycle|cycle)\b/i;
 
+/** Thai: a request for a plan, anywhere in the message (Thai has no spaces between words; ร่างกาย is "body"). */
+const THAI_PLAN = /(วางแผน|ร่าง(?!กาย)|จัดโปรแกรม|เขียนโปรแกรม|ทำโปรแกรม|(?:วาง|จัด|เขียน|ทำ)\s*(?:program|programme|block|บล็อก|โปรแกรม))/i;
+/** Thai: a question word at the end (before a polite particle), or a question mark. */
+const THAI_QUESTION = /(ไหม|มั้ย|มั๊ย|หรือเปล่า|รึเปล่า|ยังไง|อะไร|เท่าไร|เท่าไหร่|กี่\S{0,8})\s*(ครับ|คับ|ค่ะ|คะ|จ้ะ|นะ)?\s*$|[?？]\s*$/;
+const THAI = /[\u0E00-\u0E7F]/;
+
 /**
  * Whether a typed message asks a question ("ask", Q&A) or asks for a draft ("plan"). A keyword rule,
  * no AI call: a request led by a plan verb ("Draft week 4", "Could you plan Ada's next block") is a
  * plan; a question ("How did week 3 go?", "Which scheme fits next?", "Draft v2 looks heavy?") is an
- * ask, even when it names a block. Anything unclear is an ask: a wrong ask costs one tap to switch,
+ * ask, even when it names a block. Thai reads by its plan verbs (วางแผน, ร่าง, จัดโปรแกรม…) and its
+ * question words at the end (ไหม, ยังไง, กี่…). Anything unclear is an ask: a wrong ask costs one tap to switch,
  * a wrong plan an AI draft.
  */
 export function planIntent(text: string): PlanIntent {
   let s = text.trim();
   if (!s) return "ask";
+  if (THAI.test(s)) return THAI_QUESTION.test(s) ? "ask" : THAI_PLAN.test(s) ? "plan" : "ask";
   let request = false;
   for (let i = 0; i < 3; i++) {
     const next = s.replace(LEAD_IN, "");

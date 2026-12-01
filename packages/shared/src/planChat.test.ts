@@ -34,6 +34,10 @@ describe("planIntent", () => {
     "Next up she needs a new block, draft the program around her squat",
     "Add a deload week",
     "Make her a 4 week block",
+    "ช่วยวางแผนบล็อกถัดไปให้หน่อย",
+    "วาง program 6 สัปดาห์ให้ Ada",
+    "ร่างสัปดาห์ที่ 4 ให้หน่อยครับ",
+    "จัดโปรแกรมใหม่ให้ Mali",
   ];
   const asks = [
     "How has Ada's squat moved this block?",
@@ -53,6 +57,11 @@ describe("planIntent", () => {
     "Make sure she deloads",
     "Add a note that her knee hurts",
     "Write me a summary of her last month",
+    "สัปดาห์ที่แล้ว squat เป็นยังไง",
+    "บล็อกนี้หนักไปไหมครับ",
+    "วางแผนบล็อกต่อไปดีไหม",
+    "Ada พลาดไปกี่ครั้ง",
+    "ร่างกายเธอดูล้า",
     "",
     "   ",
   ];
