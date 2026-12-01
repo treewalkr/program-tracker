@@ -59,14 +59,39 @@ export function loadPlanThreads(api: TrainerApi) {
 
 /**
  * Plan chat (`/plan/[clientId]`): the member's conversation, their AI drafts (the thread's draft
- * lines and Q&A context) and the model picker, in one round. The thread list beside it is the
- * layout's (`loadPlanThreads`), so it isn't read again here.
+ * cards and Q&A context), the model picker, the member and their programs (the live banner, and
+ * what a week or fill brief adds to) and their training signals, in one round. The thread list
+ * beside it is the layout's (`loadPlanThreads`), so it isn't read again here. The side reads fall
+ * back to empty, so one failing never blanks the conversation.
  */
 export async function loadPlanChat(api: TrainerApi, id: string) {
-  const [messages, generations, providers] = await Promise.all([
+  const [messages, generations, providers, detail, notifications] = await Promise.all([
     api.chatMessages(id),
     api.generations(id).catch(() => [] as GenerationDto[]),
     api.providers().catch(() => [] as ProviderDto[]),
+    api.client(id).catch(() => null),
+    api.notifications().catch(() => [] as SignalDto[]),
   ]);
-  return { messages, generations, providers };
+  return { messages, generations, providers, detail, notifications };
+}
+
+/**
+ * A brief card's inputs, read when the first brief opens (not with the conversation): the member's
+ * logs (the ledger and a fill's kept weeks), the rules, learned preferences, example programs and
+ * the trainer's last Weeks choice. Side reads fall back to empty.
+ */
+export async function loadPlanBrief(api: TrainerApi, id: string) {
+  const [logs, templates, preferences, examples, weeksChoice] = await Promise.all([
+    api.sessionLogs(id),
+    api.instructionTemplates().catch(() => []),
+    api.preferences().catch(() => []),
+    api.examples().catch(() => []),
+    api.weeksChoice().catch(() => "same" as const),
+  ]);
+  return { logs, templates, preferences, examples, weeksChoice };
+}
+
+/** The draft canvas: the exercise catalogue its rows read movement patterns from, once. */
+export function loadPlanCanvas(api: TrainerApi) {
+  return api.exercises();
 }
