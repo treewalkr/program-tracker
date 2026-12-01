@@ -7,9 +7,19 @@
     startedAt?: string;
     providerLabel?: string;
     model?: string;
+    /** The status line: "Writing week 4…" (default: the next-block wording). */
+    title?: string;
+    /** The line under it: where the draft goes while the trainer is away. */
+    note?: string;
   }
 
-  let { startedAt, providerLabel = '', model = '' }: Props = $props();
+  let {
+    startedAt,
+    providerLabel = '',
+    model = '',
+    title = 'Drafting your next block…',
+    note = 'You can leave this page — generation continues on the server, and the draft will wait here for your review.',
+  }: Props = $props();
 
   let now = $state(Date.now());
   let startedAtMs = $derived(startedAt ? new Date(startedAt).getTime() : 0);
@@ -27,7 +37,7 @@
   <div class="heading">
     <span class="spinner" aria-hidden="true"></span>
     <!-- status announces once; the ticking timer sits outside it so it isn't re-read every second -->
-    <h2 class="title"><span role="status">Drafting your next block…</span></h2>
+    <h2 class="title"><span role="status">{title}</span></h2>
     {#if startedAt}
       <span class="elapsed mono" title="elapsed">· {formatElapsed(now - startedAtMs)}</span>
     {:else}
@@ -40,9 +50,7 @@
     <div class="meta"><Skeleton shape="line" h="11px" w="180px" /></div>
   {/if}
 
-  <p class="reassurance">
-    You can leave this page — generation continues on the server, and the draft will wait here for your review.
-  </p>
+  <p class="reassurance">{note}</p>
 </div>
 
 <style>
