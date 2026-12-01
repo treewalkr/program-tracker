@@ -28,6 +28,7 @@
   import { appPath, relinked } from "$lib/portal/lang";
   import { headingTo, i18n, inLang } from "$lib/portal/i18n.svelte";
   import { backNav, trackNavigation } from "$lib/nav/back.svelte";
+  import { setAppTopbar } from "$lib/nav/appTopbar";
   import BackButton from "$lib/ui/BackButton.svelte";
   import ViewAsBanner from "$lib/components/ViewAsBanner.svelte";
   import { viewAs } from "$lib/viewAs.svelte";
@@ -150,6 +151,9 @@
   /* Gym-floor routes swap the top-bar toggle for a larger corner menu button
      on phones (≤640px), where the rail is hidden on every page. */
   const focusRoute = $derived(/^\/clients\/[^/]+\/log\/?$/.test(here));
+  /* The plan chat fills the main column edge to edge and draws the toggle in its own header. */
+  const planRoute = $derived(/^\/plan(\/|$)/.test(here));
+  setAppTopbar(() => topbar);
   const sideOpen = $derived(!rail);
   /* Phones hide the rail (and its Feedback dot): the menu button carries the unread dot. */
   const menuUnread = $derived(phone && (!keepRail || focusRoute) && feedbackUnread.count > 0);
@@ -272,6 +276,28 @@
     void memberCount.refresh(() => api.clients());
   });
 </script>
+
+{#snippet topbar()}
+<div class="topbar">
+  <button
+    type="button"
+    class="side-toggle"
+    aria-controls="sidebar"
+    aria-expanded={sideOpen}
+    aria-label={(sideOpen ? "Collapse menu" : "Expand menu") + (menuUnread ? `, ${feedbackUnread.count} unread feedback` : "")}
+    aria-keyshortcuts={isMac ? "Meta+B" : "Control+B"}
+    title={toggleLabel}
+    onclick={toggleSide}
+  >
+    <Icon name="sidebar" />
+    {#if menuUnread}<span class="menu-dot" aria-hidden="true"></span>{/if}
+  </button>
+  <!-- ⌘K's tap path: touch screens and narrow windows (CSS shows it). -->
+  <button type="button" class="side-toggle search" aria-label="Search the guides" onclick={() => openGuideSearch()}>
+    <Icon name="search" />
+  </button>
+</div>
+{/snippet}
 
 {#snippet navItem(item: NavGroup["items"][number])}
   <Tooltip
@@ -433,27 +459,9 @@
     ></button>
   {/if}
 
-  <main class="main">
-    <!-- The toggle shares the page's first line (shadcn's SidebarInset header). -->
-    <div class="topbar">
-      <button
-        type="button"
-        class="side-toggle"
-        aria-controls="sidebar"
-        aria-expanded={sideOpen}
-        aria-label={(sideOpen ? "Collapse menu" : "Expand menu") + (menuUnread ? `, ${feedbackUnread.count} unread feedback` : "")}
-        aria-keyshortcuts={isMac ? "Meta+B" : "Control+B"}
-        title={toggleLabel}
-        onclick={toggleSide}
-      >
-        <Icon name="sidebar" />
-        {#if menuUnread}<span class="menu-dot" aria-hidden="true"></span>{/if}
-      </button>
-      <!-- ⌘K's tap path: touch screens and narrow windows (CSS shows it). -->
-      <button type="button" class="side-toggle search" aria-label="Search the guides" onclick={() => openGuideSearch()}>
-        <Icon name="search" />
-      </button>
-    </div>
+  <main class="main" class:flush={planRoute}>
+    <!-- The toggle shares the page's first line (shadcn's SidebarInset header); the plan chat draws it in its own header. -->
+    {#if !planRoute}{@render topbar()}{/if}
     {#if focusRoute && !drawerOpen}
       <button
         type="button"
@@ -475,7 +483,7 @@
     <ReleaseBanner />
     <!-- Pages without crumbs (menu pages) still get Back when reached from
          another page; a page's own crumbs Back takes over when it has one. -->
-    {#if backNav.can}<p class="history-back"><BackButton fallback="/" /></p>{/if}
+    {#if backNav.can && !planRoute}<p class="history-back"><BackButton fallback="/" /></p>{/if}
     {@render children()}
   </main>
 </div>
@@ -832,6 +840,27 @@
     /* Pages size their columns to the room left beside the sidebar (wide,
        rail or drawer), not to the viewport. */
     container: main / inline-size;
+  }
+
+  /* The plan chat: edge to edge, one screen tall; its thread and composer scroll inside. */
+  .main.flush {
+    padding: 0;
+    max-width: none;
+    height: calc(100dvh - var(--view-bar-h, 0px));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  /* In the plan chat's header the toggle sits in the row, not floated over the page. */
+  :global(.plan-head) .topbar {
+    float: none;
+    flex: none;
+    margin: 0 2px 0 0;
+  }
+  .main.flush :global(.demo-banner) {
+    margin: 8px 12px 0;
+    padding: 6px 12px;
+    flex: none;
   }
 
   /* layout placement for the global note component */

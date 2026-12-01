@@ -1,0 +1,55 @@
+import { getContext, setContext, type Snippet } from "svelte";
+import type { PlanThreadDto, TrainerApi } from "$lib/api/types";
+import { loadPlanThreads } from "$lib/pageLoads";
+
+/**
+ * What the `/plan` layout shares with its pages: the thread list (loaded once, a row refreshed after
+ * a turn), the thread drawer below 1280px, the header's lead (app menu toggle and the drawer button),
+ * and the open member's New chat, which the page owns and the sidebar shows.
+ */
+export class PlanShell {
+  threads = $state<PlanThreadDto[] | null>(null);
+  error = $state<string | null>(null);
+  drawerOpen = $state(false);
+  /** The open member page's Clear; null on `/plan` itself. */
+  clear = $state<(() => void) | null>(null);
+  canClear = $state(false);
+
+  private api: TrainerApi;
+  /** The header's lead: app menu toggle, then the thread drawer button. */
+  readonly lead: Snippet;
+
+  constructor(api: TrainerApi, lead: Snippet) {
+    this.api = api;
+    this.lead = lead;
+  }
+
+  async load() {
+    this.error = null;
+    try {
+      this.threads = await loadPlanThreads(this.api);
+    } catch (err) {
+      this.error = (err as Error).message || "Couldn't load the members";
+    }
+  }
+
+  /** Re-read one member's row after their thread changed (a turn, New chat). */
+  async refresh(clientId: string) {
+    try {
+      const [row] = await this.api.planThreads(clientId);
+      if (!row || !this.threads) return;
+      this.threads = this.threads.map((t) => (t.client.id === clientId ? row : t));
+    } catch {
+      // the row stays as it was; the next load fixes it
+    }
+  }
+
+  thread(clientId: string | null | undefined): PlanThreadDto | null {
+    return this.threads?.find((t) => t.client.id === clientId) ?? null;
+  }
+}
+
+const KEY = Symbol("plan-shell");
+
+export const setPlanShell = (shell: PlanShell) => setContext(KEY, shell);
+export const planShell = () => getContext<PlanShell>(KEY);

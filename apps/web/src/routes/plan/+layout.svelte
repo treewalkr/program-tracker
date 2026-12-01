@@ -1,0 +1,192 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import { tick } from "svelte";
+  import { page } from "$app/state";
+  import { api } from "$lib/api";
+  import { planChatOn } from "$lib/api/auth";
+  import { appTopbar } from "$lib/nav/appTopbar";
+  import { PlanShell, setPlanShell } from "$lib/plan/shell.svelte";
+  import PlanSidebar from "$lib/components/plan/PlanSidebar.svelte";
+  import PageHead from "$lib/ui/PageHead.svelte";
+  import EmptyState from "$lib/ui/EmptyState.svelte";
+  import Icon from "$lib/ui/Icon.svelte";
+
+  /**
+   * The plan chat's frame: the thread column beside the open conversation. The column is open from
+   * 1280px; below that it is a drawer the header's chats button opens. Behind the plan_chat flag
+   * (Settings › Features); off, the route says so and loads nothing.
+   */
+  let { children }: { children: Snippet } = $props();
+
+  const on = $derived(planChatOn(page.data.session));
+  const topbar = appTopbar();
+  const shell = new PlanShell(api, lead);
+  setPlanShell(shell);
+
+  let drawerBtn = $state<HTMLButtonElement | null>(null);
+  let drawerEl = $state<HTMLDivElement | null>(null);
+  const activeId = $derived(page.params.clientId ?? null);
+
+  $effect(() => {
+    if (on && shell.threads === null && !shell.error) shell.load();
+  });
+
+  async function openDrawer() {
+    shell.drawerOpen = true;
+    await tick();
+    drawerEl?.querySelector<HTMLElement>("[aria-current='page'], a, button")?.focus();
+  }
+
+  function closeDrawer(refocus = true) {
+    shell.drawerOpen = false;
+    if (refocus) drawerBtn?.focus();
+  }
+</script>
+
+<svelte:window
+  onkeydown={(e) => {
+    if (e.key === "Escape" && shell.drawerOpen) closeDrawer();
+  }}
+/>
+
+{#snippet lead()}
+  {#if topbar}{@render topbar()}{/if}
+  <button bind:this={drawerBtn} type="button" class="drawer-btn" aria-label="Open chats" aria-expanded={shell.drawerOpen} aria-controls="plan-threads" onclick={openDrawer}>
+    <Icon name="comment" />
+  </button>
+{/snippet}
+
+<svelte:head><title>Plan · Program Tracker</title></svelte:head>
+
+{#if on}
+  <div class="plan" class:drawer-open={shell.drawerOpen}>
+    <div class="threads" id="plan-threads" bind:this={drawerEl} role={shell.drawerOpen ? "dialog" : undefined} aria-modal={shell.drawerOpen ? "true" : undefined} aria-label="Plan chats">
+      <PlanSidebar
+        threads={shell.threads}
+        error={shell.error}
+        {activeId}
+        onnew={shell.clear
+          ? () => {
+              shell.clear?.();
+              closeDrawer(false);
+            }
+          : undefined}
+        canClear={shell.canClear}
+        onclose={shell.drawerOpen ? () => closeDrawer() : undefined}
+        onpick={() => closeDrawer(false)}
+      />
+    </div>
+    {#if shell.drawerOpen}
+      <button type="button" class="scrim" aria-label="Close chats" tabindex="-1" onclick={() => closeDrawer()}></button>
+    {/if}
+    <div class="chat">{@render children()}</div>
+  </div>
+{:else}
+  <div class="off">
+    <PageHead title="Plan" />
+    <EmptyState>Plan chat isn't switched on.</EmptyState>
+  </div>
+{/if}
+
+<style>
+  .plan {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 264px minmax(0, 1fr);
+    position: relative;
+  }
+  .threads {
+    min-height: 0;
+    min-width: 0;
+  }
+  .chat {
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+  }
+  .drawer-btn {
+    display: none;
+    appearance: none;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    place-items: center;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .drawer-btn :global(svg) {
+    width: 16px;
+    height: 16px;
+  }
+  .drawer-btn:hover {
+    background: var(--well);
+    color: var(--ink);
+  }
+  .drawer-btn:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--focus);
+  }
+  .scrim {
+    display: none;
+  }
+  .off {
+    padding: 28px 40px 64px;
+  }
+  /* Below 1280px the thread column is a drawer over the page. */
+  @media (max-width: 1279px) {
+    .plan {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .threads {
+      position: fixed;
+      z-index: 60;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: min(300px, 86vw);
+      transform: translateX(-100%);
+      visibility: hidden;
+      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0.25s;
+    }
+    .drawer-open .threads {
+      transform: none;
+      visibility: visible;
+      box-shadow: var(--shadow-overlay);
+      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .scrim {
+      display: block;
+      position: fixed;
+      inset: 0;
+      z-index: 55;
+      border: 0;
+      background: var(--scrim);
+    }
+    .drawer-btn {
+      display: grid;
+    }
+  }
+  @media (max-width: 720px), (pointer: coarse) {
+    .drawer-btn {
+      width: 44px;
+      height: 44px;
+    }
+  }
+  @media (max-width: 860px) {
+    .off {
+      padding: 20px 16px 48px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .threads,
+    .drawer-open .threads {
+      transition: none;
+    }
+  }
+</style>
