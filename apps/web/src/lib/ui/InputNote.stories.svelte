@@ -24,6 +24,7 @@
   let blank = $state('');
   let triage = $state('Yes — show warm-up sets as muted chips.');
   let reply = $state('');
+  let near = $state('');
   let body = $state('Rules:\n- Cap main lifts at RPE 8.\n- Progress by 2.5 kg when all sets hit target reps.');
 </script>
 
@@ -33,6 +34,11 @@
 
 <Story name="Near the limit" asChild>
   <div style="max-width: 480px"><InputNote label="Reason for changes" bind:value={reason} maxlength={240} hint="Sent to the AI with the redraft." /></div>
+</Story>
+
+<!-- The count stays hidden until the note nears the limit (here from 200 of 240). -->
+<Story name="Count near the limit only" asChild>
+  <div style="max-width: 480px"><InputNote label="Anything else" bind:value={near} maxlength={240} countFrom={200} placeholder="Type past 200 characters to see the count" /></div>
 </Story>
 
 <Story name="Error" asChild>

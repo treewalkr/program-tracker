@@ -175,6 +175,7 @@
         rows={2}
         maxRows={8}
         maxlength={NOTE_MAX}
+        countFrom={Math.round(NOTE_MAX * 0.9)}
         disabled={busy}
         placeholder={brief.mode === "block" ? "Like “no barbell on Fridays” or “she travels in week 3”" : "Like “hold loads flat” or “a session was missed, spread its volume”"}
       />
