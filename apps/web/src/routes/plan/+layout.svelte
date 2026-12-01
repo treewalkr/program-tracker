@@ -35,7 +35,32 @@
   async function openDrawer() {
     shell.drawerOpen = true;
     await tick();
-    drawerEl?.querySelector<HTMLElement>("[aria-current='page'], a, button")?.focus();
+    (drawerEl?.querySelector<HTMLElement>("[aria-current='page']") ?? focusables()[0])?.focus();
+  }
+
+  /** What Tab can reach inside the open drawer. */
+  function focusables(): HTMLElement[] {
+    if (!drawerEl) return [];
+    return [...drawerEl.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex='-1'])")].filter(
+      (el) => el.getClientRects().length > 0,
+    );
+  }
+
+  /** The drawer is modal: Tab and Shift+Tab wrap inside it instead of reaching the page behind the scrim. */
+  function trapTab(e: KeyboardEvent) {
+    const els = focusables();
+    if (!els.length) return;
+    const first = els[0];
+    const last = els[els.length - 1];
+    const at = document.activeElement as HTMLElement | null;
+    const inside = !!at && !!drawerEl?.contains(at);
+    if (e.shiftKey && (!inside || at === first)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (!inside || at === last)) {
+      e.preventDefault();
+      first.focus();
+    }
   }
 
   function closeDrawer(refocus = true) {
@@ -47,6 +72,7 @@
 <svelte:window
   onkeydown={(e) => {
     if (e.key === "Escape" && shell.drawerOpen) closeDrawer();
+    else if (e.key === "Tab" && shell.drawerOpen) trapTab(e);
   }}
 />
 
