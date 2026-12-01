@@ -373,3 +373,108 @@ describe.skipIf(!dbUp)("consecutive hand edits fold into one version", () => {
     expect(after.draft!.weeks[0].sessions[0].exercises.every((e) => e.group)).toBe(true);
   });
 });
+
+describe.skipIf(!dbUp)("draft content edits (sets, exercises, sessions, cardio)", () => {
+  let clientId = "";
+  let genId = "";
+  const edit = (id: string, ops: unknown[]) => call("POST", `/v1/ai/generations/${id}/edit`, { ops });
+  const latest = async () =>
+    (await db.select().from(aiGenerations).where(eq(aiGenerations.clientId, clientId)).orderBy(desc(aiGenerations.createdAt)).limit(1))[0];
+  const set = (n: number) => ({ setNumber: n, type: "working", reps: 6, amrap: false, targetWeightKg: 100, targetRpe: 8 });
+
+  test("setup: client and a validated block draft", async () => {
+    const c = await call("POST", "/v1/clients", { name: "Content Edit Client", email: `content-${crypto.randomUUID()}@test.dev`, sessionsPerWeek: 2 });
+    expect(c.status).toBe(201);
+    clientId = c.body.id;
+    const g = await call("POST", "/v1/ai/generate", { clientId, providerId: "mock" });
+    expect(g.status).toBe(201);
+    genId = g.body.id;
+  });
+
+  test("a sets edit is replayed, worded in the chat note, and undone with the returned revert", async () => {
+    const res = await edit(genId, [{ op: "sets", ref: { day: 1, slot: 1 }, sets: [set(1), set(2), set(3), set(4)] }]);
+    expect(res.status).toBe(201);
+    const name = res.body.generation.draft.weeks[0].sessions[0].exercises.find((e: any) => e.prescribedSets.length === 4)?.exerciseName;
+    expect(res.body.changes[0]).toContain(`${name}: 4×6 @RPE 8 · 100 kg`);
+    expect(res.body.message.content).toStartWith(`${DRAFT_EDIT_NOTE_PREFIX} (v2): ${name}: 4×6`);
+    expect(res.body.undo[0].op).toBe("revert");
+    const back = await edit(res.body.generation.id, res.body.undo);
+    expect(back.status).toBe(200);
+    expect(back.body.changes).toEqual(["undid the last hand edit"]);
+    expect(back.body.generation.revisionMessage).toBe("Edited by you: changes undone");
+  });
+
+  test("swap, add, cue, role, session and a cardio session save as versions", async () => {
+    const id = (await latest()).id;
+    const res = await edit(id, [
+      { op: "swap", ref: { day: 1, slot: 1 }, exerciseName: "Box Squat" },
+      { op: "add", day: 1, exercise: { exerciseName: "Copenhagen Plank", prescribedSets: [set(1)] } },
+      { op: "cue", ref: { day: 1, slot: 1 }, notes: "Sit back" },
+      { op: "role", ref: { day: 1, slot: 1 }, role: "primary" },
+      { op: "session", day: 1, name: "Lower A", weekday: 1 },
+      { op: "addSession", session: { name: "Zone 2", kind: "cardio", cardio: { modality: "Bike", durationMin: 30 }, exercises: [] } },
+    ]);
+    expect(res.status).toBe(200);
+    const w = res.body.generation.draft.weeks[0];
+    expect(w.sessions[0]).toMatchObject({ name: "Lower A", weekday: 1 });
+    expect(w.sessions[0].exercises.map((e: any) => e.exerciseName)).toContain("Box Squat");
+    expect(w.sessions[0].exercises.map((e: any) => e.exerciseName)).toContain("Copenhagen Plank");
+    expect(w.sessions.at(-1)).toMatchObject({ kind: "cardio", name: "Zone 2" });
+    const day = w.sessions.length;
+    const cardio = await edit(res.body.generation.id, [{ op: "cardio", day, cardio: { modality: "Run", durationMin: 40 } }]);
+    expect(cardio.status).toBe(200);
+    expect(cardio.body.generation.draft.weeks[0].sessions.at(-1).cardio).toMatchObject({ modality: "Run", durationMin: 40 });
+  });
+
+  test("a forward edit reaches the later weeks", async () => {
+    const g = await latest();
+    const weeks = g.draft!.weeks.length;
+    expect(weeks).toBeGreaterThan(1);
+    const res = await edit(g.id, [{ op: "session", day: 2, name: "Upper B", week: 1, forward: true }]);
+    expect(res.status).toBe(200);
+    expect(res.body.generation.draft.weeks.map((w: any) => w.sessions[1].name)).toEqual(Array(weeks).fill("Upper B"));
+    expect(res.body.undo[0].weeks).toHaveLength(weeks);
+  });
+
+  test("each bad edit is a 422", async () => {
+    const g = await latest();
+    const exercisesOf1 = g.draft!.weeks[0].sessions[0].exercises.length;
+    const cases: [string, unknown[]][] = [
+      ["21 sets", [{ op: "sets", ref: { day: 1, slot: 1 }, sets: Array.from({ length: 21 }, (_, i) => set(i + 1)) }]],
+      ["swap with no exercise", [{ op: "swap", ref: { day: 1, slot: 1 } }]],
+      ["an empty exercise session", [{ op: "addSession", session: { name: "Empty", kind: "exercises", exercises: [] } }]],
+      ["cardio on an exercise session", [{ op: "cardio", day: 1, cardio: { modality: "Run" } }]],
+      ["a cue over 1000 characters", [{ op: "cue", ref: { day: 1, slot: 1 }, notes: "x".repeat(1001) }]],
+      ["a stale ref", [{ op: "remove", ref: { day: 1, slot: 99 } }]],
+      ["no week 30", [{ op: "sets", ref: { day: 1, slot: 1 }, sets: [set(1)], week: 30 }]],
+      ["an undo mixed with an edit", [{ op: "revert", weeks: [g.draft!.weeks[0]] }, { op: "remove", ref: { day: 1, slot: 1 } }]],
+      [
+        "removing the last exercise",
+        Array.from({ length: exercisesOf1 }, () => ({ op: "remove", ref: { day: 1, slot: 1 } })),
+      ],
+    ];
+    for (const [why, ops] of cases) {
+      const res = await edit(g.id, ops);
+      expect({ why, status: res.status }).toEqual({ why, status: 422 });
+    }
+  });
+
+  test("a fill's locked week is refused", async () => {
+    const g = await latest();
+    const draft = { ...g.draft!, weeks: g.draft!.weeks.map((w, i) => (i === 0 ? { ...w, locked: true } : w)) };
+    const [fill] = await db
+      .insert(aiGenerations)
+      .values({ ...g, id: undefined, createdAt: undefined, kind: "fill", draft, parentGenerationId: g.id })
+      .returning();
+    const sets = await edit(fill.id, [{ op: "sets", ref: { day: 1, slot: 1 }, sets: [set(1)], week: 1 }]);
+    expect(sets.status).toBe(422);
+    expect(sets.body.error).toContain("week 1 is yours");
+    const revert = await edit(fill.id, [{ op: "revert", weeks: [g.draft!.weeks[0]] }]);
+    expect(revert.status).toBe(422);
+    // Forward from week 2 never touches the locked week 1, and does change week 2.
+    const fwd = await edit(fill.id, [{ op: "session", day: 1, name: "Week two on", week: 2, forward: true }]);
+    expect(fwd.status).toBe(201);
+    expect(fwd.body.generation.draft.weeks[0].sessions[0].name).toBe(draft.weeks[0].sessions[0].name);
+    expect(fwd.body.generation.draft.weeks[1].sessions[0].name).toBe("Week two on");
+  });
+});
