@@ -60,7 +60,7 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
         authDisabled: false,
         /** Who is really looking, during (or just after) a view as this trainer. */
         impersonator: impersonatorOf(session),
-        /** Admin-only switches the web needs to show or hide whole features. */
+        /** Feature switches the web needs to show or hide whole features. */
         flags: {
           impersonation: session.actor.isAdmin && (await flagEnabled("impersonation")),
           /** The /plan chat, for every trainer while it's on. */
