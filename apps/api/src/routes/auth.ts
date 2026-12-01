@@ -49,7 +49,8 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
   .get(
     "/me",
     async ({ cookie, status }) => {
-      if (authDisabled()) return { trainer: null, authDisabled: true, impersonator: null, flags: { impersonation: false } };
+      if (authDisabled())
+        return { trainer: null, authDisabled: true, impersonator: null, flags: { impersonation: false, planChat: await flagEnabled("plan_chat") } };
       const session = await resolveSession(cookie[SESSION_COOKIE].value as string | undefined);
       if (!session) return status(401, { error: "signed out" });
       const live = session.view && !session.ended ? session.view : null;
@@ -60,7 +61,11 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
         /** Who is really looking, during (or just after) a view as this trainer. */
         impersonator: impersonatorOf(session),
         /** Admin-only switches the web needs to show or hide whole features. */
-        flags: { impersonation: session.actor.isAdmin && (await flagEnabled("impersonation")) },
+        flags: {
+          impersonation: session.actor.isAdmin && (await flagEnabled("impersonation")),
+          /** The /plan chat, for every trainer while it's on. */
+          planChat: await flagEnabled("plan_chat"),
+        },
       };
     },
     { detail: { summary: "Current signed-in trainer (and who is viewing as them)" } },
