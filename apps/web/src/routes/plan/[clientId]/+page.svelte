@@ -301,6 +301,8 @@
       : null,
   );
   const busy = $derived(sending || building !== null);
+  /** Messages revise a draft only while the newest one (the draft chat turns revise) is open in the canvas. */
+  const revising = $derived(canvasOpen && !!tip && tip.id === target?.id);
 
   $effect(() => {
     shell.canvasOpen = canvasOpen;
@@ -563,17 +565,25 @@
   /* ---------------- sending a message ---------------- */
 
   /**
-   * Send: with a draft open, every message goes to the chat turn on it (a question gets an answer,
-   * a change a proposal). Otherwise a question goes to Q&A and a request for a draft opens a brief.
+   * Send: with the newest draft open in the canvas, every message goes to the chat turn on it (a
+   * question gets an answer, a change a proposal). Otherwise a question goes to Q&A and a request
+   * for a draft opens a brief, which offers "Change this draft instead" when a draft exists.
    */
   function send(input: string, intent: PlanIntent = planIntent(input)) {
     const message = input.trim();
     if (!message || sending) return;
-    if (target || intent === "ask") {
-      void ask(message, target);
-      return;
-    }
-    plan(message);
+    if (revising) void ask(message, target);
+    else if (intent === "ask") void ask(message);
+    else plan(message);
+  }
+
+  /** "Change this draft instead": a brief's one-tap switch sends its words as a change to the newest draft. */
+  function reviseInstead(turnId: string) {
+    const turn = turns.find((t) => t.id === turnId);
+    if (!turn || !turn.prompt || !target) return;
+    turns = turns.filter((t) => t.id !== turnId);
+    void openDraft(target.id);
+    void ask(turn.prompt, target);
   }
 
   /** A "plan this" request: a brief, or the hand-built start it names (a later step). */
@@ -810,7 +820,7 @@
   const chips = $derived(ctx ? landingChips(ctx) : []);
   const greeting = $derived(ctx ? landingGreeting(ctx) : "");
   const starters = $derived(ctx ? landingStarters(ctx) : []);
-  const placeholder = $derived(target ? "Ask about the draft, or describe a change" : `Ask about ${firstName}, or say what to plan`);
+  const placeholder = $derived(revising ? "Ask about the draft, or describe a change" : `Ask about ${firstName}, or say what to plan`);
   const live = $derived(thread?.program?.status === "active" ? thread.program : null);
 
   function fillComposer(s: string) {
@@ -910,7 +920,7 @@
           <Verdict subjectKind="chat_message" subjectId={m.id} initial={verdicts[m.id] ?? null} noun={m.kind === "proposal" ? "proposal" : "reply"} clientId={id} clientName={firstName} />
           {#if target && m.kind === "chat"}<span class="answer-only">Answer only · draft unchanged</span>{/if}
         </div>
-        {#if lastAsk && lastAsk.clientId === id && lastAsk.after === m.id && !target}
+        {#if lastAsk && lastAsk.clientId === id && lastAsk.after === m.id && !revising}
           <div class="switch">
             <Button small variant="ghost" onclick={draftInstead}>{#snippet icon()}<Icon name="sparkle" />{/snippet}Draft instead</Button>
           </div>
@@ -956,7 +966,12 @@
         loading={briefFor !== id}
         ongo={() => go(t.id)}
       />
-      {#if t.prompt && t.state === "open"}{@render justAskButton(t.id)}{/if}
+      {#if t.prompt && t.state === "open"}
+        <div class="switch">
+          <Button small variant="ghost" onclick={() => justAsk(t.id)}>{#snippet icon()}<Icon name="comment" />{/snippet}Just ask</Button>
+          {#if target}<Button small variant="ghost" onclick={() => reviseInstead(t.id)}>{#snippet icon()}<Icon name="pencil" />{/snippet}Change this draft instead</Button>{/if}
+        </div>
+      {/if}
     </div>
   </div>
 {/snippet}
@@ -1274,6 +1289,9 @@
   }
   .switch {
     margin-top: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
   }
   .m.sys {
     display: flex;
