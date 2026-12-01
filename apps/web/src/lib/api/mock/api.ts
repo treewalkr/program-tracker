@@ -713,6 +713,8 @@ const rawMockApi: TrainerApi = {
       model: p.models[0],
       models: [...p.models],
       configured: true,
+      // effort levels ride along, as the API spreads the provider config
+      ...("effortLevels" in p ? { effortLevels: [...p.effortLevels], defaultEffort: p.defaultEffort } : {}),
     }));
   },
 

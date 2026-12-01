@@ -12,6 +12,8 @@ describe("mockApi.providers (demo registry)", () => {
       model: "deepseek-flash",
       models: ["deepseek-flash", "deepseek-v4-pro"],
       configured: true,
+      effortLevels: ["none", "low", "high", "max"],
+      defaultEffort: "max",
     });
   });
 });
