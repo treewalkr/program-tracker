@@ -269,11 +269,12 @@
   .row.sel {
     background: var(--pulse-now-bg);
   }
+  /* Marked rows get a flat tint; the "changed" / "not in proposal" label says which. */
   .row.changed {
-    box-shadow: inset 3px 0 0 var(--blue);
+    background: color-mix(in srgb, var(--blue) 6%, transparent);
   }
   .row.unasked {
-    box-shadow: inset 3px 0 0 var(--warn, #9a6700);
+    background: var(--warn-bg);
   }
   .line {
     display: flex;
