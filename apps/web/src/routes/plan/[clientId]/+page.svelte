@@ -1126,7 +1126,7 @@
       </PlanLanding>
     {:else}
       <div class="scroll" bind:this={scrollEl}>
-        <div class="thread" role="log" aria-live="polite" aria-label={`Conversation about ${firstName}`}>
+        <div class="thread" role="log" aria-live="polite" aria-relevant="additions" aria-label={`Conversation about ${firstName}`}>
           {#each rows as r (r.type === "item" ? r.item.id : r.turn.id)}
             {#if r.type === "local"}
               {#if r.turn.type === "brief"}{@render briefTurn(r.turn)}{:else}{@render handTurn(r.turn)}{/if}
@@ -1143,7 +1143,7 @@
           {#if sending}
             <div class="m ai" role="status">
               {@render aiMark()}
-              <div class="ai-body"><div class="think"><span class="spinner" aria-hidden="true"></span>Thinking… {fmtElapsed(now - sentAt)}</div></div>
+              <div class="ai-body"><div class="think"><span class="spinner" aria-hidden="true"></span>Thinking… <span aria-hidden="true">{fmtElapsed(now - sentAt)}</span></div></div>
             </div>
           {/if}
         </div>

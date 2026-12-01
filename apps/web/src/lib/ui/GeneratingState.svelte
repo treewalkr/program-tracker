@@ -39,7 +39,8 @@
     <!-- status announces once; the ticking timer sits outside it so it isn't re-read every second -->
     <h2 class="title"><span role="status">{title}</span></h2>
     {#if startedAt}
-      <span class="elapsed mono" title="elapsed">· {formatElapsed(now - startedAtMs)}</span>
+      <!-- hidden from screen readers: inside a live region it would be read out every second -->
+      <span class="elapsed mono" title="elapsed" aria-hidden="true">· {formatElapsed(now - startedAtMs)}</span>
     {:else}
       <Skeleton shape="line" h="11px" w="36px" />
     {/if}

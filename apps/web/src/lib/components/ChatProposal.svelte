@@ -62,7 +62,7 @@
     {:else if status === "building"}
       <span class="spinner" aria-hidden="true"></span>
       <span>Building</span>
-      {#if elapsed}<span class="elapsed">{elapsed}</span>{/if}
+      {#if elapsed}<span class="elapsed" aria-hidden="true">{elapsed}</span>{/if}
     {:else if status === "built"}
       <span class="muted">Built</span>
     {:else}
