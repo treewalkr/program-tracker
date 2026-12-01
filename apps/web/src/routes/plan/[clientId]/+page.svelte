@@ -46,7 +46,7 @@
     versionView,
     type VersionStamp as Stamp,
   } from "$lib/chatRefine";
-  import { generateSubtitle, ledgerRows, pendingProgram, recentLogCount } from "$lib/generateForm";
+  import { defaultBlockWeeks, generateSubtitle, ledgerRows, pendingProgram, recentLogCount } from "$lib/generateForm";
   import { isLivePending, latestValidatedDraft, revisionChain } from "$lib/generation";
   import { askNotifyPermission, generationWatch } from "$lib/draftWatch";
   import { DraftEditor } from "$lib/draftEditor.svelte";
@@ -137,8 +137,6 @@
     state: "open" | "sending" | "sent" | "superseded";
     /** The generation the last Generate made. */
     generationId: string | null;
-    /** Block length or written weeks, for the draft card's cells before the draft lands. */
-    cells: number[];
     /** Week mode: the week the request named, when it isn't the upcoming one. */
     asked: number | null;
   };
@@ -428,7 +426,7 @@
       if (!isLivePending(g) || following.has(g.id) || g.parentGenerationId) continue;
       following.add(g.id);
       const clientId = g.clientId;
-      void generationWatch.follow(g.id, { clientId, clientName: thread?.client.name ?? "", href: `/plan/${clientId}` }).then((row) => {
+      void generationWatch.follow(g.id, { clientId, clientName: thread?.client.name ?? "", href: `/plan/${clientId}`, linkDraft: true }).then((row) => {
         following.delete(g.id);
         if (row && clientId === id) settle(row);
       });
@@ -512,7 +510,6 @@
       brief: briefDefaults({ mode: ask.mode, current: ask.mode === "block" ? current : liveProgram, lastChoice, templates, note: ask.note, templateHint: ask.templateHint, targetWeek: ask.targetWeek }),
       state: "open",
       generationId: null,
-      cells: [],
       asked,
     };
     turns = [...turns, turn];
@@ -536,9 +533,8 @@
     const clientId = turn.clientId;
     sendError = null;
     turn.state = "sending";
-    turn.cells = turn.brief.mode === "block" ? Array.from({ length: turn.brief.weeks }, (_, i) => i + 1) : turn.brief.mode === "week" ? [turn.brief.targetWeek ?? 0] : [...fill.writes];
+    const cells = turn.brief.mode === "block" ? Array.from({ length: turn.brief.weeks }, (_, i) => i + 1) : turn.brief.mode === "week" ? [turn.brief.targetWeek ?? 0] : [...fill.writes];
     askNotifyPermission();
-    const startedAt = Date.now();
     let request: Promise<GenerationDto>;
     try {
       request = sendBrief(api, turn.brief, { clientId, current: turn.brief.mode === "block" ? current : liveProgram, check, model: { providerId, model, effort } });
@@ -547,24 +543,57 @@
       sendError = (err as Error).message;
       return;
     }
-    const held = generationWatch.watch(request, { clientId, clientName: thread?.client.name ?? "", href: `/plan/${clientId}` });
-    // The row is written a moment after the request starts: show its progress card as soon as it exists.
+    await launch(clientId, request, cells, {
+      waiting: () => turn.state === "sending",
+      onrow: (row) => {
+        turn.generationId = row.id;
+        turn.state = row.status === "cancelled" ? "open" : "sent";
+      },
+      onfail: (message) => {
+        turn.state = "open";
+        if (clientId === id) sendError = message;
+      },
+    });
+  }
+
+  /** Draft card cells per draft: the weeks its brief writes, known before the draft lands (a retry's card keeps its own). */
+  let cellsByGen = $state<Record<string, number[]>>({});
+
+  /**
+   * Follow a sent draft request: its card shows as soon as its row exists (the row is written a
+   * moment after the request starts), then the draft settles in place. A dropped request finds the
+   * row it made, as Generate does.
+   */
+  async function launch(
+    clientId: string,
+    request: Promise<GenerationDto>,
+    cells: number[],
+    hooks: { waiting: () => boolean; onrow: (row: GenerationDto) => void; onfail: (message: string) => void },
+  ) {
+    const startedAt = Date.now();
+    // Rows this page already knew aren't this request's; the slack covers clock skew, as `since` does.
+    const known = new Set(clientId === id ? gens.map((g) => g.id) : []);
+    const mineRow = (g: GenerationDto) => !known.has(g.id) && !g.parentGenerationId && Date.parse(g.createdAt) >= startedAt - 60_000;
+    let claimed = false;
+    const claim = (row: GenerationDto) => {
+      cellsByGen[row.id] ??= cells;
+      hooks.onrow(row);
+      if (claimed) return;
+      claimed = true;
+      if (clientId === id) {
+        gens = [row, ...gens.filter((g) => g.id !== row.id)];
+        focusDraftCard(row.id);
+      }
+      // The sidebar row reads "writing…" while it runs.
+      void shell.refresh(clientId);
+    };
+    const held = generationWatch.watch(request, { clientId, clientName: thread?.client.name ?? "", href: `/plan/${clientId}`, linkDraft: true });
     void (async () => {
-      for (let i = 0; i < 6 && turn.state === "sending"; i++) {
+      for (let i = 0; i < 6 && !claimed && hooks.waiting(); i++) {
         await new Promise((r) => setTimeout(r, i === 0 ? 400 : 1000));
         try {
-          const list = await api.generations(clientId);
-          const row = list.find((g) => g.status === "pending" && Date.parse(g.createdAt) >= startedAt - 5_000 && !g.parentGenerationId);
-          if (row && turn.state === "sending") {
-            turn.generationId = row.id;
-            turn.state = "sent";
-            if (clientId === id) {
-              gens = [row, ...gens.filter((g) => g.id !== row.id)];
-              focusDraftCard(row.id);
-            }
-            // The sidebar row reads "writing…" while it runs.
-            void shell.refresh(clientId);
-          }
+          const row = (await api.generations(clientId)).find((g) => g.status === "pending" && mineRow(g));
+          if (row && !claimed && hooks.waiting()) claim(row);
         } catch {
           // the held request reports real failures
         }
@@ -572,25 +601,19 @@
     })();
     try {
       const row = await held;
-      turn.generationId = row.id;
-      turn.state = row.status === "cancelled" ? "open" : "sent";
+      claim(row);
       if (clientId === id) settle(row, true);
     } catch (err) {
-      // The request dropped: find the row it made, as Generate does.
       try {
-        const list = await api.generations(clientId);
-        const row = list.find((g) => Date.parse(g.createdAt) >= startedAt - 5_000 && !g.parentGenerationId) ?? null;
+        const row = (await api.generations(clientId)).find(mineRow) ?? null;
         if (row) {
-          turn.generationId = row.id;
-          turn.state = row.status === "cancelled" ? "open" : "sent";
-          if (clientId === id) gens = [row, ...gens.filter((g) => g.id !== row.id)];
+          claim(row);
           return;
         }
       } catch {
         // fall through to the error below
       }
-      turn.state = "open";
-      if (clientId === id) sendError = (err as Error).message || "The draft didn't start";
+      hooks.onfail((err as Error).message || "The draft didn't start");
     }
   }
 
@@ -607,15 +630,45 @@
     }
   }
 
-  /** Try again: re-send the brief that made this draft (as it stands), or open a fresh one. */
+  /** Try again: re-send the brief that made this draft (as it stands), else the instructions it was sent with. */
   function retry(g: GenerationDto) {
     const turn = turns.find((t): t is BriefTurn => t.type === "brief" && t.generationId === g.id);
     if (turn) {
       turn.state = "open";
       void go(turn.id);
     } else {
-      changeBrief(g);
+      void retryStored(g);
     }
+  }
+
+  /** Try again after a reload (or on an older failed card): the same kind of draft, from the instructions it was sent with. */
+  async function retryStored(g: GenerationDto) {
+    if (!providerId) {
+      sendError = "No AI model is set up.";
+      return;
+    }
+    const clientId = id;
+    sendError = null;
+    askNotifyPermission();
+    const m = { providerId, model: model || undefined, effort: effort || undefined, instructions: g.instructions ?? undefined };
+    const weeks = cellsByGen[g.id];
+    let request: Promise<GenerationDto>;
+    if (g.kind === "fill") {
+      if (!g.basedOnProgramId) return changeBrief(g);
+      request = api.fillProgram({ clientId, programId: g.basedOnProgramId, ...m });
+    } else if (g.kind === "week") {
+      request = api.generate({ clientId, basedOnProgramId: g.basedOnProgramId, targetWeek: g.targetWeek ?? undefined, ...m });
+    } else {
+      request = api.generate({ clientId, basedOnProgramId: g.basedOnProgramId, plannedWeeks: weeks?.length || defaultBlockWeeks(current), direction: g.direction ?? undefined, ...m });
+    }
+    const cells = weeks ?? (g.kind === "week" && g.targetWeek ? [g.targetWeek] : g.kind === "fill" ? [...fill.writes] : []);
+    await launch(clientId, request, cells, {
+      waiting: () => true,
+      onrow: () => {},
+      onfail: (message) => {
+        if (clientId === id) sendError = message;
+      },
+    });
   }
 
   /** Change the brief: reopen the one that made this draft, else open a fresh one of its kind. */
@@ -754,7 +807,7 @@
     try {
       const req = submitBuild(api, { messageId: m.id, providerId: providerId || undefined, model: model || undefined, effort: effort || undefined });
       askNotifyPermission();
-      generationWatch.watch(req.then((r) => r.generation), { clientId, clientName: thread?.client.name ?? "", href: `/plan/${clientId}` }).catch(() => {});
+      generationWatch.watch(req.then((r) => r.generation), { clientId, clientName: thread?.client.name ?? "", href: `/plan/${clientId}`, linkDraft: true }).catch(() => {});
       const res = await req;
       if (clientId !== id) return;
       ({ messages, gens } = applyChatTurn({ messages, gens }, res));
@@ -1133,7 +1186,6 @@
 
 {#snippet draftItem(g: GenerationDto)}
   {@const tipOf = chainTip(gens, g.id) ?? g}
-  {@const turn = turns.find((x): x is BriefTurn => x.type === "brief" && x.generationId === g.id)}
   <div class="m ai" data-gen={g.id}>
     {@render aiMark()}
     <div class="ai-body">
@@ -1147,13 +1199,13 @@
         latest={tipOf}
         version={revisionChain(gens, tipOf.id).length}
         programName={g.kind !== "block" ? (liveProgram?.name ?? null) : null}
-        weeks={turn?.cells ?? (g.targetWeek ? [g.targetWeek] : [])}
+        weeks={cellsByGen[g.id] ?? (g.targetWeek ? [g.targetWeek] : [])}
         open={canvasOpen && tip?.id === tipOf.id}
         providerLabel={providerLabel(g.providerId)}
         cancelling={cancelling === g.id}
         onopen={() => showDraft(tipOf.id)}
         oncancel={() => cancelDraft(g)}
-        onretry={turn ? () => retry(g) : undefined}
+        onretry={writing ? undefined : () => retry(g)}
         onbrief={() => changeBrief(g)}
       />
       {@render followRow(`draft-${g.id}`)}
