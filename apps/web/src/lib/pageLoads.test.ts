@@ -3,7 +3,7 @@ import { mockApi, mockState, mockUseBigRoster } from "$lib/api/mock/api";
 import { BIG_ROSTER_SIZE } from "$lib/api/mock/bigRoster";
 import type { TrainerApi } from "$lib/api/types";
 import { localIso } from "$lib/overview";
-import { loadLogPage, loadMember, loadOverview, loadPlanBrief, loadPlanCanvas, loadPlanChat, loadPlanThreads, loadWhosNext } from "./pageLoads";
+import { loadDraftEditing, loadLogPage, loadMember, loadOverview, loadPlanBrief, loadPlanCanvas, loadPlanChat, loadPlanThreads, loadWhosNext } from "./pageLoads";
 
 /**
  * No N+1 from the web (AGENTS.md): each page's opening reads run against the demo roster and the
@@ -65,6 +65,8 @@ const pages: Page[] = [
   // A brief opened in the plan chat, then the draft canvas beside it.
   { name: "Plan brief", open: (api, id) => loadPlanBrief(api, id) },
   { name: "Plan draft canvas", open: (api) => loadPlanCanvas(api) },
+  // Edit pressed on the canvas: what swaps, adds, session types and cardio read, once.
+  { name: "Plan draft editing", open: (api) => loadDraftEditing(api) },
 ];
 
 async function countsFor(page: Page, id: string): Promise<{ counts: Counts; members: number }> {
