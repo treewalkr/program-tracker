@@ -18,9 +18,9 @@ import { POLL_INTERVAL_MS } from "./generation";
  *   and the older caller never hears back (a cancelled draft's late reply).
  * - `follow(id)` (a page showing a running draft it didn't start, e.g. after a
  *   refresh) waits on the same poll instead of running its own timer.
- * - No in-app notice while the trainer is on that client's generate or chat
- *   page (it moves to review on its own); a browser notification still fires
- *   when the tab is hidden.
+ * - No in-app notice while the trainer is on that client's generate, chat or
+ *   plan chat page (it moves to review on its own); a browser notification
+ *   still fires when the tab is hidden.
  */
 
 export const HIDDEN_POLL_MS = 30_000;
@@ -86,9 +86,9 @@ export function shortReason(error: string | null | undefined): string | null {
   return line.length > 120 ? `${line.slice(0, 117)}…` : line;
 }
 
-/** True while the trainer is on `clientId`'s generate or chat page. */
+/** True while the trainer is on `clientId`'s generate, chat or plan chat page (`/plan/<clientId>`). */
 export function onDraftPage(path: string, clientId: string): boolean {
-  return path === `/clients/${clientId}/generate` || path === `/clients/${clientId}/chat`;
+  return path === `/clients/${clientId}/generate` || path === `/clients/${clientId}/chat` || path === `/plan/${clientId}`;
 }
 
 export function createGenerationWatch(deps: WatchDeps) {

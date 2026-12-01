@@ -96,9 +96,12 @@ describe("noticeTitle", () => {
     expect(shortReason("x".repeat(200))!.length).toBe(118);
   });
 
-  test("onDraftPage matches the client's generate and chat pages only", () => {
+  test("onDraftPage matches the client's generate, chat and plan chat pages only", () => {
     expect(onDraftPage("/clients/c1/generate", "c1")).toBe(true);
     expect(onDraftPage("/clients/c1/chat", "c1")).toBe(true);
+    expect(onDraftPage("/plan/c1", "c1")).toBe(true);
+    expect(onDraftPage("/plan/c2", "c1")).toBe(false);
+    expect(onDraftPage("/plan", "c1")).toBe(false);
     expect(onDraftPage("/clients/c1", "c1")).toBe(false);
     expect(onDraftPage("/clients/c2/generate", "c1")).toBe(false);
   });
@@ -156,6 +159,16 @@ describe("createGenerationWatch", () => {
     await tick();
     expect(watch.notices).toHaveLength(0);
     expect(env.notified.map((n) => n.id)).toEqual(["g1"]);
+  });
+
+  test("no notice on that member's plan chat (/plan/<id>); another member's plan chat still gets one", async () => {
+    const { env, watch, tick } = harness({ pending: [pendingRow(), pendingRow({ id: "g2", clientId: "c2", clientName: "Boon" })], path: "/plan/c1" });
+    await watch.start();
+    env.pending = [];
+    env.rows.g1 = gen();
+    env.rows.g2 = gen({ id: "g2", clientId: "c2" });
+    await tick();
+    expect(watch.notices.map((n) => n.id)).toEqual(["g2"]);
   });
 
   test("hidden tab polls every 30 s", async () => {
