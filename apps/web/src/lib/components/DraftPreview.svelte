@@ -10,6 +10,7 @@
   import type { DraftEditor } from "$lib/draftEditor.svelte";
   import { rowMenuItems } from "$lib/draftEditMenu";
   import { roleLabels } from "$lib/roleLabelStore.svelte";
+  import { liftFeedback } from "$lib/feedback/lift";
 
   /**
    * Draft pane beside the chat. Shows one version of the draft (switchable),
@@ -43,6 +44,15 @@
     editor?: DraftEditor;
     /** Pick the draft week shown (drafts with several weeks get week tabs). */
     onweek?: (week: number) => void;
+    /**
+     * The plan chat's canvas: the pane fills its panel (no frame, never collapses), the head names
+     * the draft (`title`), carries Undo for the last hand edit and a close button (`onclose`).
+     */
+    canvas?: boolean;
+    title?: string;
+    onclose?: () => void;
+    /** The review link's words (default "Review vN to approve"). */
+    reviewLabel?: string;
   }
 
   let {
@@ -57,6 +67,10 @@
     open = $bindable(false),
     editor,
     onweek,
+    canvas = false,
+    title = "Draft",
+    onclose,
+    reviewLabel,
   }: Props = $props();
 
   const weeks = $derived(view.generation.draft?.weeks ?? []);
@@ -129,9 +143,9 @@
   });
 </script>
 
-<section class="panel pane" class:open aria-busy={building !== null} aria-label="Draft">
+<section class="panel pane" class:open={open || canvas} class:canvas aria-busy={building !== null} aria-label={canvas ? title : "Draft"}>
   <div class="panel-head pane-head">
-    <h2>Draft</h2>
+    <h2>{title}</h2>
     <VersionPicker {rows} current={view.version} building={building?.next ?? null} onpick={onview} />
     <span class="counter days">{plural(view.sessions.length, "session")}</span>
     {#if view.generation.manualEdit}<span class="pill neutral edited">edited by you</span>{/if}
@@ -147,9 +161,18 @@
         <Icon name="list-check" />{editor.selecting ? "Done" : "Select"}
       </button>
     {/if}
-    <button type="button" class="strip-toggle" aria-expanded={open} onclick={() => (open = !open)}>
-      {open ? "Hide" : "Show"}<span class="toggle-noun"> draft</span> <Icon name="chevron" />
-    </button>
+    {#if canvas}
+      {#if editor?.toast?.undo}
+        <button type="button" class="btn small" disabled={editor.busy} onclick={() => editor.undo()} title="Undo: {editor.toast.text}"><Icon name="undo" />Undo</button>
+      {/if}
+      {#if onclose}
+        <button type="button" class="close" aria-label="Hide the draft" onclick={onclose}><Icon name="x" /></button>
+      {/if}
+    {:else}
+      <button type="button" class="strip-toggle" aria-expanded={open} onclick={() => (open = !open)}>
+        {open ? "Hide" : "Show"}<span class="toggle-noun"> draft</span> <Icon name="chevron" />
+      </button>
+    {/if}
   </div>
 
   {#if building}
@@ -200,6 +223,8 @@
     </div>
   </div>
 
+  <!-- In the canvas the Feedback pill rides above the dock and the foot together, so it never covers Undo. -->
+  <div class="bottom" {@attach canvas ? liftFeedback : undefined}>
   {#if editor && view.generation.draft}
     <DraftEditDock {editor} draft={view.generation.draft} week={opWeek} labels={roleLabels.all} keepOrder={view.generation.trainerOrder} />
   {/if}
@@ -212,8 +237,9 @@
       href={reviewHref}
       aria-disabled={building !== null}
       tabindex={building !== null ? -1 : undefined}
-      class:disabled={building !== null}>Review v{latest} to approve</a
+      class:disabled={building !== null}>{reviewLabel ?? `Review v${latest} to approve`}</a
     >
+  </div>
   </div>
 </section>
 
@@ -230,6 +256,58 @@
   }
   .strip-toggle {
     display: none;
+  }
+  /* The plan chat's canvas: the panel is the frame, so the pane drops its own. */
+  .pane.canvas {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: var(--bg);
+  }
+  .pane.canvas .pane-head {
+    border-radius: 0;
+    min-height: 56px;
+    padding-block: 8px;
+  }
+  @media (max-width: 360px) {
+    .pane.canvas .pane-head h2 {
+      flex-basis: 100%;
+    }
+  }
+  .pane.canvas .pane-head h2 {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .close {
+    appearance: none;
+    width: 32px;
+    height: 32px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .close:hover {
+    background: var(--well);
+    color: var(--ink);
+  }
+  .close:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--focus);
+  }
+  .close :global(svg),
+  .pane-head .btn :global(svg) {
+    width: 14px;
+    height: 14px;
+  }
+  .pane.canvas .select-toggle ~ .btn {
+    margin-left: 0;
   }
   .weeks {
     flex: none;
@@ -333,6 +411,12 @@
       background: transparent;
     }
   }
+  .bottom {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    min-width: 0;
+  }
   .foot {
     padding: 11px 16px;
     border-top: 1px solid var(--line);
@@ -381,9 +465,12 @@
   }
 
   @media (max-width: 980px) {
-    .pane {
+    .pane:not(.canvas) {
       height: auto;
       box-shadow: var(--shadow-overlay);
+    }
+    .pane.canvas.open {
+      max-height: none;
     }
     .pane:not(.open) .summary,
     .pane:not(.open) .scroll,
@@ -413,6 +500,10 @@
     .days,
     .edited {
       display: none;
+    }
+    .close {
+      width: 40px;
+      height: 40px;
     }
     .pane-head h2 {
       white-space: nowrap;
@@ -467,7 +558,7 @@
   /* The smallest phones: "Hide" alone and the "Draft" heading for screen readers only, so the open
      head stays one row (version picker, Select, Hide); the foot keeps just its button. */
   @media (max-width: 360px) {
-    .pane.open .pane-head h2,
+    .pane.open:not(.canvas) .pane-head h2,
     .pane.open .toggle-noun {
       position: absolute;
       width: 1px;
