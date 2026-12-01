@@ -6,6 +6,7 @@ import type {
   ClientMessageDto,
   ClientDto,
   ClientOverviewDto,
+  PlanThreadDto,
   ExerciseDto,
   GenerationDto,
   PendingGenerationDto,
@@ -89,6 +90,10 @@ export const realApi: TrainerApi = {
     (await unwrap<{ providers: ProviderDto[] }>(client.v1.ai.providers.get())).providers,
   clients: () => unwrap<ClientDto[]>(client.v1.clients.get()),
   clientsOverview: () => unwrap<ClientOverviewDto[]>(client.v1.clients.overview.get()),
+  planThreads: async (clientId) =>
+    (await unwrap<PlanThreadDto[]>(client.v1.plan.threads.get({ query: clientId ? { clientId } : {} }))).map((r) =>
+      r.program ? { ...r, program: { ...r.program, startsOn: day(r.program.startsOn), endsOn: day(r.program.endsOn) } } : r
+    ),
   roster: async (query) => {
     const page = await unwrap<RosterPageDto>(client.v1.clients.roster.get({ query }));
     // Eden revives the calendar day into a Date; hand pages the YYYY-MM-DD the API sent.

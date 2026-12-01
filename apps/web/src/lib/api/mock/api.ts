@@ -1,4 +1,4 @@
-import { carriedReview, DeloadSettings as DeloadSettingsSchema, normalizeKind, orderPatterns, primaryPattern, schemePreset, DEFAULT_PAGE_LIMIT, PAGE_LIMITS, isPageLimit, pageOf, weekOf, PENDING_GENERATIONS_LIMIT, STALE_PENDING_MS, startsOnIssue, localDateOf } from "@pt/shared";
+import { carriedReview, DeloadSettings as DeloadSettingsSchema, normalizeKind, orderPatterns, primaryPattern, schemePreset, DEFAULT_PAGE_LIMIT, PAGE_LIMITS, isPageLimit, pageOf, weekOf, PENDING_GENERATIONS_LIMIT, STALE_PENDING_MS, startsOnIssue, localDateOf, planBlockPosition } from "@pt/shared";
 import { asRelease1, withKindAlias } from "./kindAlias";
 import {
   AiProgramDraft as AiProgramDraftSchema,
@@ -167,6 +167,7 @@ import {
   schemes as seedSchemes,
   assessments as seedAssessments,
   hrProfiles as seedHrProfiles,
+  planScenarioClient,
   type StoredLog,
 } from "./data";
 import { bigRoster } from "./bigRoster";
@@ -306,13 +307,15 @@ const clientDto = (c: ClientDto): ClientDto => ({
 
 /** `?mock=roster`: one trainer with 25 members instead of the three demo ones (bigRoster.ts). */
 const roster = mockScenarioName() === "roster" ? bigRoster() : null;
+/** `?mock=plan`: the demo three plus a member with no program (the plan chat's first-block story). */
+const planScenario = mockScenarioName() === "plan";
 
 const state = {
   /** The trainer's deload rule; null = the default. */
   deload: null as DeloadSettings | null,
   /** The generate page's last Weeks choice (trainers.last_weeks_choice). */
   weeksChoice: "same" as WeeksChoice,
-  clients: roster ? roster.clients : [...seedClients],
+  clients: roster ? roster.clients : planScenario ? [...seedClients, planScenarioClient] : [...seedClients],
   programs: roster ? roster.programs : [...seedPrograms],
   logs: roster ? roster.logs : [...seedLogs],
   templates: [...seedTemplates],
@@ -914,6 +917,39 @@ const rawMockApi: TrainerApi = {
             .slice(0, 200)
             .map(overviewLog),
           portalLink: portalDto(c.id).link,
+        };
+      });
+  },
+
+  async planThreads(clientId) {
+    await delay(250);
+    const now = Date.now();
+    const rank = { active: 0, draft: 1, archived: 2 } as const;
+    return state.clients
+      .filter((c) => c.status !== "archived" && (!clientId || c.id === clientId))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((c) => {
+        // As the API picks it: the active program, else the newest draft, else the newest archived.
+        const p = state.programs
+          .filter((x) => x.clientId === c.id)
+          .sort((a, b) => rank[a.status] - rank[b.status] || b.createdAt.localeCompare(a.createdAt))[0];
+        const firstLog = p ? state.logs.filter((l) => l.programId === p.id).map((l) => l.date).sort()[0] ?? null : null;
+        const plannedWeeks = p?.weeks.length ?? 0;
+        const pos = p?.status === "active"
+          ? planBlockPosition({ id: p.id, startsOn: p.startsOn ?? null, activatedAt: p.activatedAt ?? null, createdAt: p.createdAt, plannedWeeks }, p.startsOn ? null : firstLog, now)
+          : null;
+        const g = state.generations.filter((x) => x.clientId === c.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+        const last = state.messages.filter((m) => m.clientId === c.id).map((m) => m.createdAt).sort().at(-1) ?? null;
+        return {
+          client: { id: c.id, name: c.name, status: c.status, sessionsPerWeek: c.sessionsPerWeek ?? null },
+          program: p
+            ? { id: p.id, name: p.name, status: p.status, startsOn: p.startsOn ?? null, plannedWeeks, week: pos?.week ?? null, endsOn: pos?.endsOn ?? null }
+            : null,
+          generation: g
+            ? { id: g.id, kind: g.kind ?? "block", status: g.status, targetWeek: g.targetWeek ?? null, createdAt: g.createdAt, version: revisionChain(state.generations, g.id).length }
+            : null,
+          pending: g?.status === "pending",
+          lastMessageAt: last,
         };
       });
   },

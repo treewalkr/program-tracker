@@ -492,6 +492,9 @@ export type OverviewLogDto = Pick<SessionLogDto, "programId" | "programSessionId
   sets: Pick<SessionLogDto["sets"][number], "exerciseId" | "type" | "weightKg" | "reps">[];
 };
 
+/** One member's row in the plan chat's thread list (GET /v1/plan/threads), inferred via Eden Treaty. */
+export type PlanThreadDto = Wire<Treaty.Data<typeof client.v1.plan.threads.get>>[number];
+
 /** One home-dashboard row (GET /v1/clients/overview): what the page used to fetch per client. */
 export interface ClientOverviewDto {
   client: ClientDto;
@@ -754,6 +757,8 @@ export interface TrainerApi {
   clients(): Promise<ClientDto[]>;
   /** Every member who isn't archived with their current program, newest logs and portal link — the home dashboard in one call. */
   clientsOverview(): Promise<ClientOverviewDto[]>;
+  /** The plan chat's thread list, one call for the whole roster; `clientId` narrows it to that member. */
+  planThreads(clientId?: string): Promise<PlanThreadDto[]>;
   /** One page of the client roster (server-paged): search, status, sort, page, limit. */
   roster(query: RosterQuery): Promise<RosterPageDto>;
   client(id: string): Promise<{ client: ClientDto; currentProgram: ProgramDto | null; programs: ProgramDto[] }>;
