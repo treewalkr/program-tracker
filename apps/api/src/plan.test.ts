@@ -5,7 +5,7 @@ import { assertTestDatabaseUrl } from "./testing/test-db";
 import { getDefaultTrainerId } from "./lib/trainer";
 import { setFlag } from "./lib/flags";
 import { app } from "./app";
-import { addDays, localDateOf } from "@pt/shared";
+import { addDays, localDateOf, STALE_PENDING_MS } from "@pt/shared";
 
 assertTestDatabaseUrl(process.env.DATABASE_URL);
 
@@ -31,21 +31,23 @@ const clearFlags = () => db.delete(appSettings).where(like(appSettings.key, "fla
 
 describe.skipIf(!dbUp)("GET /v1/plan/threads", () => {
   const savedKill = process.env.PLAN_CHAT;
-  const ids = { mid: "", due: "", none: "", theirs: "", draftGen: "" };
+  const ids = { mid: "", due: "", none: "", stale: "", fresh: "", theirs: "", draftGen: "" };
 
   beforeAll(async () => {
     delete process.env.PLAN_CHAT;
     const me = await getDefaultTrainerId();
     const tag = `ZZ Plan ${Date.now()}`;
-    const [mid, due, none] = await db
+    const [mid, due, none, stale, fresh] = await db
       .insert(clients)
       .values([
         { trainerId: me, name: `${tag} Boon`, sessionsPerWeek: 3 },
         { trainerId: me, name: `${tag} Ada`, sessionsPerWeek: 4 },
         { trainerId: me, name: `${tag} Mali` },
+        { trainerId: me, name: `${tag} Pim` },
+        { trainerId: me, name: `${tag} Nok` },
       ])
       .returning();
-    Object.assign(ids, { mid: mid.id, due: due.id, none: none.id });
+    Object.assign(ids, { mid: mid.id, due: due.id, none: none.id, stale: stale.id, fresh: fresh.id });
     cleanup.push(() => db.delete(clients).where(like(clients.name, `${tag}%`)));
 
     // Boon: live, week 3 of 6 (started 15 days ago). Ada: live, last week of 4, plus an old archived block.
@@ -72,6 +74,11 @@ describe.skipIf(!dbUp)("GET /v1/plan/threads", () => {
       .returning();
     ids.draftGen = v2.id;
     await db.insert(aiGenerations).values({ ...base, clientId: mid.id, kind: "week", targetWeek: 4, status: "approved" });
+    // Pim: a pending draft past the stale cut-off (a dead request); Nok: one still being written.
+    await db.insert(aiGenerations).values([
+      { ...base, clientId: stale.id, status: "pending", createdAt: new Date(Date.now() - STALE_PENDING_MS - 60_000) },
+      { ...base, clientId: fresh.id, status: "pending" },
+    ]);
 
     // Boon has a visible message; Ada's only message was cleared.
     await db.insert(chatMessages).values([
@@ -122,6 +129,14 @@ describe.skipIf(!dbUp)("GET /v1/plan/threads", () => {
     const mali = byId.get(ids.none);
     expect(mali).toMatchObject({ program: null, generation: null, pending: false, lastMessageAt: null });
     expect(mali.client.sessionsPerWeek).toBeNull();
+  });
+
+  test("pending only while the newest draft is younger than the stale cut-off", async () => {
+    await setFlag("plan_chat", true, null);
+    const res = await get("/v1/plan/threads");
+    const byId = new Map<string, any>(res.body.map((r: any) => [r.client.id, r]));
+    expect(byId.get(ids.stale)).toMatchObject({ generation: { status: "pending" }, pending: false });
+    expect(byId.get(ids.fresh)).toMatchObject({ generation: { status: "pending" }, pending: true });
   });
 
   test("another trainer's members never appear", async () => {

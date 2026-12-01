@@ -966,7 +966,7 @@ const rawMockApi: TrainerApi = {
           generation: g
             ? { id: g.id, kind: g.kind ?? "block", status: g.status, targetWeek: g.targetWeek ?? null, createdAt: g.createdAt, version: revisionChain(state.generations, g.id).length }
             : null,
-          pending: g?.status === "pending",
+          pending: g?.status === "pending" && now - Date.parse(g.createdAt) < STALE_PENDING_MS,
           lastMessageAt: last,
         };
       });

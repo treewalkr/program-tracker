@@ -1,7 +1,7 @@
 import { Elysia } from "elysia";
 import { and, asc, desc, eq, inArray, isNull, max, ne, sql } from "drizzle-orm";
 import { chatMessages, clients, db, programs, sessionLogs } from "@pt/db";
-import { planBlockPosition, type GenerationKind, type GenerationStatus } from "@pt/shared";
+import { planBlockPosition, STALE_PENDING_MS, type GenerationKind, type GenerationStatus } from "@pt/shared";
 import { flagEnabled } from "../lib/flags";
 import { trainerContext } from "../lib/trainer-context";
 import { PlanModel, PlanThreads } from "../models/plan";
@@ -118,7 +118,7 @@ async function planThreads(trainerId: string, clientId?: string) {
         endsOn: pos?.endsOn ?? null,
       };
     }
-    return { client: c, program, generation: g, pending: g?.status === "pending", lastMessageAt: lastOf.get(c.id) ?? null };
+    return { client: c, program, generation: g, pending: g?.status === "pending" && now - g.createdAt.getTime() < STALE_PENDING_MS, lastMessageAt: lastOf.get(c.id) ?? null };
   });
 }
 

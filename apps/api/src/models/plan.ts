@@ -42,7 +42,7 @@ export const PlanModel = {
     client: ThreadClient,
     program: t.Union([ThreadProgram, t.Null()]),
     generation: t.Union([ThreadGeneration, t.Null()]),
-    /** The newest AI draft is still being written. */
+    /** The newest AI draft is still being written (pending and younger than the 15-minute stale cut-off). */
     pending: t.Boolean(),
     /** The newest message the thread shows (cleared ones don't count); null for an empty thread. */
     lastMessageAt: t.Union([ChatSelect.properties.createdAt, t.Null()]),
