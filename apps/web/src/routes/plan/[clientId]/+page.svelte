@@ -308,6 +308,11 @@
       view = null;
       void openDraft(generation.id);
     },
+    onplan: (generation) => {
+      gens = [generation, ...gens];
+      view = null;
+      void openDraft(generation.id);
+    },
   });
 
   /** Open (or move) the canvas onto a draft version; the URL keeps it across a reload. */
@@ -1046,6 +1051,7 @@
   {#if vview}
     <PlanCanvas
       view={vview}
+      previous={chain[shown - 2]?.draft ?? null}
       {latest}
       history={vrows}
       unproposed={[...stamps.values()].find((s) => s.generationId === vview.generation.id)?.unproposed ?? []}
