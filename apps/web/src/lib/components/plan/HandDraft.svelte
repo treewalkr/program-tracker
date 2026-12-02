@@ -247,6 +247,30 @@
     { value: "custom", label: "Custom: set each week", group: "Other" },
     { value: "none", label: "None: no week directives", group: "Other" },
   ]);
+  // "Save scheme": a custom week plan becomes one of the trainer's schemes (as the program builder's
+  // Save scheme does), and the draft moves onto it.
+  let schemeName = $state("");
+  let savingScheme = $state(false);
+  let schemeError = $state<string | null>(null);
+  async function saveScheme() {
+    if (!h || !schemeName.trim() || planWeeks.length < 2 || savingScheme) return;
+    savingScheme = true;
+    schemeError = null;
+    try {
+      const created = await api.createScheme({ name: schemeName.trim(), weeks: planWeeks });
+      schemes = [...schemes.filter((x) => x.id !== created.id), created];
+      if (h) h = pickHandScheme(h, created.id, schemes);
+      schemeName = "";
+      // The form goes with the custom plan: focus the scheme picker, which now names the new scheme.
+      await tick();
+      document.getElementById("hp-per")?.closest("section")?.querySelector<HTMLElement>('[role="combobox"]')?.focus();
+    } catch (err) {
+      schemeError = (err as Error).message || "Could not save the scheme.";
+    } finally {
+      savingScheme = false;
+    }
+  }
+
   function onScheme(value: string) {
     if (h) h = pickHandScheme(h, value, schemes);
   }
@@ -572,6 +596,17 @@
               </div>
               {#if h.schemeMode === "custom"}
                 <WeekPlanRows bind:rows={h.customWeeks} newRow={() => ({ directive: "+volume", metric: "overall_volume", deltaPercent: 5 })} />
+                <form
+                  class="savesch"
+                  aria-label="Save this week plan as a scheme"
+                  onsubmit={(e) => {
+                    e.preventDefault();
+                    void saveScheme();
+                  }}
+                >
+                  <div class="fld grow2"><InputField label="Save as my scheme" placeholder="Scheme name, e.g. 5-week peak" maxlength={80} bind:value={schemeName} hint={planWeeks.length < 2 ? "A scheme needs at least 2 weeks." : null} error={schemeError} /></div>
+                  <Button small type="submit" disabled={savingScheme || !schemeName.trim() || planWeeks.length < 2}>{savingScheme ? "Saving…" : "Save scheme"}</Button>
+                </form>
               {:else if planWeeks.length}
                 <div class="chips">
                   {#each planWeeks as w (w.week)}<DirChip directive={w.directive}>{weekPlanLabel(w)}</DirChip>{/each}
@@ -763,6 +798,16 @@
   }
   .grow {
     flex: 1;
+  }
+  .savesch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  .savesch .fld {
+    flex: 1 1 14em;
+    min-width: 0;
   }
   .schemebtn:focus-visible,
   .lnk:focus-visible {
