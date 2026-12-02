@@ -6,6 +6,7 @@
   import { loadPlanStarts } from "$lib/pageLoads";
   import { toReuseInput } from "$lib/examples";
   import { planIndexes } from "$lib/draftReview";
+  import { dayShort } from "$lib/plan/draftCanvas";
   import { copyBlockInput, examplesFor, lastBlock, nextBlockName, schemeChoices, type SchemeChoice } from "$lib/plan/handDraft";
   import type { HandStart } from "$lib/plan/brief";
   import Button from "$lib/ui/Button.svelte";
@@ -114,9 +115,8 @@
   const schemeLine = (c: SchemeChoice) =>
     [c.goal, c.phase ? (c.nextPhase ? `${c.phase} → ${c.nextPhase}` : c.phase) : null, `${c.weeks.length} weeks`].filter(Boolean).join(" · ");
 
-  const days = $derived(
-    client?.trainingDays?.length ? client.trainingDays.map((d) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d]).join(" · ") : null,
-  );
+  /** The member's training days ("Mon · Wed · Sun"; ISO weekdays, 7 = Sunday). */
+  const days = $derived(client?.trainingDays?.length ? client.trainingDays.map(dayShort).join(" · ") : null);
 </script>
 
 {#snippet schemeRow(c: SchemeChoice)}
@@ -169,7 +169,15 @@
       {member} has no past block to copy. Start blank, or from an example that fits.
     {/if}
   {:else if start === "example"}
-    These match {member} on goal, level and days. Copy one as a draft program, then change it to fit.
+    {#if loadError || !examples}
+      Here are your examples, the ones closest to {member}'s goal, level and days first.
+    {:else if !examples.length}
+      Your example library is empty, so there's nothing to copy yet.
+    {:else if fits?.fit.length}
+      {fits.fit.length === 1 ? "This one matches" : "These match"} {member} on goal, level and days. Copy one as a draft program, then change it to fit.
+    {:else}
+      None of your examples match {member}'s goal, level and days yet, so here's the whole library. Copy one as a draft program, then change it to fit.
+    {/if}
   {:else}
     Here's every scheme you can start from. The first preset is the one I'd pick for {member}. Each cell is a week.
   {/if}
@@ -218,9 +226,9 @@
 {:else}
   <div class="card">
     <div class="head">
-      <h3>{start === "example" ? `Examples that fit ${member}` : "Periodization schemes"}</h3>
+      <h3>{start === "example" ? (examples && !fits?.fit.length ? "Your examples" : `Examples that fit ${member}`) : "Periodization schemes"}</h3>
       <span class="grow"></span>
-      <span class="src">{start === "example" ? "matched on goal, level and days" : examples ? `${choices.length} schemes` : ""}</span>
+      <span class="src">{start === "example" ? (examples && !fits?.fit.length ? `${examples.length} in your library` : "matched on goal, level and days") : examples ? `${choices.length} schemes` : ""}</span>
     </div>
     {#if loadError}
       <p class="pad bad" role="alert">{loadError} <Button small variant="ghost" onclick={load}>Try again</Button></p>
@@ -230,7 +238,6 @@
       {#if !examples.length}
         <p class="pad hint">Your example library is empty. Mark an approved block as an example from its program, then it shows here.</p>
       {:else}
-        {#if !fits?.fit.length}<p class="pad hint">None match {member}'s goal yet, so here's the whole library.</p>{/if}
         <ul class="list">
           {#each exampleRows as { e, closest } (e.id)}
             {@const m = made[e.id]}
