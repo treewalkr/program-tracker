@@ -1,4 +1,4 @@
-import type { GenerationDto, HrProfileDto, ProviderDto, SignalDto, TrainerApi } from "$lib/api/types";
+import type { CardioTemplatesDto, GenerationDto, HrProfileDto, ModalityDto, ProviderDto, SignalDto, TrainerApi } from "$lib/api/types";
 import { buildClientStrip, stripWeeks } from "$lib/overview";
 import { nextToLog } from "$lib/logRecap";
 
@@ -116,4 +116,24 @@ export async function loadDraftEditing(api: TrainerApi) {
     api.cardioTemplates(),
   ]);
   return { exercises, sessionTypes, modalities, cardioTemplates };
+}
+
+/**
+ * The plan chat's program panel (`/plan/[clientId]?program=<id>`): the program, the member (days,
+ * 1RMs, deload rule), the program's logs in one call, the catalogue and session types for edits,
+ * the cardio pickers and the HR zones. The side reads fall back to empty, so one failing never
+ * blanks the program.
+ */
+export async function loadPlanProgram(api: TrainerApi, clientId: string, programId: string) {
+  const [program, detail, logs, exercises, sessionTypes, modalities, cardioTemplates, hrProfiles] = await Promise.all([
+    api.program(programId),
+    api.client(clientId),
+    api.sessionLogs(clientId, programId).catch(() => []),
+    api.exercises(),
+    api.sessionTypes(),
+    api.modalities().catch(() => [] as ModalityDto[]),
+    api.cardioTemplates().catch(() => null as CardioTemplatesDto | null),
+    api.hrProfiles(clientId).catch(() => [] as HrProfileDto[]),
+  ]);
+  return { program, detail, logs, exercises, sessionTypes, modalities, cardioTemplates, hrProfiles };
 }

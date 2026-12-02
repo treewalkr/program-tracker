@@ -1,0 +1,334 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import { mockApi } from "$lib/api/mock/api";
+import type { ProgramDto, SessionLogDto, TrainerApi } from "$lib/api/types";
+import type { Answer, AskOptions } from "$lib/leaveGuard.svelte";
+import { ProgramPanel } from "./programPanel.svelte";
+
+/**
+ * The program panel's controller over a fake API: a six-week live program (Jonas's block from the
+ * demo) that started Fri 20 Nov, opened on Sat 28 Nov, so W1 is over and W2 is the member's week.
+ * W2's Lower session holds a logged Romanian Deadlift.
+ */
+const TODAY = "2026-11-28";
+
+let stored: ProgramDto;
+let logs: SessionLogDto[];
+let saves: { baseVersion?: number }[];
+let answer: Answer;
+let asked: AskOptions[];
+
+const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
+
+async function fixture() {
+  const member = (await mockApi.clients()).find((c) => c.name.startsWith("Jonas"))!;
+  const detail = await mockApi.client(member.id);
+  const p = clone(detail.currentProgram!);
+  p.startsOn = "2026-11-20";
+  p.version = 3;
+  const lower2 = p.weeks[1].sessions.find((s) => s.name === "Lower")!;
+  const rdl2 = lower2.exercises.find((e) => e.exerciseId === "ex-rdl")!;
+  const log = {
+    id: "log-1",
+    loggedBy: "trainer",
+    clientId: member.id,
+    programId: p.id,
+    programSessionId: lower2.id,
+    date: "2026-11-27",
+    kind: "exercises",
+    notes: null,
+    perceivedEnergy: null,
+    readiness: null,
+    flags: null,
+    sets: [{ id: "s1", exerciseId: "ex-rdl", programExerciseId: rdl2.id, setNumber: 1, reps: 8, weightKg: 80, rpe: null }],
+  } as unknown as SessionLogDto;
+  return { member, detail, program: p, logs: [log] };
+}
+
+let ctx: Awaited<ReturnType<typeof fixture>>;
+
+function fakeApi(): TrainerApi {
+  return {
+    program: async () => clone(stored),
+    client: async () => ({ ...ctx.detail, currentProgram: clone(stored) }),
+    sessionLogs: async () => clone(logs),
+    exercises: () => mockApi.exercises(),
+    sessionTypes: async () => [],
+    modalities: async () => [],
+    cardioTemplates: async () => null,
+    hrProfiles: async () => [],
+    saveProgram: async (_id: string, weeks: ProgramDto["weeks"], phasing: ProgramDto["phasing"], baseVersion?: number) => {
+      saves.push({ baseVersion });
+      if (baseVersion !== stored.version) throw Object.assign(new Error("This program changed since you opened it."), { status: 409 });
+      stored = { ...stored, weeks: clone(weeks), phasing: clone(phasing ?? null), version: stored.version + 1 };
+      return clone(stored);
+    },
+    setProgramStartsOn: async (_id: string, startsOn: string) => {
+      stored = { ...stored, startsOn };
+      return clone(stored);
+    },
+  } as unknown as TrainerApi;
+}
+
+async function open(): Promise<ProgramPanel> {
+  const panel = new ProgramPanel({
+    api: fakeApi(),
+    today: TODAY,
+    ask: async (o) => {
+      asked.push(o);
+      return answer;
+    },
+  });
+  await panel.load(ctx.member.id, stored.id);
+  return panel;
+}
+
+const week = (panel: ProgramPanel, n: number) => panel.program!.weeks.find((w) => w.week === n)!;
+const lower = (panel: ProgramPanel, n: number) => week(panel, n).sessions.find((s) => s.name === "Lower")!;
+const names = (panel: ProgramPanel, n: number) => lower(panel, n).exercises.map((e) => e.exerciseName);
+/** Remove the Romanian Deadlift from week `n`'s Lower session, as the row's × does. */
+function removeRdl(panel: ProgramPanel, n: number) {
+  panel.selectWeek(n - 1);
+  const s = lower(panel, n);
+  panel.setExercises(
+    s.id,
+    s.exercises.filter((e) => e.exerciseId !== "ex-rdl"),
+  );
+}
+
+beforeEach(async () => {
+  ctx = await fixture();
+  stored = clone(ctx.program);
+  logs = clone(ctx.logs);
+  saves = [];
+  answer = "cancel";
+  asked = [];
+});
+
+describe("ProgramPanel: opening", () => {
+  test("opens on the member's week, with each week's dates", async () => {
+    const panel = await open();
+    expect(panel.currentWeek?.week).toBe(2);
+    expect(panel.nowWeek).toBe(2);
+    expect(panel.weekDates?.slice(0, 2).map((d) => [d.start, d.end, d.state])).toEqual([
+      ["2026-11-20", "2026-11-26", "past"],
+      ["2026-11-27", "2026-12-03", "now"],
+    ]);
+    expect(panel.dirty).toBe(false);
+    expect(panel.checks.hasLogs(2)).toBe(true);
+    expect(panel.checks.hasLogs(3)).toBe(false);
+  });
+});
+
+describe("ProgramPanel: forward edits", () => {
+  test("a cell edit is held until it is committed (the card is left), then goes forward", async () => {
+    const panel = await open();
+    lower(panel, 2).name = "Legs";
+    expect(week(panel, 3).sessions.map((s) => s.name)).toContain("Lower");
+    panel.commit();
+    for (const n of [3, 4, 5, 6]) expect(week(panel, n).sessions.map((s) => s.name)).toContain("Legs");
+    expect(week(panel, 1).sessions.map((s) => s.name)).toContain("Lower");
+    expect(panel.toast?.text).toBe("Renamed Lower to Legs in W3–W6");
+  });
+
+  test("removing an exercise on W2 goes to W3–W6 at once, never back to W1", async () => {
+    const panel = await open();
+    removeRdl(panel, 2);
+    for (const n of [3, 4, 5, 6]) expect(names(panel, n)).not.toContain("Romanian Deadlift");
+    expect(names(panel, 1)).toContain("Romanian Deadlift");
+    expect(panel.toast).toEqual({ text: "Removed Romanian Deadlift from W3–W6", undo: true });
+    expect(panel.dirty).toBe(true);
+    expect(panel.edits).toBe(1);
+  });
+
+  test("a logged week keeps its exercise, and the toast says so", async () => {
+    const panel = await open();
+    removeRdl(panel, 1);
+    panel.commit();
+    expect(names(panel, 2)).toContain("Romanian Deadlift");
+    for (const n of [3, 4, 5, 6]) expect(names(panel, n)).not.toContain("Romanian Deadlift");
+    expect(panel.toast?.text).toBe("Removed Romanian Deadlift from W3–W6 · W2 kept: has logs");
+  });
+
+  test("“W2 only” keeps the edit on its week", async () => {
+    const panel = await open();
+    panel.setLater(false);
+    removeRdl(panel, 2);
+    panel.commit();
+    expect(names(panel, 3)).toContain("Romanian Deadlift");
+    expect(panel.toast).toBeNull();
+    expect(panel.edits).toBe(1);
+  });
+
+  test("switching week commits the edit first", async () => {
+    const panel = await open();
+    removeRdl(panel, 2);
+    panel.selectWeek(4);
+    expect(names(panel, 3)).not.toContain("Romanian Deadlift");
+  });
+
+  test("Undo takes back the later weeks first, then the week itself", async () => {
+    const panel = await open();
+    removeRdl(panel, 2);
+    panel.commit();
+    panel.undo();
+    expect(names(panel, 2)).not.toContain("Romanian Deadlift");
+    expect(names(panel, 3)).toContain("Romanian Deadlift");
+    expect(panel.toast?.text).toBe("Undone in the later weeks. Week 2 keeps the edit.");
+    panel.undo();
+    expect(names(panel, 2)).toContain("Romanian Deadlift");
+    expect(panel.dirty).toBe(false);
+    expect(panel.canUndo).toBe(false);
+  });
+
+  test("moving a session to another day moves it in the later weeks too", async () => {
+    const panel = await open();
+    const s = lower(panel, 2);
+    panel.place(s.id, 5, 0);
+    expect(lower(panel, 2).weekday).toBe(5);
+    expect(lower(panel, 4).weekday).toBe(5);
+    expect(lower(panel, 1).weekday).toBe(4);
+    expect(panel.toast?.text).toBe("Moved Lower to Fri, also in W3–W6");
+  });
+});
+
+describe("ProgramPanel: saving", () => {
+  test("Save sends the version it opened and makes the next one", async () => {
+    const panel = await open();
+    removeRdl(panel, 2);
+    expect(await panel.save()).toBe(true);
+    expect(saves).toEqual([{ baseVersion: 3 }]);
+    expect(panel.program?.version).toBe(4);
+    expect(panel.dirty).toBe(false);
+    expect(panel.canUndo).toBe(false);
+    expect(panel.toast?.text).toBe("Saved v4 · Jonas sees it in the portal now");
+    // the forward edit was committed before saving
+    expect(stored.weeks[4].sessions.find((s) => s.name === "Lower")!.exercises.map((e) => e.exerciseId)).not.toContain("ex-rdl");
+  });
+
+  test("a stale save (409) keeps the edits and offers only Reload latest", async () => {
+    const panel = await open();
+    stored = { ...stored, version: 4 }; // an AI fill saved meanwhile
+    removeRdl(panel, 2);
+    expect(await panel.save()).toBe(false);
+    expect(panel.stale).toBe(true);
+    expect(panel.saveError).toBe("This program changed since you opened it. Reload to see the latest.");
+    expect(panel.dirty).toBe(true);
+    await panel.reloadLatest();
+    expect(panel.stale).toBe(false);
+    expect(panel.saveError).toBeNull();
+    expect(panel.dirty).toBe(false);
+    expect(panel.program?.version).toBe(4);
+    expect(names(panel, 2)).toContain("Romanian Deadlift");
+  });
+
+  test("a 409 on a save that already landed counts as saved", async () => {
+    const panel = await open();
+    removeRdl(panel, 2);
+    panel.commit();
+    // the first save landed but its reply was lost: the server holds exactly these edits
+    stored = { ...stored, weeks: clone(panel.program!.weeks), version: 4 };
+    expect(await panel.save()).toBe(true);
+    expect(panel.stale).toBe(false);
+    expect(panel.dirty).toBe(false);
+  });
+
+  test("Discard drops every unsaved edit", async () => {
+    const panel = await open();
+    removeRdl(panel, 2);
+    panel.commit();
+    panel.toggleDeload();
+    panel.discard();
+    expect(panel.dirty).toBe(false);
+    expect(panel.canUndo).toBe(false);
+    expect(names(panel, 3)).toContain("Romanian Deadlift");
+  });
+
+  test("a new start date keeps the unsaved edits", async () => {
+    const panel = await open();
+    removeRdl(panel, 2);
+    await panel.setStart("change", "2026-11-23");
+    expect(panel.program?.startsOn).toBe("2026-11-23");
+    expect(panel.dirty).toBe(true);
+    expect(names(panel, 2)).not.toContain("Romanian Deadlift");
+    expect(panel.weekDates?.[0].start).toBe("2026-11-23");
+  });
+});
+
+describe("ProgramPanel: deload", () => {
+  test("Deload this week applies the member's rule; pressing again puts the week back", async () => {
+    const panel = await open();
+    panel.selectWeek(3);
+    const before = clone(week(panel, 4));
+    panel.toggleDeload();
+    expect(panel.weekDeloaded).toBe(true);
+    const sets = (n: number) => lower(panel, n).exercises[0].prescribedSets.length;
+    expect(sets(4)).toBe(Math.ceil(before.sessions.find((s) => s.name === "Lower")!.exercises[0].prescribedSets.length / 2));
+    expect(panel.toast?.text).toStartWith("Week 4 is a deload week: half the sets per exercise");
+    panel.toggleDeload();
+    expect(panel.weekDeloaded).toBe(false);
+    expect(week(panel, 4)).toEqual(before);
+  });
+
+  test("Undo in the head takes the deload back too", async () => {
+    const panel = await open();
+    panel.selectWeek(3);
+    const before = clone(week(panel, 4));
+    panel.toggleDeload();
+    panel.undo();
+    expect(week(panel, 4)).toEqual(before);
+    expect(panel.dirty).toBe(false);
+  });
+});
+
+describe("ProgramPanel: copy a week and A/B weeks", () => {
+  test("Copy this week to… skips a logged week", async () => {
+    const panel = await open();
+    panel.selectWeek(0);
+    removeRdl(panel, 1);
+    panel.setLater(false);
+    panel.commit();
+    panel.copyTo([2, 3]);
+    expect(names(panel, 3)).not.toContain("Romanian Deadlift");
+    expect(names(panel, 2)).toContain("Romanian Deadlift");
+    expect(panel.toast?.undo).toBe(true);
+    expect(panel.toast?.text).toContain("W2");
+  });
+
+  test("A/B off with different routines asks; Cancel keeps the A/B weeks", async () => {
+    const panel = await open();
+    await panel.setRotation(true);
+    expect(panel.alternating).toBe(true);
+    panel.setLater(false);
+    removeRdl(panel, 4); // a B week now differs from the A weeks
+    panel.commit();
+    answer = "cancel";
+    await panel.setRotation(false);
+    expect(asked.map((a) => a.title)).toEqual(["Make every week the same?"]);
+    expect(panel.alternating).toBe(true);
+  });
+
+  test("A/B off: “Use Week A” copies the A routine over the B weeks (logged weeks stay)", async () => {
+    const panel = await open();
+    await panel.setRotation(true);
+    panel.setLater(false);
+    removeRdl(panel, 4);
+    panel.commit();
+    answer = "choice:A";
+    await panel.setRotation(false);
+    expect(panel.alternating).toBe(false);
+    expect(names(panel, 4)).toContain("Romanian Deadlift");
+    expect(panel.toast?.undo).toBe(true);
+  });
+
+  test("A/B off: “Keep each week's workouts” only drops the letters", async () => {
+    const panel = await open();
+    await panel.setRotation(true);
+    panel.setLater(false);
+    removeRdl(panel, 4);
+    panel.commit();
+    answer = "choice:keep";
+    await panel.setRotation(false);
+    expect(panel.alternating).toBe(false);
+    expect(names(panel, 4)).not.toContain("Romanian Deadlift");
+  });
+});
