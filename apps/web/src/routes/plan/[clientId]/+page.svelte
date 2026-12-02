@@ -84,7 +84,7 @@
   import ReviewCard from "$lib/components/plan/ReviewCard.svelte";
   import ProgramPanel from "$lib/components/plan/ProgramPanel.svelte";
   import HandDraft from "$lib/components/plan/HandDraft.svelte";
-  import HandTurn from "$lib/components/plan/HandTurn.svelte";
+  import HandTurn, { type HandCardDraft, type HandOutcome } from "$lib/components/plan/HandTurn.svelte";
   import StartDateDialog from "$lib/components/StartDateDialog.svelte";
 
   /**
@@ -395,6 +395,14 @@
   const handParam = $derived(loading ? null : (page.url.searchParams.get("hand") as "blank" | "paste" | null));
   let handScheme = $state<string | null>(null);
   let handOpener: HTMLElement | null = null;
+  /** The hand draft as its chat cards show it (the canvas reports it), and what became of each card's draft. */
+  let handInfo = $state<HandCardDraft | null>(null);
+  let handOutcomes = $state<Record<string, HandOutcome>>({});
+  /** Saved or thrown away: the member's open blank and paste cards say so; a later card starts afresh. */
+  function settleHandCards(outcome: HandOutcome) {
+    for (const t of turns) if (t.type === "hand" && t.clientId === id && (t.start === "blank" || t.start === "paste") && !handOutcomes[t.id]) handOutcomes[t.id] = outcome;
+    handInfo = null;
+  }
   /** A blank draft kept on this device from an earlier visit, offered on the landing. */
   let handKept = $state(false);
   $effect(() => {
@@ -429,6 +437,7 @@
   function handSaved(p: ProgramDto, fill: number[] | null, savedFor: string) {
     // Saved after the trainer moved to another member: that member's list and thread pick it up there.
     if (savedFor !== id) return void shell.refresh(savedFor);
+    settleHandCards({ saved: p });
     programs = [p, ...programs.filter((x) => x.id !== p.id)];
     void shell.refresh(id);
     if (!fill || !providerId) {
@@ -1565,6 +1574,8 @@
         {client}
         {programs}
         open={!!handParam}
+        draft={handInfo?.clientId === id ? handInfo : null}
+        outcome={handOutcomes[t.id] ?? null}
         onopen={(start, scheme) => openHand(start, scheme ?? null)}
         onstart={(start) => plan(HAND_PROMPTS[start])}
         onprogram={(p) => {
@@ -1769,6 +1780,8 @@
         onclose={() => closeHand()}
         onstart={(start) => openHand(start)}
         onsaved={handSaved}
+        ondiscard={() => settleHandCards({ discarded: true })}
+        onsummary={(d) => (handInfo = d)}
       />
     {/key}
   {:else if programParam}

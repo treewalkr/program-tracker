@@ -7,6 +7,7 @@
     addSet,
     formatPatternBalance,
     localDateOf,
+    mainWork,
     nextSeq,
     normalizeGroups,
     orderByBlock,
@@ -80,6 +81,7 @@
   import PasteImport from "$lib/components/PasteImport.svelte";
   import ProgramSessionCard from "./ProgramSessionCard.svelte";
   import { focusCanvasHead } from "./PlanCanvas.svelte";
+  import type { HandCardDraft } from "./HandTurn.svelte";
 
   /**
    * The plan chat's hand-built draft (`/plan/[clientId]?hand=blank|paste`), in the canvas beside
@@ -116,9 +118,11 @@
     onsaved: (program: ProgramDto, fill: number[] | null, clientId: string) => void;
     /** The draft was thrown away. */
     ondiscard?: () => void;
+    /** The draft as its chat card shows it, reported as it changes. */
+    onsummary?: (draft: HandCardDraft) => void;
   }
 
-  let { clientId, member, first, start, scheme = null, onclose, onstart, onsaved, ondiscard }: Props = $props();
+  let { clientId, member, first, start, scheme = null, onclose, onstart, onsaved, ondiscard, onsummary }: Props = $props();
 
   let client = $state<ClientDto | null>(null);
   let catalog = $state<ExerciseDto[]>([]);
@@ -210,6 +214,23 @@
     keep.edited();
   });
   $effect(() => () => keep.close());
+
+  /** The chat card follows the draft: its name, length, sessions and which weeks are ready. */
+  const weekReady = (list: readonly ProgramSession[]) => list.length > 0 && list.every((s) => s.kind === "cardio" || mainWork(s.exercises).length > 0);
+  $effect(() => {
+    if (!h || !onsummary) return;
+    const n = Math.max(1, h.plannedWeeks);
+    const a = weekReady(h.sessions);
+    const b = h.weekB ? weekReady(h.weekB) : a;
+    onsummary({
+      clientId,
+      name: h.name.trim() || "Untitled block",
+      weeks: n,
+      sessions: h.sessions.length,
+      ready: Array.from({ length: n }, (_, i) => (i % 2 === 1 ? b : a)),
+      pasting: mode === "paste",
+    });
+  });
 
   const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 

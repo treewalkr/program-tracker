@@ -1,3 +1,21 @@
+<script lang="ts" module>
+  import type { ProgramDto as Program } from "$lib/api/types";
+
+  /** The hand draft as its chat card shows it (the canvas reports it as the trainer edits). */
+  export interface HandCardDraft {
+    clientId: string;
+    name: string;
+    weeks: number;
+    sessions: number;
+    /** Per week: every session has its main exercise (or is cardio). */
+    ready: boolean[];
+    /** Still in Paste notes: nothing built yet. */
+    pasting: boolean;
+  }
+  /** What became of the draft a blank or paste card offered. */
+  export type HandOutcome = { saved: Program } | { discarded: true };
+</script>
+
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { COPY_LOAD_STEP_PERCENT } from "@pt/shared";
@@ -7,7 +25,7 @@
   import { toReuseInput } from "$lib/examples";
   import { planIndexes } from "$lib/draftReview";
   import { dayShort } from "$lib/plan/draftCanvas";
-  import { copyBlockInput, examplesFor, lastBlock, nextBlockName, schemeChoices, type SchemeChoice } from "$lib/plan/handDraft";
+  import { blankName, copyBlockInput, examplesFor, lastBlock, nextBlockName, schemeChoices, type SchemeChoice } from "$lib/plan/handDraft";
   import type { HandStart } from "$lib/plan/brief";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -15,11 +33,13 @@
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import SchemeShape from "$lib/components/SchemeShape.svelte";
   import SchemeScore from "$lib/components/SchemeScore.svelte";
+  import DraftCardFace from "./DraftCardFace.svelte";
 
   /**
    * The chat's reply to a hand-built start, as the mock's turn cards:
    *
-   * - blank / paste: what opens in the canvas, and a button back to it;
+   * - blank / paste: the draft as the mock's draft card (its name, "4 weeks · 3 sessions", a cell
+   *   per week, Open →), then "Saved as ‘X’ · Open program" once saved, or Discarded;
    * - copy: the last block, copied into a new draft program (`createProgram`) that opens in the
    *   program panel;
    * - example: the examples that fit the member (goal, level, days), each copied as a draft;
@@ -35,6 +55,10 @@
     programs: ProgramDto[];
     /** The hand draft is open beside the chat now. */
     open: boolean;
+    /** Blank / paste: the hand draft as it stands (null until the canvas has opened it). */
+    draft?: HandCardDraft | null;
+    /** Blank / paste: saved or thrown away since this card was posted. */
+    outcome?: HandOutcome | null;
     /** Open the hand draft: blank (optionally on a scheme) or Paste notes. */
     onopen: (start: "blank" | "paste", scheme?: string) => void;
     /** Another start from here ("From an example" when there's no block to copy). */
@@ -43,7 +67,7 @@
     onprogram: (program: ProgramDto) => void;
   }
 
-  let { start, clientId, member, client, programs, open, onopen, onstart, onprogram }: Props = $props();
+  let { start, clientId, member, client, programs, open, draft = null, outcome = null, onopen, onstart, onprogram }: Props = $props();
 
   /* ---------------- examples and schemes, read when the card shows ---------------- */
 
@@ -115,6 +139,15 @@
   const schemeLine = (c: SchemeChoice) =>
     [c.goal, c.phase ? (c.nextPhase ? `${c.phase} → ${c.nextPhase}` : c.phase) : null, `${c.weeks.length} weeks`].filter(Boolean).join(" · ");
 
+  /* ---------------- blank / paste: the draft card ---------------- */
+
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  /** A draft being built by hand (not Paste notes still waiting for its notes). */
+  const live = $derived(draft && !draft.pasting ? draft : null);
+  const savedAs = $derived(outcome && "saved" in outcome ? outcome.saved : null);
+  /** The name a blank draft opens with, before the canvas has reported its own. */
+  const firstName = $derived(blankName(member, programs.length === 0));
+
   /** The member's training days ("Mon · Wed · Sun"; ISO weekdays, 7 = Sunday). */
   const days = $derived(client?.trainingDays?.length ? client.trainingDays.map(dayShort).join(" · ") : null);
 </script>
@@ -184,17 +217,50 @@
 </div>
 
 {#if start === "blank" || start === "paste"}
-  <div class="card">
-    <div class="row">
-      <span class="ico" aria-hidden="true"><Icon name={start === "paste" ? "file" : "pencil"} /></span>
-      <div class="rt">
-        <b>{start === "paste" ? "Paste notes" : "Blank draft"}</b>
-        <span class="meta">{open ? "Open beside the chat" : "Kept on this device until you save it"}</span>
-      </div>
-      <span class="grow"></span>
-      {#if !open}<Button small onclick={() => onopen(start === "paste" ? "paste" : "blank")}>Open</Button>{/if}
-    </div>
-  </div>
+  {#if savedAs}
+    {@const p = savedAs}
+    <DraftCardFace
+      title="Saved as ‘{p.name}’"
+      meta="{plural(p.weeks.length, 'week')} · {plural(p.weeks[0]?.sessions.length ?? 0, 'session')} · draft program"
+      go="Open program"
+      cells={p.weeks.map((w) => ({ label: `W${w.week}`, done: true }))}
+      cellsLabel="{plural(p.weeks.length, 'week')} saved"
+      onopen={() => onprogram(p)}
+    />
+  {:else if outcome}
+    <DraftCardFace title={start === "paste" ? "Paste notes" : "Blank draft"} meta="Discarded · nothing was saved" icon="x" off />
+    <div class="follow"><Button small onclick={() => onopen("blank")}>{#snippet icon()}<Icon name="pencil" />{/snippet}Start blank again</Button></div>
+  {:else if start === "paste" && !live}
+    <DraftCardFace
+      title="Paste notes"
+      meta={open ? "Open beside the chat · nothing built yet" : "Paste a plan you already wrote · nothing is saved until you save it"}
+      icon="file"
+      go={open ? "Open beside" : "Open"}
+      pressed={open}
+      {open}
+      onopen={() => onopen("paste")}
+    />
+  {:else if live}
+    <DraftCardFace
+      title={live.name}
+      meta="{plural(live.weeks, 'week')} · {plural(live.sessions, 'session')} · not saved"
+      go={open ? "Open beside" : "Open"}
+      pressed={open}
+      {open}
+      cells={live.ready.map((done, i) => ({ label: `W${i + 1}`, done }))}
+      cellsLabel="{live.ready.filter(Boolean).length} of {plural(live.weeks, 'week')} ready: every session has its main exercise"
+      onopen={() => onopen("blank")}
+    />
+  {:else}
+    <DraftCardFace
+      title={firstName}
+      meta="{plural(client?.sessionsPerWeek ?? 3, 'session')} a week · kept on this device until you save it"
+      go={open ? "Open beside" : "Open"}
+      pressed={open}
+      {open}
+      onopen={() => onopen("blank")}
+    />
+  {/if}
 {:else if start === "copy"}
   {#if block}
     {@const m = made.copy}
