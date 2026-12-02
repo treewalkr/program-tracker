@@ -1482,9 +1482,11 @@
     };
   });
 
-  /** The header's ⋯ menu: Programs on the narrowest phones, and Clear chat (New chat's action), saying what stays. */
+  /** Programs moves into the ⋯ menu on the narrowest phones, and on any phone while the Draft toggle shares the header, so the name fits. */
+  const programsFolded = $derived(tiny.current || (!roomy.current && (canvasOpen || (!!target && !loading))));
+  /** The header's ⋯ menu: Programs when it is folded away, and Clear chat (New chat's action), saying what stays. */
   const moreItems = $derived<OverflowItem[]>([
-    ...(tiny.current && programs.length ? [{ label: `Programs (${programs.length})…`, icon: "layers" as const, onselect: () => (programsOpen = true) }] : []),
+    ...(programsFolded && programs.length ? [{ label: `Programs (${programs.length})…`, icon: "layers" as const, onselect: () => (programsOpen = true) }] : []),
     {
       label: "Clear chat",
       description: busy ? "Wait for the reply or build to finish." : messages.length || mine.length ? "Removes the messages. The draft, programs and rules stay." : "Nothing to clear yet.",
@@ -2026,7 +2028,7 @@
           {firstName}
           openId={programParam}
           compact={!roomy.current || (talkW > 0 && talkW < 600)}
-          folded={tiny.current}
+          folded={programsFolded}
           bind:open={programsOpen}
           onfoldclose={() => document.querySelector<HTMLElement>('.plan-head button[aria-label="Chat actions"]')?.focus()}
           onopen={(pid) => showProgram(pid)}
