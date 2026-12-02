@@ -56,6 +56,11 @@ function fakeApi(): TrainerApi {
     modalities: async () => [],
     cardioTemplates: async () => null,
     hrProfiles: async () => [],
+    examples: async () => [],
+    saveProgramDirection: async (_id: string, direction: string | null) => {
+      stored = { ...stored, direction };
+      return clone(stored);
+    },
     saveProgram: async (_id: string, weeks: ProgramDto["weeks"], phasing: ProgramDto["phasing"], baseVersion?: number) => {
       saves.push({ baseVersion });
       if (baseVersion !== stored.version) throw Object.assign(new Error("This program changed since you opened it."), { status: 409 });
@@ -330,6 +335,30 @@ describe("ProgramPanel: saving", () => {
     expect(panel.dirty).toBe(true);
     expect(names(panel, 2)).not.toContain("Romanian Deadlift");
     expect(panel.weekDates?.[0].start).toBe("2026-11-23");
+  });
+});
+
+describe("ProgramPanel: direction", () => {
+  test("Save direction saves it on its own: no new version, unsaved edits stay", async () => {
+    const panel = await open();
+    removeRdl(panel, 2);
+    panel.direction = "  Bench focus, double progression ";
+    expect(await panel.saveDirection()).toBe(true);
+    expect(stored.direction).toBe("Bench focus, double progression");
+    expect(stored.version).toBe(3);
+    expect(panel.program?.direction).toBe("Bench focus, double progression");
+    expect(panel.directionSaved).toBe(true);
+    expect(panel.dirty).toBe(true);
+    expect(names(panel, 3)).not.toContain("Romanian Deadlift");
+  });
+
+  test("a blank direction clears it", async () => {
+    stored = { ...stored, direction: "Squat focus" };
+    const panel = await open();
+    expect(panel.direction).toBe("Squat focus");
+    panel.direction = "   ";
+    await panel.saveDirection();
+    expect(stored.direction).toBeNull();
   });
 });
 

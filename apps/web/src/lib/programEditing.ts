@@ -197,3 +197,8 @@ export async function saveProgramDoc(api: Pick<TrainerApi, "saveProgram" | "prog
     return { ok: false, stale, error: latest ? "This program changed since you opened it. Reload to see the latest." : error };
   }
 }
+
+/** Save a live program's direction (every weekly draft follows it until it changes); a blank one clears it. */
+export function saveDirection(api: Pick<TrainerApi, "saveProgramDirection">, programId: string, text: string): Promise<ProgramDto> {
+  return api.saveProgramDirection(programId, text.trim() || null);
+}

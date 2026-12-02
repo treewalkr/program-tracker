@@ -36,6 +36,8 @@
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Button from "$lib/ui/Button.svelte";
+  import InputNote from "$lib/ui/InputNote.svelte";
+  import Pill from "$lib/ui/Pill.svelte";
   import ProgramSessionCard from "./ProgramSessionCard.svelte";
 
   /**
@@ -329,6 +331,26 @@
           <p class="pnote" role="note"><Icon name="lock" /><span>Archived block — kept for history. Start a new block from the chat.</span></p>
         {:else if program.status === "draft"}
           <p class="pnote warn" role="note"><span>{waiting}, not active — never shown in the member portal. Change anything, then activate (the active program, if any, archives automatically).</span></p>
+        {/if}
+
+        {#if live}
+          <!-- The block's standing direction: saved on its own, no new version. -->
+          <div class="dir">
+            <InputNote
+              label="Direction"
+              rows={2}
+              maxlength={500}
+              placeholder="Like “Bench focus, double progression”"
+              hint="Every weekly draft follows this direction until you change it."
+              bind:value={panel.direction}
+              oninput={() => (panel.directionSaved = false)}
+            />
+            <div class="dir-f">
+              {#if panel.directionError}<span class="why bad" role="alert">{panel.directionError}</span>{/if}
+              <span role="status">{#if panel.directionSaved}<Pill tone="good"><Icon name="check" />Saved</Pill>{/if}</span>
+              <Button small aria-disabled={panel.directionSaving || undefined} onclick={() => !panel.directionSaving && panel.saveDirection()}>{panel.directionSaving ? "Saving…" : "Save direction"}</Button>
+            </div>
+          </div>
         {/if}
 
         {#if panel.toast}
@@ -780,6 +802,28 @@
   }
   .pnote .xbtn {
     margin-left: 0;
+  }
+  /* Direction: a well box, as the mock's; the note box carries the hint and the n/500 count. */
+  .dir {
+    display: grid;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--well);
+  }
+  .dir-f {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .dir-f :global(.pill svg) {
+    width: 12px;
+    height: 12px;
+    margin-right: 3px;
+    vertical-align: -2px;
   }
   .tools {
     display: flex;

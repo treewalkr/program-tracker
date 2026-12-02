@@ -23,6 +23,7 @@ import {
 } from "@pt/shared";
 import type {
   CardioTemplateDto,
+  ClientDto,
   CardioTemplateInput,
   CardioTemplatesDto,
   ExerciseDto,
@@ -55,6 +56,7 @@ import {
   placeInWeeks,
   ROTATION_OFF_ASK,
   rotationOff,
+  saveDirection,
   saveProgramDoc,
 } from "$lib/programEditing";
 
@@ -121,6 +123,14 @@ export class ProgramPanel {
   /** The program belongs to another member (a hand-edited URL): its owner's id; nothing is shown or editable. */
   foreignOwner = $state<string | null>(null);
   clientName = $state<string | null>(null);
+  /** The member, as last read or saved (the deload rule editor saves it). */
+  client = $state<ClientDto | null>(null);
+  /** A live program's direction as typed; `program.direction` is the saved one. */
+  direction = $state("");
+  directionSaving = $state(false);
+  directionError = $state<string | null>(null);
+  /** The direction just saved: "Saved" shows until it is typed in again. */
+  directionSaved = $state(false);
   /** The member's active program, when this one would replace it on activation. */
   replacing = $state<string | null>(null);
   logs = $state<SessionLogDto[]>([]);
@@ -206,6 +216,7 @@ export class ProgramPanel {
         this.foreignOwner = r.program.clientId;
         return;
       }
+      this.client = r.detail.client;
       this.clientName = r.detail.client.name;
       this.replacing = r.detail.currentProgram && r.detail.currentProgram.id !== r.program.id && r.detail.currentProgram.status === "active" ? r.detail.currentProgram.name : null;
       this.trainingDays = r.detail.client.trainingDays ?? [];
@@ -230,6 +241,9 @@ export class ProgramPanel {
   #open(program: ProgramDto, logs: SessionLogDto[], keep: number | null = null) {
     this.logs = logs;
     this.program = program;
+    this.direction = program.direction ?? "";
+    this.directionSaved = false;
+    this.directionError = null;
     this.baseline = snapshot(program);
     this.#committed = this.baseline;
     this.history = [];
@@ -538,6 +552,29 @@ export class ProgramPanel {
     if (!p) return;
     const [program, logs] = await Promise.all([this.#deps.api.program(p.id), p.clientId ? this.#deps.api.sessionLogs(p.clientId, p.id).catch(() => this.logs) : this.logs]);
     this.#open(program, logs, this.weekIndex);
+  }
+
+  // —— direction ————————————————————————————————————————————————————————
+  /** Save the direction on its own (no new version): the program's weeks and unsaved edits stay as they are. */
+  async saveDirection(): Promise<boolean> {
+    const p = this.program;
+    if (!p || this.directionSaving) return false;
+    this.directionSaving = true;
+    this.directionError = null;
+    try {
+      const saved = await saveDirection(this.#deps.api, p.id, this.direction);
+      if (this.program?.id !== saved.id) return false;
+      this.program.direction = saved.direction ?? null;
+      this.direction = saved.direction ?? "";
+      this.directionSaved = true;
+      this.#deps.onchange?.(saved);
+      return true;
+    } catch (e) {
+      this.directionError = (e as Error).message || "Couldn't save the direction";
+      return false;
+    } finally {
+      this.directionSaving = false;
+    }
   }
 
   // —— dates ————————————————————————————————————————————————————————————
