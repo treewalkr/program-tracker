@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { invalidateAll } from "$app/navigation";
   import { apiMode } from "$lib/api";
-  import { adminApi, type FeatureFlag, type FeatureFlagValues } from "$lib/api/admin";
+  import { adminApi, flagValueOf, type FeatureFlag, type FeatureFlagValues } from "$lib/api/admin";
   import { fmtDateTime } from "$lib/format";
   import Panel from "$lib/ui/Panel.svelte";
   import Note from "$lib/ui/Note.svelte";
@@ -56,12 +56,14 @@
   async function save<N extends FeatureFlag["name"]>(name: N, value: FeatureFlagValues[N]) {
     if (!flags) return;
     const prev = flags;
+    // no `value` on the list: an older API (a rollback), which takes the on/off body
+    const legacy = flags.find((f) => f.name === name)?.value === undefined;
     const on = value !== "off";
     flags = flags.map((f) => (f.name === name ? ({ ...f, value, stored: on, enabled: on && !f.killed } as FeatureFlag) : f));
     saving = name;
     error = null;
     try {
-      const next = await adminApi.setFlag(name, value);
+      const next = await adminApi.setFlag(name, value, legacy);
       flags = flags.map((f) => (f.name === next.name ? next : f));
       // the session carries the switches the rest of the app reads (the View as buttons)
       await invalidateAll();
@@ -107,7 +109,7 @@
           </div>
           <Segmented
             items={info.items as Choice<FeatureFlag["name"]>[]}
-            value={flag.value}
+            value={flagValueOf(flag)}
             label={info.label}
             disabled={saving === flag.name}
             onchange={(v) => save(flag.name, v)}
