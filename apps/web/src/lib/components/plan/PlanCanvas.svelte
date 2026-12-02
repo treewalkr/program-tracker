@@ -394,6 +394,7 @@
         {#if tab === "plan" && draft?.phasing}
           {#if canEdit && editor.plans}
             <BlockPlanEditor
+              stacked
               phasing={draft.phasing}
               nextVersion={latest + 1}
               saving={editor.busy}

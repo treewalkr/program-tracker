@@ -7,12 +7,17 @@
   import InputCell from "$lib/ui/InputCell.svelte";
   import InputField from "$lib/ui/InputField.svelte";
   import SelectCell from "$lib/ui/SelectCell.svelte";
+  import SelectStepper from "$lib/ui/SelectStepper.svelte";
+  import { tick } from "svelte";
   import type { SelectOption } from "$lib/ui/select/options";
 
   /**
    * Edit a draft's block plan by hand: per-week directive, % target, progression rule and note;
    * add or remove weeks; rename the phase. The strip above previews the result.
    * Out-of-range targets block Save; softer issues show as warnings.
+   *
+   * `stacked` is for narrow panels (the plan chat's canvas): one card per week — directive, then
+   * Target and Rule, then the note — and a − N + stepper for the week count. Without it, a table.
    */
   interface Props {
     /** The plan being edited (left untouched — the editor works on a copy). */
@@ -25,9 +30,11 @@
     oncancel: () => void;
     /** The client's deload rule, for the preview strip. */
     deload?: DeloadSettings;
+    /** One card per week instead of the table, for narrow panels. */
+    stacked?: boolean;
   }
 
-  let { phasing, nextVersion, saving = false, error = null, onsave, oncancel, deload = DEFAULT_DELOAD }: Props = $props();
+  let { phasing, nextVersion, saving = false, error = null, onsave, oncancel, deload = DEFAULT_DELOAD, stacked = false }: Props = $props();
 
   // svelte-ignore state_referenced_locally
   let edit = $state<ProgramPhasingDto>(normalizePlan(structuredClone($state.snapshot(phasing))));
@@ -72,10 +79,70 @@
   }
 
   function removeLast() {
-    edit.weeks = weeks.slice(0, -1);
-    selected = Math.min(selected, edit.weeks.length);
+    setLength(weeks.length - 1);
   }
+
+  const MAX_WEEKS = 26;
+  const WEEK_COUNTS = Array.from({ length: MAX_WEEKS }, (_, i) => i + 1);
+
+  /** The stepper's count: grow by new weeks at the end, or drop weeks from the end. */
+  function setLength(n: number) {
+    while (weeks.length < n) addWeek();
+    if (weeks.length > n) {
+      edit.weeks = weeks.slice(0, n);
+      selected = Math.min(selected, n);
+      for (const k of Object.keys(notesOpen)) if (+k >= n) delete notesOpen[+k];
+    }
+  }
+
+  // Stacked cards keep the note field closed until it has text or + Note opens it.
+  let notesOpen = $state<Record<number, boolean>>({});
+  let cards = $state<HTMLElement>();
+  async function openNote(i: number) {
+    notesOpen[i] = true;
+    await tick();
+    cards?.querySelector<HTMLInputElement>(`[data-note="${i}"] input`)?.focus();
+  }
+
 </script>
+
+{#snippet targetFields(w: PlanWeek, i: number)}
+  <div class="tgt">
+    <SelectCell label="Week {i + 1} target metric" options={METRICS} value={w.target?.metric ?? ""} onchange={(m) => setMetric(w, m)} />
+    {#if w.target}
+      <InputCell
+        figure
+        step={0.5}
+        signed
+        label="Week {i + 1} target percent"
+        value={figText(w.target.deltaPercent)}
+        oncommit={(v) => setPct(w, v)}
+      />
+      <span class="vs">% vs {i === 0 ? "start" : `W${i}`}</span>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet ruleFields(w: PlanWeek, i: number)}
+  {#if i === 0}
+    <span class="vs base" title="Week 1 is the base the later weeks progress from">base</span>
+  {:else}
+    <div class="tgt">
+      <SelectCell label="Week {i + 1} progression vs W{i}" options={PROGRESSIONS} value={w.progression?.kind ?? ""} onchange={(k) => setProgression(w, k)} />
+      {#if w.progression}
+        <InputCell
+          figure
+          step={PROGRESSION_STEP[w.progression.kind]}
+          signed
+          label="Week {i + 1} progression amount"
+          value={figText(w.progression.amount)}
+          oncommit={(v) => setProgAmount(w, v)}
+        />
+        <span class="vs">{w.progression.kind === "kg" ? "kg" : w.progression.kind === "percent" ? "pts" : "sets"}</span>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
 
 <div class="editor">
   <BlockPlanStrip phasing={normalized} bind:selected changed={changedWeeks} {deload} />
@@ -83,9 +150,47 @@
   <div class="top">
     <div class="f"><InputField label="Phase" maxlength={120} bind:value={edit.phase} /></div>
     <div class="f"><InputField label="Next block" maxlength={120} placeholder="optional" bind:value={() => edit.nextPhase ?? "", (v) => (edit.nextPhase = v)} /></div>
-    <span class="subtle">{weeks.length} weeks · sessions repeat every week · after approval, Block phasing → Preview progression writes weeks 2+ from these rules</span>
+    <span class="subtle">{stacked ? "Sessions" : `${weeks.length} weeks · sessions`} repeat every week · after approval, Block phasing → Preview progression writes weeks 2+ from these rules</span>
   </div>
 
+  {#if stacked}
+    <section class="wks" aria-label="Weeks">
+      <div class="wks-h">
+        <h4>Weeks</h4>
+        <span class="grow"></span>
+        <SelectStepper layout="count" label="Weeks in the block" values={WEEK_COUNTS} columns={6} value={weeks.length} onchange={setLength} />
+        <span class="vs">weeks</span>
+      </div>
+      <div class="cards" bind:this={cards}>
+        {#each weeks as w, i (i)}
+          {@const v = validatePlanWeek(w)}
+          <div class="wk" class:changed={changedWeeks.has(i + 1)}>
+            <div class="wk-h">
+              <span class="w">W{i + 1}</span>
+              <SelectCell label="Week {i + 1} directive" options={DIRECTIVES} bind:value={w.directive} />
+              <span class="grow"></span>
+              {#if !(w.note || notesOpen[i])}
+                <button type="button" class="lnk" onclick={() => openNote(i)}>+ Note</button>
+              {/if}
+              {#if i === weeks.length - 1 && weeks.length > 1}
+                <button type="button" class="rm" aria-label="Remove week {i + 1}" onclick={removeLast}><Icon name="x" /></button>
+              {/if}
+            </div>
+            <div class="wk-f">
+              <span class="wf"><span class="wl">Target</span>{@render targetFields(w, i)}</span>
+              <span class="wf"><span class="wl">Rule</span>{@render ruleFields(w, i)}</span>
+            </div>
+            {#if w.note || notesOpen[i]}
+              <div class="note" data-note={i}>
+                <InputCell maxlength={500} placeholder="What this week should do" label="Week {i + 1} note" bind:value={() => w.note ?? "", (v) => (w.note = v)} />
+              </div>
+            {/if}
+            {#if v}<div class="msg {v.kind}">{v.text}</div>{/if}
+          </div>
+        {/each}
+      </div>
+    </section>
+  {:else}
   <table class="ed">
     <thead><tr><th>Week</th><th>Directive</th><th>Target</th><th>Progression</th><th>Note</th><th><span class="sr">Remove</span></th></tr></thead>
     <tbody>
@@ -97,41 +202,11 @@
             <SelectCell label="Week {i + 1} directive" options={DIRECTIVES} bind:value={w.directive} />
           </td>
           <td class="tgt-cell">
-            <div class="tgt">
-              <SelectCell label="Week {i + 1} target metric" options={METRICS} value={w.target?.metric ?? ""} onchange={(m) => setMetric(w, m)} />
-              {#if w.target}
-                <InputCell
-                  figure
-                  step={0.5}
-                  signed
-                  label="Week {i + 1} target percent"
-                  value={figText(w.target.deltaPercent)}
-                  oncommit={(v) => setPct(w, v)}
-                />
-                <span class="vs">% vs {i === 0 ? "start" : `W${i}`}</span>
-              {/if}
-            </div>
+            {@render targetFields(w, i)}
             {#if v}<div class="msg {v.kind}">{v.text}</div>{/if}
           </td>
           <td class="prog-cell">
-            {#if i === 0}
-              <span class="vs" title="Week 1 is the base the later weeks progress from">base</span>
-            {:else}
-              <div class="tgt">
-                <SelectCell label="Week {i + 1} progression vs W{i}" options={PROGRESSIONS} value={w.progression?.kind ?? ""} onchange={(k) => setProgression(w, k)} />
-                {#if w.progression}
-                  <InputCell
-                    figure
-                    step={PROGRESSION_STEP[w.progression.kind]}
-                    signed
-                    label="Week {i + 1} progression amount"
-                    value={figText(w.progression.amount)}
-                    oncommit={(v) => setProgAmount(w, v)}
-                  />
-                  <span class="vs">{w.progression.kind === "kg" ? "kg" : w.progression.kind === "percent" ? "pts" : "sets"}</span>
-                {/if}
-              </div>
-            {/if}
+            {@render ruleFields(w, i)}
           </td>
           <td class="note-cell">
             <InputCell maxlength={500} placeholder="What this week should do" label="Week {i + 1} note" bind:value={() => w.note ?? "", (v) => (w.note = v)} />
@@ -145,11 +220,14 @@
       {/each}
     </tbody>
   </table>
+  {/if}
 
   {#if error}<p class="err" role="alert">{error}</p>{/if}
 
   <div class="foot">
-    <button type="button" class="btn small" onclick={addWeek} disabled={weeks.length >= 26}><Icon name="plus" /> Add week</button>
+    {#if !stacked}
+      <button type="button" class="btn small" onclick={addWeek} disabled={weeks.length >= MAX_WEEKS}><Icon name="plus" /> Add week</button>
+    {/if}
     <button type="button" class="btn primary" disabled={!changes.length || blocked || saving} onclick={() => onsave($state.snapshot(normalized))}>
       {saving ? "Saving…" : `Save as v${nextVersion}`}
     </button>
@@ -209,7 +287,7 @@
     font-size: 12px;
   }
   /* "base" sits on the cells' line */
-  .prog-cell > .vs {
+  .base {
     line-height: var(--field-h, 28px);
   }
   .msg {
@@ -259,6 +337,89 @@
     display: inline-flex;
     gap: 6px;
     align-items: center;
+  }
+  /* Stacked: the mock's week cards */
+  .wks-h {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0 8px;
+  }
+  .wks-h h4 {
+    margin: 0;
+    font: 600 13px/1.2 var(--font-ui);
+  }
+  .grow {
+    flex: 1;
+  }
+  .cards {
+    display: grid;
+    gap: 8px;
+  }
+  .wk {
+    display: grid;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg);
+  }
+  .wk-h {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .wk .w {
+    width: auto;
+    min-width: 30px;
+  }
+  .wk.changed .w {
+    color: var(--blue);
+  }
+  .wk-f {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 18px;
+  }
+  /* Each field group keeps its own width; the row wraps between groups first. */
+  .wf {
+    display: inline-flex;
+    flex: none;
+    max-width: 100%;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .wf .tgt {
+    flex-wrap: wrap;
+  }
+  .wf .wl {
+    font: 600 11px/1 var(--font-ui);
+    color: var(--muted);
+  }
+  .wk .msg {
+    margin: 0;
+  }
+  .lnk {
+    background: none;
+    border: 0;
+    padding: 4px 6px;
+    color: var(--blue);
+    font: 500 12px/1 var(--font-ui);
+    cursor: pointer;
+    border-radius: 6px;
+  }
+  .lnk:hover {
+    background: var(--well);
+  }
+  @media (pointer: coarse) {
+    .lnk,
+    .wk .rm {
+      min-height: 40px;
+      min-width: 40px;
+    }
   }
   @media (max-width: 1000px) {
     table.ed thead {
