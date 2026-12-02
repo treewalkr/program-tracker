@@ -27,6 +27,9 @@
 <Story name="Live" asChild>
   <DraftEditStory canvas decision={{ status: 'live', programHref: '/programs/p-story' }} />
 </Story>
+<Story name="Applied (a week draft)" asChild>
+  <DraftEditStory canvas decision={{ status: 'applied', programHref: '/programs/p-story', written: 'Week 3 written into “Hypertrophy Block 2”' }} />
+</Story>
 <Story name="Building" asChild>
   <DraftEditStory canvas building />
 </Story>

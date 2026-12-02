@@ -69,8 +69,11 @@
     tab?: "week" | "plan";
     /** Warnings across the latest version's weeks, for the foot ("1 check to look at"). */
     checks?: number;
-    /** Where the draft stands once decided; null while it waits for review. */
-    decision?: { status: "approved" | "live" | "rejected"; programHref: string | null } | null;
+    /**
+     * Where the draft stands once decided; null while it waits for review. A week or fill draft is
+     * `applied`: written into the live program (`written` says what, "Week 3 written into “…”").
+     */
+    decision?: { status: "approved" | "live" | "rejected" | "applied"; programHref: string | null; written?: string } | null;
     /** The member's first name, for the foot. */
     member?: string;
     onreview?: () => void;
@@ -304,7 +307,9 @@
           : `All ${weeks.length} weeks ready`,
   );
   const decidedLine = $derived(
-    decision?.status === "live"
+    decision?.status === "applied"
+      ? `${decision.written ?? "Written into the program"} · ${member} sees it now`
+      : decision?.status === "live"
       ? `Live · ${member} sees it now`
       : decision?.status === "approved"
         ? "Approved · not live yet"

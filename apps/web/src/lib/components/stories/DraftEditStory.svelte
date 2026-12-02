@@ -29,7 +29,7 @@
     canvas?: boolean;
     /** Canvas: how many checks the foot names, and where the draft stands once decided. */
     checks?: number;
-    decision?: { status: "approved" | "live" | "rejected"; programHref: string | null } | null;
+    decision?: { status: "approved" | "live" | "rejected" | "applied"; programHref: string | null; written?: string } | null;
   }
 
   let { selected = [], building = false, canvas = false, checks = 0, decision = null }: Props = $props();

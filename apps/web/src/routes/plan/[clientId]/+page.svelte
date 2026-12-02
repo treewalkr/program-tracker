@@ -906,14 +906,21 @@
   const tipChecks = $derived(
     tip?.draft && client ? draftCheckSummary(tip.draft, client.sessionsPerWeek, catalogById, client, tip.kind === "block") : { warn: 0, firstWeek: null },
   );
-  const decision = $derived<{ status: "approved" | "live" | "rejected"; programHref: string | null } | null>(
+  /** A week or fill writes into the live program: it is applied, never "live" (the program already was). */
+  const decision = $derived<{ status: "approved" | "live" | "rejected" | "applied"; programHref: string | null; written?: string } | null>(
     !tip
       ? null
       : tip.status === "rejected"
         ? { status: "rejected", programHref: null }
-        : tip.status === "approved" && tipProgram
-          ? { status: tipProgram.status === "active" ? "live" : "approved", programHref: `/programs/${tipProgram.id}` }
-          : null,
+        : tip.status === "approved" && tipProgram && tip.kind !== "block"
+          ? {
+              status: "applied",
+              programHref: `/programs/${tipProgram.id}`,
+              written: `${tip.kind === "fill" ? weekRangeLabel(tip.draft?.weeks.filter((w) => !w.locked).map((w) => w.week) ?? []) : `Week ${tip.targetWeek ?? ""}`} written into “${tipProgram.name}”`,
+            }
+          : tip.status === "approved" && tipProgram
+            ? { status: tipProgram.status === "active" ? "live" : "approved", programHref: `/programs/${tipProgram.id}` }
+            : null,
   );
 
   const rootOf = (genId: string) => revisionChain(gens, genId)[0]?.id ?? genId;
@@ -1189,7 +1196,7 @@
       };
     }
     // Made live in this visit: the program, until the trainer moves on.
-    if (decision?.status === "live" && tipProgram && keepFrom[id]) {
+    if (decision?.status === "live" && tip?.kind === "block" && tipProgram && keepFrom[id]) {
       return { tone: "done" as const, title: `“${tipProgram.name}” is live`, text: `${firstName} can see it now. New drafts build on it.`, act: "open" as const, program: tipProgram };
     }
     return null;
