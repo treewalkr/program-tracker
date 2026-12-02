@@ -493,10 +493,12 @@
     <!-- As the mock's blank draft: the scheme and sessions a week on one row, the days under them. -->
     <div class="meta">
       <div class="mrow">
-        <span class="mico" aria-hidden="true"><Icon name="layers" /></span>
-        <button type="button" class="schemebtn" onclick={() => (tab = "plan")} aria-label="Scheme: {handSchemeName(h, schemes)}. Open the plan">
-          <span>Scheme:</span> <b>{handSchemeName(h, schemes)}</b>{#if planWeeks.length}<span class="wk">· {planWeeks.length} wk</span>{/if}<Icon name="arrow-right" />
-        </button>
+        <span class="sch">
+          <span class="mico" aria-hidden="true"><Icon name="layers" /></span>
+          <button type="button" class="schemebtn" onclick={() => (tab = "plan")} aria-label="Scheme: {handSchemeName(h, schemes)}. Open the plan">
+            <span>Scheme:</span> <b>{handSchemeName(h, schemes)}</b>{#if planWeeks.length}<span class="wk">· {planWeeks.length} wk</span>{/if}<Icon name="arrow-right" />
+          </button>
+        </span>
         <span class="per">
           <SelectStepper
             layout="count"
@@ -786,13 +788,20 @@
     gap: 8px 14px;
     min-width: 0;
   }
-  .mrow .schemebtn {
+  .sch {
+    flex: 0 1 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .sch .schemebtn {
     flex: 0 1 auto;
   }
   .mico {
+    flex: none;
     display: grid;
     place-items: center;
-    margin-right: -6px;
     color: var(--muted);
   }
   .mico :global(svg) {
@@ -1100,8 +1109,8 @@
     .mrow {
       flex-wrap: wrap;
     }
-    .mico {
-      display: none;
+    .sch {
+      max-width: 100%;
     }
     /* the chat's reply and "Not saved" say it; the week gets the height */
     .sub {
