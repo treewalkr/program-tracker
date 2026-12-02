@@ -89,7 +89,7 @@
   import StartDateDialog from "$lib/components/StartDateDialog.svelte";
   import OverflowMenu, { type OverflowItem } from "$lib/ui/OverflowMenu.svelte";
   import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
-  import ToggleChip from "$lib/ui/ToggleChip.svelte";
+  import Segmented from "$lib/ui/Segmented.svelte";
   import type { DraftRowContext } from "./DraftRowEditor.svelte";
   import SelectButtonPanel from "$lib/ui/SelectButtonPanel.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -809,9 +809,16 @@
             {#if weekPlan?.progression}<span>{progressionLabel(weekPlan.progression)}</span>{/if}
             {#if weekPlan?.note}<span class="note">{weekPlan.note}</span>{/if}
             <label class="marks"><input type="checkbox" bind:checked={showChanges} /> Mark changes</label>
-            <span class="vtog" role="group" aria-label="Show the week as">
-              <ToggleChip on={weekView === "list"} onclick={() => (weekView = "list")}>List</ToggleChip>
-              <ToggleChip on={weekView === "calendar"} onclick={() => (weekView = "calendar")}>Calendar</ToggleChip>
+            <span class="vtog">
+              <Segmented
+                label="Show the week as"
+                items={[
+                  { value: "list", label: "List" },
+                  { value: "calendar", label: "Calendar" },
+                ]}
+                value={weekView}
+                onchange={(v) => (weekView = v)}
+              />
             </span>
             <span class="sum">
               {#if view.version > 1}
@@ -1203,7 +1210,6 @@
   }
   .vtog {
     display: inline-flex;
-    gap: 4px;
   }
   .balance {
     margin: 0;
