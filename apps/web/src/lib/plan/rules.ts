@@ -21,3 +21,13 @@ export function ruleOrigin(r: Pick<CoachingRuleDto, "source">): string {
 export function upsertRule(rules: readonly CoachingRuleDto[], rule: CoachingRuleDto): CoachingRuleDto[] {
   return rules.some((r) => r.id === rule.id) ? rules.map((r) => (r.id === rule.id ? rule : r)) : [rule, ...rules];
 }
+
+/** A rule decided in the thread (kept, dismissed, reworded): the list with its new copy. */
+export function ruleDecided(
+  rules: readonly CoachingRuleDto[],
+  here: Readonly<Record<string, string[]>>,
+  _clientId: string,
+  rule: CoachingRuleDto,
+): { rules: CoachingRuleDto[]; here: Record<string, string[]> } {
+  return { rules: upsertRule(rules, rule), here: { ...here } };
+}

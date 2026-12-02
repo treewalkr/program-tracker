@@ -62,7 +62,7 @@
   import { loadPlanBrief, loadPlanCanvas, loadPlanChat } from "$lib/pageLoads";
   import { handDraftKey } from "$lib/plan/handDraft";
   import { canRemember, chainTip, draftFollowUps, planTimeline, proposalStates, ruleLead, threadRules } from "$lib/plan/thread";
-  import { activeRulesFor, upsertRule } from "$lib/plan/rules";
+  import { activeRulesFor, ruleDecided, upsertRule } from "$lib/plan/rules";
   import { textAnchor } from "$lib/notes";
   import { briefAsk, briefCheck, briefDefaults, briefPreview, briefTemplates, fillPlan, periodContextLine, schemeAsk, sendBrief, upcomingWeek, weeksPhrase, type HandStart, type PlanBrief } from "$lib/plan/brief";
   import { planShell } from "$lib/plan/shell.svelte";
@@ -1571,7 +1571,7 @@
     <div class="ai-body">
       <div class="text">{ruleLead(rule, firstName)}</div>
       <div class="rule-card">
-        <LearnedRule {rule} clientId={id} clientName={firstName} activeRules={memberRules} onchange={(r) => (rules = upsertRule(rules, r))} />
+        <LearnedRule {rule} clientId={id} clientName={firstName} activeRules={memberRules} onchange={(r) => ({ rules, here: rulesHere } = ruleDecided(rules, rulesHere, id, r))} />
       </div>
     </div>
   </div>
