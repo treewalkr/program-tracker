@@ -3,8 +3,8 @@
   import { shortReason } from "$lib/generationWatch.svelte";
   import Button from "$lib/ui/Button.svelte";
   import GeneratingState from "$lib/ui/GeneratingState.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
   import Pill from "$lib/ui/Pill.svelte";
+  import DraftCardFace from "./DraftCardFace.svelte";
 
   /**
    * One AI draft in the plan chat: a block, a week or a fill, from its brief. A button opens it in
@@ -77,22 +77,18 @@
   const what = $derived(g.kind === "week" ? `Writing week ${g.targetWeek ?? ""}…` : g.kind === "fill" ? `Writing ${range.toLowerCase() || "the weeks"}…` : `Writing ${cells.length ? plural(cells.length, "week") : "the block"}…`);
 </script>
 
-<!-- Focusable (not in the tab order) so focus can land here when Generate's button gives way to this card. -->
-<div class="dcard" class:open class:off={failed || cancelled} role="group" aria-label={title} tabindex="-1">
-  <button type="button" class="art" disabled={!ready} aria-pressed={ready ? open : undefined} onclick={() => onopen?.()}>
-    <span class="ico" aria-hidden="true"><Icon name={failed ? "x" : "layers"} /></span>
-    <span class="t">{title}</span>
-    {#if ready}<span class="go">{open ? "Open beside" : "Open"} <Icon name="arrow-right" /></span>{/if}
-    <span class="meta">{failed ? "Didn't finish" : cancelled ? "Cancelled · nothing was saved" : meta}</span>
-  </button>
-  {#if cells.length}
-    <div class="cells" role="img" aria-label={ready ? `${plural(cells.length, "week")} written` : writing ? `${plural(cells.length, "week")} being written` : "No weeks written"}>
-      {#each cells as w (w)}
-        <span class="cell" class:done={ready} class:wait={writing}><i></i><span>W{w}</span></span>
-      {/each}
-    </div>
-  {/if}
-
+<DraftCardFace
+  {title}
+  meta={failed ? "Didn't finish" : cancelled ? "Cancelled · nothing was saved" : meta}
+  icon={failed ? "x" : "layers"}
+  go={ready ? (open ? "Open beside" : "Open") : null}
+  pressed={open}
+  {open}
+  off={failed || cancelled}
+  cells={cells.map((w) => ({ label: `W${w}`, done: ready, wait: writing }))}
+  cellsLabel={ready ? `${plural(cells.length, "week")} written` : writing ? `${plural(cells.length, "week")} being written` : "No weeks written"}
+  {onopen}
+>
   {#if writing}
     <div class="prog">
       <GeneratingState
@@ -119,122 +115,9 @@
       </div>
     </div>
   {/if}
-</div>
+</DraftCardFace>
 
 <style>
-  .dcard {
-    margin-top: 12px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--bg);
-    overflow: hidden;
-    min-width: 0;
-  }
-  .dcard.open {
-    border-color: var(--blue-line);
-  }
-  .dcard:focus {
-    outline: none;
-  }
-  .dcard:focus-visible {
-    box-shadow: 0 0 0 3px var(--focus);
-  }
-  .art {
-    appearance: none;
-    width: 100%;
-    display: grid;
-    grid-template-columns: 40px minmax(0, 1fr) auto;
-    grid-template-rows: auto auto;
-    column-gap: 12px;
-    row-gap: 2px;
-    align-items: center;
-    padding: 14px 14px 10px;
-    border: 0;
-    background: none;
-    color: var(--ink);
-    text-align: left;
-    font: inherit;
-    cursor: pointer;
-  }
-  .art:disabled {
-    cursor: default;
-  }
-  .art:not(:disabled):hover .t {
-    text-decoration: underline;
-  }
-  .art:focus-visible {
-    outline: none;
-    box-shadow: inset 0 0 0 3px var(--focus);
-    border-radius: 8px;
-  }
-  .ico {
-    grid-row: 1 / span 2;
-    width: 40px;
-    height: 40px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    display: grid;
-    place-items: center;
-    background: var(--well);
-    color: var(--muted);
-  }
-  .ico :global(svg) {
-    width: 18px;
-    height: 18px;
-  }
-  .t {
-    font: 600 15px/1.3 var(--font-ui);
-    overflow-wrap: anywhere;
-  }
-  .go {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    color: var(--blue);
-    font: 500 13px/1 var(--font-ui);
-    white-space: nowrap;
-  }
-  .go :global(svg) {
-    width: 13px;
-    height: 13px;
-  }
-  .meta {
-    grid-column: 2 / span 2;
-    color: var(--muted);
-    font-size: 13px;
-  }
-  .cells {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 0 14px 14px 66px;
-  }
-  .cell {
-    display: grid;
-    justify-items: center;
-    gap: 3px;
-    font: 500 10px/1 var(--font-mono);
-    color: var(--muted);
-  }
-  .cell i {
-    width: 22px;
-    height: 22px;
-    border-radius: 4px;
-    border: 1px solid var(--line);
-    background: var(--well);
-  }
-  .cell.done i {
-    background: var(--good);
-    border-color: var(--good);
-  }
-  .cell.wait i {
-    animation: wait 1.6s ease-in-out infinite;
-  }
-  @keyframes wait {
-    50% {
-      background: var(--good-bg);
-    }
-  }
   .prog {
     display: grid;
     gap: 12px;
@@ -282,18 +165,5 @@
   }
   .grow {
     flex: 1;
-  }
-  .off .ico {
-    color: var(--bad);
-  }
-  @media (max-width: 520px) {
-    .cells {
-      padding-left: 14px;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .cell.wait i {
-      animation: none;
-    }
   }
 </style>
