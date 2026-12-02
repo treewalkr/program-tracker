@@ -793,7 +793,7 @@ describe("replaceWeeksOps: whole weeks set by hand", () => {
   test("every Undo is worded as one, the same way for a prescription, a swap and a move", () => {
     const d = threeWeeks();
     const rdl = (reps: number, rpe: number) => [1, 2, 3].map((n) => ({ setNumber: n, type: "working" as const, reps, amrap: false, targetRpe: rpe }));
-    const two: AiProgramDraft = { ...d, weeks: d.weeks.map((w) => ({ ...w, sessions: [exerciseSession("Lower", [ex("Romanian Deadlift"), aux("Row")])] })) };
+    const two = { ...d, weeks: d.weeks.map((w) => ({ ...w, sessions: [exerciseSession("Lower", [ex("Romanian Deadlift"), aux("Row")])] })) } as AiProgramDraft;
     two.weeks.forEach((w) => (w.sessions[0].exercises[0].prescribedSets = rdl(8, 7)));
     const edit = applyDraftEdit(two, [{ op: "sets", ref: r(1, 1), sets: rdl(10, 7), week: 1 }], undefined, keep);
     expect(applyDraftEdit(edit.draft, [edit.inverse], undefined, keep).changes).toEqual(["Undid: W1 Romanian Deadlift 3×10 @RPE 7 → 3×8 @RPE 7"]);
