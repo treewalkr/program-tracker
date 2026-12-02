@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "$lib/ui/Icon.svelte";
+  import { i18n } from "$lib/portal/i18n.svelte";
   import PhoneFrame from "./PhoneFrame.svelte";
   import "./planFig.css";
 
@@ -7,7 +8,13 @@
    * The plan chat on a phone, in three screens (sample member): the chat with the
    * Draft button in the header, the draft as a sheet over it with Hide draft, and
    * the header's ⋯ menu, where Programs moves while the Draft button shows.
+   * Only the captions are the guide's own words; the screens copy the app, so they stay English.
    */
+  const t = {
+    en: { chat: "The chat", sheet: "The draft, as a sheet", menu: "The ⋯ menu" },
+    th: { chat: "แชท", sheet: "ร่างที่เปิดทับแชท", menu: "เมนู ⋯" },
+  } as const;
+  const l = $derived(t[i18n.locale]);
 </script>
 
 {#snippet bar(open = false)}
@@ -22,7 +29,7 @@
 
 <div class="gpf phones">
   <div class="shot">
-    <p class="cap"><span class="pf-badge">1</span>The chat</p>
+    <p class="cap"><span class="pf-badge">1</span>{l.chat}</p>
     <PhoneFrame height={430}>
       {@render bar()}
       <div class="pf-pin"><i class="pf-lamp"></i><span class="pt"><b>Draft v2 ready</b><small>Maya's next block is waiting for your review.</small></span><span class="pf-btn">Review</span></div>
@@ -42,7 +49,7 @@
   </div>
 
   <div class="shot">
-    <p class="cap"><span class="pf-badge">2</span>The draft, as a sheet</p>
+    <p class="cap"><span class="pf-badge">2</span>{l.sheet}</p>
     <PhoneFrame height={430}>
       <div class="sheet-h"><b>Strength III</b><span class="pf-btn">v2</span><span class="grow"></span><span class="pf-btn">Edit</span><span class="pf-btn hide"><Icon name="sidebar" />Hide draft</span></div>
       <div class="ftabs"><span>Plan</span><span class="on">W1</span><span>W2</span><span>W3</span><span>W4</span></div>
@@ -61,7 +68,7 @@
   </div>
 
   <div class="shot">
-    <p class="cap"><span class="pf-badge">3</span>The ⋯ menu</p>
+    <p class="cap"><span class="pf-badge">3</span>{l.menu}</p>
     <PhoneFrame height={430}>
       {@render bar(true)}
       <ul class="menu">

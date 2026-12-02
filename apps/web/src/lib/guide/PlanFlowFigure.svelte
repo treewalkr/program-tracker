@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon, { type IconName } from "$lib/ui/Icon.svelte";
+  import { i18n } from "$lib/portal/i18n.svelte";
   import "./planFig.css";
 
   /**
@@ -8,12 +9,53 @@
    * edit by hand, and each change comes back as the next version. Steps run across
    * on a wide screen and down on a narrow one.
    */
-  const ends = [
-    { h: "Approve", p: "Live now. The old block is archived.", tone: "good" },
-    { h: "Save as draft", p: "Not live yet. Activate now when the old block ends.", tone: "neutral" },
-    { h: "Reject", p: "Say why. Draft again reopens the brief.", tone: "bad" },
-  ] as const;
+  // Box text is the guide's own words; button and menu names in it (Approve, Draft 6 weeks,
+  // Cancel, Build, Edit, Undo, Activate now, Draft again) and the member's message stay English.
+  // \u2060 / \u00a0 keep "ผลเช็ก" and "v2, v3…" on one line.
+  // A line with an app name is split into parts: odd parts are the app's words, set in bold.
+  const t = {
+    en: {
+      ask: ["Ask", "a brief opens"],
+      brief: ["Brief", "Weeks, start, focus, scheme, rules", "press Draft 6 weeks"],
+      writing: ["Writing", "The pin shows it, with Cancel", "a few minutes · you can leave"],
+      draft: ["Draft v1", "Opens beside the chat", "read it week by week"],
+      review: ["Review", "Figures, changes, checks", "then decide"],
+      change: "Change it",
+      optional: "optional",
+      viaChat: ["Ask in the chat: ", "Build", " makes v2, v3…"],
+      byHand: ["Or ", "Edit", " by hand, with ", "Undo", ""],
+      ends: [
+        "Live now. The old block is archived.",
+        "Not live yet. Activate now when the old block ends.",
+        "Say why. Draft again reopens the brief.",
+      ],
+    },
+    th: {
+      ask: ["ถาม", "บรีฟจะเปิดขึ้นมา"],
+      brief: ["บรีฟ", "จำนวนสัปดาห์ วันเริ่ม โฟกัส progression และกฎ", "กด Draft 6 weeks"],
+      writing: ["กำลังเขียน", "แถบปักหมุดบอกสถานะ มีปุ่ม Cancel", "ไม่กี่นาที · ออกจากหน้านี้ได้"],
+      draft: ["ร่าง v1", "เปิดอยู่ข้างแชท", "อ่านทีละสัปดาห์"],
+      review: ["ตรวจ", "ตัวเลข ส่วนที่เปลี่ยน และผล\u2060เช็ก", "แล้วค่อยตัดสินใจ"],
+      change: "แก้ร่าง",
+      optional: "ไม่บังคับ",
+      viaChat: ["สั่งในแชท กด ", "Build", " แล้วได้ v2,\u00a0v3…"],
+      byHand: ["หรือกด ", "Edit", " แก้เอง ย้อนได้ด้วย ", "Undo", ""],
+      ends: [
+        "ใช้งานทันที บล็อกเดิมเก็บเข้าคลัง",
+        "ยังไม่ใช้งาน พอบล็อกเดิมจบค่อยกด Activate now",
+        "ใส่เหตุผล กด Draft again แล้วบรีฟจะเปิดอีกรอบ",
+      ],
+    },
+  } as const;
+  const l = $derived(t[i18n.locale]);
+  const ends = $derived([
+    { h: "Approve", p: l.ends[0], tone: "good" },
+    { h: "Save as draft", p: l.ends[1], tone: "neutral" },
+    { h: "Reject", p: l.ends[2], tone: "bad" },
+  ] as const);
 </script>
+
+{#snippet parts(p: readonly string[])}{#each p as bit, i (i)}{#if i % 2}<em>{bit}</em>{:else}{bit}{/if}{/each}{/snippet}
 
 {#snippet step(h: string, p: string, sub: string, icon: IconName, cls: string, arrow: "" | "right" | "down")}
   <div class="step {cls}">
@@ -24,20 +66,20 @@
 {/snippet}
 
 <div class="gpf flow">
-  {@render step("Ask", "“Plan Maya's next block”", "a brief opens", "comment", "s-ask", "right")}
-  {@render step("Brief", "Weeks, start, focus, scheme, rules", "press Draft 6 weeks", "list-check", "s-brief", "right")}
-  {@render step("Writing", "The pin shows it, with Cancel", "a few minutes · you can leave", "timer", "s-writing", "down")}
+  {@render step(l.ask[0], "“Plan Maya's next block”", l.ask[1], "comment", "s-ask", "right")}
+  {@render step(l.brief[0], l.brief[1], l.brief[2], "list-check", "s-brief", "right")}
+  {@render step(l.writing[0], l.writing[1], l.writing[2], "timer", "s-writing", "down")}
   <div class="turn" aria-hidden="true"><i></i></div>
-  {@render step("Draft v1", "Opens beside the chat", "read it week by week", "layers", "s-draft", "right")}
+  {@render step(l.draft[0], l.draft[1], l.draft[2], "layers", "s-draft", "right")}
 
   <div class="loopar" aria-hidden="true"><i class="dn"></i><i class="up"></i></div>
   <div class="loop">
-    <b>Change it <span class="opt">optional</span></b>
-    <span>Ask in the chat: <em>Build</em> makes v2, v3…</span>
-    <span>Or <em>Edit</em> by hand, with <em>Undo</em></span>
+    <b>{l.change} <span class="opt">{l.optional}</span></b>
+    <span>{@render parts(l.viaChat)}</span>
+    <span>{@render parts(l.byHand)}</span>
   </div>
 
-  {@render step("Review", "Figures, changes, checks", "then decide", "check", "s-review", "")}
+  {@render step(l.review[0], l.review[1], l.review[2], "check", "s-review", "")}
   <div class="stem" aria-hidden="true"></div>
   <div class="fork" aria-hidden="true"><i class="bar"></i><i class="drop a"></i><i class="drop b"></i><i class="drop c"></i></div>
   <ul class="ends">

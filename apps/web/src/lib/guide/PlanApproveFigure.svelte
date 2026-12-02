@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { i18n } from "$lib/portal/i18n.svelte";
   import "./planFig.css";
 
   /**
@@ -13,24 +14,31 @@
     { at: 15, label: "W1", date: "28 Dec" },
     { at: 22, label: "W2", date: "4 Jan" },
   ];
-  const cases = [
-    {
-      h: "Approve on Sun 27 Dec, the old block's last day",
-      today: 14,
-      kept: [1, 15],
-      cut: null as [number, number] | null,
-      note: "Nothing is cut short, so there's no warning.",
-      warn: false,
+  // The headings, the first note, "cut" and the key are the guide's own words. The second note
+  // is the card's warning as the app prints it, and "Approve" marks the button: both stay English.
+  const warning =
+    "“Strength II” still has 4 days left. Approving ends it now, and Maya has no sessions until Mon 28 Dec. To approve without going live, use Save as draft.";
+  const t = {
+    en: {
+      lastDay: "Approve on Sun 27 Dec, the old block's last day",
+      midWeek: "Approve on Thu 24 Dec",
+      noCut: "Nothing is cut short, so there's no warning.",
+      cut: "cut",
+      key: ["Archived, logs kept", "Cut short", "Live, Week 1 on the start date"],
     },
-    {
-      h: "Approve on Thu 24 Dec",
-      today: 11,
-      kept: [1, 11],
-      cut: [11, 15] as [number, number] | null,
-      note: "“Strength II” still has 4 days left. Approving ends it now, and Maya has no sessions until Mon 28 Dec. To approve without going live, use Save as draft.",
-      warn: true,
+    th: {
+      lastDay: "กด Approve วัน Sun 27 Dec ซึ่งเป็นวันสุดท้ายของบล็อกเดิม",
+      midWeek: "กด Approve วัน Thu 24 Dec",
+      noCut: "บล็อกเดิมไม่โดนตัด การ์ดเลยไม่เตือนอะไร",
+      cut: "ตัด",
+      key: ["เก็บเข้าคลัง บันทึกยังอยู่ครบ", "จบก่อนกำหนด", "ใช้งานอยู่ สัปดาห์ที่ 1 เริ่มตามวันที่ตั้งไว้"],
     },
-  ];
+  } as const;
+  const l = $derived(t[i18n.locale]);
+  const cases = $derived([
+    { h: l.lastDay, today: 14, kept: [1, 15], cut: null as [number, number] | null, note: l.noCut, warn: false },
+    { h: l.midWeek, today: 11, kept: [1, 11], cut: [11, 15] as [number, number] | null, note: warning, warn: true },
+  ]);
 </script>
 
 <div class="gpf approve">
@@ -39,12 +47,12 @@
       <span class="wk" style:grid-column="{w.at} / span 7"><b>{w.label}</b> {w.date}</span>
     {/each}
   </div>
-  {#each cases as c (c.h)}
+  {#each cases as c (c.today)}
     <div class="case">
       <p class="h">{c.h}</p>
       <div class="track lane">
         <span class="bar old" style:grid-column="{c.kept[0]} / {c.kept[1]}">Strength II</span>
-        {#if c.cut}<span class="bar cut" style:grid-column="{c.cut[0]} / {c.cut[1]}">cut</span>{/if}
+        {#if c.cut}<span class="bar cut" style:grid-column="{c.cut[0]} / {c.cut[1]}">{l.cut}</span>{/if}
         <span class="bar new" style:grid-column="15 / 29">Strength III</span>
         <span class="today" style:grid-column="{c.today} / span 1"><i>Approve</i></span>
       </div>
@@ -52,9 +60,9 @@
     </div>
   {/each}
   <ul class="key">
-    <li><i class="sw old"></i>Archived, logs kept</li>
-    <li><i class="sw cut"></i>Cut short</li>
-    <li><i class="sw new"></i>Live, Week 1 on the start date</li>
+    <li><i class="sw old"></i>{l.key[0]}</li>
+    <li><i class="sw cut"></i>{l.key[1]}</li>
+    <li><i class="sw new"></i>{l.key[2]}</li>
   </ul>
 </div>
 
