@@ -3,6 +3,7 @@ import {
   addSession,
   addSet,
   copyWeekTargets,
+  forwardWeeks,
   DEFAULT_DELOAD,
   deloadRulesText,
   isAlternating,
@@ -40,7 +41,7 @@ import { isDeloaded, type DeloadUndo } from "$lib/deloadUndo";
 import { clientDeload } from "$lib/draftReview";
 import { loadPlanProgram } from "$lib/pageLoads";
 import { validateProgramDoc } from "$lib/programDoc";
-import { currentWeekIndex as openingWeekIndex, endedNote, snapshot, weekTabDates } from "$lib/programEdit";
+import { currentWeekIndex as openingWeekIndex, endedNote, snapshot, weekSpan, weekTabDates } from "$lib/programEdit";
 import { programLogView } from "$lib/programLogs";
 import {
   autoPlaceWeeks,
@@ -56,6 +57,8 @@ import {
   rotationOff,
   saveProgramDoc,
 } from "$lib/programEditing";
+
+const WEEKDAY_NAMES = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /** One step Undo can take back: the program as it was, and the week shown then. */
 interface Step {
@@ -164,8 +167,8 @@ export class ProgramPanel {
   );
   readonly #doc = $derived(this.program ? snapshot(this.program) : "");
   readonly dirty = $derived(this.program != null && this.baseline !== "" && this.#doc !== this.baseline);
-  /** "3 unsaved edits": the Undo steps, plus the cells changed since the last one. */
-  readonly edits = $derived(this.dirty ? Math.max(1, this.history.length + (this.#doc !== this.#committed ? 1 : 0)) : 0);
+  /** "3 unsaved edits": the Undo steps (an edit sent to the later weeks counts once), plus the cells changed since the last one. */
+  readonly edits = $derived(this.dirty ? Math.max(1, this.history.filter((h) => !h.forward).length + (this.#doc !== this.#committed ? 1 : 0)) : 0);
   readonly validation = $derived.by(() => {
     const doc = this.program ? validateProgramDoc(this.program.weeks) : { ok: true as const };
     return doc.ok && this.editorIssue ? { ok: false as const, message: this.editorIssue } : doc;
@@ -349,10 +352,16 @@ export class ProgramPanel {
 
   /** Move a session to a day and place; with "and later" the later unfinished weeks follow. */
   place(sid: string, weekday: number | null, index: number) {
-    if (!this.program) return;
+    if (!this.program || !this.currentWeek) return;
+    const from = this.currentWeek.week;
+    const moved = this.currentWeek.sessions.find((s) => s.id === sid);
+    const dayChanged = (moved?.weekday ?? null) !== weekday;
     this.#step();
-    this.program.weeks = placeInWeeks(this.#snap(), this.weekIndex, sid, weekday, index, this.later, this.nowWeek);
-    this.#stepped();
+    const ws = this.#snap();
+    this.program.weeks = placeInWeeks(ws, this.weekIndex, sid, weekday, index, this.later, this.nowWeek);
+    const later = this.later ? forwardWeeks(ws, from, this.nowWeek) : [];
+    const where = weekday ? WEEKDAY_NAMES[weekday] : "any day";
+    this.#stepped(moved && dayChanged && later.length ? `Moved ${moved.name} to ${where}, also in ${weekSpan(later)}` : null);
   }
 
   autoPlace() {
@@ -390,12 +399,14 @@ export class ProgramPanel {
     this.commit();
   }
 
-  /** Replace a session's exercises in the shown week; groups are tidied on every edit. */
+  /** Replace a session's exercises in the shown week (remove, reorder, superset, prep ↔ main); groups are
+   *  tidied on every edit. Committed at once, so a removal or a block move reaches the later weeks. */
   setExercises(sid: string, list: ProgramSessionDto["exercises"]) {
     const w = this.currentWeek;
     const si = w?.sessions.findIndex((s) => s.id === sid) ?? -1;
     if (!w || si < 0) return;
     w.sessions[si] = { ...w.sessions[si], exercises: normalizeGroups(list).map((e, i) => ({ ...e, order: i })) };
+    this.commit();
   }
 
   /** Add a picked exercise at the end of a block, with one set to start from. */

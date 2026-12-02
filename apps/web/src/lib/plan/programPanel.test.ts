@@ -120,17 +120,24 @@ describe("ProgramPanel: opening", () => {
 });
 
 describe("ProgramPanel: forward edits", () => {
-  test("an edit on W2 goes to W3–W6 when it is committed, never back to W1", async () => {
+  test("a cell edit is held until it is committed (the card is left), then goes forward", async () => {
+    const panel = await open();
+    lower(panel, 2).name = "Legs";
+    expect(week(panel, 3).sessions.map((s) => s.name)).toContain("Lower");
+    panel.commit();
+    for (const n of [3, 4, 5, 6]) expect(week(panel, n).sessions.map((s) => s.name)).toContain("Legs");
+    expect(week(panel, 1).sessions.map((s) => s.name)).toContain("Lower");
+    expect(panel.toast?.text).toBe("Renamed Lower to Legs in W3–W6");
+  });
+
+  test("removing an exercise on W2 goes to W3–W6 at once, never back to W1", async () => {
     const panel = await open();
     removeRdl(panel, 2);
-    // not sent yet: the cells are still being edited
-    expect(names(panel, 3)).toContain("Romanian Deadlift");
-    panel.commit();
     for (const n of [3, 4, 5, 6]) expect(names(panel, n)).not.toContain("Romanian Deadlift");
     expect(names(panel, 1)).toContain("Romanian Deadlift");
     expect(panel.toast).toEqual({ text: "Removed Romanian Deadlift from W3–W6", undo: true });
     expect(panel.dirty).toBe(true);
-    expect(panel.edits).toBe(2);
+    expect(panel.edits).toBe(1);
   });
 
   test("a logged week keeps its exercise, and the toast says so", async () => {
@@ -180,6 +187,7 @@ describe("ProgramPanel: forward edits", () => {
     expect(lower(panel, 2).weekday).toBe(5);
     expect(lower(panel, 4).weekday).toBe(5);
     expect(lower(panel, 1).weekday).toBe(4);
+    expect(panel.toast?.text).toBe("Moved Lower to Fri, also in W3–W6");
   });
 });
 
