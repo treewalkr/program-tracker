@@ -30,7 +30,7 @@
     updatedAt: '2026-12-02T10:00:00.000Z',
   };
   const kept = { ...base, status: 'active' as const };
-  const activeRules = { all: [], member: [kept], count: 1 };
+  const activeRules = { all: [], member: [kept], count: 1, left: 0 };
 </script>
 
 <Story name="Waiting" args={{ rule: base, clientId: 'cl-maya', clientName: 'Maya' }} />

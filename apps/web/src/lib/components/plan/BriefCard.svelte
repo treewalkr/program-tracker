@@ -3,6 +3,7 @@
   import type { Snippet } from "svelte";
   import type { CoachingRuleDto, InstructionTemplateDto } from "$lib/api/types";
   import type { LedgerRow } from "$lib/generateForm";
+  import type { ActiveRulesView } from "$lib/plan/rules";
   import { briefHeading, ledgerFold, weekNotice, type BriefCheck, type PlanBrief } from "$lib/plan/brief";
   import ActiveRules from "$lib/components/ActiveRules.svelte";
   import InputLedger from "$lib/components/InputLedger.svelte";
@@ -53,7 +54,7 @@
     /** The inputs (rules, logs) are still loading. */
     loading?: boolean;
     /** The member's active coaching rules (`activeRulesFor`): every draft gets them, so Read rules lists them too. */
-    coaching?: { all: CoachingRuleDto[]; member: CoachingRuleDto[]; count: number } | null;
+    coaching?: ActiveRulesView | null;
     /** "Save note as template": saves the note as the trainer's own rule; the card then ticks it and clears the note. */
     onsavetemplate?: (input: { name: string; content: string }) => Promise<InstructionTemplateDto>;
     /** The member's deload rule card, under the weeks. */
@@ -289,7 +290,7 @@
           {/each}
           {#if coaching}
             {#if coaching.count}<p class="always">Every draft for {firstName} also gets these, ticked or not:</p>{/if}
-            <ActiveRules all={coaching.all} member={coaching.member} name={firstName} />
+            <ActiveRules all={coaching.all} member={coaching.member} left={coaching.left} name={firstName} />
           {/if}
         </div>
       {/if}

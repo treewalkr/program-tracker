@@ -1,15 +1,31 @@
+import { COACHING_RULES_PROMPT_LIMIT } from "@pt/shared";
 import type { CoachingRuleDto } from "$lib/api/types";
+
+/** A member's active coaching rules as the AI gets them (`activeRulesFor`). */
+export interface ActiveRulesView {
+  all: CoachingRuleDto[];
+  member: CoachingRuleDto[];
+  /** The rules a draft gets: at most `COACHING_RULES_PROMPT_LIMIT`. */
+  count: number;
+  /** Active rules past the limit, which no draft gets. */
+  left: number;
+}
 
 /**
  * The coaching rules a member's drafts get, as the plan chat shows them (Read rules, a kept rule's
- * card): only active rules reach a prompt, all-member rules first, then the member's own, each
- * newest first, as the API sends them (`loadActiveRules`).
+ * card), in the prompt's order (`loadActiveRules`): only active rules, the member's own first,
+ * then all members', each newest first, up to `COACHING_RULES_PROMPT_LIMIT`; the rest are `left`.
  */
-export function activeRulesFor(rules: readonly CoachingRuleDto[], clientId: string): { all: CoachingRuleDto[]; member: CoachingRuleDto[]; count: number } {
+export function activeRulesFor(rules: readonly CoachingRuleDto[], clientId: string): ActiveRulesView {
   const on = [...rules].filter((r) => r.status === "active").sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const all = on.filter((r) => r.clientId === null);
-  const member = on.filter((r) => r.clientId === clientId);
-  return { all, member, count: all.length + member.length };
+  const sent = [...on.filter((r) => r.clientId === clientId), ...on.filter((r) => r.clientId === null)];
+  const kept = sent.slice(0, COACHING_RULES_PROMPT_LIMIT);
+  return {
+    member: kept.filter((r) => r.clientId === clientId),
+    all: kept.filter((r) => r.clientId === null),
+    count: kept.length,
+    left: sent.length - kept.length,
+  };
 }
 
 /** Where a rule came from, in the rules list's words. */

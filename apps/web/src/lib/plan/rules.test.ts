@@ -19,7 +19,7 @@ const rule = (id: string, over: Partial<CoachingRuleDto> = {}): CoachingRuleDto 
 });
 
 describe("activeRulesFor", () => {
-  test("only active rules: all members' first, then this member's, newest first; other members' and waiting ones left out", () => {
+  test("only active rules, in the prompt's order: this member's first, then all members', newest first; other members' and waiting ones left out", () => {
     const rules = [
       rule("old-all", { createdAt: "2026-11-01T10:00:00.000Z" }),
       rule("ada", { clientId: "c1" }),
@@ -29,9 +29,21 @@ describe("activeRulesFor", () => {
       rule("retired", { status: "retired" }),
     ];
     const got = activeRulesFor(rules, "c1");
-    expect(got.all.map((r) => r.id)).toEqual(["new-all", "old-all"]);
     expect(got.member.map((r) => r.id)).toEqual(["ada"]);
+    expect(got.all.map((r) => r.id)).toEqual(["new-all", "old-all"]);
     expect(got.count).toBe(3);
+    expect(got.left).toBe(0);
+  });
+
+  test("up to the prompt's 30: the member's own fill it first, the oldest all-member rules are left", () => {
+    const day = (i: number) => `2026-11-${String(i + 1).padStart(2, "0")}T10:00:00.000Z`;
+    const mine = Array.from({ length: 25 }, (_, i) => rule(`m${i}`, { clientId: "c1", createdAt: day(i) }));
+    const everyone = Array.from({ length: 8 }, (_, i) => rule(`a${i}`, { createdAt: day(i) }));
+    const got = activeRulesFor([...everyone, ...mine], "c1");
+    expect(got.member).toHaveLength(25);
+    expect(got.all.map((r) => r.id)).toEqual(["a7", "a6", "a5", "a4", "a3"]);
+    expect(got.count).toBe(30);
+    expect(got.left).toBe(3);
   });
 });
 

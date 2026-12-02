@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { api } from '$lib/api';
 	import type { CoachingRuleDto } from '$lib/api/types';
+	import type { ActiveRulesView } from '$lib/plan/rules';
 	import ActiveRules from './ActiveRules.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import Icon from '$lib/ui/Icon.svelte';
@@ -23,7 +24,7 @@
 		 * The member's active rules (`activeRulesFor`): a kept rule then opens them in the card
 		 * ("Coaching rules · N"); without them it links to the Coaching rules page.
 		 */
-		activeRules?: { all: CoachingRuleDto[]; member: CoachingRuleDto[]; count: number } | null;
+		activeRules?: ActiveRulesView | null;
 		onchange?: (rule: CoachingRuleDto) => void;
 	}
 
@@ -136,7 +137,7 @@
 			{/if}
 		</div>
 		{#if rulesOpen && activeRules}
-			<div class="list"><ActiveRules all={activeRules.all} member={activeRules.member} name={who} /></div>
+			<div class="list"><ActiveRules all={activeRules.all} member={activeRules.member} left={activeRules.left} name={who} /></div>
 		{/if}
 	{:else if rule.status === 'retired'}
 		<p class="fine">Later drafts won't use it.</p>
