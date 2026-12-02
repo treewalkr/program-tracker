@@ -2,6 +2,9 @@
   import { tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { goto } from "$app/navigation";
+  import { createLeaveGuard } from "$lib/leaveGuard.svelte";
+  import LeaveGuard from "$lib/ui/LeaveGuard.svelte";
+  import { appPath } from "$lib/portal/lang";
   import { page } from "$app/state";
   import { api } from "$lib/api";
   import type {
@@ -165,6 +168,8 @@
     generationId: string | null;
     /** Week mode: the week the request named, when it isn't the upcoming one. */
     asked: number | null;
+    /** The brief as it opened (its inputs landed): differs once the trainer edits it (the leave guard). */
+    baseline?: string;
   };
   type HandTurn = { type: "hand"; id: string; clientId: string; at: string; prompt: string; start: HandStart };
   /** The review card of a draft chain (keyed by its first version): it follows the chain's newest version. */
@@ -458,6 +463,24 @@
     for (const t of turns) if (t.type === "brief") t.brief.selected = t.brief.selected.filter((x) => x !== tid);
     say(`Deleted the template “${gone?.name ?? ""}”. It is off in every brief.`);
   }
+
+  /* ---- P9 items 16/23: leaving the chat page with an edited, unsent brief asks first ---- */
+  /** An open brief the trainer changed and hasn't sent (any member: briefs live for this visit). */
+  const briefEdited = () => turns.find((t): t is BriefTurn => t.type === "brief" && t.state === "open" && !!t.baseline && JSON.stringify(t.brief) !== t.baseline) ?? null;
+  const briefGuard = createLeaveGuard({
+    dirty: () => !!briefEdited(),
+    // Another member's chat is the same page: the brief stays where it is.
+    keeps: (to) => /^\/plan\/[^/]+\/?$/.test(appPath(to)),
+    prompt: () => {
+      const t = briefEdited();
+      const who = shell.thread(t?.clientId)?.client.name.split(" ")[0] ?? firstName;
+      return {
+        title: "Leave with an unsent brief?",
+        body: `Your changes to ${who}'s brief aren't sent. Leaving drops them; the chat and its drafts stay.`,
+        leaveLabel: "Leave without sending",
+      };
+    },
+  });
 
   /* ---------------- drafts: the canvas, the editor, builds ---------------- */
 
@@ -832,6 +855,7 @@
       const fresh = briefDefaults({ mode: ask.mode, current: ask.mode === "block" ? current : liveProgram, lastChoice, templates, note: ask.note, templateHint: ask.templateHint, targetWeek: ask.targetWeek, profile });
       if (live.brief.choice === turn.brief.choice) live.brief.choice = fresh.choice;
       if (live.brief.selected.length === 0) live.brief.selected = fresh.selected;
+      live.baseline = JSON.stringify(live.brief);
     }
   }
 
@@ -2058,6 +2082,8 @@
     />
   {/if}
 </div>
+
+<LeaveGuard guard={briefGuard} />
 
 {#if dialogProgram}
   <StartDateDialog
