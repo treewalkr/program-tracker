@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { diffDrafts, draftWeek, mergeWeekChanges, weekRangeLabel, type SlotChange, type WeeksChange } from "@pt/shared";
   import type { ClientDto, ExerciseDto, GenerationDto, ProgramDto } from "$lib/api/types";
   import { renderMarkdown } from "$lib/chatRefine";
-  import { ago, draftCheckSummary, draftSessionTags, planChanges, rationaleByDay, reviewChecks, reviewQuad } from "$lib/draftReview";
+  import { ago, basisCompare, draftCheckSummary, draftSessionTags, historyEntries, newExerciseNames, planChanges, rationaleByDay, reviewChecks, reviewQuad } from "$lib/draftReview";
   import { effortSummary } from "$lib/effort";
   import { revisionChain } from "$lib/generation";
   import { weekdayDayMonth } from "$lib/programEdit";
@@ -13,18 +14,24 @@
   import InputNote from "$lib/ui/InputNote.svelte";
   import LinkButton from "$lib/ui/LinkButton.svelte";
   import Pill from "$lib/ui/Pill.svelte";
+  import ToggleChip from "$lib/ui/ToggleChip.svelte";
 
   /**
    * The review of an AI draft, as a card in the plan chat (the mock's review card). The canvas
    * beside the chat keeps showing the draft's weeks; this card holds the decision:
    *
    * - the head: the draft's name, its version and where it stands (Not live, Approved, Live, Applied,
-   *   Rejected), then who drafted it and from what, and four figures at a glance;
-   * - what changed since the version before (a link opens the draft with its changes marked);
+   *   Rejected), then who drafted it and from what, and four figures at a glance (against the block
+   *   it builds on: Kept, Added, Removed, Changed);
+   * - what changed against that block ("Week 1 against Accumulation's last week"), then since the
+   *   version before (links open the draft with its changes marked, or Compare on the canvas), and
+   *   how the draft evolved;
    * - the checks for the week the canvas shows, with "Go to week N" for the weeks that have one;
-   * - why the AI wrote it this way (folded), the summary for the member, and How is this draft?;
-   * - the foot: "Plans to start" (the date Activate opens on), Reject, Save as draft and Approve;
-   *   once decided, what happened and the next step (Activate now, Open program, Draft again).
+   * - why the AI wrote it this way and why these sessions (folded), the summary for the member, and
+   *   How is this draft?;
+   * - the foot: "Plans to start", Reject (reason tags and a note), Save as draft (approved, no start
+   *   date) and Approve (approved and live on that date); once decided, what happened, the exercises
+   *   it added to the library, and the next step (Activate now, Open program, Draft again).
    *
    * On a phone the foot sticks to the bottom of the chat while the card is on screen (`.decide`:
    * the page lifts the Feedback pill over it).
@@ -42,7 +49,7 @@
     liveName?: string | null;
     /** The program the approved one replaced when it went live (moved to the archive). */
     archived?: string | null;
-    catalogById: ReadonlyMap<string, Pick<ExerciseDto, "movementPatterns">>;
+    catalogById: ReadonlyMap<string, Pick<ExerciseDto, "movementPatterns" | "name">>;
     /** The week the canvas shows: the checks follow it. */
     week?: number | null;
     approving?: boolean;
@@ -52,12 +59,12 @@
     error?: string | null;
     /** Why the decision waits (a version still building). */
     hold?: string | null;
-    /** Save as draft was pressed in this visit: it stays a draft, with no start date. */
-    saved?: boolean;
-    /** "Plans to start": the date Activate opens on. */
+    /** "Plans to start": the date Approve makes it live on. */
     startsOn?: string;
+    /** Approve; a block goes live on "Plans to start". */
     onapprove: () => void;
     onreject: (reason: string) => void;
+    /** Save as draft: approve a block without a start date (a draft program, not live). */
     onsave: () => void;
     onactivate: () => void;
     onagain: () => void;
@@ -67,6 +74,10 @@
     onplan: () => void;
     /** Open the canvas with this version's changes marked, at `week`. */
     onchanges: (week: number | null) => void;
+    /** Compare two versions on the canvas. */
+    oncompare?: (a: number, b: number) => void;
+    /** The card came on screen or left it. */
+    onscreen?: (on: boolean) => void;
     /** Open the program it made in the program panel beside the chat. */
     onopenprogram: (programId: string) => void;
   }
@@ -86,7 +97,6 @@
     activating = false,
     error = null,
     hold = null,
-    saved = false,
     startsOn = $bindable(""),
     onapprove,
     onreject,
@@ -96,8 +106,22 @@
     onweek,
     onplan,
     onchanges,
+    oncompare,
+    onscreen,
     onopenprogram,
   }: Props = $props();
+
+  let cardEl = $state<HTMLElement | null>(null);
+  $effect(() => {
+    if (!cardEl || !onscreen || typeof IntersectionObserver === "undefined") return;
+    const report = onscreen;
+    const io = new IntersectionObserver(([e]) => report(e.isIntersecting));
+    io.observe(cardEl);
+    return () => {
+      io.disconnect();
+      report(false);
+    };
+  });
 
   const uid = $props.id();
   const draft = $derived(gen.draft!);
@@ -126,7 +150,15 @@
 
   // —— checks ——————————————————————————————————————————————————————————
   const summary = $derived(draftCheckSummary(draft, client.sessionsPerWeek, catalogById, client, isBlock));
-  const quad = $derived(reviewQuad(draft, summary.warn));
+  // Against the block it builds on: a new block's week 1 against its last week; a week or fill
+  // (written into that program) against the week before.
+  const vsBasis = $derived(basisCompare(draft, basis, !isBlock, (eid) => catalogById.get(eid)?.name));
+  const quad = $derived(vsBasis?.quad ?? reviewQuad(draft, summary.warn));
+  const basisHead = $derived(
+    vsBasis && basis ? (vsBasis.lastWeek ? `Week ${vsBasis.week} against “${basis.name}”'s last week` : `Week ${vsBasis.week} against week ${vsBasis.against}`) : "",
+  );
+  const basisTags = $derived(draftSessionTags(draft.weeks.find((w) => w.week === vsBasis?.week)?.sessions ?? []));
+  const SHOW_BASIS = 8;
   const multiWeek = $derived(draft.weeks.length > 1);
   const shownWeek = $derived(
     week != null && draft.weeks.some((w) => w.week === week) ? week : (summary.firstWeek ?? (draft.weeks.find((w) => !w.locked) ?? draft.weeks[0])?.week ?? 1),
@@ -158,11 +190,42 @@
   const SHOW = 5;
 
   // —— why, and the summary for the member ——————————————————————————————
-  const why = $derived(rationaleByDay(draft.rationale, shown.sessions.length, shown.sessions).general.join("\n\n"));
+  const byDay = $derived(rationaleByDay(draft.rationale, shown.sessions.length, shown.sessions));
+  const why = $derived(byDay.general.join("\n\n"));
+  const whyDays = $derived(byDay.days.map((t, d) => ({ tag: tags[d] ?? `Session ${d + 1}`, text: t.join("\n\n") })).filter((d) => d.text));
+
+  // —— how this draft evolved ——————————————————————————————————————————————
+  const evolved = $derived(
+    historyEntries(chain)
+      .map((h, i) => ({
+        ...h,
+        changes: i > 0 && chain[i - 1].draft && h.generation.draft ? diffDrafts(chain[i - 1].draft!, h.generation.draft).length : 0,
+      }))
+      .reverse(),
+  );
 
   // —— the decision ——————————————————————————————————————————————————————
   let rejectOpen = $state(false);
   let reason = $state("");
+  /** Reason tags: one tap each, composed into the reason text ahead of the note. */
+  const REJECT_TAGS = ["Too much volume", "Too little volume", "Wrong exercises", "Ignores a limitation", "Wrong schedule", "Not how I'd program it"];
+  let picked = $state<string[]>([]);
+  const toggleTag = (t: string) => (picked = picked.includes(t) ? picked.filter((x) => x !== t) : [...picked, t]);
+  const rejectText = $derived([picked.join("; "), reason.trim()].filter(Boolean).join(". "));
+  /** The exercises this draft adds to the library, read when Approve or Save as draft is pressed (the catalog has them after). */
+  let addedNames = $state<string[] | null>(null);
+  function decide(save: boolean) {
+    // Unknown until the catalogue has loaded: say nothing rather than call every exercise new.
+    addedNames = catalogById.size ? newExerciseNames(draft, catalogById) : null;
+    if (save) onsave();
+    else onapprove();
+  }
+  const addedLine = $derived(
+    addedNames?.length ? `${plural(addedNames.length, "new exercise")} added to your library: ${addedNames.join(", ")}.` : null,
+  );
+  const goLiveHint = $derived(
+    isBlock && startsOn ? `Approve makes it live ${weekdayDayMonth(startsOn)}${liveName ? `; “${liveName}” moves to the archive then` : ""}. Save as draft keeps it with no date.` : null,
+  );
   const fillWrites = $derived(isFill ? draft.weeks.filter((w) => !w.locked).map((w) => w.week) : []);
   const approveLabel = $derived(
     approving
@@ -187,9 +250,7 @@
           ? { tone: "good", text: "Live", tick: true }
           : approved
             ? { tone: "good", text: "Approved · not live", tick: true }
-            : saved
-              ? { tone: "neutral", text: "Saved · no date" }
-              : { tone: "warn", text: "Not live" },
+            : { tone: "warn", text: "Not live" },
   );
 
   const rejectedLine = $derived(`Rejected · ${first}'s program didn't change.${gen.rejectReason?.trim() ? ` Reason: ${gen.rejectReason.trim()}` : ""}`);
@@ -207,12 +268,21 @@
       .join(" "),
   );
 
-  function startReject() {
+  // The foot's Reject hides while the reason form is open (its own Reject draft decides): focus
+  // moves into the form, and back to Reject when it closes.
+  async function startReject() {
     rejectOpen = true;
+    await tick();
+    document.getElementById(`${uid}-rj`)?.querySelector<HTMLElement>("button")?.focus();
+  }
+  async function keepIt() {
+    rejectOpen = false;
+    await tick();
+    document.getElementById(`${uid}-foot`)?.querySelector<HTMLElement>('[data-act="reject"]')?.focus();
   }
 </script>
 
-<section class="card" aria-labelledby="{uid}-t">
+<section class="card" aria-labelledby="{uid}-t" bind:this={cardEl}>
   <div class="head">
     <h3 id="{uid}-t" tabindex="-1">{draft.name}</h3>
     <span class="vtag">v{version}</span>
@@ -226,6 +296,41 @@
   <div class="quad" role="list" aria-label="At a glance">
     {#each quad as q (q.label)}<div role="listitem" class={q.tone}><b>{q.value}</b><span>{q.label}</span></div>{/each}
   </div>
+
+  {#if vsBasis}
+    <section class="rv" aria-label="What changed">
+      <h4 class="rv-h">{basisHead} <span class="cnt">{plural(vsBasis.changes.length, "change")}</span></h4>
+      {#if vsBasis.changes.length === 0}
+        <p class="rv-none">No changes.</p>
+      {:else}
+        {#snippet basisRows(list: SlotChange[])}
+          <div class="diff">
+            {#each list as c, i (i)}
+              <div class="drow">
+                <span class="sign {sign(c)}" aria-hidden="true">{c.kind === "added" ? "+" : c.kind === "removed" ? "−" : "~"}</span>
+                <span>
+                  <span class="sr">{c.kind === "added" ? "Added: " : c.kind === "removed" ? "Removed: " : "Changed: "}</span>
+                  {#if c.kind === "swap"}<s>{c.from}</s> → <b>{c.to}</b>
+                  {:else if c.kind === "rx"}<b>{c.exercise}</b> · <span class="rx"><s>{c.from}</s> → {c.to}</span>
+                  {:else if c.kind === "session" || c.kind === "cardio"}<b>{c.kind === "cardio" ? `${c.exercise} cardio` : c.exercise}</b> · <span class="rx">{#if c.from}<s>{c.from}</s> → {/if}{c.to}</span>
+                  {:else if c.kind === "added"}<b>{c.exercise}</b> · new <span class="rx">{c.to}</span>
+                  {:else}<b>{c.exercise}</b> · removed <span class="rx">{c.from}</span>{/if}
+                </span>
+                <span class="where">{basisTags[c.day - 1] ?? `Session ${c.day}`}</span>
+              </div>
+            {/each}
+          </div>
+        {/snippet}
+        {@render basisRows(vsBasis.changes.slice(0, SHOW_BASIS))}
+        {#if vsBasis.changes.length > SHOW_BASIS}
+          <details class="rv-more">
+            <summary>{plural(vsBasis.changes.length - SHOW_BASIS, "more change")}</summary>
+            {@render basisRows(vsBasis.changes.slice(SHOW_BASIS))}
+          </details>
+        {/if}
+      {/if}
+    </section>
+  {/if}
 
   {#if prev}
     <section class="rv" aria-label="Since v{version - 1}">
@@ -255,6 +360,7 @@
           {planEdit ? `Plan only — sessions are identical to v${version - 1}.` : gen.manualEdit ? "Edited by hand — no AI call." : "Read from the drafts, not from the AI's description."}
           {#if sinceRows.length > SHOW}{sinceRows.length - SHOW} more ·{/if}
           <LinkButton onclick={() => onchanges(firstChanged)}>Show them in the draft</LinkButton>
+          {#if oncompare}· <LinkButton onclick={() => oncompare(version - 1, version)}>Compare</LinkButton>{/if}
         </p>
       {/if}
       {#if keptRows.length}
@@ -274,11 +380,27 @@
         </details>
       {/if}
     </section>
-  {:else}
+  {:else if !vsBasis}
     <section class="rv" aria-label="First draft">
       <h4 class="rv-h">First draft</h4>
       <p class="rv-none">Nothing to compare yet. {basis ? `It follows “${basis.name}”.` : "No previous program, so a cold start."}</p>
     </section>
+  {/if}
+
+  {#if evolved.length > 1}
+    <details class="rv rv-why">
+      <summary>How this draft evolved · {plural(evolved.length, "version")}</summary>
+      <ol class="evo">
+        {#each evolved as h (h.version)}
+          <li>
+            <span class="vtag">v{h.version}</span>
+            <span class="evo-t">{h.version === 1 ? "First draft" : h.request ? `“${h.request}”` : h.manual ? "Edited by hand" : "AI revision"}</span>
+            <span class="evo-m">{h.manual ? "You" : "AI"}{h.version > 1 ? ` · ${plural(h.changes, "change")}` : ""} · {ago(h.generation.createdAt)}</span>
+          </li>
+        {/each}
+      </ol>
+      {#if oncompare && version > 1}<p class="rv-src"><LinkButton onclick={() => oncompare(1, version)}>Compare v1 with v{version}</LinkButton></p>{/if}
+    </details>
   {/if}
 
   <section class="rv" aria-label="Checks">
@@ -314,6 +436,14 @@
       <div class="md">{@html renderMarkdown(why)}</div>
     </details>
   {/if}
+  {#if whyDays.length}
+    <details class="rv rv-why">
+      <summary>Why these sessions{multiWeek ? ` · week ${shown.week}` : ""}</summary>
+      <dl class="md whyd">
+        {#each whyDays as d, i (i)}<dt>{d.tag}</dt><dd>{@html renderMarkdown(d.text)}</dd>{/each}
+      </dl>
+    </details>
+  {/if}
 
   {#if draft.clientSummary}
     <section class="rv" aria-label="Summary for {first}">
@@ -330,20 +460,23 @@
   {/if}
 
   {#if rejectOpen && !approved && !rejected}
-    <div class="reject">
+    <div class="reject" id="{uid}-rj">
+      <div class="tags" role="group" aria-label="What's wrong with it">
+        {#each REJECT_TAGS as t (t)}<ToggleChip on={picked.includes(t)} onclick={() => toggleTag(t)}>{t}</ToggleChip>{/each}
+      </div>
       <InputNote
         label="Why reject v{version}?"
         id="{uid}-why"
         optional
-        hint="Future drafts learn from it."
+        hint="Optional. The tags you pick go in first. Future drafts learn from it."
         rows={2}
         maxlength={2000}
         placeholder="e.g. Too much hinge volume for a beginner"
         bind:value={reason}
       />
       <div class="acts">
-        <Button small variant="ghost" onclick={() => (rejectOpen = false)}>Keep it</Button>
-        <Button small variant="danger" disabled={!!hold || approving} aria-disabled={rejecting || undefined} onclick={() => !rejecting && onreject(reason.trim())}>{rejecting ? "Rejecting…" : "Reject draft"}</Button>
+        <Button small variant="ghost" onclick={keepIt}>Keep it</Button>
+        <Button small variant="danger" disabled={!!hold || approving} aria-disabled={rejecting || undefined} onclick={() => !rejecting && onreject(rejectText)}>{rejecting ? "Rejecting…" : "Reject draft"}</Button>
       </div>
     </div>
   {/if}
@@ -361,36 +494,37 @@
       <Icon name="check" />
       <span>
         {isFill ? `${weekRangeLabel(fillWrites)} written into “${program.name}”. Weeks logged in the meantime were left as they were.` : `Week ${gen.targetWeek ?? ""} written into “${program.name}” · ${first} sees it now.`}
+        {#if addedLine}<br /><span class="added">{addedLine}</span>{/if}
       </span>
       <span class="acts"><Button small data-act="open" onclick={() => program && onopenprogram(program.id)}>Open program</Button></span>
     </div>
   {:else if live && program}
     <div class="decide done">
       <Icon name="check" />
-      <span><b>Live.</b> {liveLine}</span>
+      <span><b>Live.</b> {liveLine}{#if addedLine}<br /><span class="added">{addedLine}</span>{/if}</span>
       <span class="acts"><Button small data-act="open" onclick={() => program && onopenprogram(program.id)}>Open program</Button></span>
     </div>
   {:else if approved && program}
     <div class="decide done">
       <Icon name="check" />
-      <span><b>Approved, not live yet.</b> {approvedLine}</span>
+      <span><b>Approved, not live yet.</b> {approvedLine}{#if addedLine}<br /><span class="added">{addedLine}</span>{/if}</span>
       <span class="acts">
         <Button small data-act="open" onclick={() => program && onopenprogram(program.id)}>Open program</Button>
         <Button small variant="primary" data-act="activate" aria-disabled={activating || undefined} onclick={() => !activating && onactivate()}>{activating ? "Activating…" : "Activate now"}</Button>
       </span>
     </div>
   {:else}
-    <div class="decide foot">
+    <div class="decide foot" id="{uid}-foot">
       {#if isBlock}
-        <div class="when"><InputDate label="Plans to start" bind:value={startsOn} mondayOnly /></div>
+        <div class="when"><InputDate label="Plans to start" bind:value={startsOn} mondayOnly hint={goLiveHint} /></div>
       {:else if lockLine}
         <span class="lock"><Icon name="lock" />{lockLine}</span>
       {/if}
       <span class="acts">
-        {#if hold}<span class="paused" role="status">{hold}</span>{:else if saved}<span class="paused" role="status">Saved as a draft. It waits here until you approve it.</span>{/if}
-        <Button small variant="ghost" class="danger" disabled={!!hold || approving} aria-expanded={rejectOpen} onclick={startReject}>Reject</Button>
-        {#if isBlock}<Button small variant="ghost" disabled={!!hold || approving || saved} onclick={onsave}>Save as draft</Button>{/if}
-        <Button small variant="primary" disabled={!!hold || rejecting} aria-disabled={approving || undefined} onclick={() => !approving && onapprove()}>{approveLabel}</Button>
+        {#if hold}<span class="paused" role="status">{hold}</span>{/if}
+        {#if !rejectOpen}<Button small variant="ghost" class="danger" disabled={!!hold || approving} aria-expanded={false} data-act="reject" onclick={startReject}>Reject</Button>{/if}
+        {#if isBlock}<Button small variant="ghost" disabled={!!hold || rejecting} aria-disabled={approving || undefined} onclick={() => !approving && decide(true)}>Save as draft</Button>{/if}
+        <Button small variant="primary" disabled={!!hold || rejecting} aria-disabled={approving || undefined} onclick={() => !approving && decide(false)}>{approveLabel}</Button>
       </span>
       {#if error}<p class="err" role="alert">{error}</p>{/if}
     </div>
@@ -484,6 +618,58 @@
   }
   .quad .warn b {
     color: var(--warn);
+  }
+  .quad .add b {
+    color: var(--good);
+  }
+  .quad .del b {
+    color: var(--bad);
+  }
+  .quad .chg b {
+    color: var(--warn);
+  }
+  .evo {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 2px 14px 10px;
+    list-style: none;
+  }
+  .evo li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+    min-width: 0;
+  }
+  .evo-t {
+    flex: 1 1 12em;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .evo-m {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .whyd {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+  }
+  .whyd dt {
+    font: 600 12px/1.35 var(--font-ui);
+    color: var(--ink);
+  }
+  .whyd dd {
+    margin: 0 0 6px;
+  }
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .added {
+    color: var(--muted);
   }
 
   .rv {

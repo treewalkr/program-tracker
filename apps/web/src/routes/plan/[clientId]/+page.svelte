@@ -546,9 +546,9 @@
     return () => (shell.canvasOpen = false);
   });
 
-  // The canvas reads movement patterns from the catalogue, loaded the first time it opens.
+  // The canvas and the review card read the catalogue (movement patterns, names), loaded the first time either shows.
   $effect(() => {
-    if (!canvasOpen || catalogLoaded) return;
+    if (!(canvasOpen || turns.some((t) => t.type === "review")) || catalogLoaded) return;
     catalogLoaded = true;
     loadPlanCanvas(api)
       .then((list) => (catalogById = new Map(list.map((e) => [e.id, e]))))
@@ -1108,15 +1108,19 @@
   let rejecting = $state(false);
   /** The approved program the start dialog is open for. */
   let startFor = $state<ProgramDto | null>(null);
+  /** A review card is on screen (the "waiting for your review" pin folds away, giving a phone's review room). */
+  let reviewsOnScreen = $state<Record<string, boolean>>({});
+  const reviewOnScreen = $derived(Object.values(reviewsOnScreen).some(Boolean));
+  /** The canvas, for the review card's Compare. */
+  let canvasEl = $state<ReturnType<typeof PlanCanvas> | null>(null);
   /** The dialog stays mounted after it closes (it hands focus back as it closes). */
   let dialogProgram = $state<ProgramDto | null>(null);
   $effect(() => {
     if (startFor) dialogProgram = startFor;
   });
   let activating = $state(false);
-  /** Per draft chain (its first version's id): the review card's "Plans to start", and Save as draft pressed. */
+  /** Per draft chain (its first version's id): the review card's "Plans to start". */
   let plannedStart = $state<Record<string, string>>({});
-  let savedDraft = $state<Record<string, boolean>>({});
   /** The canvas's Plan tab or week (the review card's links switch it). */
   let canvasTab = $state<"week" | "plan">("week");
 
@@ -1213,7 +1217,8 @@
     if (!keepFrom[clientId] || from < keepFrom[clientId]) keepFrom[clientId] = from;
   }
 
-  async function approve(g: GenerationDto | null = tip) {
+  /** Approve; with `startsOn` (a block's "Plans to start") it goes live on that date too. Without, it stays a draft program. */
+  async function approve(g: GenerationDto | null = tip, startsOn: string | null = null) {
     if (!g || approving || rejecting) return;
     const clientId = id;
     approving = true;
@@ -1227,6 +1232,10 @@
       // A week or fill was written into the live program: it is the new version of it.
       if (g.kind !== "block" && current?.id === p.id) current = p;
       void shell.refresh(clientId);
+      if (g.kind === "block" && startsOn && p.status === "draft") {
+        approving = false;
+        return void activate(startsOn, p);
+      }
       void focusNext(rootOf(g.id), g.kind === "block" ? "activate" : "open");
     } catch (err) {
       decideError = { id: g.id, message: (err as Error).message || "Could not apply this draft" };
@@ -1284,8 +1293,7 @@
   /** Per member: the program made live in this visit, which the "is live" pin speaks for. */
   let liveNow = $state<Record<string, string>>({});
 
-  async function activate(startsOn: string) {
-    const p0 = startFor;
+  async function activate(startsOn: string, p0: ProgramDto | null = startFor) {
     if (!p0) return;
     const clientId = id;
     activating = true;
@@ -1779,16 +1787,22 @@
           {activating}
           error={decideError?.id === g.id ? decideError.message : null}
           hold={building && rootOf(building.parentGenerationId) === t.rootId ? `Building v${nextVersion(building.parentGenerationId)}…` : editor.busy && tip?.id === g.id ? "Saving your edit…" : null}
-          saved={savedDraft[t.rootId] ?? false}
           bind:startsOn={plannedStart[t.rootId]}
-          onapprove={() => approve(g)}
+          onapprove={() => approve(g, g.kind === "block" ? plannedStart[t.rootId] : null)}
           onreject={(reason) => reject(g, reason)}
-          onsave={() => (savedDraft[t.rootId] = true)}
+          onsave={() => approve(g)}
           onactivate={() => askStart(prog)}
           onagain={() => draftAgain(g)}
           onweek={(n) => canvasAt(g, n)}
           onplan={() => canvasAt(g, null, true)}
           onchanges={(w) => canvasAt(g, w)}
+          onscreen={(on) => (reviewsOnScreen[t.rootId] = on)}
+          oncompare={async (a, b) => {
+            canvasAt(g, null);
+            await openDraft(g.id);
+            await tick();
+            canvasEl?.openCompare(a, b);
+          }}
           onopenprogram={(pid) => showProgram(pid)}
         />
       </div>
@@ -1849,8 +1863,8 @@
         {#snippet composer()}{@render chatComposer(true)}{/snippet}
       </PlanLanding>
     {:else}
-      <!-- "is live · Open program" has nothing to say while the panel shows that program. -->
-      {#if pin && !(pin.act === "open" && pin.program.id === programParam)}
+      <!-- "is live · Open program" has nothing to say while the panel shows that program; "Review" folds away while a review card is on screen. -->
+      {#if pin && !(pin.act === "open" && pin.program.id === programParam) && !(pin.act === "review" && reviewOnScreen)}
         <div class="pin">
           <DraftBanner tone={pin.tone} title={pin.title} text={pin.text} spread={pin.act === "review"}>
             {#snippet actions()}
@@ -1929,6 +1943,7 @@
     {/key}
   {:else if vview}
     <PlanCanvas
+      bind:this={canvasEl}
       view={vview}
       previous={chain[shown - 2]?.draft ?? null}
       {latest}
@@ -1965,7 +1980,7 @@
   <StartDateDialog
     mode={startFor ? "activate" : null}
     program={dialogProgram as SignalProgram}
-    onconfirm={activate}
+    onconfirm={(d) => activate(d)}
     onclose={() => (startFor = null)}
     replacing={current?.status === "active" && current.id !== dialogProgram.id ? current.name : null}
     member={firstName}

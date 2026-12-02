@@ -453,9 +453,10 @@
   // —— versions: Compare, Restore ——————————————————————————————————————————
   /** Compare two versions in place of the week (the mock's Compare tab); null when off. */
   let cmp = $state<{ a: number; b: number } | null>(null);
-  async function openCompare() {
-    const b = latest;
-    const a = view.version < latest ? view.version : Math.max(1, latest - 1);
+  /** Open the Compare tab: v`a` with v`b` (the review card's "Compare"), else the version shown with the latest. */
+  export async function openCompare(a0?: number, b0?: number) {
+    const b = b0 ?? latest;
+    const a = a0 ?? (view.version < latest ? view.version : Math.max(1, latest - 1));
     cmp = { a, b };
     scroller?.scrollTo({ top: 0 });
     await tick();
