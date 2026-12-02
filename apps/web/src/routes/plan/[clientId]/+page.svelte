@@ -916,7 +916,7 @@
     else void openBrief("Draft next block", { mode: "block", targetWeek: null, note: s.prefillNote ?? "", templateHint: s.templateHint ?? null });
   }
 
-  const timeline = $derived(planTimeline(messages, gens, since));
+  const timeline = $derived(planTimeline(messages, gens, since, programs));
   const empty = $derived(timeline.length === 0 && mine.length === 0 && !sending);
 
   // Keep the newest line in view.
@@ -986,6 +986,7 @@
     const chain = new Set(revisionChain(gens, target.id).map((g) => g.id));
     const it = last.item;
     if (it.type === "draft") return it.card && chainTip(gens, it.generation.id)?.id === target.id ? it.id : null;
+    if (it.type === "event") return null;
     return it.message.kind === "draft" && it.message.generationId && chain.has(it.message.generationId) ? it.id : null;
   });
   const followChips = $derived<SuggestChip[]>(
@@ -1293,6 +1294,10 @@
               {#if r.turn.type === "brief"}{@render briefTurn(r.turn)}{:else}{@render handTurn(r.turn)}{/if}
             {:else if r.item.type === "message"}
               {@render message(r.item.message)}
+            {:else if r.item.type === "event"}
+              <div class="m sys" class:quiet={r.item.tone === "quiet"} data-event={r.item.kind}>
+                <Icon name={r.item.kind === "rejected" ? "x" : "check"} /><span>{r.item.label}</span>
+              </div>
             {:else if r.item.card}
               {@render draftItem(r.item.generation)}
             {:else}
@@ -1554,6 +1559,9 @@
   }
   .m.sys.busy :global(svg) {
     color: var(--blue);
+  }
+  .m.sys.quiet :global(svg) {
+    color: var(--muted);
   }
   .think {
     display: flex;

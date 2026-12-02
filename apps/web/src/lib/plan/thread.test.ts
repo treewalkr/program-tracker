@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ChatMessageDto, GenerationDto } from "$lib/api/types";
-import { chainTip, draftEventLabel, draftFollowUps, openDraftChain, planTimeline, proposalStates } from "./thread";
+import { chainTip, decisionEvents, draftEventLabel, draftFollowUps, openDraftChain, planTimeline, proposalStates, type ThreadProgram } from "./thread";
 
 const msg = (id: string, at: string, over: Partial<ChatMessageDto> = {}): ChatMessageDto => ({
   id,
@@ -168,5 +168,58 @@ describe("draftFollowUps", () => {
   test("no deload: the last week; no draft: nothing", () => {
     expect(draftFollowUps({ weeks: [week(4, { sets: 3, reps: 8 })] } as never)).toEqual(["Make week 4 lighter", "Why 3×8 in week 4?"]);
     expect(draftFollowUps(null)).toEqual([]);
+  });
+});
+
+describe("decisions in the thread: approved, live, rejected", () => {
+  const prog = (id: string, at: string, over: Partial<ThreadProgram> = {}): ThreadProgram => ({
+    id,
+    status: "draft",
+    createdAt: `2026-12-01T${at}:00.000Z`,
+    activatedAt: null,
+    startsOn: null,
+    ...over,
+  });
+
+  test("approving a block draft: a line at the time its program was made, not live yet", () => {
+    const gens = [gen("v1", "10:05", { status: "approved", approvedProgramId: "p1" })];
+    const items = planTimeline([msg("q", "10:00"), msg("later", "10:20")], gens, null, [prog("p1", "10:30")]);
+    expect(shape(items)).toEqual(["q", "Block draft v1 approved", "later", "Approved v1 · not live yet"]);
+    expect(items.at(-1)).toMatchObject({ type: "event", kind: "approved", tone: "good" });
+  });
+
+  test("activating it: the approved line drops 'not live yet' and a live line names when week 1 starts", () => {
+    const gens = [gen("v1", "10:05"), gen("v2", "10:10", { parentGenerationId: "v1", status: "approved", approvedProgramId: "p1" })];
+    const p = prog("p1", "10:30", { status: "active", activatedAt: "2026-12-01T10:40:00.000Z", startsOn: "2026-12-07" });
+    const items = planTimeline([msg("q", "10:00", { generationId: "v2" })], gens, null, [p]);
+    expect(shape(items).slice(-2)).toEqual(["Approved v2", "Live from Mon 7 Dec"]);
+    expect(items.at(-1)).toMatchObject({ type: "event", kind: "live", at: "2026-12-01T10:40:00.000Z" });
+  });
+
+  test("a program not loaded (deleted), or a week draft's live program: no approved line of its own", () => {
+    expect(decisionEvents([gen("v1", "10:05", { status: "approved", approvedProgramId: "gone" })], [])).toEqual([]);
+    expect(decisionEvents([gen("w", "10:05", { kind: "week", status: "approved", approvedProgramId: "p1" })], [prog("p1", "08:00")])).toEqual([]);
+  });
+
+  test("rejecting a draft: a line with the reason after its card", () => {
+    const gens = [gen("v1", "10:05", { status: "rejected", rejectReason: "Too much hinge volume" })];
+    const items = planTimeline([msg("q", "10:00")], gens);
+    expect(shape(items)).toEqual(["q", "Block draft v1 rejected", "Rejected v1 · “Too much hinge volume”"]);
+    expect(items.at(-1)).toMatchObject({ type: "event", kind: "rejected", tone: "quiet" });
+  });
+
+  test("a rejected version something was built from, or one shown as its own line, adds no rejected line", () => {
+    const built = [gen("v1", "10:05", { status: "rejected" }), gen("v2", "10:10", { parentGenerationId: "v1" })];
+    expect(decisionEvents(built, [])).toEqual([]);
+    const own = [gen("v1", "10:05", { status: "validated" }), gen("v2", "10:10", { parentGenerationId: "v1", status: "rejected" })];
+    expect(decisionEvents(own, [])).toEqual([]);
+    expect(decisionEvents(own, [], new Set(["v2"])).map((e) => e.label)).toEqual(["Rejected v2"]);
+  });
+
+  test("after New chat, decisions older than the thread stay hidden; with no thread at all, none show", () => {
+    const gens = [gen("v1", "09:00", { status: "approved", approvedProgramId: "p1" })];
+    expect(shape(planTimeline([msg("fresh", "12:00")], gens, null, [prog("p1", "09:30")]))).toEqual(["fresh"]);
+    expect(planTimeline([], gens, null, [prog("p1", "09:30")])).toEqual([]);
+    expect(shape(planTimeline([], gens, "2026-12-01T08:59:00.000Z", [prog("p1", "09:30")]))).toEqual(["Block draft v1 approved", "Approved v1 · not live yet"]);
   });
 });

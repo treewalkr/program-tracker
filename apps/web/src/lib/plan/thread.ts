@@ -1,5 +1,6 @@
-import type { AiDraftDto, ChatMessageDto, GenerationDto } from "$lib/api/types";
+import type { AiDraftDto, ChatMessageDto, GenerationDto, ProgramDto } from "$lib/api/types";
 import { revisionChain } from "$lib/generation";
+import { weekdayDayMonth } from "$lib/programEdit";
 
 /**
  * The plan chat's thread, built from what the app already keeps (no table of its own):
@@ -22,7 +23,19 @@ export type PlanTimelineItem =
        * as a draft card. Later versions no message speaks for (a block plan edit) are a quiet line.
        */
       card: boolean;
+    }
+  | {
+      /** What the trainer decided on a draft: approved it, made its program live, or rejected it. */
+      type: "event";
+      id: string;
+      at: string;
+      kind: "approved" | "live" | "rejected";
+      label: string;
+      tone: "good" | "quiet";
     };
+
+/** What the thread reads of a program: when it was made (approved) and made live. */
+export type ThreadProgram = Pick<ProgramDto, "id" | "status" | "createdAt" | "activatedAt" | "startsOn">;
 
 const NOUN: Record<GenerationDto["kind"], string> = { block: "Block", week: "Week", fill: "Fill" };
 
@@ -60,7 +73,12 @@ export function openDraftChain(gens: readonly GenerationDto[]): Set<string> {
  * back up with old drafts. With no messages and no `since`, only the open draft chain shows: a
  * draft waiting for review keeps its card after a reload. Nothing at all: the landing.
  */
-export function planTimeline(messages: readonly ChatMessageDto[], gens: readonly GenerationDto[], since: string | null = null): PlanTimelineItem[] {
+export function planTimeline(
+  messages: readonly ChatMessageDto[],
+  gens: readonly GenerationDto[],
+  since: string | null = null,
+  programs: readonly ThreadProgram[] = [],
+): PlanTimelineItem[] {
   const sorted = [...messages].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const starts = [sorted[0]?.createdAt, since].filter((x): x is string => !!x).sort();
   const oldest = starts[0] ?? null;
@@ -74,11 +92,44 @@ export function planTimeline(messages: readonly ChatMessageDto[], gens: readonly
     const version = revisionChain([...gens], g.id).length;
     items.push({ type: "draft", id: `draft-${g.id}`, at: g.createdAt, generation: g, version, card: !g.parentGenerationId, ...draftEventLabel(g, version) });
   }
+  for (const e of decisionEvents(gens, programs, spoken)) if (oldest !== null && e.at >= oldest) items.push(e);
   // Stable: a message and a draft at the same instant keep the message first.
   return items
     .map((item, i) => ({ item, i }))
     .sort((a, b) => a.item.at.localeCompare(b.item.at) || a.i - b.i)
     .map(({ item }) => item);
+}
+
+/**
+ * The decisions on drafts, as thread lines: "Approved v3 · not live yet" when a block draft's
+ * program was made (its `createdAt`), "Live from Mon 8 Dec" when that program went live
+ * (`activatedAt`), and "Rejected v3" on a rejected version nothing was built from (at the version's
+ * own time: a rejection keeps no time of its own). A rejected version that already shows as its own
+ * line says so there; a week or fill draft writes into the live program, so its program's times
+ * aren't its own and only the draft's line speaks for it.
+ */
+export function decisionEvents(gens: readonly GenerationDto[], programs: readonly ThreadProgram[], spoken: ReadonlySet<string> = new Set()): Extract<PlanTimelineItem, { type: "event" }>[] {
+  const out: Extract<PlanTimelineItem, { type: "event" }>[] = [];
+  const byId = new Map(programs.map((p) => [p.id, p]));
+  for (const g of gens) {
+    const version = () => revisionChain([...gens], g.id).length;
+    if (g.status === "approved" && g.kind === "block" && g.approvedProgramId) {
+      const p = byId.get(g.approvedProgramId);
+      if (!p) continue;
+      const v = version();
+      out.push({ type: "event", id: `approved-${g.id}`, at: p.createdAt, kind: "approved", label: `Approved v${v}${p.status === "draft" ? " · not live yet" : ""}`, tone: "good" });
+      if (p.activatedAt) {
+        out.push({ type: "event", id: `live-${g.id}`, at: p.activatedAt, kind: "live", label: p.startsOn ? `Live from ${weekdayDayMonth(p.startsOn)}` : "Live", tone: "good" });
+      }
+    } else if (g.status === "rejected") {
+      const built = gens.some((c) => c.parentGenerationId === g.id && c.status !== "failed_provider" && c.status !== "failed_validation" && c.status !== "cancelled");
+      const ownLine = !!g.parentGenerationId && !spoken.has(g.id);
+      if (built || ownLine) continue;
+      const reason = g.rejectReason?.trim();
+      out.push({ type: "event", id: `rejected-${g.id}`, at: g.createdAt, kind: "rejected", label: `Rejected v${version()}${reason ? ` · “${reason}”` : ""}`, tone: "quiet" });
+    }
+  }
+  return out;
 }
 
 export type ProposalState = "open" | "building" | "built" | "superseded";
