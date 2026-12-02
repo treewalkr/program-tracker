@@ -11,7 +11,7 @@
       docs: {
         description: {
           component:
-            "A ⋯ More button that opens a short action menu (ARIA menu: ↑↓ Home End, Esc or an outside tap closes, focus returns to the trigger). A native popover in the top layer, so cards and panels never clip it. Used per exercise card on the log sheet for Swap / Flag / Skip, with +Set left on the card.",
+            "A ⋯ More button that opens a short action menu (ARIA menu: ↑↓ Home End, Esc or an outside tap closes, focus returns to the trigger). A native popover in the top layer, so cards and panels never clip it. Used per exercise card on the log sheet for Swap / Flag / Skip, with +Set left on the card. An item can carry a `description` (a second line) and a `confirm`, which asks inside the menu before it acts (the plan chat's Clear chat).",
         },
       },
     },
@@ -39,4 +39,20 @@
 
 <Story name="Icon only" asChild>
   <OverflowMenu label="More actions" items={items.slice(1)} />
+</Story>
+
+<Story name="Ask first (Clear chat)" asChild>
+  <div style="display: flex; justify-content: flex-end; max-width: 480px">
+    <OverflowMenu
+      label="Chat"
+      items={[
+        {
+          label: "Clear chat",
+          description: "Removes the messages. The draft, programs and rules stay.",
+          confirm: { title: "Clear this chat?", text: "The messages go. The draft and its versions, the programs and the rules stay.", action: "Clear chat" },
+          onselect: noop,
+        },
+      ]}
+    />
+  </div>
 </Story>
