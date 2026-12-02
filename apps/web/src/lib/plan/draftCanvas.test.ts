@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AiDraftDto } from "$lib/api/types";
-import { changedWeeks, dayShort, draftExercise, nextSessionName, planStrip, rowKeys, startingSets, weekStatus } from "./draftCanvas";
+import { changedWeeks, dayShort, draftExercise, groupChanges, nextSessionName, planStrip, rowKeys, startingSets, weekStatus } from "./draftCanvas";
 
 const set = (n: number, reps = 5) => ({ setNumber: n, reps, setType: "working" as const });
 const ex = (name: string, extra: Record<string, unknown> = {}) => ({ exerciseName: name, prescribedSets: [set(1), set(2)], ...extra });
@@ -59,5 +59,16 @@ describe("draft canvas", () => {
     expect(dayShort(null)).toBe("Any day");
     expect(nextSessionName([{ kind: "exercises" }, { kind: "cardio" }], "exercises")).toBe("Session 2");
     expect(nextSessionName([{ kind: "exercises" }, { kind: "cardio" }], "cardio")).toBe("Cardio 2");
+  });
+});
+
+describe("group changes", () => {
+  test("a superset made or broken counts as a change; the same groups re-lettered don't", () => {
+    const flat = { sessions: [{ exercises: [ex("Squat"), ex("Row"), ex("Curl")] }] };
+    const paired = { sessions: [{ exercises: [ex("Squat", { group: "A" }), ex("Row", { group: "A" }), ex("Curl")] }] };
+    const relettered = { sessions: [{ exercises: [ex("Squat", { group: "B" }), ex("Row", { group: "B" }), ex("Curl")] }] };
+    expect(groupChanges(flat, paired, ["Session 1"])).toEqual(["superset in Session 1: Row + Squat"]);
+    expect(groupChanges(paired, flat, ["Session 1"])).toEqual(["ungrouped in Session 1: Row + Squat"]);
+    expect(groupChanges(paired, relettered)).toEqual([]);
   });
 });
