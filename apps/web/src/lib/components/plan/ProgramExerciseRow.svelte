@@ -149,10 +149,9 @@
         <button type="button" class="icon rm" aria-label="Remove {label}" title="Remove" onclick={onremove}><Icon name="x" /></button>
       </span>
     {:else}
-<!-- Not a tab stop (a week holds dozens): the words are read out from the hidden line;
-           a tap shows them in place of the notation, as the session card's chips do. -->
-      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <span class="rx tap" class:open={wordsOpen} title={wordsOpen ? "Show notation" : words.join("; ")} onclick={() => (wordsOpen = !wordsOpen)}>
+<!-- The words are read out from the hidden line; a tap, Enter or Space shows them in place of
+           the notation, as the session card's chips do. -->
+      <button type="button" class="rx tap" class:open={wordsOpen} aria-pressed={wordsOpen} title={wordsOpen ? "Show notation" : "Show in words"} onclick={() => (wordsOpen = !wordsOpen)}>
         <span class="sr">{words.join("; ")}</span>
         {#if wordsOpen}
           {#each words as w, i (i)}<span class="words" aria-hidden="true">{w}</span>{/each}
@@ -161,7 +160,7 @@
             <span class="rxl" aria-hidden="true"><b>{l.vol}</b><span>{l.load}</span><span>{l.effort}</span><span class="rest">{l.rest}</span></span>
           {/each}
         {/if}
-      </span>
+      </button>
     {/if}
   </div>
   {#if exercise.notes && !editing}<p class="cue">{exercise.notes}</p>{/if}
@@ -289,7 +288,16 @@
     background: var(--surface);
   }
   .rx.tap {
+    appearance: none;
+    margin: 0;
+    font: inherit;
+    color: inherit;
+    text-align: left;
     cursor: pointer;
+  }
+  .rx.tap:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
   }
   .rx.open {
     outline: 2px solid var(--blue);
