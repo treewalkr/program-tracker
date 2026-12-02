@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
+  import { page } from "$app/state";
   import {
     deloadRulesText,
     formatPatternBalance,
@@ -34,6 +35,7 @@
   import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import Icon from "$lib/ui/Icon.svelte";
+  import Button from "$lib/ui/Button.svelte";
   import ProgramSessionCard from "./ProgramSessionCard.svelte";
 
   /**
@@ -81,6 +83,15 @@
   });
 
   const program = $derived(panel.program);
+  /** Another member's program: a link to it in that member's chat, nothing editable here. */
+  const ownerHref = $derived.by(() => {
+    if (!panel.foreignOwner) return null;
+    const url = new URL(page.url);
+    url.pathname = `/plan/${panel.foreignOwner}`;
+    url.searchParams.delete("draft");
+    url.searchParams.set("program", programId);
+    return url.pathname + url.search;
+  });
   const week = $derived(panel.currentWeek);
   const live = $derived(program?.status === "active");
   const archived = $derived(program?.status === "archived");
@@ -209,13 +220,15 @@
 >
   {#if !program}
     <div class="top">
-      {#if panel.loadError}<h2>Couldn't load the program</h2>{:else}<Skeleton shape="line" h="18px" w="180px" />{/if}
+      {#if ownerHref}<h2 tabindex="-1">This program belongs to another member</h2>{:else if panel.loadError}<h2>Couldn't load the program</h2>{:else}<Skeleton shape="line" h="18px" w="180px" />{/if}
       <span class="grow"></span>
       <button type="button" class="close" aria-label="Close program" onclick={onclose}><Icon name="x" /></button>
     </div>
     <div class="scroll">
-      <div class="body" aria-busy={!panel.loadError}>
-        {#if panel.loadError}
+      <div class="body" aria-busy={!panel.loadError && !ownerHref}>
+        {#if ownerHref}
+          <p class="pnote" role="note"><span>It isn't {member}'s, so it can't be edited from this chat. Open it in its member's chat instead.</span><Button small href={ownerHref}>Open in their chat</Button></p>
+        {:else if panel.loadError}
           <p class="pnote bad" role="alert"><span>{panel.loadError}</span><button type="button" class="lnk" onclick={() => panel.load(clientId, programId)}>Try again</button></p>
         {:else}
           <span class="sr" role="status">Loading the program…</span>

@@ -117,6 +117,14 @@ describe("ProgramPanel: opening", () => {
     expect(panel.checks.hasLogs(2)).toBe(true);
     expect(panel.checks.hasLogs(3)).toBe(false);
   });
+
+  test("another member's program opens as theirs, never editable", async () => {
+    const panel = new ProgramPanel({ api: fakeApi(), today: TODAY, ask: async () => answer });
+    await panel.load("someone-else", stored.id);
+    expect(panel.foreignOwner).toBe(ctx.member.id);
+    expect(panel.program).toBeNull();
+    expect(panel.editable).toBe(false);
+  });
 });
 
 describe("ProgramPanel: forward edits", () => {

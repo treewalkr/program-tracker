@@ -105,6 +105,8 @@ export class ProgramPanel {
   program = $state<ProgramDto | null>(null);
   loadError = $state<string | null>(null);
   loading = $state(false);
+  /** The program belongs to another member (a hand-edited URL): its owner's id; nothing is shown or editable. */
+  foreignOwner = $state<string | null>(null);
   clientName = $state<string | null>(null);
   /** The member's active program, when this one would replace it on activation. */
   replacing = $state<string | null>(null);
@@ -182,8 +184,15 @@ export class ProgramPanel {
   async load(clientId: string, programId: string) {
     this.loading = true;
     this.loadError = null;
+    this.foreignOwner = null;
     try {
       const r = await loadPlanProgram(this.#deps.api, clientId, programId);
+      // Another member's program: its logs were read for the wrong member, so no logged week would be safe.
+      if (r.program.clientId && r.program.clientId !== clientId) {
+        this.program = null;
+        this.foreignOwner = r.program.clientId;
+        return;
+      }
       this.clientName = r.detail.client.name;
       this.replacing = r.detail.currentProgram && r.detail.currentProgram.id !== r.program.id && r.detail.currentProgram.status === "active" ? r.detail.currentProgram.name : null;
       this.trainingDays = r.detail.client.trainingDays ?? [];
