@@ -710,6 +710,19 @@ describe("content edits", () => {
     expect(() => applyDraftEdit(first.draft, [forged], undefined, keep)).toThrow(DraftEditStale);
   });
 
+  test("revert: two undos in a row work on a draft stored without the schema's defaults", () => {
+    const d = block(2);
+    // Stored before a default existed (or by the mock): sessions without `kind`.
+    for (const w of d.weeks) for (const s of w.sessions) delete (s as { kind?: string }).kind;
+    const first = applyDraftEdit(d, [{ op: "sets", ref: { day: 1, slot: 1 }, sets: heavy(4) }], undefined, keep);
+    const second = applyDraftEdit(first.draft, [{ op: "sets", ref: { day: 1, slot: 1 }, sets: heavy(5) }], undefined, keep);
+    // An undo crosses the wire through the op schema, which fills the defaults in.
+    const wire = (op: DraftEditOp) => DraftEditOps.parse([op])[0];
+    const back = applyDraftEdit(second.draft, [wire(second.inverse)], undefined, keep);
+    const start = applyDraftEdit(back.draft, [wire(first.inverse)], undefined, keep);
+    expect(start.draft.weeks[0].sessions[0].exercises[0].prescribedSets).toHaveLength(3);
+  });
+
   test("revert: only the weeks the edit changed, and only content any edit could make", () => {
     const d = block(2);
     const res = applyDraftEdit(d, [{ op: "sets", ref: { day: 1, slot: 1 }, sets: heavy(4) }], undefined, keep);

@@ -314,12 +314,20 @@ export function sameDraft(a: AiProgramDraft, b: AiProgramDraft): boolean {
   return canon(a) === canon(b);
 }
 
+/** A week's sessions as the schema reads them, so a filled-in default never changes a stamp. */
+const SessionsRead = z.array(DraftSession);
+
 /**
  * A short fingerprint of some weeks as shown (number and sessions, key order
- * ignored). Not a secret: it only tells a stale Undo from a current one.
+ * and schema defaults ignored). Not a secret: it only tells a stale Undo from
+ * a current one.
  */
 export function draftWeeksStamp(weeks: readonly { week: number; sessions: readonly unknown[] }[]): string {
-  const text = canon([...weeks].sort((a, b) => a.week - b.week).map((w) => [w.week, w.sessions]));
+  const read = (s: readonly unknown[]) => {
+    const r = SessionsRead.safeParse(s);
+    return r.success ? r.data : s;
+  };
+  const text = canon([...weeks].sort((a, b) => a.week - b.week).map((w) => [w.week, read(w.sessions)]));
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) {
