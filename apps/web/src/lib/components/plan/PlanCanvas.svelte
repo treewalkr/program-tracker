@@ -9,7 +9,7 @@
 </script>
 
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { draftWeek, progressionLabel, type SlotChange } from "@pt/shared";
   import { api } from "$lib/api";
@@ -78,6 +78,8 @@
     decision?: { status: "approved" | "live" | "rejected" | "applied"; programHref: string | null; written?: string } | null;
     /** The member's first name, for the foot. */
     member?: string;
+    /** Under the block plan on the Plan tab: the member's deload rule card. */
+    planFoot?: Snippet;
     onreview?: () => void;
     onactivate?: () => void;
     onagain?: () => void;
@@ -99,6 +101,7 @@
     checks = 0,
     decision = null,
     member = "Your member",
+    planFoot,
     onreview,
     onactivate,
     onagain,
@@ -465,6 +468,7 @@
             {#if lockReason}<p class="hint"><Icon name="lock" />{lockReason}</p>{/if}
             <BlockPlanStrip phasing={draft.phasing} />
           {/if}
+          {#if planFoot}<div class="plan-foot">{@render planFoot()}</div>{/if}
         {:else}
           <div class="wkhead">
             <b>Week {view.week}{#if shownWeek?.rotation} · routine {shownWeek.rotation}{/if}</b>
@@ -844,6 +848,11 @@
   }
   .sum strong {
     color: var(--ink);
+  }
+  .plan-foot {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line-soft);
   }
   .hint {
     margin: 0;
