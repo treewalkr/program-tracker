@@ -606,7 +606,8 @@ describe("content edits", () => {
     const withCardio = applyDraftEdit(d, [{ op: "addSession", session: { name: "Zone 2", kind: "cardio", cardio: { modality: "Bike" }, exercises: [] } }]).draft;
     const res = roundTrip(withCardio, [{ op: "cardio", day: 2, cardio: { modality: "Run", durationMin: 40 } }]);
     expect(res.draft.weeks[0].sessions[1].cardio).toMatchObject({ modality: "Run", durationMin: 40 });
-    expect(res.changes).toEqual(["changed the cardio in Cardio 1"]);
+    expect(res.changes).toEqual(["Cardio 1: Run 40 min"]);
+    expect(applyDraftEdit(withCardio, [{ op: "cardio", day: 2, cardio: { modality: "Bike", durationMin: 45, hrZone: 2 } }]).changes).toEqual(["Cardio 1: Bike 45 min · zone 2"]);
     expect(() => applyDraftEdit(withCardio, [{ op: "cardio", day: 1, cardio: { modality: "Run" } }])).toThrow("not a cardio session");
   });
 
@@ -632,6 +633,25 @@ describe("content edits", () => {
     expect(rename.draft.weeks.map((x) => [x.sessions[1].name, x.sessions[1].weekday ?? null])).toEqual([["Upper", 3], ["Upper", null], ["Upper", null]]);
     const rm = roundTrip(d, [{ op: "removeSession", day: 2, forward: true }]);
     expect(rm.draft.weeks.map((x) => x.sessions.length)).toEqual([1, 1, 1]);
+  });
+
+  test("forward: a rename reaches only later weeks that still had the old name", () => {
+    const d = block(3);
+    d.weeks[2].sessions[1].name = "Deadlift day";
+    const res = applyDraftEdit(d, [{ op: "session", day: 2, name: "Upper", forward: true }], undefined, keep);
+    expect(res.draft.weeks.map((x) => x.sessions[1].name)).toEqual(["Upper", "Upper", "Deadlift day"]);
+    expect(res.changes).toEqual(["renamed Session 2 to “Upper” (W1, W2)"]);
+  });
+
+  test("forward: a move between movement prep and main work reaches the later weeks, with one undo", () => {
+    const d = block(3);
+    const res = roundTrip(d, [{ op: "block", refs: [{ day: 1, slot: 2 }], to: "prep", forward: true }]);
+    expect([1, 2, 3].map((n) => blocks({ ...res.draft, weeks: [res.draft.weeks[n - 1]] }))).toEqual(Array(3).fill("Row:prep Squat:-"));
+    expect(res.changes).toEqual(["moved Row to movement prep in Session 1 (W1–W3)"]);
+    // This week only: a restore, the later weeks untouched.
+    const one = applyDraftEdit(d, [{ op: "block", refs: [{ day: 1, slot: 2 }], to: "prep" }], undefined, keep);
+    expect(one.inverse.op).toBe("restore");
+    expect(blocks({ ...one.draft, weeks: [one.draft.weeks[1]] })).toBe("Squat:- Row:-");
   });
 
   test("forward: an added exercise follows the block's progression", () => {

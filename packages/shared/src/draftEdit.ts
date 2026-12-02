@@ -53,8 +53,8 @@ export const DraftEditOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("leave"), ref: DraftRef, week: OpWeek }),
   /** Append rows to the end of a session's main work, out of any superset. */
   z.object({ op: z.literal("moveTo"), refs: Refs, day: z.number().int().min(1).max(14), week: OpWeek }),
-  /** Move rows to the end of their session's movement prep or main work, out of any superset. */
-  z.object({ op: z.literal("block"), refs: Refs, to: SessionBlock, week: OpWeek }),
+  /** Move rows to the end of their session's movement prep or main work, out of any superset. With `forward`, the later weeks' same rows move too. */
+  z.object({ op: z.literal("block"), refs: Refs, to: SessionBlock, week: OpWeek, forward: Forward }),
   /** Make the rows (2+, one session) one new superset at the first row's place. */
   z.object({ op: z.literal("group"), refs: Refs.min(2), week: OpWeek }),
   /**
@@ -611,9 +611,10 @@ function toBlock(e: W, to: SessionBlock) {
   if (blockOf(e) !== to) e.block = to;
 }
 
-function applyBlock(w: Work, refs: readonly DraftRef[], to: SessionBlock): string[] {
+function applyBlock(w: Work, refs: readonly DraftRef[], to: SessionBlock, fx: Forward | null = null): string[] {
   const picked = uniqueRefs(w, refs).filter((e) => blockOf(e) !== to);
   const moved = new Map<number, string[]>();
+  const places = picked.map((e) => placeOf(w, e));
   for (const e of picked) {
     const { d, i } = w.where(e);
     const l = w.lists[d];
@@ -626,6 +627,21 @@ function applyBlock(w: Work, refs: readonly DraftRef[], to: SessionBlock): strin
   }
   assertNotEmpty(w);
   w.settle();
+  // Forward, as weekEdits does: each later week's same row, when it has room and keeps main work.
+  for (const at of places) {
+    forEachForward(fx, at.tag, (s) => {
+      const j = exerciseAt(s, at.id, at.occurrence);
+      if (j < 0 || blockOf(s.exercises[j]) === to || !roomIn(s.exercises, to)) return false;
+      if (to === "prep" && mainWork(s.exercises).length <= 1) return false;
+      const e = clone(s.exercises[j]) as W;
+      ungroup(e);
+      toBlock(e, to);
+      const rest = s.exercises.filter((_, k) => k !== j);
+      rest.splice(to === "prep" ? rest.filter(isPrep).length : rest.length, 0, strip(e));
+      s.exercises = normalizeGroups(rest);
+      return true;
+    });
+  }
   return [...moved].map(([d, names]) => `moved ${list(names)} to ${SESSION_BLOCK_NAMES[to].toLowerCase()} in ${w.tags[d]}`);
 }
 
@@ -844,6 +860,7 @@ function applySession(w: Work, op: Extract<DraftEditOp, { op: "session" }>, fx: 
   if (!s) throw new DraftEditError(`no session ${op.day}`);
   const tag = w.tags[d];
   const out: string[] = [];
+  const oldName = s.name;
   if (op.name !== undefined && op.name !== s.name) {
     out.push(`renamed ${tag} to ${quote(op.name)}`);
     s.name = op.name;
@@ -864,9 +881,10 @@ function applySession(w: Work, op: Extract<DraftEditOp, { op: "session" }>, fx: 
     else delete s.notes;
   }
   // Name and type are structure: they go forward. Day and notes stay in this week.
+  // A rename reaches only weeks that still had the old name (one the trainer renamed there stays).
   forEachForward(fx, tag, (x) => {
     let hit = false;
-    if (op.name !== undefined && x.name !== op.name) {
+    if (op.name !== undefined && x.name === oldName && x.name !== op.name) {
       x.name = op.name;
       hit = true;
     }
@@ -916,13 +934,20 @@ function applyRemoveSession(w: Work, day: number, fx: Forward | null): string[] 
   return [`removed ${tag} ${quote(s.name)}`];
 }
 
+/** "Bike 45 min · zone 2": what a cardio prescription asks for, short. */
+function cardioWords(c: CardioPrescription): string {
+  const head = [c.modality, c.durationMin ? `${c.durationMin} min` : "", c.distanceKm ? `${c.distanceKm} km` : ""].filter(Boolean).join(" ");
+  const how = [c.hrZone ? `zone ${c.hrZone}` : "", c.intensity ?? "", c.targetRpe ? `RPE ${c.targetRpe}` : "", c.intervals?.length ? `${c.intervals.length} intervals` : ""].filter(Boolean);
+  return [head, ...how].join(" · ");
+}
+
 function applyCardio(w: Work, day: number, cardio: CardioPrescription): string[] {
   const d = day - 1;
   const s = w.sessions[d];
   if (!s) throw new DraftEditError(`no session ${day}`);
   if (s.kind !== "cardio") throw new DraftEditError(`${w.tags[d]} is not a cardio session`);
   s.cardio = clone(cardio);
-  return [`changed the cardio in ${w.tags[d]}`];
+  return [`${w.tags[d]}: ${cardioWords(cardio)}`];
 }
 
 function applyContent(w: Work, op: ContentOp, fx: Forward | null): string[] {
@@ -1025,7 +1050,9 @@ export function applyDraftEdit(
   if (wi < 0) throw new DraftEditError(`no week ${weekNo}`);
   if (draft.weeks[wi].locked) throw new DraftEditError(`week ${weekNo} is yours — it stays as you wrote it`);
   const start = draft.weeks[wi].sessions;
-  const arrangeOnly = ops.every((op) => ARRANGE_OPS.has(op.op));
+  // A block move sent forward reaches other weeks: its Undo is a revert, like a content edit.
+  const reaches = (op: DraftEditOp) => op.op === "block" && op.forward === true;
+  const arrangeOnly = ops.every((op) => ARRANGE_OPS.has(op.op) && !reaches(op));
   // The week as the trainer saw it; Undo puts this back.
   const shownAt = new Work(start, labels, keepOrder).lists;
   let cur = start;
@@ -1050,7 +1077,12 @@ export function applyDraftEdit(
     else if (op.op === "leave") said = applyLeave(w, op.ref);
     else if (op.op === "moveTo") said = applyMoveTo(w, op.refs, op.day);
     else if (op.op === "group") said = applyGroup(w, op.refs);
-    else if (op.op === "block") said = applyBlock(w, op.refs, op.to);
+    else if (op.op === "block" && reaches(op)) {
+      const hitBefore = new Set(fx.hit);
+      said = applyBlock(w, op.refs, op.to, fx);
+      const reached = [...fx.hit].filter((x) => !hitBefore.has(x));
+      said = said.map((c) => (reached.length ? `${c} (${weekRangeText([weekNo, ...reached])})` : multiWeek ? `${c} (W${weekNo})` : c));
+    } else if (op.op === "block") said = applyBlock(w, op.refs, op.to);
     else if (op.op === "restore") {
       said = applyRestore(w, op.sessions);
       restoring = true;
@@ -1064,7 +1096,7 @@ export function applyDraftEdit(
       else if (multiWeek) said = said.map((c) => `${c} (W${weekNo})`);
     }
     // In a block of several weeks the change list says which week it edited.
-    if (multiWeek && !restoring && ARRANGE_OPS.has(op.op)) said = said.map((c) => `${c} (W${weekNo})`);
+    if (multiWeek && !restoring && ARRANGE_OPS.has(op.op) && !reaches(op)) said = said.map((c) => `${c} (W${weekNo})`);
     changes.push(...said);
     if (arrangeOnly) {
       const prev = origin;
