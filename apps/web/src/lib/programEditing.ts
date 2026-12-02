@@ -16,7 +16,7 @@ import {
   type ProgramExercise,
   type ProgramWeek,
 } from "@pt/shared";
-import type { ProgramDto, SessionLogDto, SessionTypeDto, TrainerApi } from "$lib/api/types";
+import type { ProgramDto, ProgramExampleDto, SessionLogDto, SessionTypeDto, TrainerApi } from "$lib/api/types";
 import { isTransient, saveErrorText } from "$lib/api/errors";
 import type { Answer, AskOptions } from "$lib/leaveGuard.svelte";
 import { isDeloaded, toggleDeload, type DeloadUndo } from "$lib/deloadUndo";
@@ -201,4 +201,16 @@ export async function saveProgramDoc(api: Pick<TrainerApi, "saveProgram" | "prog
 /** Save a live program's direction (every weekly draft follows it until it changes); a blank one clears it. */
 export function saveDirection(api: Pick<TrainerApi, "saveProgramDirection">, programId: string, text: string): Promise<ProgramDto> {
   return api.saveProgramDirection(programId, text.trim() || null);
+}
+
+/** What "Mark as an example" asks: the goal and level other members are matched on, and when to reuse it. */
+export interface ExampleMark {
+  goal: string;
+  level: ProgramExampleDto["level"];
+  note: string;
+}
+
+/** Put a program in the example library (days a week defaults to its exercise sessions per week). */
+export function markExample(api: Pick<TrainerApi, "createExample">, programId: string, mark: ExampleMark): Promise<ProgramExampleDto> {
+  return api.createExample({ programId, goal: mark.goal.trim(), level: mark.level, note: mark.note.trim() || undefined });
 }

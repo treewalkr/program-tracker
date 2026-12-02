@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { mockApi } from "$lib/api/mock/api";
-import type { ProgramDto, SessionLogDto, TrainerApi } from "$lib/api/types";
+import type { ProgramDto, ProgramExampleDto, SessionLogDto, TrainerApi } from "$lib/api/types";
 import type { Answer, AskOptions } from "$lib/leaveGuard.svelte";
 import { ProgramPanel } from "./programPanel.svelte";
 
@@ -16,6 +16,7 @@ let logs: SessionLogDto[];
 let saves: { baseVersion?: number }[];
 let answer: Answer;
 let asked: AskOptions[];
+let examples: ProgramExampleDto[];
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 
@@ -56,7 +57,15 @@ function fakeApi(): TrainerApi {
     modalities: async () => [],
     cardioTemplates: async () => null,
     hrProfiles: async () => [],
-    examples: async () => [],
+    examples: async () => clone(examples),
+    createExample: async (input: { programId: string; goal: string; level: "beginner" | "intermediate" | "advanced"; note?: string }) => {
+      const ex = { id: "ex-1", programId: input.programId, goal: input.goal, level: input.level, note: input.note ?? null, daysPerWeek: 3, createdAt: "", program: clone(stored) };
+      examples = [ex as unknown as ProgramExampleDto];
+      return clone(ex);
+    },
+    deleteExample: async () => {
+      examples = [];
+    },
     saveProgramDirection: async (_id: string, direction: string | null) => {
       stored = { ...stored, direction };
       return clone(stored);
@@ -107,6 +116,7 @@ beforeEach(async () => {
   saves = [];
   answer = "cancel";
   asked = [];
+  examples = [];
 });
 
 describe("ProgramPanel: opening", () => {
@@ -359,6 +369,25 @@ describe("ProgramPanel: direction", () => {
     panel.direction = "   ";
     await panel.saveDirection();
     expect(stored.direction).toBeNull();
+  });
+});
+
+describe("ProgramPanel: example library", () => {
+  test("Mark as an example adds it with the goal and level; Remove takes it out", async () => {
+    const panel = await open();
+    expect(panel.example).toBeNull();
+    expect(await panel.markExample({ goal: "  strength ", level: "intermediate", note: " " })).toBe(true);
+    expect(examples.map((e) => [e.goal, e.level, e.note])).toEqual([["strength", "intermediate", null]]);
+    expect(panel.example?.goal).toBe("strength");
+    await panel.removeExample();
+    expect(panel.example).toBeNull();
+    expect(examples).toEqual([]);
+  });
+
+  test("a program already in the library opens as one", async () => {
+    examples = [{ id: "ex-9", programId: stored.id, goal: "hypertrophy", level: "advanced", note: null, daysPerWeek: 4, createdAt: "", program: clone(stored) }];
+    const panel = await open();
+    expect(panel.example?.id).toBe("ex-9");
   });
 });
 

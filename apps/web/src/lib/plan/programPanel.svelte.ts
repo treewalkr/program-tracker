@@ -31,6 +31,7 @@ import type {
   HrProfileDto,
   ModalityDto,
   ProgramDto,
+  ProgramExampleDto,
   ProgramSessionDto,
   SessionLogDto,
   SessionTypeDto,
@@ -52,11 +53,13 @@ import {
   isDeloadWeek,
   labelAllWeeks,
   logChecks,
+  markExample,
   nowWeekOf,
   placeInWeeks,
   ROTATION_OFF_ASK,
   rotationOff,
   saveDirection,
+  type ExampleMark,
   saveProgramDoc,
 } from "$lib/programEditing";
 
@@ -131,6 +134,10 @@ export class ProgramPanel {
   directionError = $state<string | null>(null);
   /** The direction just saved: "Saved" shows until it is typed in again. */
   directionSaved = $state(false);
+  /** Its entry in the example library, if it is in it. */
+  example = $state<ProgramExampleDto | null>(null);
+  markingExample = $state(false);
+  exampleError = $state<string | null>(null);
   /** The member's active program, when this one would replace it on activation. */
   replacing = $state<string | null>(null);
   logs = $state<SessionLogDto[]>([]);
@@ -229,6 +236,7 @@ export class ProgramPanel {
       this.modalities = r.modalities;
       this.cardioTemplates = r.cardioTemplates;
       this.hrVersions = r.hrProfiles;
+      this.example = r.example;
       this.#open(r.program, r.logs);
     } catch (e) {
       this.loadError = (e as Error).message || "Couldn't load this program";
@@ -574,6 +582,36 @@ export class ProgramPanel {
       return false;
     } finally {
       this.directionSaving = false;
+    }
+  }
+
+  // —— the example library ————————————————————————————————————————————————
+  /** "Mark as an example": the saved program goes in the library, matched on goal and level. */
+  async markExample(mark: ExampleMark): Promise<boolean> {
+    const p = this.program;
+    if (!p || !mark.goal.trim() || this.markingExample) return false;
+    this.markingExample = true;
+    this.exampleError = null;
+    try {
+      this.example = await markExample(this.#deps.api, p.id, mark);
+      return true;
+    } catch (e) {
+      this.exampleError = (e as Error).message || "Couldn't add it to the example library";
+      return false;
+    } finally {
+      this.markingExample = false;
+    }
+  }
+
+  async removeExample() {
+    const ex = this.example;
+    if (!ex) return;
+    this.exampleError = null;
+    try {
+      await this.#deps.api.deleteExample(ex.id);
+      this.example = null;
+    } catch (e) {
+      this.exampleError = (e as Error).message || "Couldn't remove it from the example library";
     }
   }
 

@@ -1,4 +1,4 @@
-import type { CardioTemplatesDto, GenerationDto, HrProfileDto, ModalityDto, ProviderDto, SignalDto, TrainerApi } from "$lib/api/types";
+import type { CardioTemplatesDto, GenerationDto, HrProfileDto, ModalityDto, ProgramExampleDto, ProviderDto, SignalDto, TrainerApi } from "$lib/api/types";
 import { buildClientStrip, stripWeeks } from "$lib/overview";
 import { nextToLog } from "$lib/logRecap";
 
@@ -121,11 +121,11 @@ export async function loadDraftEditing(api: TrainerApi) {
 /**
  * The plan chat's program panel (`/plan/[clientId]?program=<id>`): the program, the member (days,
  * 1RMs, deload rule), the program's logs in one call, the catalogue and session types for edits,
- * the cardio pickers and the HR zones. The side reads fall back to empty, so one failing never
+ * the cardio pickers, the HR zones and its place in the example library. The side reads fall back to empty, so one failing never
  * blanks the program.
  */
 export async function loadPlanProgram(api: TrainerApi, clientId: string, programId: string) {
-  const [program, detail, logs, exercises, sessionTypes, modalities, cardioTemplates, hrProfiles] = await Promise.all([
+  const [program, detail, logs, exercises, sessionTypes, modalities, cardioTemplates, hrProfiles, examples] = await Promise.all([
     api.program(programId),
     api.client(clientId),
     api.sessionLogs(clientId, programId).catch(() => []),
@@ -134,6 +134,7 @@ export async function loadPlanProgram(api: TrainerApi, clientId: string, program
     api.modalities().catch(() => [] as ModalityDto[]),
     api.cardioTemplates().catch(() => null as CardioTemplatesDto | null),
     api.hrProfiles(clientId).catch(() => [] as HrProfileDto[]),
+    api.examples(programId).catch(() => [] as ProgramExampleDto[]),
   ]);
-  return { program, detail, logs, exercises, sessionTypes, modalities, cardioTemplates, hrProfiles };
+  return { program, detail, logs, exercises, sessionTypes, modalities, cardioTemplates, hrProfiles, example: examples[0] ?? null };
 }

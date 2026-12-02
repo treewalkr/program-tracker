@@ -5,6 +5,7 @@
   import {
     deloadRulesText,
     formatPatternBalance,
+    EXAMPLE_LEVELS,
     MAX_AI_BLOCK_WEEKS,
     nextSeq,
     profileOn,
@@ -20,6 +21,7 @@
   import { api } from "$lib/api";
   import type { ProgramDto, ProgramSessionDto } from "$lib/api/types";
   import { createLeaveGuard } from "$lib/leaveGuard.svelte";
+  import type { ExampleMark } from "$lib/programEditing";
   import { ProgramPanel } from "$lib/plan/programPanel.svelte";
   import { copyTargetLabel, programSubline, weekLine, weekRangeLabel } from "$lib/programEdit";
   import { cardioLine } from "$lib/cardioLine";
@@ -38,6 +40,7 @@
   import Icon from "$lib/ui/Icon.svelte";
   import Button from "$lib/ui/Button.svelte";
   import InputNote from "$lib/ui/InputNote.svelte";
+  import InputField from "$lib/ui/InputField.svelte";
   import Pill from "$lib/ui/Pill.svelte";
   import ProgramSessionCard from "./ProgramSessionCard.svelte";
 
@@ -142,6 +145,27 @@
   function fill() {
     if (panel.dirty) panel.toast = { text: "Save your changes first — the AI reads the saved program.", undo: false };
     else onfill?.();
+  }
+
+  // —— Mark as an example: a fold at the top of the body ————————————————————————
+  let marking = $state(false);
+  let mark = $state<ExampleMark>({ goal: "", level: "intermediate", note: "" });
+  const LEVELS = EXAMPLE_LEVELS.map((l) => ({ value: l, label: l.charAt(0).toUpperCase() + l.slice(1) }));
+  async function openMark() {
+    marking = !marking;
+    if (!marking) return;
+    panel.exampleError = null;
+    await tick();
+    scroller?.scrollTo({ top: 0 });
+    el?.querySelector<HTMLInputElement>(".mark input")?.focus({ preventScroll: true });
+  }
+  async function addExample(e: SubmitEvent) {
+    e.preventDefault();
+    if (!(await panel.markExample($state.snapshot(mark)))) return;
+    marking = false;
+    mark = { goal: "", level: "intermediate", note: "" };
+    await tick();
+    el?.querySelector<HTMLElement>(".pmex [data-act='ex-state']")?.focus();
   }
 
   /** An approved AI draft, or a program built by hand, that isn't active yet. */
@@ -302,6 +326,18 @@
       <span>{programSubline(program, panel.savedAt, weekLine(panel.weekDates))}</span>
       {#if live}<button type="button" class="lnk" onclick={() => (startDialog = "change")}>Change</button>{/if}
     </p>
+    {#if !archived}
+      <div class="pmex" role="group" aria-label="Example library">
+        {#if panel.example}
+          <span class="exstate" tabindex="-1" data-act="ex-state"><Pill><Icon name="check" />In your examples</Pill></span>
+          <a class="lnk" href="/examples">View in library</a>
+          <ConfirmButton label="Remove" confirmLabel="Really remove?" variant="ghost" armedVariant="danger" small onconfirm={() => panel.removeExample()} />
+        {:else}
+          <Button small variant="ghost" aria-expanded={marking} aria-controls="pm-mark" onclick={openMark}>Mark as an example</Button>
+        {/if}
+        {#if panel.exampleError && !marking}<span class="why bad" role="alert">{panel.exampleError}</span>{/if}
+      </div>
+    {/if}
 
     {#if multi}
       <div class="wtabs x-scroll" role="tablist" aria-label="Weeks of {program.name}" bind:this={strip}>
@@ -341,6 +377,20 @@
           <p class="pnote" role="note"><Icon name="lock" /><span>Archived block — kept for history. Start a new block from the chat.</span></p>
         {:else if program.status === "draft"}
           <p class="pnote warn" role="note"><span>{waiting}, not active — never shown in the member portal. Change anything, then activate (the active program, if any, archives automatically).</span></p>
+        {/if}
+
+        {#if marking && !panel.example && !archived}
+          <form class="mark" id="pm-mark" aria-label="Mark as an example" onsubmit={addExample}>
+            <p class="mark-lead">Members with the same goal and level can start from {program.name}. The AI copies its structure and progression, never its loads.</p>
+            <InputField label="Goal" placeholder="e.g. strength, hypertrophy, general fitness" maxlength={120} bind:value={mark.goal} />
+            <Segmented label="Level" lead="Level" value={mark.level} onchange={(v) => (mark.level = v)} items={LEVELS} />
+            <InputNote label="Note" optional rows={2} maxlength={500} placeholder="When to reuse this block" bind:value={mark.note} />
+            <div class="mark-a">
+              {#if panel.exampleError}<span class="why bad" role="alert">{panel.exampleError}</span>{/if}
+              <Button small variant="ghost" type="button" onclick={() => (marking = false)}>Cancel</Button>
+              <Button small variant="primary" type="submit" disabled={panel.markingExample || !mark.goal.trim()}>{panel.markingExample ? "Adding…" : "Add to example library"}</Button>
+            </div>
+          </form>
         {/if}
 
         {#if live}
@@ -823,6 +873,56 @@
   .pnote .xbtn {
     margin-left: 0;
   }
+  /* Mark as an example: a quiet row under the sub-line; its form folds open at the top of the body. */
+  .pmex {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin: -2px 18px 8px;
+  }
+  .exstate:focus {
+    outline: none;
+  }
+  .exstate:focus-visible {
+    box-shadow: 0 0 0 3px var(--focus);
+    border-radius: 99px;
+  }
+  .pmex :global(.pill svg) {
+    width: 12px;
+    height: 12px;
+    margin-right: 3px;
+    vertical-align: -2px;
+  }
+  .pmex a.lnk {
+    text-decoration: none;
+  }
+  .pmex a.lnk:hover {
+    text-decoration: underline;
+  }
+  .mark {
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+  }
+  .mark-lead {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--muted);
+  }
+  .mark-a {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
   /* Direction: a well box, as the mock's; the note box carries the hint and the n/500 count. */
   .dir {
     display: grid;
@@ -1065,6 +1165,9 @@
     }
     .sub {
       padding: 6px 12px;
+    }
+    .pmex {
+      margin: -2px 12px 8px;
     }
     .wtabs {
       padding: 0 6px;
