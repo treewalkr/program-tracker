@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { GenerationDto, PendingGenerationDto } from "./api/types";
-import { createGenerationWatch, noticeTitle, onDraftPage, shortReason, type DraftNotice } from "./generationWatch.svelte";
+import { createGenerationWatch, noticeTitle, onDraftPage, shortReason, type DraftNotice, type WatchDeps } from "./generationWatch.svelte";
 
 const gen = (over: Partial<GenerationDto> = {}): GenerationDto => ({
   id: "g1",
@@ -34,7 +34,9 @@ const pendingRow = (over: Partial<PendingGenerationDto> = {}): PendingGeneration
 });
 
 /** A watcher on a fake clock: timers run only when `tick()` is called. */
-function harness(opts: { pending?: PendingGenerationDto[]; rows?: Record<string, GenerationDto>; path?: string; hidden?: boolean } = {}) {
+function harness(
+  opts: { pending?: PendingGenerationDto[]; rows?: Record<string, GenerationDto>; path?: string; hidden?: boolean; draftHref?: WatchDeps["draftHref"] } = {},
+) {
   const env = {
     pending: opts.pending ?? [],
     rows: opts.rows ?? {},
@@ -61,6 +63,7 @@ function harness(opts: { pending?: PendingGenerationDto[]; rows?: Record<string,
     path: () => env.path,
     hidden: () => env.hidden,
     notify: (n) => env.notified.push(n),
+    draftHref: opts.draftHref,
     setTimer: (fn, ms) => {
       const t = { fn, ms };
       env.timers.push(t);
@@ -128,6 +131,30 @@ describe("createGenerationWatch", () => {
     expect(watch.notices[0]).toMatchObject({ id: "g1", tone: "ready", title: "Ada’s draft is ready", href: "/clients/c1/generate" });
     expect(env.timers).toHaveLength(0);
     expect(env.notified).toHaveLength(0);
+  });
+
+  test("plan chat only: a draft found pending opens in the plan chat; a page's own href still wins", async () => {
+    const draftHref = (clientId: string) => ({ href: `/plan/${clientId}`, linkDraft: true });
+    const { env, watch, tick } = harness({ pending: [pendingRow()], draftHref });
+    await watch.start();
+    env.pending = [];
+    env.rows.g1 = gen({ status: "validated" });
+    await tick();
+    expect(watch.notices[0]).toMatchObject({ id: "g1", tone: "ready", href: "/plan/c1?draft=g1" });
+
+    const own = harness({ draftHref });
+    await own.watch.start();
+    own.env.rows.g2 = gen({ id: "g2", status: "validated" });
+    await own.watch.watch(Promise.resolve(own.env.rows.g2), { clientId: "c1", clientName: "Ada", href: "/clients/c1/chat" });
+    expect(own.watch.notices[0]).toMatchObject({ id: "g2", href: "/clients/c1/chat" });
+
+    // other modes: no plan chat target, so the generate page
+    const off = harness({ pending: [pendingRow()], draftHref: () => null });
+    await off.watch.start();
+    off.env.pending = [];
+    off.env.rows.g1 = gen({ status: "validated" });
+    await off.tick();
+    expect(off.watch.notices[0]).toMatchObject({ href: "/clients/c1/generate" });
   });
 
   test("pending → failed: a failed notice with the reason", async () => {
