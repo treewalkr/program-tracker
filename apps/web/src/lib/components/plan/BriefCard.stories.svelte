@@ -28,6 +28,10 @@
   <BriefCardStory start={block} lead="Strength Base A ends this week. 6 weeks, 4 sessions a week, from what Maya logged." />
 </Story>
 <!-- An odd block length with A/B weeks: the hint says the last week is an A week. -->
+<!-- Save note as template (the note becomes a ticked rule), and Read rules lists the member's coaching rules too. -->
+<Story name="Rules and templates" asChild>
+  <BriefCardStory start={block} rules />
+</Story>
 <Story name="A/B weeks, odd length" asChild>
   <BriefCardStory start={ab} />
 </Story>

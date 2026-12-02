@@ -1,9 +1,12 @@
 <script lang="ts">
   import { MAX_AI_BLOCK_WEEKS, MIN_BLOCK_WEEKS, NOTE_MAX, weekRangeLabel } from "@pt/shared";
-  import type { InstructionTemplateDto } from "$lib/api/types";
+  import type { Snippet } from "svelte";
+  import type { CoachingRuleDto, InstructionTemplateDto } from "$lib/api/types";
   import type { LedgerRow } from "$lib/generateForm";
   import { briefHeading, ledgerFold, weekNotice, type BriefCheck, type PlanBrief } from "$lib/plan/brief";
+  import ActiveRules from "$lib/components/ActiveRules.svelte";
   import InputLedger from "$lib/components/InputLedger.svelte";
+  import InputField from "$lib/ui/InputField.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import InputNote from "$lib/ui/InputNote.svelte";
@@ -49,6 +52,12 @@
     status?: "open" | "sending" | "sent" | "superseded";
     /** The inputs (rules, logs) are still loading. */
     loading?: boolean;
+    /** The member's active coaching rules (`activeRulesFor`): every draft gets them, so Read rules lists them too. */
+    coaching?: { all: CoachingRuleDto[]; member: CoachingRuleDto[]; count: number } | null;
+    /** "Save note as template": saves the note as the trainer's own rule; the card then ticks it and clears the note. */
+    onsavetemplate?: (input: { name: string; content: string }) => Promise<InstructionTemplateDto>;
+    /** The member's deload rule card, under the weeks. */
+    deload?: Snippet;
     ongo: () => void;
   }
 
@@ -69,6 +78,9 @@
     writes = [],
     status = "open",
     loading = false,
+    coaching = null,
+    onsavetemplate,
+    deload,
     ongo,
   }: Props = $props();
 
@@ -80,6 +92,29 @@
   const BLOCK_WEEKS = Array.from({ length: MAX_AI_BLOCK_WEEKS - MIN_BLOCK_WEEKS + 1 }, (_, i) => i + MIN_BLOCK_WEEKS);
   const title = $derived(briefHeading(brief, writes));
   const notice = $derived(brief.mode === "week" ? weekNotice(askedWeek, brief.targetWeek) : null);
+
+  let tplName = $state("");
+  let savingTpl = $state(false);
+  let tplError = $state<string | null>(null);
+  const TPL_NAME_MAX = 80;
+
+  async function saveTemplate() {
+    const name = tplName.trim();
+    const content = brief.note.trim();
+    if (!onsavetemplate || !name || !content) return;
+    savingTpl = true;
+    tplError = null;
+    try {
+      const tpl = await onsavetemplate({ name, content });
+      brief.selected = [...brief.selected, tpl.id];
+      brief.note = "";
+      tplName = "";
+    } catch (err) {
+      tplError = (err as Error).message || "Not saved";
+    } finally {
+      savingTpl = false;
+    }
+  }
 
   function toggle(id: string) {
     brief.selected = brief.selected.includes(id) ? brief.selected.filter((s) => s !== id) : [...brief.selected, id];
@@ -167,6 +202,10 @@
       </div>
     {/if}
 
+    {#if deload}
+      <div class="sec">{@render deload()}</div>
+    {/if}
+
     <div class="sec">
       <h4>Focus and direction</h4>
       <InputNote
@@ -188,6 +227,15 @@
       {/if}
       {#if check.request.directionTooLong}
         <div class="gap"><Note tone="bad">A block direction is limited to 500 characters. Shorten it or untick Keep.</Note></div>
+      {/if}
+      {#if onsavetemplate && brief.note.trim()}
+        <div class="save-tpl">
+          <div class="tpl-name">
+            <InputField label="Template name" hideLabel maxlength={TPL_NAME_MAX} placeholder="Template name, e.g. ‘Deload policy’" bind:value={tplName} disabled={busy || savingTpl} />
+          </div>
+          <Button small disabled={busy || savingTpl || !tplName.trim()} onclick={saveTemplate}>{savingTpl ? "Saving…" : "Save note as template"}</Button>
+          {#if tplError}<span class="err" role="alert">{tplError}</span>{/if}
+        </div>
       {/if}
 
       <div class="rules-h">
@@ -215,6 +263,7 @@
           <button type="button" class="linkish" aria-expanded={peek} onclick={() => (peek = !peek)}>{peek ? "Hide rules" : "Read rules"}</button>
           <a class="linkish" href="/templates">Manage templates</a>
         </div>
+        {#if onsavetemplate && templates.every((t) => t.id.startsWith("builtin:"))}<p class="muted own-hint">Write a note above and save it as your own rule.</p>{/if}
       {/if}
       {#if check.meter.over}
         {@const noteCounts = !(brief.mode === "block" && brief.keep)}
@@ -238,6 +287,10 @@
           {:else}
             <p class="muted">No rules on.</p>
           {/each}
+          {#if coaching}
+            {#if coaching.count}<p class="always">Every draft for {firstName} also gets these, ticked or not:</p>{/if}
+            <ActiveRules all={coaching.all} member={coaching.member} name={firstName} />
+          {/if}
         </div>
       {/if}
       {#if limitations}
@@ -446,6 +499,29 @@
     border: 1px solid var(--line-soft);
     border-radius: 6px;
     background: var(--well);
+  }
+  .own-hint {
+    margin: 0;
+    font-size: 12px;
+  }
+  .always {
+    margin: 4px 0 0;
+    color: var(--muted);
+  }
+  .save-tpl {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .tpl-name {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+  .err {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--bad);
   }
   .peek p {
     margin: 2px 0 0;
