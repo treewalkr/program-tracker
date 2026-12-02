@@ -71,7 +71,7 @@
   import { loadDraftEditing } from "$lib/pageLoads";
   import { changedWeeks, DIRECTIVE_SHORT, draftExercise, groupChanges, namedExercise, nextSessionName, planStrip, weekStatus } from "$lib/plan/draftCanvas";
   import { autoPlaceOps, copyWeekOps, deloadWeekOps, draftCopyTargets, draftSessionsAsProgram, restoreOps } from "$lib/plan/draftWeeks";
-  import { copyTargetLabel, weekdayDayMonth } from "$lib/programEdit";
+  import { copyTargetLabel, directiveLine, weekdayDayMonth } from "$lib/programEdit";
   import { markExample, type ExampleMark } from "$lib/programEditing";
   import { roleLabels } from "$lib/roleLabelStore.svelte";
   import { liftFeedback } from "$lib/feedback/lift";
@@ -805,7 +805,7 @@
         {:else}
           <div class="wkhead">
             <b>Week {view.week}{#if shownWeek?.rotation} · routine {shownWeek.rotation}{/if}</b>
-            {#if weekPlan}<DirChip directive={weekPlan.directive}>{weekPlan.directive}</DirChip>{/if}
+            {#if weekPlan}<DirChip directive={weekPlan.directive}>{weekPlan.directive}</DirChip><span>{directiveLine(weekPlan.directive, deloadRule)}</span>{/if}
             {#if weekPlan?.progression}<span>{progressionLabel(weekPlan.progression)}</span>{/if}
             {#if weekPlan?.note}<span class="note">{weekPlan.note}</span>{/if}
             <label class="marks"><input type="checkbox" bind:checked={showChanges} /> Mark changes</label>
