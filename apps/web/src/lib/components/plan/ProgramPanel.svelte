@@ -1,12 +1,14 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
+  import { page } from "$app/state";
   import {
     deloadRulesText,
     formatPatternBalance,
+    EXAMPLE_LEVELS,
+    MAX_AI_BLOCK_WEEKS,
     nextSeq,
     profileOn,
-    progressionLabel,
     sessionDateIn,
     sessionFocus,
     sessionKey,
@@ -18,22 +20,30 @@
   import { api } from "$lib/api";
   import type { ProgramDto, ProgramSessionDto } from "$lib/api/types";
   import { createLeaveGuard } from "$lib/leaveGuard.svelte";
+  import type { ExampleMark } from "$lib/programEditing";
   import { ProgramPanel } from "$lib/plan/programPanel.svelte";
-  import { copyTargetLabel, programSubline, weekLine, weekRangeLabel } from "$lib/programEdit";
+  import { copyTargetLabel, directiveLine, programSubline, weekLine, weekPlanFigures, weekRangeLabel } from "$lib/programEdit";
   import { cardioLine } from "$lib/cardioLine";
   import { logDateLabel, loggedSetLabel, timedIdsOfWeek } from "$lib/programLogs";
   import { liftFeedback } from "$lib/feedback/lift";
   import WeekCalendar from "$lib/components/WeekCalendar.svelte";
   import PhasingEditor from "$lib/components/PhasingEditor.svelte";
   import DirChip from "$lib/components/DirChip.svelte";
+  import ClientDeloadRule from "$lib/components/ClientDeloadRule.svelte";
+  import LinkButton from "$lib/ui/LinkButton.svelte";
   import StartDateDialog from "$lib/components/StartDateDialog.svelte";
   import LeaveGuard from "$lib/ui/LeaveGuard.svelte";
   import Segmented from "$lib/ui/Segmented.svelte";
+  import ToggleChip from "$lib/ui/ToggleChip.svelte";
   import SelectButtonPanel from "$lib/ui/SelectButtonPanel.svelte";
   import OverflowMenu, { type OverflowItem } from "$lib/ui/OverflowMenu.svelte";
   import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import Icon from "$lib/ui/Icon.svelte";
+  import Button from "$lib/ui/Button.svelte";
+  import InputNote from "$lib/ui/InputNote.svelte";
+  import InputField from "$lib/ui/InputField.svelte";
+  import Pill from "$lib/ui/Pill.svelte";
   import ProgramSessionCard from "./ProgramSessionCard.svelte";
 
   /**
@@ -62,9 +72,11 @@
     onclose: () => void;
     /** Saved, a new start date, or activated: the page refreshes its copy. */
     onchange?: (program: ProgramDto) => void;
+    /** "Fill remaining weeks with AI": the page opens the fill brief in the chat (it fills the live program). */
+    onfill?: () => void;
   }
 
-  let { clientId, programId, member, onclose, onchange }: Props = $props();
+  let { clientId, programId, member, onclose, onchange, onfill }: Props = $props();
 
   const guard = createLeaveGuard({
     dirty: () => panel.dirty,
@@ -81,12 +93,22 @@
   });
 
   const program = $derived(panel.program);
+  /** Another member's program: a link to it in that member's chat, nothing editable here. */
+  const ownerHref = $derived.by(() => {
+    if (!panel.foreignOwner) return null;
+    const url = new URL(page.url);
+    url.pathname = `/plan/${panel.foreignOwner}`;
+    url.searchParams.delete("draft");
+    url.searchParams.set("program", programId);
+    return url.pathname + url.search;
+  });
   const week = $derived(panel.currentWeek);
   const live = $derived(program?.status === "active");
   const archived = $derived(program?.status === "archived");
   const multi = $derived((program?.weeks.length ?? 0) > 1);
   const planOf = (n: number) => program?.phasing?.weeks?.find((w) => w.week === n) ?? null;
   const weekPlan = $derived(week ? planOf(week.week) : null);
+  const planFigures = $derived(weekPlan ? weekPlanFigures(weekPlan) : "");
   const patternsOf = (id: string) => panel.catalog.find((e) => e.id === id)?.movementPatterns ?? [];
   const patternOf = (id: string) => patternsOf(id)[0] ?? null;
   const nameOf = (id: string) => panel.catalog.find((e) => e.id === id)?.name ?? "Exercise";
@@ -121,6 +143,34 @@
     { value: "one" as const, label: `W${week?.week ?? ""} only` },
   ]);
 
+  /** The AI fills a live block of up to 12 weeks, from the saved program: refused while edits are unsaved. */
+  const canFill = $derived(live && !!onfill && (program?.weeks.length ?? 0) <= MAX_AI_BLOCK_WEEKS);
+  function fill() {
+    if (panel.dirty) panel.toast = { text: "Save your changes first — the AI reads the saved program.", undo: false };
+    else onfill?.();
+  }
+
+  // —— Mark as an example: a fold at the top of the body ————————————————————————
+  let marking = $state(false);
+  let mark = $state<ExampleMark>({ goal: "", level: "intermediate", note: "" });
+  const LEVELS = EXAMPLE_LEVELS.map((l) => ({ value: l, label: l.charAt(0).toUpperCase() + l.slice(1) }));
+  async function openMark() {
+    marking = !marking;
+    if (!marking) return;
+    panel.exampleError = null;
+    await tick();
+    scroller?.scrollTo({ top: 0 });
+    el?.querySelector<HTMLInputElement>(".mark input")?.focus({ preventScroll: true });
+  }
+  async function addExample(e: SubmitEvent) {
+    e.preventDefault();
+    if (!(await panel.markExample($state.snapshot(mark)))) return;
+    marking = false;
+    mark = { goal: "", level: "intermediate", note: "" };
+    await tick();
+    el?.querySelector<HTMLElement>(".pmex [data-act='ex-state']")?.focus();
+  }
+
   /** An approved AI draft, or a program built by hand, that isn't active yet. */
   const waiting = $derived(program?.aiAssisted ? "Approved" : "Draft");
   const pill = $derived(live ? { tone: "good", text: "Live" } : archived ? { tone: "neutral", text: "Archived" } : { tone: "warn", text: `${waiting}, not active` });
@@ -137,6 +187,40 @@
     if (sid) selectSession(sid);
   }
 
+  // —— focus after the dock's actions: its buttons go away, so focus would drop to <body> ——————
+  const focusLost = () => !document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected;
+  /** Back to Edit / Done, else the program's name. */
+  function focusHead() {
+    (el?.querySelector<HTMLElement>('.top [data-act="edit"]') ?? el?.querySelector<HTMLElement>(".top h2"))?.focus({ preventScroll: true });
+  }
+  async function save() {
+    const ok = await panel.save();
+    await tick();
+    if (!focusLost()) return;
+    // A 409: Reload latest is the only way on.
+    if (!ok && panel.stale) el?.querySelector<HTMLElement>(".dock .dk-a .btn")?.focus();
+    else focusHead();
+  }
+  async function discard() {
+    panel.discard();
+    await tick();
+    if (focusLost()) focusHead();
+  }
+  async function reloadLatest() {
+    await panel.reloadLatest();
+    await tick();
+    if (focusLost()) focusHead();
+  }
+
+  /** "Deload rule": the member's rule, open beside Deload this week (a tooltip alone never reaches a phone). */
+  let ruleOpen = $state(false);
+  async function toggleRule() {
+    ruleOpen = !ruleOpen;
+    if (!ruleOpen) return;
+    await tick();
+    el?.querySelector<HTMLElement>("#pm-dlrule .btn")?.focus();
+  }
+
   /** "Week 1 starts on": activating an approved program, or moving a live one. */
   let startDialog = $state<"activate" | "change" | null>(null);
 
@@ -144,7 +228,7 @@
   const sheet = new MediaQuery("max-width: 920px");
   let el = $state<HTMLElement | null>(null);
   $effect(() => {
-    if (!el || !sheet.current || !program) return;
+    if (!el || !sheet.current || !(program || ownerHref)) return;
     if (el.contains(document.activeElement)) return;
     void tick().then(() => el?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true }));
   });
@@ -209,13 +293,15 @@
 >
   {#if !program}
     <div class="top">
-      {#if panel.loadError}<h2>Couldn't load the program</h2>{:else}<Skeleton shape="line" h="18px" w="180px" />{/if}
+      {#if ownerHref}<h2 tabindex="-1">This program belongs to another member</h2>{:else if panel.loadError}<h2>Couldn't load the program</h2>{:else}<Skeleton shape="line" h="18px" w="180px" />{/if}
       <span class="grow"></span>
       <button type="button" class="close" aria-label="Close program" onclick={onclose}><Icon name="x" /></button>
     </div>
     <div class="scroll">
-      <div class="body" aria-busy={!panel.loadError}>
-        {#if panel.loadError}
+      <div class="body" aria-busy={!panel.loadError && !ownerHref}>
+        {#if ownerHref}
+          <p class="pnote" role="note"><span>It isn't {member}'s, so it can't be edited from this chat. Open it in its member's chat instead.</span><Button small href={ownerHref}>Open in their chat</Button></p>
+        {:else if panel.loadError}
           <p class="pnote bad" role="alert"><span>{panel.loadError}</span><button type="button" class="lnk" onclick={() => panel.load(clientId, programId)}>Try again</button></p>
         {:else}
           <span class="sr" role="status">Loading the program…</span>
@@ -231,18 +317,20 @@
       <span class="pill {pill.tone}">{pill.text}</span>
       <span class="grow"></span>
       {#if panel.editing && panel.canUndo}
-        <button type="button" class="btn small hbtn" title="Undo the last change" onclick={() => panel.undo()}><Icon name="undo" />Undo</button>
+        <Button small class="hbtn" aria-label="Undo" title="Undo the last change" onclick={() => panel.undo()}><Icon name="undo" /><span class="bl">Undo</span></Button>
       {/if}
       {#if panel.editable}
-        <button
-          type="button"
-          class="btn small hbtn edit"
+        <Button
+          small
+          class="hbtn edit"
+          data-act="edit"
+          aria-label={panel.editing ? "Done" : "Edit"}
           aria-pressed={panel.editing}
           title={panel.editing ? "Done editing" : "Change sessions, exercises and sets"}
           onclick={() => panel.setEditing(!panel.editing)}
         >
-          <Icon name={panel.editing ? "check" : "pencil"} />{panel.editing ? "Done" : "Edit"}
-        </button>
+          <Icon name={panel.editing ? "check" : "pencil"} /><span class="bl">{panel.editing ? "Done" : "Edit"}</span>
+        </Button>
       {/if}
       <button type="button" class="close" aria-label="Close program" onclick={onclose}><Icon name="x" /></button>
     </div>
@@ -250,6 +338,18 @@
       <span>{programSubline(program, panel.savedAt, weekLine(panel.weekDates))}</span>
       {#if live}<button type="button" class="lnk" onclick={() => (startDialog = "change")}>Change</button>{/if}
     </p>
+    {#if !archived}
+      <div class="pmex" role="group" aria-label="Example library">
+        {#if panel.example}
+          <span class="exstate" tabindex="-1" data-act="ex-state"><Pill><Icon name="check" />In your examples</Pill></span>
+          <a class="lnk" href="/examples">View in library</a>
+          <ConfirmButton label="Remove" confirmLabel="Really remove?" variant="ghost" armedVariant="danger" small onconfirm={() => panel.removeExample()} />
+        {:else}
+          <Button small variant="ghost" aria-expanded={marking} aria-controls="pm-mark" onclick={openMark}>Mark as an example</Button>
+        {/if}
+        {#if panel.exampleError && !marking}<span class="why bad" role="alert">{panel.exampleError}</span>{/if}
+      </div>
+    {/if}
 
     {#if multi}
       <div class="wtabs x-scroll" role="tablist" aria-label="Weeks of {program.name}" bind:this={strip}>
@@ -291,6 +391,40 @@
           <p class="pnote warn" role="note"><span>{waiting}, not active — never shown in the member portal. Change anything, then activate (the active program, if any, archives automatically).</span></p>
         {/if}
 
+        {#if marking && !panel.example && !archived}
+          <form class="mark" id="pm-mark" aria-label="Mark as an example" onsubmit={addExample}>
+            <p class="mark-lead">Members with the same goal and level can start from {program.name}. The AI copies its structure and progression, never its loads.</p>
+            <InputField label="Goal" placeholder="e.g. strength, hypertrophy, general fitness" maxlength={120} bind:value={mark.goal} />
+            <Segmented label="Level" lead="Level" value={mark.level} onchange={(v) => (mark.level = v)} items={LEVELS} />
+            <InputNote label="Note" optional rows={2} maxlength={500} placeholder="When to reuse this block" bind:value={mark.note} />
+            <div class="mark-a">
+              {#if panel.exampleError}<span class="why bad" role="alert">{panel.exampleError}</span>{/if}
+              <Button small variant="ghost" type="button" onclick={() => (marking = false)}>Cancel</Button>
+              <Button small variant="primary" type="submit" disabled={panel.markingExample || !mark.goal.trim()}>{panel.markingExample ? "Adding…" : "Add to example library"}</Button>
+            </div>
+          </form>
+        {/if}
+
+        {#if live}
+          <!-- The block's standing direction: saved on its own, no new version. -->
+          <div class="dir">
+            <InputNote
+              label="Direction"
+              rows={2}
+              maxlength={500}
+              placeholder="Like “Bench focus, double progression”"
+              hint="Every weekly draft follows this direction until you change it."
+              bind:value={panel.direction}
+              oninput={() => (panel.directionSaved = false)}
+            />
+            <div class="dir-f">
+              {#if panel.directionError}<span class="why bad" role="alert">{panel.directionError}</span>{/if}
+              <span role="status">{#if panel.directionSaved}<Pill tone="good"><Icon name="check" />Saved</Pill>{/if}</span>
+              <Button small aria-disabled={panel.directionSaving || undefined} onclick={() => !panel.directionSaving && panel.saveDirection()}>{panel.directionSaving ? "Saving…" : "Save direction"}</Button>
+            </div>
+          </div>
+        {/if}
+
         {#if panel.toast}
           <p class="pnote toast" role="status">
             <span>{panel.toast.text}</span>
@@ -312,7 +446,17 @@
                 { value: "ab", label: "A/B weeks", title: "Tag odd weeks A and even weeks B. Nothing in the weeks changes; edit W2, then copy it to every B week." },
               ]}
             />
-            <button type="button" class="btn ghost small" aria-expanded={showPlan} onclick={() => (showPlan = !showPlan)}>Block phasing {showPlan ? "▴" : "▾"}</button>
+            <span class="grow"></span>
+            {#if canFill}
+              <Button
+                small
+                variant="ghost"
+                aria-disabled={panel.dirty || undefined}
+                title={panel.dirty ? "Save your changes first — the AI reads the saved program" : "The AI rewrites every week after the last logged one; logged weeks and the ones before stay"}
+                onclick={fill}>Fill remaining weeks with AI</Button
+              >
+            {/if}
+            <Button small variant="ghost" aria-expanded={showPlan} onclick={() => (showPlan = !showPlan)}>Block phasing {showPlan ? "▴" : "▾"}</Button>
           </div>
           {#if showPlan}
             {#key panel.resets}
@@ -330,14 +474,17 @@
         {/if}
 
         {#if week}
+          <!-- The week's plan line: its directive and what that asks, then the plan's figures for it. -->
           <div class="wkhead">
             <b>Week {week.week}{#if week.rotation} · routine {week.rotation}{/if}</b>
-            {#if weekPlan}<DirChip directive={weekPlan.directive}>{weekPlan.directive}</DirChip>{/if}
-            {#if weekPlan?.progression}<span>{progressionLabel(weekPlan.progression)}</span>{/if}
+            {#if weekPlan}<DirChip directive={weekPlan.directive}>{weekPlan.directive}</DirChip><span>{directiveLine(weekPlan.directive, panel.deload)}</span>{/if}
             {#if panel.weekDeloaded}<span class="pill neutral">deloaded</span>{/if}
             <span class="grow"></span>
-            <Segmented label="Show the week as" value={view} onchange={(v) => (view = v)} items={[{ value: "list", label: "List" }, { value: "calendar", label: "Calendar" }]} />
-            {#if weekPlan?.note}<span class="wnote">{weekPlan.note}</span>{/if}
+            <span class="vtog" role="group" aria-label="Show the week as">
+              <ToggleChip on={view === "list"} onclick={() => (view = "list")}>List</ToggleChip>
+              <ToggleChip on={view === "calendar"} onclick={() => (view = "calendar")}>Calendar</ToggleChip>
+            </span>
+            {#if planFigures}<span class="wnote">{planFigures}</span>{/if}
           </div>
 
           {#if panel.editing}
@@ -353,17 +500,22 @@
                 />
                 <OverflowMenu items={copyItems} label="Copy week {week.week} to other weeks" text="Copy this week to…" icon="layers" triggerClass="btn small" />
               {/if}
-              <button
-                type="button"
-                class="btn small"
+              <Button
+                small
                 aria-pressed={panel.weekDeloaded}
                 title={panel.weekDeloaded ? `Restore week ${week.week} as it was before the deload` : `Deload week ${week.week}: ${deloadRulesText(panel.deload)}`}
-                onclick={() => panel.toggleDeload()}>{panel.weekDeloaded ? "Undo deload" : "Deload this week"}</button
+                onclick={() => panel.toggleDeload()}>{panel.weekDeloaded ? "Undo deload" : "Deload this week"}</Button
               >
+              {#if panel.client}<LinkButton aria-expanded={ruleOpen} aria-controls="pm-dlrule" onclick={toggleRule}>Deload rule</LinkButton>{/if}
               {#if panel.trainingDays.length > 0}
-                <button type="button" class="btn small" title="Spread sessions over {member}'s exercise and run days, for every week" onclick={() => panel.autoPlace()}>Auto-place</button>
+                <Button small title="Spread sessions over {member}'s exercise and run days, for every week" onclick={() => panel.autoPlace()}>Auto-place</Button>
               {/if}
             </div>
+            {#if ruleOpen && panel.client}
+              <div class="dlrule" id="pm-dlrule">
+                <ClientDeloadRule client={panel.client} onchange={(c) => panel.setClient(c)} />
+              </div>
+            {/if}
           {/if}
 
           <p class="balance"><b>Balance</b> {formatPatternBalance(sessionsPatternBalance(week.sessions, patternOf))}<span class="cap">Sets by movement pattern. Movement prep isn't counted.</span></p>
@@ -447,18 +599,20 @@
           </div>
           <div class="dk-a">
             {#if panel.stale}
-              <ConfirmButton label="Reload latest" confirmLabel="Drop my edits and reload?" variant="primary" armedVariant="danger" small onconfirm={() => panel.reloadLatest()} />
+              <ConfirmButton label="Reload latest" confirmLabel="Drop my edits and reload?" variant="primary" armedVariant="danger" small onconfirm={reloadLatest} />
             {:else}
-              <ConfirmButton label="Discard" confirmLabel="Discard all edits?" variant="ghost" armedVariant="danger" small disabled={panel.saving} onconfirm={() => panel.discard()} />
-              <button type="button" class="btn primary small" disabled={panel.saving || !panel.validation.ok} onclick={() => panel.save()}>{panel.saving ? "Saving…" : "Save changes"}</button>
+              <ConfirmButton label="Discard" confirmLabel="Discard all edits?" variant="ghost" armedVariant="danger" small disabled={panel.saving} onconfirm={discard} />
+              <Button small variant="primary" disabled={panel.saving || !panel.validation.ok} onclick={save}>{panel.saving ? "Saving…" : "Save changes"}</Button>
             {/if}
           </div>
         </div>
       {/if}
       <div class="foot">
         <span class="fnote">{footLine}</span>
+        <!-- Delete, the full log history and the rest live on the program page. -->
+        <a class="lnk more" href="/programs/{program.id}">More on the program page</a>
         {#if program.status === "draft"}
-          <button type="button" class="btn primary small" disabled={panel.activating || panel.dirty} title={panel.dirty ? "Save or discard your edits first" : undefined} onclick={() => (startDialog = "activate")}>{panel.activating ? "Activating…" : "Activate"}</button>
+          <Button small variant="primary" disabled={panel.activating || panel.dirty} title={panel.dirty ? "Save or discard your edits first" : undefined} onclick={() => (startDialog = "activate")}>{panel.activating ? "Activating…" : "Activate"}</Button>
         {/if}
       </div>
     </div>
@@ -526,11 +680,11 @@
   .grow {
     flex: 1;
   }
-  .hbtn :global(svg) {
+  .top :global(.hbtn svg) {
     width: 14px;
     height: 14px;
   }
-  .edit[aria-pressed="true"] {
+  .top :global(.edit[aria-pressed="true"]) {
     background: var(--hover-ink);
     color: var(--on-ink);
     border-color: var(--hover-ink);
@@ -632,7 +786,7 @@
   }
   .wtab[aria-selected="true"] {
     color: var(--ink);
-    border-bottom-color: var(--orange, var(--ink));
+    border-bottom-color: var(--tab-on);
   }
   .wtab:hover {
     color: var(--ink);
@@ -742,6 +896,80 @@
   .pnote .xbtn {
     margin-left: 0;
   }
+  /* Mark as an example: a quiet row under the sub-line; its form folds open at the top of the body. */
+  .pmex {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin: -2px 18px 8px;
+  }
+  .exstate:focus {
+    outline: none;
+  }
+  .exstate:focus-visible {
+    box-shadow: 0 0 0 3px var(--focus);
+    border-radius: 99px;
+  }
+  .pmex :global(.pill svg) {
+    width: 12px;
+    height: 12px;
+    margin-right: 3px;
+    vertical-align: -2px;
+  }
+  .pmex a.lnk {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+  }
+  .pmex a.lnk:hover {
+    text-decoration: underline;
+  }
+  .mark {
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+  }
+  .mark-lead {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--muted);
+  }
+  .mark-a {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  /* Direction: a well box, as the mock's; the note box carries the hint and the n/500 count. */
+  .dir {
+    display: grid;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--well);
+  }
+  .dir-f {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .dir-f :global(.pill svg) {
+    width: 12px;
+    height: 12px;
+    margin-right: 3px;
+    vertical-align: -2px;
+  }
   .tools {
     display: flex;
     flex-wrap: wrap;
@@ -749,6 +977,9 @@
     gap: 8px;
   }
   .plan {
+    min-width: 0;
+  }
+  .dlrule {
     min-width: 0;
   }
   .wkhead {
@@ -765,6 +996,20 @@
   }
   .wnote {
     flex-basis: 100%;
+  }
+  /* List / Calendar: pills under the heading, as the mock's; the one shown takes the blue tint. */
+  .vtog {
+    flex-basis: 100%;
+    display: flex;
+    gap: 6px;
+  }
+  .vtog :global(.tchip) {
+    color: var(--ink);
+  }
+  .vtog :global(.tchip.on) {
+    background: var(--pulse-now-bg);
+    border-color: var(--blue);
+    color: var(--ink);
   }
   .balance {
     margin: 0;
@@ -905,6 +1150,14 @@
     flex: 1 1 auto;
     min-width: 0;
   }
+  a.more {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+  }
+  a.more:hover {
+    text-decoration: underline;
+  }
 
   @media (pointer: coarse) {
     .close {
@@ -915,7 +1168,7 @@
       width: 40px;
       height: 40px;
     }
-    .hbtn {
+    .top :global(.hbtn) {
       min-height: 40px;
     }
     .wtab {
@@ -925,7 +1178,7 @@
       min-height: 40px;
       padding: 0 6px;
     }
-    .foot .btn,
+    .foot :global(.btn),
     .dk-a :global(.btn) {
       min-height: 40px;
     }
@@ -936,7 +1189,8 @@
       height: 40px;
     }
   }
-  /* Phones: the head stays one row (the name shortens, as in the mock); the dock's buttons share the width. */
+  /* Phones: the head stays one row and its buttons go icon-only (named by aria-label), as in the
+     mock's 390 head, so the name keeps its room; the dock's buttons share the width. */
   @media (max-width: 480px) {
     .top {
       flex-wrap: nowrap;
@@ -946,12 +1200,24 @@
     .top h2 {
       flex: 0 1 auto;
     }
+    .top :global(.hbtn) {
+      width: 40px;
+      min-height: 40px;
+      padding: 0;
+      justify-content: center;
+    }
+    .top .bl {
+      display: none;
+    }
     .top .pill,
-    .top .btn {
+    .top :global(.btn) {
       flex: none;
     }
     .sub {
       padding: 6px 12px;
+    }
+    .pmex {
+      margin: -2px 12px 8px;
     }
     .wtabs {
       padding: 0 6px;

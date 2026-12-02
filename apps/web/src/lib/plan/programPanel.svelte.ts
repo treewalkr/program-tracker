@@ -23,6 +23,7 @@ import {
 } from "@pt/shared";
 import type {
   CardioTemplateDto,
+  ClientDto,
   CardioTemplateInput,
   CardioTemplatesDto,
   ExerciseDto,
@@ -30,6 +31,7 @@ import type {
   HrProfileDto,
   ModalityDto,
   ProgramDto,
+  ProgramExampleDto,
   ProgramSessionDto,
   SessionLogDto,
   SessionTypeDto,
@@ -51,14 +53,30 @@ import {
   isDeloadWeek,
   labelAllWeeks,
   logChecks,
+  markExample,
   nowWeekOf,
   placeInWeeks,
   ROTATION_OFF_ASK,
   rotationOff,
+  saveDirection,
+  type ExampleMark,
   saveProgramDoc,
 } from "$lib/programEditing";
 
 const WEEKDAY_NAMES = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** An exercise session with no exercises yet, or a cardio session with no prescription. */
+const isEmptySession = (s: ProgramWeek["sessions"][number]) => (s.kind === "cardio" ? !s.cardio : s.exercises.length === 0);
+
+/**
+ * The week without its empty sessions, for the forward diff: a session added but not filled yet
+ * isn't sent to the later weeks. With `before`, a session that held something there and is empty
+ * now stays (emptied, not added), so its removals still go forward.
+ */
+function withoutEmptySessions(w: ProgramWeek, before?: ProgramWeek): ProgramWeek {
+  const kept = new Set(before?.sessions.map((s) => s.id));
+  return { ...w, sessions: w.sessions.filter((s) => !isEmptySession(s) || kept.has(s.id)) };
+}
 
 /** One step Undo can take back: the program as it was, and the week shown then. */
 interface Step {
@@ -105,7 +123,21 @@ export class ProgramPanel {
   program = $state<ProgramDto | null>(null);
   loadError = $state<string | null>(null);
   loading = $state(false);
+  /** The program belongs to another member (a hand-edited URL): its owner's id; nothing is shown or editable. */
+  foreignOwner = $state<string | null>(null);
   clientName = $state<string | null>(null);
+  /** The member, as last read or saved (the deload rule editor saves it). */
+  client = $state<ClientDto | null>(null);
+  /** A live program's direction as typed; `program.direction` is the saved one. */
+  direction = $state("");
+  directionSaving = $state(false);
+  directionError = $state<string | null>(null);
+  /** The direction just saved: "Saved" shows until it is typed in again. */
+  directionSaved = $state(false);
+  /** Its entry in the example library, if it is in it. */
+  example = $state<ProgramExampleDto | null>(null);
+  markingExample = $state(false);
+  exampleError = $state<string | null>(null);
   /** The member's active program, when this one would replace it on activation. */
   replacing = $state<string | null>(null);
   logs = $state<SessionLogDto[]>([]);
@@ -145,7 +177,7 @@ export class ProgramPanel {
   savedAt = $state<string | null>(null);
   activating = $state(false);
   /** What the last step did, with Undo when it can be taken back. */
-  toast = $state<{ text: string; undo: boolean } | null>(null);
+  toast = $state<{ text: string; undo: boolean; /** Says where an edit went in the later weeks (and which kept theirs). */ forward?: boolean } | null>(null);
 
   constructor(deps: ProgramPanelDeps) {
     this.#deps = deps;
@@ -182,8 +214,16 @@ export class ProgramPanel {
   async load(clientId: string, programId: string) {
     this.loading = true;
     this.loadError = null;
+    this.foreignOwner = null;
     try {
       const r = await loadPlanProgram(this.#deps.api, clientId, programId);
+      // Another member's program: its logs were read for the wrong member, so no logged week would be safe.
+      if (r.program.clientId && r.program.clientId !== clientId) {
+        this.program = null;
+        this.foreignOwner = r.program.clientId;
+        return;
+      }
+      this.client = r.detail.client;
       this.clientName = r.detail.client.name;
       this.replacing = r.detail.currentProgram && r.detail.currentProgram.id !== r.program.id && r.detail.currentProgram.status === "active" ? r.detail.currentProgram.name : null;
       this.trainingDays = r.detail.client.trainingDays ?? [];
@@ -196,6 +236,7 @@ export class ProgramPanel {
       this.modalities = r.modalities;
       this.cardioTemplates = r.cardioTemplates;
       this.hrVersions = r.hrProfiles;
+      this.example = r.example;
       this.#open(r.program, r.logs);
     } catch (e) {
       this.loadError = (e as Error).message || "Couldn't load this program";
@@ -204,10 +245,13 @@ export class ProgramPanel {
     }
   }
 
-  /** Show `program` fresh: no edits, on the member's current week. */
-  #open(program: ProgramDto, logs: SessionLogDto[]) {
+  /** Show `program` fresh: no edits, on the member's current week (or week `keep`, while the program still has it). */
+  #open(program: ProgramDto, logs: SessionLogDto[], keep: number | null = null) {
     this.logs = logs;
     this.program = program;
+    this.direction = program.direction ?? "";
+    this.directionSaved = false;
+    this.directionError = null;
     this.baseline = snapshot(program);
     this.#committed = this.baseline;
     this.history = [];
@@ -218,7 +262,7 @@ export class ProgramPanel {
     this.saveError = null;
     this.stale = false;
     this.resets++;
-    this.#weekIndex = openingWeekIndex(weekTabDates(program, logs, this.today));
+    this.#weekIndex = keep != null && program.weeks[keep] ? keep : openingWeekIndex(weekTabDates(program, logs, this.today));
   }
 
   // —— commit points and Undo ———————————————————————————————————————————
@@ -233,25 +277,33 @@ export class ProgramPanel {
     if (!this.program) return;
     const now = this.#doc;
     if (now === this.#committed) return;
-    const was = JSON.parse(this.#committed) as Pick<ProgramDto, "weeks" | "phasing">;
+    const committed = JSON.parse(this.#committed) as Pick<ProgramDto, "weeks" | "phasing">;
     const wi = this.weekIndex;
     this.history = [...this.history, { doc: this.#committed, week: wi }];
     this.#committed = now;
-    const before = was.weeks[wi] as ProgramWeek | undefined;
+    const before = committed.weeks[wi] as ProgramWeek | undefined;
     if (!this.later || !before || before.week !== this.program.weeks[wi]?.week) return;
     const ws = this.#snap();
-    const r = forwardEdits(ws, before.week, before, {
-      nowWeek: this.nowWeek,
-      sessionHasLogs: this.checks.sessionHasLogs,
-      exerciseHasLogs: this.checks.exerciseHasLogs,
-      phasing: $state.snapshot(this.program.phasing) ?? null,
-    });
+    // A session still empty doesn't go forward yet: it goes, with what's in it, once it is filled.
+    const shown = ws[wi];
+    const was = withoutEmptySessions(before);
+    const r = forwardEdits(
+      ws.map((w, i) => (i === wi ? withoutEmptySessions(w, was) : w)),
+      before.week,
+      was,
+      {
+        nowWeek: this.nowWeek,
+        sessionHasLogs: this.checks.sessionHasLogs,
+        exerciseHasLogs: this.checks.exerciseHasLogs,
+        phasing: $state.snapshot(this.program.phasing) ?? null,
+      },
+    );
     if (r.weeks) {
       this.history = [...this.history, { doc: now, week: wi, forward: true }];
-      this.program.weeks = r.weeks;
+      this.program.weeks = r.weeks.map((w, i) => (i === wi ? shown : w));
       this.#committed = this.#doc;
     }
-    if (r.text) this.toast = { text: r.text, undo: r.weeks != null };
+    if (r.text) this.toast = { text: r.text, undo: r.weeks != null, forward: true };
   }
 
   /** Before a tool changes the program: commit the cells, then mark an Undo step. */
@@ -259,8 +311,17 @@ export class ProgramPanel {
     this.commit();
     this.history = [...this.history, { doc: this.#committed, week: this.weekIndex }];
   }
-  /** After a tool changed the program: the new state is the commit point. */
-  #stepped(text: string | null = null, undo = true) {
+  /**
+   * After a tool changed the program: the new state is the commit point. A tool that changed
+   * nothing (a session dropped where it was, Auto-place on placed weeks) takes its Undo step back
+   * and says `same` instead, when given.
+   */
+  #stepped(text: string | null = null, undo = true, same: string | null = null) {
+    if (this.#doc === this.history.at(-1)?.doc) {
+      this.history = this.history.slice(0, -1);
+      this.toast = same ? { text: same, undo: false } : null;
+      return;
+    }
     this.#committed = this.#doc;
     this.toast = text ? { text, undo } : null;
   }
@@ -368,7 +429,7 @@ export class ProgramPanel {
     if (!this.program) return;
     this.#step();
     this.program.weeks = autoPlaceWeeks(this.#snap(), { trainingDays: this.trainingDays, cardioDays: this.cardioDays, longRunDay: this.longRunDay }, this.patternOf);
-    this.#stepped("Sessions placed on the member's days, every week.");
+    this.#stepped("Sessions placed on the member's days, every week.", true, "Every week's sessions are already on the member's days.");
   }
 
   /** The block plan's Apply rewrote the weeks. */
@@ -387,7 +448,7 @@ export class ProgramPanel {
     this.program.weeks[this.weekIndex] = next;
     const added = next.sessions.at(-1)!;
     this.openSession = added.id;
-    // An empty session can't go forward yet: it is committed when its card is left, once named and filled.
+    // An empty session doesn't go forward (see `commit`): it reaches the later weeks once it holds an exercise.
     return added.id;
   }
 
@@ -446,24 +507,32 @@ export class ProgramPanel {
 
   // —— save, discard, reload ——————————————————————————————————————————————
   async save(): Promise<boolean> {
+    // The note on where the last edit went (and which weeks kept theirs) stays in the saved toast: the
+    // commit that made it often runs as Save is pressed (leaving the session card), or in Save itself.
     this.commit();
+    const forwarded = this.toast?.forward ? this.toast.text : null;
     if (!this.program || !this.validation.ok || this.saving) return false;
     this.saving = true;
     this.saveError = null;
     try {
+      const sent = this.#doc;
       const r = await saveProgramDoc(this.#deps.api, $state.snapshot(this.program) as ProgramDto);
       if (!r.ok) {
         this.saveError = r.error;
         this.stale = r.stale;
         return false;
       }
-      this.program = r.program;
+      // Edits made while the save was on its way stay, as unsaved edits on top of the new version.
+      const p = this.program;
+      const since = p && this.#doc !== sent ? { weeks: this.#snap(), phasing: $state.snapshot(p.phasing) ?? null } : null;
+      this.program = since ? { ...r.program, ...since } : r.program;
       this.baseline = snapshot(r.program);
       this.#committed = this.baseline;
       this.history = [];
       this.savedAt = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       const who = this.clientName?.split(/\s+/)[0] ?? "The member";
-      this.toast = { text: `Saved v${r.program.version}${r.program.status === "active" ? ` · ${who} sees it in the portal now` : ""}`, undo: false };
+      const portal = r.program.status === "active" ? `${who} sees it in the portal now` : null;
+      this.toast = { text: [`Saved v${r.program.version}`, forwarded, portal].filter(Boolean).join(" · "), undo: false };
       this.#deps.onchange?.(r.program);
       return true;
     } finally {
@@ -485,12 +554,71 @@ export class ProgramPanel {
     this.resets++;
   }
 
-  /** After a 409: drop the edits for the latest saved version. */
+  /** After a 409: drop the edits for the latest saved version, on the week the trainer was on. */
   async reloadLatest() {
     const p = this.program;
     if (!p) return;
     const [program, logs] = await Promise.all([this.#deps.api.program(p.id), p.clientId ? this.#deps.api.sessionLogs(p.clientId, p.id).catch(() => this.logs) : this.logs]);
-    this.#open(program, logs);
+    this.#open(program, logs, this.weekIndex);
+  }
+
+  // —— direction ————————————————————————————————————————————————————————
+  /** Save the direction on its own (no new version): the program's weeks and unsaved edits stay as they are. */
+  async saveDirection(): Promise<boolean> {
+    const p = this.program;
+    if (!p || this.directionSaving) return false;
+    this.directionSaving = true;
+    this.directionError = null;
+    try {
+      const saved = await saveDirection(this.#deps.api, p.id, this.direction);
+      if (this.program?.id !== saved.id) return false;
+      this.program.direction = saved.direction ?? null;
+      this.direction = saved.direction ?? "";
+      this.directionSaved = true;
+      this.#deps.onchange?.(saved);
+      return true;
+    } catch (e) {
+      this.directionError = (e as Error).message || "Couldn't save the direction";
+      return false;
+    } finally {
+      this.directionSaving = false;
+    }
+  }
+
+  /** The member's deload rule changed (the rule editor beside Deload this week): the next deload uses it. */
+  setClient(client: ClientDto) {
+    this.client = client;
+    this.deload = clientDeload(client);
+  }
+
+  // —— the example library ————————————————————————————————————————————————
+  /** "Mark as an example": the saved program goes in the library, matched on goal and level. */
+  async markExample(mark: ExampleMark): Promise<boolean> {
+    const p = this.program;
+    if (!p || !mark.goal.trim() || this.markingExample) return false;
+    this.markingExample = true;
+    this.exampleError = null;
+    try {
+      this.example = await markExample(this.#deps.api, p.id, mark);
+      return true;
+    } catch (e) {
+      this.exampleError = (e as Error).message || "Couldn't add it to the example library";
+      return false;
+    } finally {
+      this.markingExample = false;
+    }
+  }
+
+  async removeExample() {
+    const ex = this.example;
+    if (!ex) return;
+    this.exampleError = null;
+    try {
+      await this.#deps.api.deleteExample(ex.id);
+      this.example = null;
+    } catch (e) {
+      this.exampleError = (e as Error).message || "Couldn't remove it from the example library";
+    }
   }
 
   // —— dates ————————————————————————————————————————————————————————————

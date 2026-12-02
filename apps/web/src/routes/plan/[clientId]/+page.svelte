@@ -337,8 +337,8 @@
 
   /* ---------------- the program panel (`?program=<id>`) ---------------- */
 
-  /** A saved program open in the canvas in place of a draft; its own panel, reload-safe. */
-  const programParam = $derived(loading ? null : page.url.searchParams.get("program"));
+  /** A saved program open in the canvas in place of a draft; its own panel, reload-safe. A draft in the URL wins, while it exists. */
+  const programParam = $derived(loading || tip ? null : page.url.searchParams.get("program"));
   let programOpener: HTMLElement | null = null;
   /** "Open program": the program panel takes the canvas (a draft there closes). */
   async function showProgram(programId: string) {
@@ -351,16 +351,33 @@
     await tick();
     focusCanvasHead(document.getElementById("program-panel"));
   }
-  /** Close it (the panel asks first when it holds unsaved edits); focus goes back to its opener. */
+  /** Close it (the panel asks first when it holds unsaved edits); focus goes back to its opener, else (opened from the URL) to the composer. */
   async function closeProgram() {
     const url = new URL(page.url);
     url.searchParams.delete("program");
     await goto(url, { replaceState: true, noScroll: true, keepFocus: true });
     if (page.url.searchParams.has("program")) return; // kept editing
     const back = programOpener;
+    const was = programOpener?.dataset.open;
     programOpener = null;
     await tick();
-    if (back?.isConnected && back.getClientRects().length) back.focus();
+    // A banner's Open program hides while its program is open: its new button takes the focus back.
+    const el = back?.isConnected ? back : was ? document.querySelector<HTMLElement>(`[data-open="${CSS.escape(was)}"]`) : null;
+    if (el?.getClientRects().length) el.focus();
+    else textarea?.focus();
+  }
+  /** "Fill remaining weeks with AI" in the panel: the fill brief opens in the chat (a phone's sheet closes first, to show it). */
+  async function fillFromProgram() {
+    if (!wide.current) await closeProgram();
+    if (!wide.current && programParam) return; // kept editing
+    void openBrief(null, { mode: "fill", targetWeek: null, note: "" });
+    await tick();
+    const brief = [...document.querySelectorAll<HTMLElement>(".thread section.brief:not(.locked)")].at(-1);
+    const head = brief?.querySelector<HTMLElement>("h3");
+    if (!brief || !head) return;
+    if (scrollEl) scrollEl.scrollTop += brief.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top - 8;
+    head.tabIndex = -1;
+    head.focus({ preventScroll: true });
   }
   /** Saved, re-dated or activated in the panel: the banners and the thread list follow. */
   function programChanged(p: ProgramDto) {
@@ -483,9 +500,13 @@
     else focusCanvasHead();
   }
 
-  /** Open (or move) the canvas onto a draft version; the URL keeps it across a reload. */
+  /**
+   * Open (or move) the canvas onto a draft version; the URL keeps it across a reload. A draft takes
+   * the canvas from the program panel, which asks first when it holds unsaved edits (its leave guard).
+   */
   async function openDraft(genId: string | null) {
     const url = new URL(page.url);
+    if (genId || url.searchParams.has("draft")) url.searchParams.delete("program");
     if (genId) url.searchParams.set("draft", genId);
     else url.searchParams.delete("draft");
     if (url.search === page.url.search) return;
@@ -549,7 +570,8 @@
     const turn = turns.find((t): t is BriefTurn => t.type === "brief" && t.generationId === row.id);
     if (turn && row.status === "cancelled") turn.state = "open";
     // A phone keeps the chat and the card: the header's Draft toggle opens the sheet.
-    if (row.status === "validated" && open && wide.current) void openDraft(row.id);
+    // A program open beside the chat stays: the draft waits on its card and the pin.
+    if (row.status === "validated" && open && wide.current && !programParam) void openDraft(row.id);
     void shell.refresh(row.clientId);
   }
 
@@ -1391,10 +1413,10 @@
       </DraftBanner>
     </div>
   {/if}
-  {#if live && !target}
+  {#if live && !target && live.id !== programParam}
     <div class="banner">
       <DraftBanner tone="done" title={`“${live.name}” is live`} text={`${firstName} can see it now. New drafts build on it.`}>
-        {#snippet actions()}<Button small onclick={() => showProgram(live.id)}>Open program</Button>{/snippet}
+        {#snippet actions()}<Button small data-open={live.id} onclick={() => showProgram(live.id)}>Open program</Button>{/snippet}
       </DraftBanner>
     </div>
   {/if}
@@ -1603,6 +1625,7 @@
           onweek={(n) => canvasAt(g, n)}
           onplan={() => canvasAt(g, null, true)}
           onchanges={(w) => canvasAt(g, w)}
+          onopenprogram={(pid) => showProgram(pid)}
         />
       </div>
     </div>
@@ -1662,14 +1685,15 @@
         {#snippet composer()}{@render chatComposer(true)}{/snippet}
       </PlanLanding>
     {:else}
-      {#if pin}
+      <!-- "is live · Open program" has nothing to say while the panel shows that program. -->
+      {#if pin && !(pin.act === "open" && pin.program.id === programParam)}
         <div class="pin">
           <DraftBanner tone={pin.tone} title={pin.title} text={pin.text} spread={pin.act === "review"}>
             {#snippet actions()}
               {#if pin.act === "review"}
                 <Button small variant="primary" onclick={() => target && openReview(target.id)}>Review</Button>
               {:else if pin.act === "activate" || pin.act === "open"}
-                <Button small onclick={() => showProgram(pin.program.id)} data-act="open">Open program</Button>
+                {#if pin.program.id !== programParam}<Button small onclick={() => showProgram(pin.program.id)} data-act="open" data-open={pin.program.id}>Open program</Button>{/if}
                 {#if pin.act === "activate"}
                   <Button small variant="primary" data-act="activate" aria-disabled={activating || undefined} onclick={() => !activating && (startFor = pin.program)}>{activating ? "Activating…" : "Activate"}</Button>
                 {/if}
@@ -1732,7 +1756,7 @@
     {/key}
   {:else if programParam}
     {#key programParam}
-      <ProgramPanel clientId={id} programId={programParam} member={firstName} onclose={closeProgram} onchange={programChanged} />
+      <ProgramPanel clientId={id} programId={programParam} member={firstName} onclose={closeProgram} onchange={programChanged} onfill={fillFromProgram} />
     {/key}
   {:else if vview}
     <PlanCanvas

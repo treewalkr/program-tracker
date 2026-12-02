@@ -66,7 +66,7 @@
   const v2 = gen({ id: 'g-2', parentGenerationId: 'g-1', draft: draft(4), revisionMessage: 'One more squat set', createdAt: new Date().toISOString() });
   const program = (status: 'draft' | 'active'): ProgramDto => ({ ...basis, id: 'pg-new', name: 'Strength Base B', status, startsOn: status === 'active' ? '2026-12-07' : null });
   const noop = () => {};
-  const base = { client: maya, basis, catalogById, onapprove: noop, onreject: noop, onsave: noop, onactivate: noop, onagain: noop, onweek: noop, onplan: noop, onchanges: noop };
+  const base = { client: maya, basis, catalogById, onapprove: noop, onreject: noop, onsave: noop, onactivate: noop, onagain: noop, onweek: noop, onplan: noop, onchanges: noop, onopenprogram: noop };
 </script>
 
 <Story name="Waiting for review (v2)" args={{ ...base, gen: v2, gens: [v1, v2], startsOn: '2026-12-07' }} />

@@ -46,6 +46,7 @@
   import SelectCell from "$lib/ui/SelectCell.svelte";
   import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
   import Icon from "$lib/ui/Icon.svelte";
+  import Button from "$lib/ui/Button.svelte";
   import ProgramExerciseRow from "./ProgramExerciseRow.svelte";
 
   /**
@@ -133,7 +134,10 @@
   const setsLine = $derived(
     cardio ? cardioLine(session.cardio ?? null) : mainWork(list).length ? formatPatternBalance(sessionsPatternBalance([session], patternOf)) : "",
   );
-  const eyebrow = $derived([dayName, tag, ...(session.typeName ? [session.typeName] : [])].join(" · "));
+  /** The session type, by name, or looked up by id when the stored session carries only the id. */
+  const typeName = $derived(session.typeName ?? (session.typeId ? types.find((t) => t.id === session.typeId)?.name : null) ?? null);
+  /** "Mon · Session 1 · Loaded strength". */
+  const eyebrow = $derived([dayName, tag, ...(typeName ? [typeName] : [])].join(" · "));
   const fitTypes = $derived(types.filter((t) => kindForType(t.format, session.kind) === session.kind));
   const logTag = $derived(logs.length ? sessionLogTag(logs) : null);
   const byMember = $derived(logs.some((l) => l.loggedBy === "client"));
@@ -225,7 +229,7 @@
     {#if adding === block}
       <div class="picker">
         <ExercisePicker value="" {catalog} label={block === "prep" ? "Movement prep to add" : "Exercise to add"} onpick={(ex) => add(ex, block)} {oncreate} />
-        <button type="button" class="btn ghost small" onclick={() => (adding = null)}>Cancel</button>
+        <Button small variant="ghost" onclick={() => (adding = null)}>Cancel</Button>
       </div>
     {:else}
       <button
@@ -278,7 +282,7 @@
           }}
         />
         <SelectCell label="Day for {tag}" options={DAY_OPTIONS} value={String(session.weekday ?? 0)} onchange={(v) => onday(Number(v) || null)} />
-        <button type="button" class="btn small" onclick={() => ondetails(true)}><Icon name={cardio ? "pulse" : "pencil"} />{cardio ? "Edit cardio" : session.notes ? "Notes" : "Note"}</button>
+        <Button small onclick={() => ondetails(true)}><Icon name={cardio ? "pulse" : "pencil"} />{cardio ? "Edit cardio" : session.notes ? "Notes" : "Note"}</Button>
         <span class="grow"></span>
         <ConfirmButton label="Remove" confirmLabel="Remove {tag}?" variant="danger" class="ghost" small onconfirm={onremove} />
       </div>
@@ -372,7 +376,7 @@
     align-items: center;
     gap: 6px;
   }
-  .ctl .btn :global(svg) {
+  .ctl :global(.btn svg) {
     width: 13px;
     height: 13px;
   }

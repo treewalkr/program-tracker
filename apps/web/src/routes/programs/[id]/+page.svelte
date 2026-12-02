@@ -65,6 +65,7 @@
     isDeloadWeek as isDeloadWeek_,
     labelAllWeeks as labelSessionInWeeks,
     logChecks,
+    markExample,
     nowWeekOf,
     placeInWeeks,
     ROTATION_OFF_ASK,
@@ -405,12 +406,7 @@
     savingMark = true;
     markError = null;
     try {
-      existingExample = await api.createExample({
-        programId: program.id,
-        goal: markGoal.trim(),
-        level: markLevel,
-        note: markNote.trim() || undefined,
-      });
+      existingExample = await markExample(api, program.id, { goal: markGoal, level: markLevel, note: markNote });
       marking = false;
       markGoal = "";
       markNote = "";

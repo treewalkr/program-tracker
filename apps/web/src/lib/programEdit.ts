@@ -1,4 +1,4 @@
-import { ProgramWeeksWrite, TEMPO_PATTERN, blockAnchorDate, blockEditText, type WeightUnit, blockWeekStart, type CopyTarget, type ForwardResult, type ForwardSkipReason, type Rotation, type SignalProgram, type WeekEdit } from "@pt/shared";
+import { ProgramWeeksWrite, TEMPO_PATTERN, blockAnchorDate, blockEditText, deloadRulesText, progressionLabel, type DeloadSettings, type WeekDirective, type WeekPlan, type WeightUnit, blockWeekStart, type CopyTarget, type ForwardResult, type ForwardSkipReason, type Rotation, type SignalProgram, type WeekEdit } from "@pt/shared";
 import type { PrescribedSetDto, ProgramDto } from "./api/types";
 import { showWeight, storeWeight } from "./units.svelte";
 
@@ -338,4 +338,33 @@ export function forwardNotice(edits: readonly WeekEdit[], r: Pick<ForwardResult,
     return `${weekList(weeks)} kept: ${weeks.length === 1 ? one : many}`;
   });
   return [head, ...kept].join(" · ");
+}
+
+/** What a week's directive asks of it, in a line: the program panel's week heading. A deload reads the member's rule. */
+export function directiveLine(directive: WeekDirective, deload: DeloadSettings): string {
+  if (directive === "deload") {
+    const rule = deloadRulesText(deload);
+    return rule.charAt(0).toUpperCase() + rule.slice(1);
+  }
+  return {
+    base: "Hold last week's loads",
+    "+volume": "More sets or reps on the main lifts",
+    "+intensity": "More load on the main lifts, reps come down",
+    test: "Top sets to set working weights",
+    transition: "Easy week, no targets",
+  }[directive];
+}
+
+const TARGET_METRIC: Record<NonNullable<WeekPlan["target"]>["metric"], string> = { overall_volume: "volume", rep_volume: "rep volume", intensity: "load" };
+
+/** The week plan's figures, under its heading: "Target load +3% · Rule +2.5% 1RM on week 2 · “Travel week”"; empty when it has none. */
+export function weekPlanFigures(plan: WeekPlan): string {
+  const bits: string[] = [];
+  if (plan.target) {
+    const d = plan.target.deltaPercent;
+    bits.push(`Target ${TARGET_METRIC[plan.target.metric]} ${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d)}%`);
+  }
+  if (plan.progression && plan.week > 1) bits.push(`Rule ${progressionLabel(plan.progression)} on week ${plan.week - 1}`);
+  if (plan.note) bits.push(`“${plan.note}”`);
+  return bits.join(" · ");
 }

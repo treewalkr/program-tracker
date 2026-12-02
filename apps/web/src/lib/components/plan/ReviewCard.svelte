@@ -67,6 +67,8 @@
     onplan: () => void;
     /** Open the canvas with this version's changes marked, at `week`. */
     onchanges: (week: number | null) => void;
+    /** Open the program it made in the program panel beside the chat. */
+    onopenprogram: (programId: string) => void;
   }
 
   let {
@@ -94,6 +96,7 @@
     onweek,
     onplan,
     onchanges,
+    onopenprogram,
   }: Props = $props();
 
   const uid = $props.id();
@@ -359,20 +362,20 @@
       <span>
         {isFill ? `${weekRangeLabel(fillWrites)} written into “${program.name}”. Weeks logged in the meantime were left as they were.` : `Week ${gen.targetWeek ?? ""} written into “${program.name}” · ${first} sees it now.`}
       </span>
-      <span class="acts"><Button small href={`/programs/${program.id}`} data-act="open">Open program</Button></span>
+      <span class="acts"><Button small data-act="open" onclick={() => program && onopenprogram(program.id)}>Open program</Button></span>
     </div>
   {:else if live && program}
     <div class="decide done">
       <Icon name="check" />
       <span><b>Live.</b> {liveLine}</span>
-      <span class="acts"><Button small href={`/programs/${program.id}`} data-act="open">Open program</Button></span>
+      <span class="acts"><Button small data-act="open" onclick={() => program && onopenprogram(program.id)}>Open program</Button></span>
     </div>
   {:else if approved && program}
     <div class="decide done">
       <Icon name="check" />
       <span><b>Approved, not live yet.</b> {approvedLine}</span>
       <span class="acts">
-        <Button small href={`/programs/${program.id}`} data-act="open">Open program</Button>
+        <Button small data-act="open" onclick={() => program && onopenprogram(program.id)}>Open program</Button>
         <Button small variant="primary" data-act="activate" aria-disabled={activating || undefined} onclick={() => !activating && onactivate()}>{activating ? "Activating…" : "Activate now"}</Button>
       </span>
     </div>

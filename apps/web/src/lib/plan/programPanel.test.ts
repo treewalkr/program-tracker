@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { mockApi } from "$lib/api/mock/api";
-import type { ProgramDto, SessionLogDto, TrainerApi } from "$lib/api/types";
+import type { ProgramDto, ProgramExampleDto, SessionLogDto, TrainerApi } from "$lib/api/types";
 import type { Answer, AskOptions } from "$lib/leaveGuard.svelte";
 import { ProgramPanel } from "./programPanel.svelte";
 
@@ -16,6 +16,7 @@ let logs: SessionLogDto[];
 let saves: { baseVersion?: number }[];
 let answer: Answer;
 let asked: AskOptions[];
+let examples: ProgramExampleDto[];
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 
@@ -56,6 +57,19 @@ function fakeApi(): TrainerApi {
     modalities: async () => [],
     cardioTemplates: async () => null,
     hrProfiles: async () => [],
+    examples: async () => clone(examples),
+    createExample: async (input: { programId: string; goal: string; level: "beginner" | "intermediate" | "advanced"; note?: string }) => {
+      const ex = { id: "ex-1", programId: input.programId, goal: input.goal, level: input.level, note: input.note ?? null, daysPerWeek: 3, createdAt: "", program: clone(stored) };
+      examples = [ex as unknown as ProgramExampleDto];
+      return clone(ex);
+    },
+    deleteExample: async () => {
+      examples = [];
+    },
+    saveProgramDirection: async (_id: string, direction: string | null) => {
+      stored = { ...stored, direction };
+      return clone(stored);
+    },
     saveProgram: async (_id: string, weeks: ProgramDto["weeks"], phasing: ProgramDto["phasing"], baseVersion?: number) => {
       saves.push({ baseVersion });
       if (baseVersion !== stored.version) throw Object.assign(new Error("This program changed since you opened it."), { status: 409 });
@@ -102,6 +116,7 @@ beforeEach(async () => {
   saves = [];
   answer = "cancel";
   asked = [];
+  examples = [];
 });
 
 describe("ProgramPanel: opening", () => {
@@ -116,6 +131,14 @@ describe("ProgramPanel: opening", () => {
     expect(panel.dirty).toBe(false);
     expect(panel.checks.hasLogs(2)).toBe(true);
     expect(panel.checks.hasLogs(3)).toBe(false);
+  });
+
+  test("another member's program opens as theirs, never editable", async () => {
+    const panel = new ProgramPanel({ api: fakeApi(), today: TODAY, ask: async () => answer });
+    await panel.load("someone-else", stored.id);
+    expect(panel.foreignOwner).toBe(ctx.member.id);
+    expect(panel.program).toBeNull();
+    expect(panel.editable).toBe(false);
   });
 });
 
@@ -135,7 +158,7 @@ describe("ProgramPanel: forward edits", () => {
     removeRdl(panel, 2);
     for (const n of [3, 4, 5, 6]) expect(names(panel, n)).not.toContain("Romanian Deadlift");
     expect(names(panel, 1)).toContain("Romanian Deadlift");
-    expect(panel.toast).toEqual({ text: "Removed Romanian Deadlift from W3–W6", undo: true });
+    expect(panel.toast).toEqual({ text: "Removed Romanian Deadlift from W3–W6", undo: true, forward: true });
     expect(panel.dirty).toBe(true);
     expect(panel.edits).toBe(1);
   });
@@ -180,6 +203,24 @@ describe("ProgramPanel: forward edits", () => {
     expect(panel.canUndo).toBe(false);
   });
 
+  test("a new session goes forward only once it holds an exercise", async () => {
+    const panel = await open();
+    panel.selectWeek(3);
+    const sid = panel.addSession("exercises")!;
+    const count = (n: number) => week(panel, n).sessions.length;
+    const before = count(5);
+    panel.selectWeek(4);
+    expect(count(4)).toBe(before + 1);
+    for (const n of [5, 6]) expect(count(n)).toBe(before);
+    expect(panel.toast).toBeNull();
+    panel.selectWeek(3);
+    const added = week(panel, 4).sessions.find((s) => s.id === sid)!;
+    panel.addExercise(sid, "main", { id: "ex-rdl", name: "Romanian Deadlift" });
+    panel.commit();
+    for (const n of [5, 6]) expect(count(n)).toBe(before + 1);
+    expect(panel.toast?.text).toBe(`Added ${added.name} to W5, W6`);
+  });
+
   test("moving a session to another day moves it in the later weeks too", async () => {
     const panel = await open();
     const s = lower(panel, 2);
@@ -188,6 +229,28 @@ describe("ProgramPanel: forward edits", () => {
     expect(lower(panel, 4).weekday).toBe(5);
     expect(lower(panel, 1).weekday).toBe(4);
     expect(panel.toast?.text).toBe("Moved Lower to Fri, also in W3–W6");
+  });
+});
+
+describe("ProgramPanel: Undo steps", () => {
+  test("a tool that changes nothing adds no Undo step", async () => {
+    const panel = await open();
+    const s = lower(panel, 2);
+    const at = week(panel, 2).sessions.filter((x) => (x.weekday ?? null) === (s.weekday ?? null)).findIndex((x) => x.id === s.id);
+    panel.place(s.id, s.weekday ?? null, at);
+    expect(panel.canUndo).toBe(false);
+    panel.setRotation(false);
+    expect(panel.canUndo).toBe(false);
+    panel.place(s.id, 7, 0);
+    panel.autoPlace();
+    panel.autoPlace();
+    expect(panel.toast?.text).toBe("Every week's sessions are already on the member's days.");
+    // the second Auto-place changed nothing: the first Undo takes back the first one, the next the move
+    panel.undo();
+    expect(lower(panel, 2).weekday).toBe(7);
+    panel.undo();
+    expect(panel.dirty).toBe(false);
+    expect(panel.canUndo).toBe(false);
   });
 });
 
@@ -200,9 +263,39 @@ describe("ProgramPanel: saving", () => {
     expect(panel.program?.version).toBe(4);
     expect(panel.dirty).toBe(false);
     expect(panel.canUndo).toBe(false);
-    expect(panel.toast?.text).toBe("Saved v4 · Jonas sees it in the portal now");
+    expect(panel.toast?.text).toBe("Saved v4 · Removed Romanian Deadlift from W3–W6 · Jonas sees it in the portal now");
     // the forward edit was committed before saving
     expect(stored.weeks[4].sessions.find((s) => s.name === "Lower")!.exercises.map((e) => e.exerciseId)).not.toContain("ex-rdl");
+  });
+
+  test("the note from a commit made just before Save (leaving the card) stays in the saved toast", async () => {
+    const panel = await open();
+    removeRdl(panel, 1);
+    panel.commit();
+    expect(await panel.save()).toBe(true);
+    expect(panel.toast?.text).toBe("Saved v4 · Removed Romanian Deadlift from W3–W6 · W2 kept: has logs · Jonas sees it in the portal now");
+  });
+
+  test("an edit made while the save is on its way stays, unsaved", async () => {
+    const panel = await open();
+    removeRdl(panel, 2);
+    const saving = panel.save();
+    lower(panel, 4).name = "Legs";
+    expect(await saving).toBe(true);
+    expect(panel.program?.version).toBe(4);
+    expect(lower(panel, 4)).toBeUndefined();
+    expect(week(panel, 4).sessions.map((s) => s.name)).toContain("Legs");
+    expect(panel.dirty).toBe(true);
+    expect(stored.weeks[3].sessions.map((s) => s.name)).toContain("Lower");
+  });
+
+  test("Save keeps what its own commit says about the later weeks", async () => {
+    const panel = await open();
+    panel.selectWeek(0);
+    // a cell edit not committed yet: Save commits it
+    lower(panel, 1).exercises = lower(panel, 1).exercises.filter((e) => e.exerciseId !== "ex-rdl");
+    expect(await panel.save()).toBe(true);
+    expect(panel.toast?.text).toBe("Saved v4 · Removed Romanian Deadlift from W3–W6 · W2 kept: has logs · Jonas sees it in the portal now");
   });
 
   test("a stale save (409) keeps the edits and offers only Reload latest", async () => {
@@ -219,6 +312,15 @@ describe("ProgramPanel: saving", () => {
     expect(panel.dirty).toBe(false);
     expect(panel.program?.version).toBe(4);
     expect(names(panel, 2)).toContain("Romanian Deadlift");
+  });
+
+  test("Reload latest stays on the week the trainer was on", async () => {
+    const panel = await open();
+    stored = { ...stored, version: 4 };
+    removeRdl(panel, 5);
+    expect(await panel.save()).toBe(false);
+    await panel.reloadLatest();
+    expect(panel.currentWeek?.week).toBe(5);
   });
 
   test("a 409 on a save that already landed counts as saved", async () => {
@@ -254,6 +356,49 @@ describe("ProgramPanel: saving", () => {
   });
 });
 
+describe("ProgramPanel: direction", () => {
+  test("Save direction saves it on its own: no new version, unsaved edits stay", async () => {
+    const panel = await open();
+    removeRdl(panel, 2);
+    panel.direction = "  Bench focus, double progression ";
+    expect(await panel.saveDirection()).toBe(true);
+    expect(stored.direction).toBe("Bench focus, double progression");
+    expect(stored.version).toBe(3);
+    expect(panel.program?.direction).toBe("Bench focus, double progression");
+    expect(panel.directionSaved).toBe(true);
+    expect(panel.dirty).toBe(true);
+    expect(names(panel, 3)).not.toContain("Romanian Deadlift");
+  });
+
+  test("a blank direction clears it", async () => {
+    stored = { ...stored, direction: "Squat focus" };
+    const panel = await open();
+    expect(panel.direction).toBe("Squat focus");
+    panel.direction = "   ";
+    await panel.saveDirection();
+    expect(stored.direction).toBeNull();
+  });
+});
+
+describe("ProgramPanel: example library", () => {
+  test("Mark as an example adds it with the goal and level; Remove takes it out", async () => {
+    const panel = await open();
+    expect(panel.example).toBeNull();
+    expect(await panel.markExample({ goal: "  strength ", level: "intermediate", note: " " })).toBe(true);
+    expect(examples.map((e) => [e.goal, e.level, e.note])).toEqual([["strength", "intermediate", null]]);
+    expect(panel.example?.goal).toBe("strength");
+    await panel.removeExample();
+    expect(panel.example).toBeNull();
+    expect(examples).toEqual([]);
+  });
+
+  test("a program already in the library opens as one", async () => {
+    examples = [{ id: "ex-9", programId: stored.id, goal: "hypertrophy", level: "advanced", note: null, daysPerWeek: 4, createdAt: "", program: clone(stored) }];
+    const panel = await open();
+    expect(panel.example?.id).toBe("ex-9");
+  });
+});
+
 describe("ProgramPanel: deload", () => {
   test("Deload this week applies the member's rule; pressing again puts the week back", async () => {
     const panel = await open();
@@ -267,6 +412,14 @@ describe("ProgramPanel: deload", () => {
     panel.toggleDeload();
     expect(panel.weekDeloaded).toBe(false);
     expect(week(panel, 4)).toEqual(before);
+  });
+
+  test("a rule changed beside Deload this week is the one the next deload uses", async () => {
+    const panel = await open();
+    panel.setClient({ ...panel.client!, effectiveDeload: { setsKeptPercent: 60, loadPercent: -20, loadBasis: "previous", rpeCap: 6, amrap: false } });
+    panel.selectWeek(3);
+    panel.toggleDeload();
+    expect(panel.toast?.text).toBe("Week 4 is a deload week: 60 % of the sets per exercise (rounded up), loads −20 % from last week, RPE 6 cap, no AMRAP sets.");
   });
 
   test("Undo in the head takes the deload back too", async () => {
