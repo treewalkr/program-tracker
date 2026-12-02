@@ -50,15 +50,18 @@
     root?.querySelector<HTMLElement>(selector)?.focus();
   };
 
-  /** After a rule leaves the list (retired, deleted): the next rule's Edit, else New rule. */
-  async function focusAfter(id: string) {
+  /** Where focus goes once a rule leaves the list (retired, deleted): the next rule's Edit, else New rule. Read before the list changes. */
+  function afterLeaving(id: string): string {
     const ids = [...member, ...all].map((r) => r.id);
     const next = ids[ids.indexOf(id) + 1] ?? ids[ids.indexOf(id) - 1] ?? null;
-    await focusIn(next ? `[data-rule-edit="${next}"]` : "[data-rule-new] button");
+    return next ? `[data-rule-edit="${next}"]` : "[data-rule-new] button";
   }
 
-  /** Runs a change; `fn` may return where focus goes next, moved once the buttons are enabled again. */
-  async function run(id: string, fn: () => Promise<string | void>) {
+  /**
+   * Runs a change; `fn` may return where focus goes next, moved once the buttons are enabled again.
+   * On an error focus goes back to `back` (the button pressed), beside the error.
+   */
+  async function run(id: string, fn: () => Promise<string | void>, back?: string) {
     busy = id;
     error = null;
     let next: string | void = undefined;
@@ -66,6 +69,7 @@
       next = await fn();
     } catch (e) {
       error = { id, message: (e as Error).message || "Not saved" };
+      next = back;
     } finally {
       busy = null;
     }
@@ -87,18 +91,28 @@
     });
 
   const retire = (r: CoachingRuleDto) =>
-    run(r.id, async () => {
-      await focusAfter(r.id);
-      const rule = await api.updateCoachingRule(r.id, { status: "retired" });
-      onchange?.({ rule });
-    });
+    run(
+      r.id,
+      async () => {
+        const next = afterLeaving(r.id);
+        const rule = await api.updateCoachingRule(r.id, { status: "retired" });
+        onchange?.({ rule });
+        return next;
+      },
+      `[data-rule-retire="${r.id}"]`,
+    );
 
   const remove = (r: CoachingRuleDto) =>
-    run(r.id, async () => {
-      await focusAfter(r.id);
-      await api.deleteCoachingRule(r.id);
-      onchange?.({ deleted: r.id });
-    });
+    run(
+      r.id,
+      async () => {
+        const next = afterLeaving(r.id);
+        await api.deleteCoachingRule(r.id);
+        onchange?.({ deleted: r.id });
+        return next;
+      },
+      `[data-rule="${r.id}"] .danger`,
+    );
 
   const add = () =>
     run("new", async () => {
@@ -120,7 +134,7 @@
       <h6>{g.h} <span class="cnt">{g.list.length}</span></h6>
       <ul>
         {#each g.list as r (r.id)}
-          <li class="rule">
+          <li class="rule" data-rule={r.id}>
             {#if editing === r.id}
               <form
                 class="edit"
@@ -143,7 +157,7 @@
               {#if onchange}
                 <span class="acts">
                   <Button small variant="ghost" data-rule-edit={r.id} disabled={busy === r.id} onclick={() => startEdit(r)}>Edit<span class="sr-only">: {r.text}</span></Button>
-                  <Button small variant="ghost" disabled={busy === r.id} onclick={() => retire(r)}>Retire<span class="sr-only">: {r.text}</span></Button>
+                  <Button small variant="ghost" data-rule-retire={r.id} disabled={busy === r.id} onclick={() => retire(r)}>Retire<span class="sr-only">: {r.text}</span></Button>
                   <ConfirmButton small variant="ghost" class="danger" label="Delete" confirmLabel="Really delete?" subject={r.text} disabled={busy === r.id} onconfirm={() => remove(r)} />
                 </span>
               {/if}
