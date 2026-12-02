@@ -403,9 +403,10 @@
     font-size: 11.5px;
     color: var(--muted);
   }
-  /* The read prescription: one framed cell, its figures lined up in columns. */
+  /* The read prescription: one framed cell, its figures lined up in columns. It may shrink; a
+     narrow card puts it under the name (below). */
   .rx {
-    flex: none;
+    flex: 0 1 auto;
     display: grid;
     gap: 2px;
     min-width: 0;
@@ -539,14 +540,36 @@
       min-height: 40px;
     }
   }
-  /* Narrow: the read prescription drops under the name, the cells start under the key. */
-  @media (max-width: 560px) {
+  /* A narrow card (as the mock's, under 460px): the name row keeps the full width (key, role,
+     name, tag) and the framed prescription sits under it, its figures wrapping inside the frame. */
+  @container (max-width: 459px) {
     .line {
       flex-wrap: wrap;
     }
     .rx {
+      flex: 1 1 100%;
+      max-width: calc(100% - 36px);
       margin-left: 36px;
+      box-sizing: border-box;
     }
+    .rxl {
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: 10px;
+      white-space: normal;
+    }
+    .rxl > * {
+      white-space: nowrap;
+    }
+    .rxl span {
+      text-align: left;
+    }
+    .rxl span:empty {
+      display: none;
+    }
+  }
+  /* Narrow: the cells start under the key. */
+  @media (max-width: 560px) {
     .quick,
     .issue {
       margin-left: 0;

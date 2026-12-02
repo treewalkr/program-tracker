@@ -288,6 +288,8 @@
     border-radius: 6px;
     background: var(--surface);
     min-width: 0;
+    /* The rows lay out by the card's width (a side panel or a phone), as the mock's blocks do. */
+    container-type: inline-size;
   }
   .head {
     padding: 10px 12px 8px;
@@ -452,7 +454,7 @@
       min-height: 40px;
     }
   }
-  @media (max-width: 560px) {
+  @container (max-width: 459px) {
     .colh {
       display: none;
     }
