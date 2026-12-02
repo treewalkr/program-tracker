@@ -22,12 +22,18 @@ export function upsertRule(rules: readonly CoachingRuleDto[], rule: CoachingRule
   return rules.some((r) => r.id === rule.id) ? rules.map((r) => (r.id === rule.id ? rule : r)) : [rule, ...rules];
 }
 
-/** A rule decided in the thread (kept, dismissed, reworded): the list with its new copy. */
+/**
+ * A rule learned or decided on this visit: the list with its new copy (`upsertRule`), and the
+ * member's visit set with its id, so its card stays in the thread whatever became of it
+ * (`threadRules`): a card from an earlier visit, dismissed or kept for all members, would
+ * otherwise drop out of the thread under the trainer's hand.
+ */
 export function ruleDecided(
   rules: readonly CoachingRuleDto[],
   here: Readonly<Record<string, string[]>>,
-  _clientId: string,
+  clientId: string,
   rule: CoachingRuleDto,
 ): { rules: CoachingRuleDto[]; here: Record<string, string[]> } {
-  return { rules: upsertRule(rules, rule), here: { ...here } };
+  const mine = here[clientId] ?? [];
+  return { rules: upsertRule(rules, rule), here: { ...here, [clientId]: mine.includes(rule.id) ? mine : [...mine, rule.id] } };
 }

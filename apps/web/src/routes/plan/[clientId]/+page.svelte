@@ -62,7 +62,7 @@
   import { loadPlanBrief, loadPlanCanvas, loadPlanChat } from "$lib/pageLoads";
   import { handDraftKey } from "$lib/plan/handDraft";
   import { canRemember, chainTip, draftFollowUps, planTimeline, proposalStates, ruleLead, threadRules } from "$lib/plan/thread";
-  import { activeRulesFor, ruleDecided, upsertRule } from "$lib/plan/rules";
+  import { activeRulesFor, ruleDecided } from "$lib/plan/rules";
   import { textAnchor } from "$lib/notes";
   import { briefAsk, briefCheck, briefDefaults, briefPreview, briefTemplates, fillPlan, periodContextLine, schemeAsk, sendBrief, upcomingWeek, weeksPhrase, type HandStart, type PlanBrief } from "$lib/plan/brief";
   import { planShell } from "$lib/plan/shell.svelte";
@@ -322,10 +322,14 @@
   /** "Remember this for next time?" per built version's message. */
   let remember = $state<Record<string, { busy: boolean; error: string | null; asked: boolean }>>({});
 
+  /** A rule learned or decided on this visit: its card stays in the thread whatever became of it. */
+  function keepHere(clientId: string, rule: CoachingRuleDto) {
+    ({ rules, here: rulesHere } = ruleDecided(rules, rulesHere, clientId, rule));
+  }
+
   /** A rule the AI just proposed: its card joins the thread, scrolled into view. */
   function ruleLearned(clientId: string, rule: CoachingRuleDto) {
-    rules = upsertRule(rules, rule);
-    rulesHere[clientId] = [...(rulesHere[clientId] ?? []), rule.id];
+    keepHere(clientId, rule);
     void tick().then(() => document.querySelector<HTMLElement>(`[data-rule="${rule.id}"]`)?.scrollIntoView({ block: "nearest" }));
   }
 
@@ -1571,7 +1575,7 @@
     <div class="ai-body">
       <div class="text">{ruleLead(rule, firstName)}</div>
       <div class="rule-card">
-        <LearnedRule {rule} clientId={id} clientName={firstName} activeRules={memberRules} onchange={(r) => ({ rules, here: rulesHere } = ruleDecided(rules, rulesHere, id, r))} />
+        <LearnedRule {rule} clientId={id} clientName={firstName} activeRules={memberRules} onchange={(r) => keepHere(id, r)} />
       </div>
     </div>
   </div>

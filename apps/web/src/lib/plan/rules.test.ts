@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { CoachingRuleDto } from "$lib/api/types";
-import { activeRulesFor, ruleOrigin, upsertRule } from "./rules";
+import { activeRulesFor, ruleDecided, ruleOrigin, upsertRule } from "./rules";
+import { threadRules } from "./thread";
 
 const rule = (id: string, over: Partial<CoachingRuleDto> = {}): CoachingRuleDto => ({
   id,
@@ -45,5 +46,27 @@ describe("ruleOrigin / upsertRule", () => {
     const list = [rule("a"), rule("b")];
     expect(upsertRule(list, rule("b", { status: "retired" })).map((r) => `${r.id}:${r.status}`)).toEqual(["a:active", "b:retired"]);
     expect(upsertRule(list, rule("c")).map((r) => r.id)).toEqual(["c", "a", "b"]);
+  });
+});
+
+describe("ruleDecided", () => {
+  test("a waiting card from an earlier visit stays in the thread when dismissed or kept for all members", () => {
+    const waiting = rule("w", { clientId: "c1", source: "chat", status: "proposed" });
+    const start = { rules: [waiting], here: {} as Record<string, string[]> };
+    expect(threadRules(start.rules, "c1", new Set(start.here.c1 ?? [])).map((r) => r.id)).toEqual(["w"]);
+
+    const dismissed = ruleDecided(start.rules, start.here, "c1", { ...waiting, status: "retired" });
+    expect(threadRules(dismissed.rules, "c1", new Set(dismissed.here.c1)).map((r) => `${r.id}:${r.status}`)).toEqual(["w:retired"]);
+
+    const forAll = ruleDecided(start.rules, start.here, "c1", { ...waiting, status: "active", clientId: null });
+    expect(threadRules(forAll.rules, "c1", new Set(forAll.here.c1)).map((r) => `${r.id}:${r.clientId}`)).toEqual(["w:null"]);
+  });
+
+  test("adds the id once, and only to that member", () => {
+    const r = rule("a", { clientId: "c1" });
+    const once = ruleDecided([], { c2: ["x"] }, "c1", r);
+    const twice = ruleDecided(once.rules, once.here, "c1", { ...r, status: "retired" });
+    expect(twice.here).toEqual({ c2: ["x"], c1: ["a"] });
+    expect(twice.rules.map((x) => `${x.id}:${x.status}`)).toEqual(["a:retired"]);
   });
 });
