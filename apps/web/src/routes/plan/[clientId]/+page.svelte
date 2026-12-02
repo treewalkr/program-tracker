@@ -1519,6 +1519,7 @@
           onweek={(n) => canvasAt(g, n)}
           onplan={() => canvasAt(g, null, true)}
           onchanges={(w) => canvasAt(g, w)}
+          onopenprogram={(pid) => showProgram(pid)}
         />
       </div>
     </div>
