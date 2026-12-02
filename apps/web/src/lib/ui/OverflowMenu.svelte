@@ -117,6 +117,14 @@
     else if (e.key === "ArrowUp") next = (at - 1 + list.length) % list.length;
     else if (e.key === "Home") next = 0;
     else if (e.key === "End") next = list.length - 1;
+    else if (e.key === "Escape") {
+      // Only the menu closes: a sheet or dialog around it (which closes on Esc too) stays open.
+      e.preventDefault();
+      e.stopPropagation();
+      menu?.hidePopover();
+      trigger?.focus();
+      return;
+    }
     else if (e.key === "Tab") {
       e.preventDefault();
       menu?.hidePopover();
@@ -156,6 +164,14 @@
   aria-label={label}
   {disabled}
   onclick={toggle}
+  onkeydown={(e) => {
+    // Esc with focus still on the trigger (a menu with nothing to pick): only the menu closes.
+    if (e.key === "Escape" && open) {
+      e.preventDefault();
+      e.stopPropagation();
+      menu?.hidePopover();
+    }
+  }}
 >
   <Icon name={icon} />
   {#if text}<span>{text}</span>{/if}
