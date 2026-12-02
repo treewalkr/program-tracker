@@ -346,6 +346,8 @@
     programOpener = at instanceof HTMLElement && at !== document.body ? at : null;
     const url = new URL(page.url);
     url.searchParams.delete("draft");
+    // The hand draft gives way too: it is kept on this device, so nothing is lost.
+    url.searchParams.delete("hand");
     url.searchParams.set("program", programId);
     await goto(url, { replaceState: true, noScroll: true, keepFocus: true });
     await tick();
@@ -507,6 +509,8 @@
   async function openDraft(genId: string | null) {
     const url = new URL(page.url);
     if (genId || url.searchParams.has("draft")) url.searchParams.delete("program");
+    // A draft takes the canvas from the hand draft too (kept on this device, so nothing is lost).
+    if (genId) url.searchParams.delete("hand");
     if (genId) url.searchParams.set("draft", genId);
     else url.searchParams.delete("draft");
     if (url.search === page.url.search) return;
