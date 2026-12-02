@@ -158,7 +158,7 @@ describe("ProgramPanel: forward edits", () => {
     removeRdl(panel, 2);
     for (const n of [3, 4, 5, 6]) expect(names(panel, n)).not.toContain("Romanian Deadlift");
     expect(names(panel, 1)).toContain("Romanian Deadlift");
-    expect(panel.toast).toEqual({ text: "Removed Romanian Deadlift from W3–W6", undo: true });
+    expect(panel.toast).toEqual({ text: "Removed Romanian Deadlift from W3–W6", undo: true, forward: true });
     expect(panel.dirty).toBe(true);
     expect(panel.edits).toBe(1);
   });
@@ -263,9 +263,17 @@ describe("ProgramPanel: saving", () => {
     expect(panel.program?.version).toBe(4);
     expect(panel.dirty).toBe(false);
     expect(panel.canUndo).toBe(false);
-    expect(panel.toast?.text).toBe("Saved v4 · Jonas sees it in the portal now");
+    expect(panel.toast?.text).toBe("Saved v4 · Removed Romanian Deadlift from W3–W6 · Jonas sees it in the portal now");
     // the forward edit was committed before saving
     expect(stored.weeks[4].sessions.find((s) => s.name === "Lower")!.exercises.map((e) => e.exerciseId)).not.toContain("ex-rdl");
+  });
+
+  test("the note from a commit made just before Save (leaving the card) stays in the saved toast", async () => {
+    const panel = await open();
+    removeRdl(panel, 1);
+    panel.commit();
+    expect(await panel.save()).toBe(true);
+    expect(panel.toast?.text).toBe("Saved v4 · Removed Romanian Deadlift from W3–W6 · W2 kept: has logs · Jonas sees it in the portal now");
   });
 
   test("an edit made while the save is on its way stays, unsaved", async () => {

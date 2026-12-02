@@ -177,7 +177,7 @@ export class ProgramPanel {
   savedAt = $state<string | null>(null);
   activating = $state(false);
   /** What the last step did, with Undo when it can be taken back. */
-  toast = $state<{ text: string; undo: boolean } | null>(null);
+  toast = $state<{ text: string; undo: boolean; /** Says where an edit went in the later weeks (and which kept theirs). */ forward?: boolean } | null>(null);
 
   constructor(deps: ProgramPanelDeps) {
     this.#deps = deps;
@@ -303,7 +303,7 @@ export class ProgramPanel {
       this.program.weeks = r.weeks.map((w, i) => (i === wi ? shown : w));
       this.#committed = this.#doc;
     }
-    if (r.text) this.toast = { text: r.text, undo: r.weeks != null };
+    if (r.text) this.toast = { text: r.text, undo: r.weeks != null, forward: true };
   }
 
   /** Before a tool changes the program: commit the cells, then mark an Undo step. */
@@ -507,10 +507,10 @@ export class ProgramPanel {
 
   // —— save, discard, reload ——————————————————————————————————————————————
   async save(): Promise<boolean> {
-    // An edit committed by Save itself says where it went (and which weeks kept theirs) in the saved toast.
-    const shown = this.toast;
+    // The note on where the last edit went (and which weeks kept theirs) stays in the saved toast: the
+    // commit that made it often runs as Save is pressed (leaving the session card), or in Save itself.
     this.commit();
-    const forwarded = this.toast !== shown ? this.toast?.text : null;
+    const forwarded = this.toast?.forward ? this.toast.text : null;
     if (!this.program || !this.validation.ok || this.saving) return false;
     this.saving = true;
     this.saveError = null;
