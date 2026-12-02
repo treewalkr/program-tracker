@@ -316,6 +316,10 @@ export function sameDraft(a: AiProgramDraft, b: AiProgramDraft): boolean {
 
 /** A week's sessions as the schema reads them, so a filled-in default never changes a stamp. */
 const SessionsRead = z.array(DraftSession);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A deep copy with every `exerciseId` string mapped. */
+const swapIds = (v: unknown, map: (id: string) => string): unknown =>
+  JSON.parse(JSON.stringify(v), (k, x) => (k === "exerciseId" && typeof x === "string" ? map(x) : x));
 
 /**
  * A short fingerprint of some weeks as shown (number and sessions, key order
@@ -325,7 +329,23 @@ const SessionsRead = z.array(DraftSession);
 export function draftWeeksStamp(weeks: readonly { week: number; sessions: readonly unknown[] }[]): string {
   const read = (s: readonly unknown[]) => {
     const r = SessionsRead.safeParse(s);
-    return r.success ? r.data : s;
+    if (r.success) return r.data;
+    // Ids that aren't uuids (the demo's) fail the read: read with uuid stand-ins, so the defaults
+    // (session kind, set fields) still fill in and the stamp doesn't hang on the id format.
+    const to = new Map<string, string>();
+    const from = new Map<string, string>();
+    const stand = (id: string) => {
+      if (UUID.test(id)) return id;
+      let u = to.get(id);
+      if (!u) {
+        u = `00000000-0000-4000-8000-${String(to.size + 1).padStart(12, "0")}`;
+        to.set(id, u);
+        from.set(u, id);
+      }
+      return u;
+    };
+    const again = SessionsRead.safeParse(swapIds(s, stand));
+    return again.success ? swapIds(again.data, (u) => from.get(u) ?? u) : s;
   };
   const text = canon([...weeks].sort((a, b) => a.week - b.week).map((w) => [w.week, read(w.sessions)]));
   let h1 = 0xdeadbeef;

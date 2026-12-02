@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AiProgramDraft } from "./ai";
+import { AiProgramDraft, DraftWeek } from "./ai";
 import {
   applyDraftEdit,
   canonicalDraft,
@@ -246,6 +246,17 @@ describe("superset the selected rows", () => {
   test("needs two rows from one session", () => {
     expect(() => supersetSelected(base(), [r(1, 1), r(2, 1)])).toThrow("one session");
     expect(() => supersetSelected(base(), [r(1, 1), r(1, 1)])).toThrow("two or more");
+  });
+});
+
+describe("draftWeeksStamp", () => {
+  test("a week with non-uuid ids stamps the same before and after a DraftWeek read (kind and set defaults)", () => {
+    // The demo's ids: the read only passes with uuid stand-ins, as the mock does.
+    const raw = { week: 1, sessions: [{ name: "Lower", exercises: [{ exerciseId: "ex-rdl", exerciseName: "Romanian Deadlift", prescribedSets: [{ setNumber: 1, reps: 10, targetRpe: 7 }] }] }] };
+    const toUuid = (v: unknown) => JSON.parse(JSON.stringify(v).replaceAll('"ex-rdl"', '"00000000-0000-4000-8000-00000000abcd"'));
+    const read = JSON.parse(JSON.stringify(DraftWeek.parse(toUuid(raw))).replaceAll('"00000000-0000-4000-8000-00000000abcd"', '"ex-rdl"'));
+    expect(read.sessions[0].kind).toBe("exercises");
+    expect(draftWeeksStamp([raw])).toBe(draftWeeksStamp([read]));
   });
 });
 
