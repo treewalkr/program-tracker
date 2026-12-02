@@ -251,12 +251,14 @@
           </Note></div>
         {/if}
         <div class="sched" role="group" aria-labelledby="{uid}-sched">
-          <span class="sched-h" id="{uid}-sched">From {firstName}'s profile</span>
+          <div class="sched-h">
+            <span id="{uid}-sched">From {firstName}'s profile</span>
+            {#if profileHref}<a class="linkish" href={profileHref}>Edit profile</a>{/if}
+          </div>
           <dl>
             <div><dt>Sessions a week</dt><dd class:unset={!perWeek}>{perWeek ?? "Not set"}</dd></div>
             <div><dt>Training days</dt><dd class:unset={!dayList}>{dayList ?? "Not set"}</dd></div>
           </dl>
-          {#if profileHref}<a class="linkish" href={profileHref}>Edit profile</a>{/if}
         </div>
         <div class="shape">
           <div class="start"><InputDate label="Starts" bind:value={brief.startsOn} mondayOnly disabled={busy} hint="Approving carries it to Plans to start." /></div>
@@ -571,16 +573,17 @@
   }
   /* The schedule is the profile's: read-only figures, quieter than the inputs around them. */
   .sched {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 6px 18px;
+    display: grid;
+    gap: 6px;
     padding: 8px 12px;
     border-radius: 6px;
     background: var(--well);
   }
   .sched-h {
-    flex-basis: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
     font-size: 12px;
     color: var(--muted);
   }
@@ -608,14 +611,12 @@
     font-weight: 400;
     color: var(--muted);
   }
-  .sched .linkish {
-    margin-left: auto;
-  }
-  @media (pointer: coarse) {
+  /* A phone's 40px link (set below) keeps its touch height without stretching the band. */
+  @media (max-width: 720px), (pointer: coarse) {
     .sched .linkish {
       display: inline-flex;
       align-items: center;
-      min-height: 40px;
+      margin-block: -10px;
     }
   }
   .start {
