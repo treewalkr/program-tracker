@@ -476,7 +476,10 @@ export class ProgramPanel {
 
   // —— save, discard, reload ——————————————————————————————————————————————
   async save(): Promise<boolean> {
+    // An edit committed by Save itself says where it went (and which weeks kept theirs) in the saved toast.
+    const shown = this.toast;
     this.commit();
+    const forwarded = this.toast !== shown ? this.toast?.text : null;
     if (!this.program || !this.validation.ok || this.saving) return false;
     this.saving = true;
     this.saveError = null;
@@ -493,7 +496,8 @@ export class ProgramPanel {
       this.history = [];
       this.savedAt = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       const who = this.clientName?.split(/\s+/)[0] ?? "The member";
-      this.toast = { text: `Saved v${r.program.version}${r.program.status === "active" ? ` · ${who} sees it in the portal now` : ""}`, undo: false };
+      const portal = r.program.status === "active" ? `${who} sees it in the portal now` : null;
+      this.toast = { text: [`Saved v${r.program.version}`, forwarded, portal].filter(Boolean).join(" · "), undo: false };
       this.#deps.onchange?.(r.program);
       return true;
     } finally {

@@ -231,6 +231,15 @@ describe("ProgramPanel: saving", () => {
     expect(stored.weeks[4].sessions.find((s) => s.name === "Lower")!.exercises.map((e) => e.exerciseId)).not.toContain("ex-rdl");
   });
 
+  test("Save keeps what its own commit says about the later weeks", async () => {
+    const panel = await open();
+    panel.selectWeek(0);
+    // a cell edit not committed yet: Save commits it
+    lower(panel, 1).exercises = lower(panel, 1).exercises.filter((e) => e.exerciseId !== "ex-rdl");
+    expect(await panel.save()).toBe(true);
+    expect(panel.toast?.text).toBe("Saved v4 · Removed Romanian Deadlift from W3–W6 · W2 kept: has logs · Jonas sees it in the portal now");
+  });
+
   test("a stale save (409) keeps the edits and offers only Reload latest", async () => {
     const panel = await open();
     stored = { ...stored, version: 4 }; // an AI fill saved meanwhile
