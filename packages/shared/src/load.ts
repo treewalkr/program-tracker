@@ -1,5 +1,5 @@
 import { isPrep } from "./blocks";
-import type { OneRepMaxes, ProgramWeek } from "./domain";
+import type { OneRepMaxes } from "./domain";
 
 // ---------------------------------------------------------------------------
 // Prescribed load resolution (%1RM → kg) and planned volume. Pure.
@@ -69,44 +69,4 @@ export function plannedVolume(sessions: VolumeSession[], maxes: OneRepMaxes | nu
     }
   }
   return loaded ? Math.round(total) : null;
-}
-
-/** "Copy the last block and move the loads up": working weights go up this much (%). */
-export const COPY_LOAD_STEP_PERCENT = 2.5;
-
-/** A kg target moved up by `pct`: on the plate step (0.5 kg under 20 kg), never below where it was, at most 600 kg. */
-export function raiseLoad(kg: number, pct = COPY_LOAD_STEP_PERCENT): number {
-  if (!(kg > 0)) return kg;
-  const up = kg * (1 + pct / 100);
-  const step = up >= 20 ? PLATE_STEP_KG : 0.5;
-  return Math.min(600, Math.max(kg, roundToPlate(up, step)));
-}
-
-/**
- * A copy of a block's weeks with the working weights moved up `pct` (+2.5% by default), for "Copy
- * the last block and move the loads up". Each main-work set's kg target is raised (`raiseLoad`);
- * reps, RPE and RIR targets, %1RM loads (they follow the member's 1RM), timed and bodyweight sets,
- * movement prep and cardio stay as they are.
- */
-export function raiseLoads<W extends ProgramWeek>(weeks: readonly W[], pct = COPY_LOAD_STEP_PERCENT): W[] {
-  return weeks.map((w) => ({
-    ...w,
-    sessions: w.sessions.map((s) =>
-      (s.kind ?? "exercises") !== "exercises"
-        ? s
-        : {
-            ...s,
-            exercises: s.exercises.map((e) =>
-              isPrep(e)
-                ? e
-                : {
-                    ...e,
-                    prescribedSets: e.prescribedSets.map((ps) =>
-                      ps.targetWeightKg != null && ps.targetWeightKg > 0 ? { ...ps, targetWeightKg: raiseLoad(ps.targetWeightKg, pct) } : ps,
-                    ),
-                  },
-            ),
-          },
-    ),
-  }));
 }

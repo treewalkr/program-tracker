@@ -1,7 +1,7 @@
 import { STALE_PENDING_MS, type GenerationKind, type GenerationStatus } from "./ai";
 import { addDays } from "./importHistory";
 import { blockAnchorDate, localDateOf, weekOf } from "./metrics";
-import { COPY_LOAD_STEP_PERCENT } from "./load";
+import { COPY_LOAD_STEP_PERCENT } from "./progression";
 
 /**
  * The plan chat (`/plan`): pure rules its thread list and landing read. No AI call lives here: the

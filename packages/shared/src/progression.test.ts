@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { applyProgression, progressBlock, progressionLabel, WeekPlan, WeekProgression, type Phasing, type ProgramWeek } from "./index";
+import { applyProgression, progressBlock, progressionLabel, raiseLoads, WeekPlan, WeekProgression, type Phasing, type ProgramWeek } from "./index";
 
 const set = (n: number, over: object = {}) => ({ setNumber: n, type: "working" as const, reps: 5, amrap: false, ...over });
 
@@ -202,5 +202,64 @@ describe("applyProgression with A/B weeks", () => {
     expect(firstOfLetter).toEqual([]);
     expect(exOf(out[1])).toEqual(["sq", "dl", "plank"]);
     expect("rotation" in out[1]).toBe(false);
+  });
+});
+
+describe("raiseLoads (copy the last block, loads up)", () => {
+  const set = (over: Record<string, unknown>) => ({ setNumber: 1, type: "working" as const, reps: 5, amrap: false, ...over });
+  const week = (): ProgramWeek =>
+    ({
+      week: 1,
+      sessions: [
+        {
+          id: "s1",
+          name: "Lower",
+          seq: 1,
+          weekday: 1,
+          order: 0,
+          kind: "exercises",
+          cardio: null,
+          exercises: [
+            { id: "p", exerciseId: "hip-airplane", order: 0, block: "prep", prescribedSets: [set({ targetWeightKg: 10 })] },
+            {
+              id: "e1",
+              exerciseId: "squat",
+              order: 1,
+              prescribedSets: [set({ targetWeightKg: 100, targetRpe: 8 }), set({ setNumber: 2, type: "backoff", targetWeightKg: 80, reps: 8, targetRpe: 7 })],
+            },
+            { id: "e2", exerciseId: "bench", order: 2, prescribedSets: [set({ percent1rm: 75, targetRpe: 8 })] },
+            { id: "e3", exerciseId: "row", order: 3, prescribedSets: [set({ targetWeightKg: 45, reps: 10 }), set({ setNumber: 2, targetWeightKg: 25, reps: 12 })] },
+            { id: "e4", exerciseId: "chin-up", order: 4, prescribedSets: [set({ targetWeightKg: 0, reps: 8 }), set({ setNumber: 2, reps: 0, durationSeconds: 30 })] },
+          ],
+        },
+        { id: "c1", name: "Ride", seq: 1, weekday: 3, order: 0, kind: "cardio", exercises: [], cardio: { modality: "Bike", durationMin: 30 } },
+      ],
+    }) as unknown as ProgramWeek;
+
+  test("working weights go up 2.5% on the 0.5 kg grid, so light loads move too", () => {
+    const [w] = raiseLoads([week()]);
+    const ex = w.sessions[0].exercises;
+    expect(ex[1].prescribedSets.map((s) => s.targetWeightKg)).toEqual([102.5, 82]);
+    expect(ex[3].prescribedSets.map((s) => s.targetWeightKg)).toEqual([46, 25.5]); // 46.1, 25.6
+    expect(ex[2].prescribedSets[0].percent1rm).toBe(77.5); // +2.5 points, as a week progression
+  });
+
+  test("reps and RPE targets, bodyweight, timed sets, movement prep and cardio stay", () => {
+    const before = week();
+    const [w] = raiseLoads([before]);
+    const ex = w.sessions[0].exercises;
+    expect(ex[1].prescribedSets.map((s) => [s.reps, s.targetRpe, s.type])).toEqual([
+      [5, 8, "working"],
+      [8, 7, "backoff"],
+    ]);
+    expect(ex[0]).toEqual(before.sessions[0].exercises[0]);
+    expect(ex[4]).toEqual(before.sessions[0].exercises[4]);
+    expect(w.sessions[1]).toEqual(before.sessions[1]);
+  });
+
+  test("the source weeks are left alone", () => {
+    const before = week();
+    raiseLoads([before]);
+    expect(before.sessions[0].exercises[1].prescribedSets[0].targetWeightKg).toBe(100);
   });
 });

@@ -47,6 +47,23 @@ export function progressExercise(e: ProgramExercise, rule: WeekProgression | und
   return { ...e, prescribedSets: sets };
 }
 
+/** "Copy the last block and move the loads up": working weights go up this much (%). */
+export const COPY_LOAD_STEP_PERCENT = 2.5;
+
+/**
+ * A copy of a block's weeks with the working weights moved up `pct` (+2.5% by default), for "Copy
+ * the last block and move the loads up". It is a week progression of `pct`% on every main-work
+ * exercise (`progressExercise`): a kg target × 1.025 on the 0.5 kg grid, a %1RM target +2.5 points.
+ * Reps, RPE and RIR targets, timed and bodyweight sets, movement prep and cardio stay as they are.
+ */
+export function raiseLoads<W extends ProgramWeek>(weeks: readonly W[], pct = COPY_LOAD_STEP_PERCENT): W[] {
+  const rule: WeekProgression = { kind: "percent", amount: pct };
+  return weeks.map((w) => ({
+    ...w,
+    sessions: w.sessions.map((s) => ((s.kind ?? "exercises") === "exercises" ? { ...s, exercises: s.exercises.map((e) => progressExercise(e, rule)) } : s)),
+  }));
+}
+
 /** Copy `base` as week `week`, reusing ids from `existing` where the same session/exercise is already there. */
 function deriveWeek(base: ProgramWeek, week: number, rule: WeekProgression | undefined, existing: ProgramWeek | undefined): ProgramWeek {
   const sessions: ProgramSession[] = base.sessions.map((s) => {

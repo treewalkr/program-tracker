@@ -247,7 +247,7 @@ describe("copy the last block", () => {
     const input = copyBlockInput({ id: "pg-1", name: "Accumulation", description: null, weeks, phasing: null }, "cl-ploy");
     expect(input.weeks[0].sessions[0].exercises[0].prescribedSets.map((x) => [x.targetWeightKg, x.targetRpe])).toEqual([
       [102.5, 8],
-      [82.5, 7],
+      [82, 7],
     ]);
     expect(weeks[0].sessions[0].exercises[0].prescribedSets[0].targetWeightKg).toBe(100);
   });
