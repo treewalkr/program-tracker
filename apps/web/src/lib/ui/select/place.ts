@@ -27,7 +27,6 @@ export function placePanel(
   return below >= above ? { side: "below", maxHeight: below } : { side: "above", maxHeight: above };
 }
 
-/** Scroll `list` (only the list, never the page) so `row` is fully inside it. */
 /**
  * How far left a panel hung off its trigger's left edge must move to stay on screen: 0 when it fits,
  * never past the screen's left margin. A select near the right edge (a phone header) opens leftward.
@@ -37,6 +36,7 @@ export function shiftLeft(triggerLeft: number, panelWidth: number, viewportWidth
   return over > 0 ? Math.min(over, Math.max(0, triggerLeft - margin)) : 0;
 }
 
+/** Scroll `list` (only the list, never the page) so `row` is fully inside it. */
 export function keepInView(list: HTMLElement, row: HTMLElement) {
   const r = row.getBoundingClientRect();
   const l = list.getBoundingClientRect();
