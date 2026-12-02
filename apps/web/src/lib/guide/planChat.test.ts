@@ -53,3 +53,29 @@ describe("Plan chat guide, for a first-time reader", () => {
     expect(fig && "fig" in fig ? fig.key?.length : 0).toBe(6);
   });
 });
+
+describe("Plan chat guide, in Thai", () => {
+  const { en, th } = PLAN_CHAT_GUIDE;
+  const text = (g: typeof en) => JSON.stringify(g.sections);
+
+  test("is its own translation, not the English", () => {
+    expect(th).not.toBe(en);
+    for (const s of th.sections) expect(s.h).toMatch(/[฀-๿]/);
+  });
+
+  test("calls the member เมมเบอร์, never ลูกค้า or ไคลเอนต์", () => {
+    expect(text(th)).toContain("เมมเบอร์");
+    expect(text(th)).not.toMatch(/ลูกค้า|ไคลเอนต์/);
+  });
+
+  test("keeps the steps, the Approve warning before the decisions, and the screen key", () => {
+    expect(th.sections[0].blocks.find((b) => "steps" in b)).toMatchObject({ steps: { length: 6 } });
+    const review = th.sections.find((s) => s.id === "review")!;
+    const warn = review.blocks.findIndex((b) => "aside" in b && b.aside.includes("ย้อนกลับไม่ได้"));
+    const decisions = review.blocks.findIndex((b) => "defs" in b && b.defs.some((d) => d.dt === "Approve"));
+    expect(warn).toBeGreaterThan(-1);
+    expect(warn).toBeLessThan(decisions);
+    const fig = th.sections.flatMap((s) => s.blocks).find((b) => "fig" in b && b.fig === "plan-screen");
+    expect(fig && "fig" in fig ? fig.key?.length : 0).toBe(6);
+  });
+});
