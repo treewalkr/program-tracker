@@ -1,5 +1,5 @@
 import { cloneProgramWeeks, placeWeeks, type PlacementDaysInput } from "@pt/shared";
-import type { ProgramExampleDto, ProgramPhasingDto, ProgramWeekDto } from "./api/types";
+import type { ClientDto, ProgramExampleDto, ProgramPhasingDto, ProgramWeekDto } from "./api/types";
 
 export interface ReuseProgramInput {
   clientId: string;
@@ -29,6 +29,11 @@ export function toReuseInput(
     phasing: e.program.phasing ?? null,
     createdFromProgramId: e.programId,
   };
+}
+
+/** Sessions land on a member's own days (the placement rules), not the example member's. */
+export function memberPlacement(c: Pick<ClientDto, "trainingDays" | "cardioDays" | "longRunDay"> | null): { days: PlacementDaysInput } | undefined {
+  return c ? { days: { trainingDays: c.trainingDays ?? [], cardioDays: c.cardioDays ?? null, longRunDay: c.longRunDay ?? null } } : undefined;
 }
 
 export interface ExampleFilter {

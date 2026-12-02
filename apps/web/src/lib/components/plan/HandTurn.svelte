@@ -23,7 +23,7 @@
   import { api } from "$lib/api";
   import type { ClientDto, PeriodizationSchemeDto, ProgramDto, ProgramExampleDto } from "$lib/api/types";
   import { loadPlanStarts } from "$lib/pageLoads";
-  import { filterExamples, toReuseInput } from "$lib/examples";
+  import { filterExamples, memberPlacement, toReuseInput } from "$lib/examples";
   import type { ExampleMark } from "$lib/programEditing";
   import { planIndexes } from "$lib/draftReview";
   import { dayShort } from "$lib/plan/draftCanvas";
@@ -121,8 +121,7 @@
   }
 
   /** Sessions land on a member's own days (the placement rules), not the example member's. */
-  const daysOf = (c: Pick<ClientDto, "trainingDays" | "cardioDays" | "longRunDay"> | null) =>
-    c ? { days: { trainingDays: c.trainingDays ?? [], cardioDays: c.cardioDays ?? null, longRunDay: c.longRunDay ?? null } } : undefined;
+  const daysOf = memberPlacement;
 
   const fits = $derived(examples ? examplesFor(examples, client) : null);
   let showAll = $state(false);
