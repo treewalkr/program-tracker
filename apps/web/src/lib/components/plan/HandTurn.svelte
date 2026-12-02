@@ -72,9 +72,11 @@
     onstart: (start: HandStart) => void;
     /** A draft program was made (a copy or an example): it opens in the program panel. */
     onprogram: (program: ProgramDto) => void;
+    /** An exercise's movement pattern (the catalogue): an example copy spaces upper and lower days. */
+    patternOf?: (exerciseId: string) => string | null | undefined;
   }
 
-  let { start, clientId, member, client, programs, open, draft = null, outcome = null, onopen, onstart, onprogram }: Props = $props();
+  let { start, clientId, member, client, programs, open, draft = null, outcome = null, onopen, onstart, onprogram, patternOf }: Props = $props();
 
   /* ---------------- examples and schemes, read when the card shows ---------------- */
 
@@ -121,7 +123,7 @@
   }
 
   /** Sessions land on a member's own days (the placement rules), not the example member's. */
-  const daysOf = memberPlacement;
+  const daysOf = (c: Parameters<typeof memberPlacement>[0]) => memberPlacement(c, patternOf);
 
   const fits = $derived(examples ? examplesFor(examples, client) : null);
   let showAll = $state(false);

@@ -3,7 +3,7 @@
   import { goto } from "$app/navigation";
   import { api } from "$lib/api";
   import { fmtDate } from "$lib/format";
-  import { filterExamples, toReuseInput } from "$lib/examples";
+  import { catalogPatternOf, filterExamples, memberPlacement, toReuseInput } from "$lib/examples";
   import { EXAMPLE_LEVELS } from "@pt/shared";
   import type { ClientDto, ProgramExampleDto } from "$lib/api/types";
   import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
@@ -133,7 +133,10 @@
     reusing = true;
     error = null;
     try {
-      const created = await api.createProgram(toReuseInput(e, reuseClientId));
+      // On the member's own days, as the plan chat's example copy does.
+      const member = clients.find((c) => c.id === reuseClientId) ?? null;
+      const catalog = member?.trainingDays?.length ? new Map((await api.exercises()).map((x) => [x.id, x])) : null;
+      const created = await api.createProgram(toReuseInput(e, reuseClientId, memberPlacement(member, catalog ? catalogPatternOf(catalog) : undefined)));
       await goto(`/programs/${created.id}`);
     } catch (err) {
       error = (err as Error).message;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { filterExamples, toReuseInput } from "./examples";
+import { filterExamples, memberPlacement, toReuseInput } from "./examples";
 import type { ProgramExampleDto } from "./api/types";
 import type { ProgramWeek } from "@pt/shared";
 
@@ -92,6 +92,24 @@ describe("toReuseInput on this member's days", () => {
     const input = toReuseInput(example, "cl-maya", { days: [3] });
     expect(example.program.weeks[0].sessions[0].weekday).toBe(1);
     expect(input.weeks[0].sessions[0].weekday).toBe(3);
+  });
+});
+
+describe("memberPlacement: copying an example for a member", () => {
+  const member = (trainingDays: number[] | null) => ({ trainingDays, cardioDays: null, longRunDay: null });
+
+  test("a member with no training days keeps the example's own days, never every session unscheduled", () => {
+    expect(memberPlacement(member([]))).toBeUndefined();
+    expect(memberPlacement(member(null))).toBeUndefined();
+    expect(toReuseInput(example, "cl-ploy", memberPlacement(member([]))).weeks[0].sessions[0].weekday).toBe(1);
+  });
+
+  test("a member's days place the sessions, with the catalogue's patterns for upper/lower spacing", () => {
+    const patternOf = (id: string) => (id === "ex-squat" ? "knee_dominant" : null);
+    const place = memberPlacement(member([3, 5]), patternOf);
+    expect(place?.days).toEqual({ trainingDays: [3, 5], cardioDays: null, longRunDay: null });
+    expect(place?.patternOf?.("ex-squat")).toBe("knee_dominant");
+    expect(toReuseInput(example, "cl-maya", place).weeks[0].sessions[0].weekday).toBe(3);
   });
 });
 

@@ -18,7 +18,7 @@ export function toReuseInput(
   e: ProgramExampleDto,
   clientId: string,
   /** This member's days: the sessions are placed on them (the placement rules), not left on the example member's. */
-  place?: { days: PlacementDaysInput; patternOf?: (exerciseId: string) => string | null | undefined },
+  place?: { days: PlacementDaysInput; patternOf?: PatternOf },
 ): ReuseProgramInput {
   const weeks = cloneProgramWeeks(e.program.weeks);
   return {
@@ -31,10 +31,26 @@ export function toReuseInput(
   };
 }
 
-/** Sessions land on a member's own days (the placement rules), not the example member's. */
-export function memberPlacement(c: Pick<ClientDto, "trainingDays" | "cardioDays" | "longRunDay"> | null): { days: PlacementDaysInput } | undefined {
-  return c ? { days: { trainingDays: c.trainingDays ?? [], cardioDays: c.cardioDays ?? null, longRunDay: c.longRunDay ?? null } } : undefined;
+type PatternOf = (exerciseId: string) => string | null | undefined;
+
+/**
+ * Sessions land on a member's own days (the placement rules), not the example member's, with the
+ * catalogue's movement patterns so upper and lower days are spaced. A member with no training days
+ * set keeps the example's own days (placing on none would leave every session unscheduled).
+ */
+export function memberPlacement(
+  c: Pick<ClientDto, "trainingDays" | "cardioDays" | "longRunDay"> | null,
+  patternOf?: PatternOf,
+): { days: PlacementDaysInput; patternOf?: PatternOf } | undefined {
+  if (!c?.trainingDays?.length) return undefined;
+  return { days: { trainingDays: c.trainingDays, cardioDays: c.cardioDays ?? null, longRunDay: c.longRunDay ?? null }, ...(patternOf ? { patternOf } : {}) };
 }
+
+/** An exercise's first movement pattern, from the catalogue the page has loaded. */
+export const catalogPatternOf =
+  (catalog: ReadonlyMap<string, { movementPatterns?: readonly string[] | null }>): PatternOf =>
+  (id) =>
+    catalog.get(id)?.movementPatterns?.[0] ?? null;
 
 export interface ExampleFilter {
   query?: string;

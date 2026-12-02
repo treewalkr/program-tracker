@@ -98,6 +98,7 @@
   import ProgramPanel from "$lib/components/plan/ProgramPanel.svelte";
   import HandDraft from "$lib/components/plan/HandDraft.svelte";
   import HandTurn, { type HandCardDraft, type HandOutcome } from "$lib/components/plan/HandTurn.svelte";
+  import { catalogPatternOf } from "$lib/examples";
   import StartDateDialog from "$lib/components/StartDateDialog.svelte";
   import LearnedRule from "$lib/components/LearnedRule.svelte";
   import NoteEditor from "$lib/components/NoteEditor.svelte";
@@ -660,9 +661,9 @@
     return () => (shell.canvasOpen = false);
   });
 
-  // The canvas and the review card read the catalogue (movement patterns, names), loaded the first time either shows.
+  // The canvas, the review card and an example copy read the catalogue (movement patterns, names), loaded the first time one shows.
   $effect(() => {
-    if (!(canvasOpen || turns.some((t) => t.type === "review")) || catalogLoaded) return;
+    if (!(canvasOpen || turns.some((t) => t.type === "review" || (t.type === "hand" && t.start === "example"))) || catalogLoaded) return;
     catalogLoaded = true;
     loadPlanCanvas(api)
       .then((list) => (catalogById = new Map(list.map((e) => [e.id, e]))))
@@ -1917,6 +1918,7 @@
         outcome={handOutcomes[t.id] ?? null}
         onopen={(start, scheme) => openHand(start, scheme ?? null)}
         onstart={(start) => plan(HAND_PROMPTS[start])}
+        patternOf={catalogPatternOf(catalogById)}
         onprogram={(p) => {
           if (p.clientId !== id) return; // copied for a member the trainer has since left
           programChanged(p);
