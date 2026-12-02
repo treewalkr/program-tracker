@@ -228,7 +228,7 @@
   const sheet = new MediaQuery("max-width: 920px");
   let el = $state<HTMLElement | null>(null);
   $effect(() => {
-    if (!el || !sheet.current || !program) return;
+    if (!el || !sheet.current || !(program || ownerHref)) return;
     if (el.contains(document.activeElement)) return;
     void tick().then(() => el?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true }));
   });
