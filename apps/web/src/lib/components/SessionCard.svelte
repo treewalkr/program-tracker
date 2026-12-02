@@ -37,7 +37,7 @@
   import SetChips from "$lib/components/SetChips.svelte";
   import GroupTag from "$lib/components/GroupTag.svelte";
   import BlockHead from "$lib/components/BlockHead.svelte";
-  import { groupSets } from "$lib/setChips";
+  import { groupSets, rpeKey } from "$lib/setChips";
   import { cardioLine } from "$lib/cardioLine";
   import { patternTitle } from "$lib/exerciseLibrary";
   import Icon from "$lib/ui/Icon.svelte";
@@ -106,13 +106,7 @@
   });
 
   /** Notation key over the columns — only the effort forms this session uses. */
-  const legend = $derived.by(() => {
-    const rpes = exercises.flatMap((e) => groupSets(e.sets).map((g) => g.rpe ?? ""));
-    const parts: string[] = [];
-    if (rpes.some((r) => r.includes("→"))) parts.push("7→8 climbs set to set");
-    if (rpes.some((r) => r.includes("–"))) parts.push("7–8 is a range");
-    return parts.join(" · ");
-  });
+  const legend = $derived(rpeKey(exercises.map((e) => e.sets)));
 
   const cardioText = $derived(cardioLine(cardio));
 

@@ -131,3 +131,15 @@ export function describeGroup(g: SetGroup): string {
 
 /** Read-aloud form: tempo digits apart ("tempo 3 1 1 0"), not "3 minus 1". */
 export const spokenGroup = (g: SetGroup) => describeGroup(g).replace(/([0-9X])-(?=[0-9X])/gi, "$1 ");
+
+/**
+ * The RPE key under a session: only the effort forms its sets use ("7→8 climbs set to set",
+ * "7–8 is a range"), joined with " · "; "" when it uses neither.
+ */
+export function rpeKey(setLists: readonly (readonly PrescribedSetDto[])[]): string {
+  const rpes = setLists.flatMap((sets) => groupSets(sets).map((g) => g.rpe ?? ""));
+  const parts: string[] = [];
+  if (rpes.some((r) => r.includes("→"))) parts.push("7→8 climbs set to set");
+  if (rpes.some((r) => r.includes("–"))) parts.push("7–8 is a range");
+  return parts.join(" · ");
+}

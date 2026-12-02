@@ -37,6 +37,7 @@
   import { cardioLine, sessionLogTag } from "$lib/cardioLine";
   import { extraSets, logDateLabel, loggedSetLabel, setsForExercise } from "$lib/programLogs";
   import { DAY_OPTIONS, rowKeys } from "$lib/plan/draftCanvas";
+  import { rpeKey } from "$lib/setChips";
   import BlockHead from "$lib/components/BlockHead.svelte";
   import ExerciseGroup from "$lib/components/ExerciseGroup.svelte";
   import ExercisePicker from "$lib/components/ExercisePicker.svelte";
@@ -127,6 +128,8 @@
   const cardio = $derived(session.kind === "cardio");
   const tag = $derived(sessionTag(session));
   const list = $derived(session.exercises);
+  /** The RPE key under main work: only the effort forms its sets use. */
+  const legend = $derived(rpeKey(list.filter((e) => e.block !== "prep").map((e) => e.prescribedSets)));
   const keys = $derived(rowKeys(list));
   const units = $derived(exerciseUnits(list));
   const prepUnits = $derived(units.filter((u) => blockOf(u.items[0]) === "prep"));
@@ -345,6 +348,7 @@
       {/if}
       {@render units_(mainUnits)}
       {#if editing}{@render adder("main")}{/if}
+      {#if !editing && legend}<p class="rpekey">RPE {legend}</p>{/if}
     </section>
   {/if}
 </article>
@@ -375,6 +379,13 @@
     font-size: 14px;
     font-weight: 600;
     color: var(--ink);
+  }
+  .rpekey {
+    margin: 0;
+    padding: 6px 12px 8px;
+    font: 500 11px/1.4 var(--font-mono);
+    color: var(--muted);
+    border-top: 1px solid var(--line-soft);
   }
   .head.edit {
     display: grid;
