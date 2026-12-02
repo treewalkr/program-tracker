@@ -6,6 +6,7 @@
   import { planChatOn } from "$lib/api/auth";
   import { appTopbar } from "$lib/nav/appTopbar";
   import { PlanShell, setPlanShell } from "$lib/plan/shell.svelte";
+  import { generationWatch } from "$lib/draftWatch";
   import PlanSidebar from "$lib/components/plan/PlanSidebar.svelte";
   import PageHead from "$lib/ui/PageHead.svelte";
   import EmptyState from "$lib/ui/EmptyState.svelte";
@@ -30,6 +31,17 @@
 
   $effect(() => {
     if (on && shell.threads === null && !shell.error) shell.load();
+  });
+
+  // A draft ready (or failed) for another member while this chat is open: their row's status line
+  // follows at once instead of on the next full load. Each notice re-reads its row once.
+  const noticed = new Set<string>();
+  $effect(() => {
+    for (const n of generationWatch.notices) {
+      if (noticed.has(n.id)) continue;
+      noticed.add(n.id);
+      untrack(() => void shell.refresh(n.clientId));
+    }
   });
 
   /** The drawer is sliding (open or close): its transition runs only then. */
