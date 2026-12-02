@@ -5,7 +5,6 @@
   import { createLeaveGuard } from "$lib/leaveGuard.svelte";
   import LeaveGuard from "$lib/ui/LeaveGuard.svelte";
   import { api } from "$lib/api";
-  import { isTransient, saveErrorText } from "$lib/api/errors";
   import {
     addExercise,
     addSet,
@@ -19,15 +18,9 @@
     type ExerciseUnit,
     type SessionBlock,
     addSession,
-    applyForward,
-    applyPlacementToAllWeeks,
-    forwardWeeks,
-    weekStructureDiff,
     copyWeekTargets,
-    copyWeekTo,
     alternatingWeeksDiffer,
     isAlternating,
-    matchAlternatingWeeks,
     setAlternating,
     DEFAULT_DELOAD,
     deloadRulesText,
@@ -45,14 +38,11 @@
     type MovementPattern,
     nextSeq,
     sessionsPatternBalance,
-    placeSession,
-    placeSessions,
     removeSession,
     sessionFocus,
     sessionKey,
     sessionTag,
     sessionsByWeekday,
-    deloadBasisWeek,
     localDateOf,
     oneRepMaxKg,
     type OneRepMaxes,
@@ -60,13 +50,27 @@
     type SessionKind,
     type SignalProgram,
   } from "@pt/shared";
-  import { EXAMPLE_LEVELS, MAX_AI_BLOCK_WEEKS, primaryPattern, typeFitsKind } from "@pt/shared";
+  import { EXAMPLE_LEVELS, MAX_AI_BLOCK_WEEKS, primaryPattern } from "@pt/shared";
   import type { ExerciseDto, ExerciseInput, ProgramDto, ProgramExampleDto, ProgramSessionDto, SessionLogDto, SessionTypeDto, SessionTypeInput } from "$lib/api/types";
   import { cardioLine, sessionLogTag } from "$lib/cardioLine";
   import { extraSets, logDateLabel, loggedSetLabel, programLogView, setsForExercise, timedIdsOfWeek } from "$lib/programLogs";
   import { exerciseIssue, sessionLabel, validateProgramDoc } from "$lib/programDoc";
-  import { copyNotice, copyTargetLabel, currentWeekIndex as openingWeekIndex, endedNote, forwardNotice, matchNotice, programSubline, sameProgramDoc, snapshot, weekLine, weekRangeLabel, weekTabDates } from "$lib/programEdit";
-  import { isDeloaded, toggleDeload, type DeloadUndo } from "$lib/deloadUndo";
+  import { copyTargetLabel, currentWeekIndex as openingWeekIndex, endedNote, programSubline, snapshot, weekLine, weekRangeLabel, weekTabDates } from "$lib/programEdit";
+  import { isDeloaded, type DeloadUndo } from "$lib/deloadUndo";
+  import {
+    autoPlaceWeeks,
+    copyWeekOnto,
+    deloadToggle,
+    forwardEdits,
+    isDeloadWeek as isDeloadWeek_,
+    labelAllWeeks as labelSessionInWeeks,
+    logChecks,
+    nowWeekOf,
+    placeInWeeks,
+    ROTATION_OFF_ASK,
+    rotationOff,
+    saveProgramDoc,
+  } from "$lib/programEditing";
   import { clientDeload } from "$lib/draftReview";
   import { patternTitle } from "$lib/exerciseLibrary";
   import ExerciseEditor from "$lib/components/ExerciseEditor.svelte";
@@ -131,17 +135,7 @@
   /** A type labels the session for the whole block: copy it to the same session (kind + seq) in every
    *  week — every same-letter week in an A/B block, since A and B sessions differ. */
   function labelAllWeeks(key: string, t: SessionTypeDto) {
-    if (!program) return;
-    const letter = currentWeek?.rotation;
-    for (const w of program.weeks) {
-      if (letter && w.rotation !== letter) continue;
-      for (const x of w.sessions) {
-        if (sessionKey(x) === key && typeFitsKind(t.format, x.kind)) {
-          x.typeId = t.id;
-          x.typeName = t.name;
-        }
-      }
-    }
+    if (program) labelSessionInWeeks(program.weeks, key, currentWeek?.rotation, t);
   }
   /** Saved state of the program; edits are live on `program` and compared against this. */
   let baseline = $state("");
@@ -226,12 +220,7 @@
   const weekDates = $derived(program ? weekTabDates(program, logs, today) : null);
   const ended = $derived(currentWeek ? endedNote(weekDates, currentWeek.week, clientName) : null);
   /** The client's week for forward edits: past the end nothing is "later"; before the start it is W1; drafts have none. */
-  const nowWeek = $derived.by(() => {
-    if (!weekDates) return null;
-    const now = weekDates.find((d) => d.state === "now");
-    if (now) return now.week;
-    return weekDates.every((d) => d.state === "past") ? weekDates.length + 1 : 1;
-  });
+  const nowWeek = $derived(nowWeekOf(weekDates));
 
   // —— One commit point for structural edits (FB-017) ————————————————————————
   /** The open week as it was when an editor opened; closing the editors diffs against it. */
@@ -239,28 +228,19 @@
   function beginEdit() {
     if (!pending && currentWeek) pending = { week: currentWeek.week, before: $state.snapshot(currentWeek) as ProgramWeek };
   }
-  const sessionHasLogs = (_week: number, sid: string) => logsOf(sid).length > 0;
-  const exerciseHasLogs = (_week: number, sid: string, e: { id: string; exerciseId: string }) =>
-    logsOf(sid).some((l) => setsForExercise(l, e).length > 0);
+  const { logsOf, weekLogCount, hasLogs, sessionHasLogs, exerciseHasLogs } = logChecks(
+    () => logView,
+    () => program?.weeks ?? [],
+  );
   /** Send the structure edits made since `beginEdit` to the later weeks, with an Undo toast. */
   function commitEdits() {
     const p = pending;
     pending = null;
     if (!p || !program || !changesLater) return;
-    const after = program.weeks.find((w) => w.week === p.week);
-    if (!after) return;
-    const edits = weekStructureDiff(p.before, $state.snapshot(after) as ProgramWeek);
-    if (edits.length === 0) return;
     const before = $state.snapshot(program.weeks) as ProgramWeek[];
-    const r = applyForward(before, p.week, edits, {
-      targets: forwardWeeks(before, p.week, nowWeek),
-      sessionHasLogs,
-      exerciseHasLogs,
-      phasing: $state.snapshot(program.phasing) ?? null,
-    });
-    if (r.changed.length > 0) program.weeks = r.weeks;
-    const text = forwardNotice(edits, r);
-    if (text) showToast(text, r.changed.length > 0 ? before : null);
+    const r = forwardEdits(before, p.week, p.before, { nowWeek, sessionHasLogs, exerciseHasLogs, phasing: $state.snapshot(program.phasing) ?? null });
+    if (r.weeks) program.weeks = r.weeks;
+    if (r.text) showToast(r.text, r.weeks ? before : null);
   }
   function openExerciseEditor(eid: string) {
     beginEdit();
@@ -283,9 +263,6 @@
   }
   const timedIds = $derived(timedIdsOfWeek(currentWeek));
   const isTimed = (e: { id: string; exerciseId: string }) => timedIds.has(e.id) || timedIds.has(e.exerciseId);
-  const logsOf = (sid: string) => logView?.bySession.get(sid) ?? [];
-  const weekLogCount = (w: ProgramWeek, wi: number) =>
-    w.sessions.reduce((n, s) => n + logsOf(s.id).length, 0) + (logView?.otherByWeek.get(wi)?.length ?? 0);
   const nameOf = (exerciseId: string) => catalogById.get(exerciseId)?.name ?? "Exercise";
   const exerciseCount = (w: ProgramWeek) => w.sessions.filter((s) => s.kind === "exercises").length;
   const indexOf = (sid: string) => currentWeek?.sessions.findIndex((x) => x.id === sid) ?? -1;
@@ -301,36 +278,14 @@
       program.weeks = setAlternating(before, on);
       return;
     }
-    const a = await leaveGuard.ask({
-      title: "Make every week the same?",
-      body: "Week A and week B have different workouts. Logged and deload weeks stay as they are.",
-      cancelLabel: "Keep A/B weeks",
-      choices: [
-        { id: "A", label: "Use Week A for every week", hint: "Week 2 copies week 1, week 4 copies week 3, and so on." },
-        { id: "B", label: "Use Week B for every week", hint: "Week 1 copies week 2, week 3 copies week 4, and so on." },
-        { id: "keep", label: "Keep each week's workouts", hint: "Only the A/B letters go. B weeks keep their own workouts." },
-      ],
-    });
-    if (!program || a === "cancel" || a === "confirm" || a === "alt") return;
-    if (a === "choice:keep") {
-      program.weeks = setAlternating(before, false);
-      return;
-    }
-    const use = a === "choice:B" ? "B" : "A";
-    const { weeks, skipped } = matchAlternatingWeeks(before, use, hasLogs, isDeloadWeek);
-    program.weeks = weeks;
-    showToast(matchNotice(use, skipped), before);
+    const a = await leaveGuard.ask(ROTATION_OFF_ASK);
+    const r = program ? rotationOff(before, a, hasLogs, isDeloadWeek) : null;
+    if (!program || !r) return;
+    program.weeks = r.weeks;
+    if (r.text) showToast(r.text, before);
   }
   /** Planned deload weeks (block phasing) and weeks deloaded with the button: never overwritten. */
-  const isDeloadWeek = (week: number) => {
-    if (program?.phasing?.weeks?.some((p) => p.week === week && p.directive === "deload")) return true;
-    const w = program?.weeks.find((x) => x.week === week);
-    return w != null && isDeloaded(deloadUndo, $state.snapshot(w) as ProgramWeek);
-  };
-  const hasLogs = (week: number) => {
-    const wi = program?.weeks.findIndex((w) => w.week === week) ?? -1;
-    return wi >= 0 && weekLogCount(program!.weeks[wi], wi) > 0;
-  };
+  const isDeloadWeek = (week: number) => isDeloadWeek_(program, deloadUndo, week);
   const copyItems = $derived.by<OverflowItem[]>(() => {
     if (!program || !currentWeek) return [];
     const letterOf = (n: number) => program?.weeks.find((w) => w.week === n)?.rotation;
@@ -346,10 +301,9 @@
   function copyTo(targets: number[]) {
     if (!program || !currentWeek) return;
     const before = $state.snapshot(program.weeks) as ProgramWeek[];
-    const { weeks, skipped } = copyWeekTo(before, currentWeek.week, targets, hasLogs);
-    const changed = skipped.length < targets.length;
-    if (changed) program.weeks = weeks;
-    showToast(copyNotice(currentWeek.week, targets, skipped), changed ? before : null);
+    const r = copyWeekOnto(before, currentWeek.week, targets, hasLogs);
+    if (r.weeks) program.weeks = r.weeks;
+    showToast(r.text, r.weeks ? before : null);
   }
   function showToast(text: string, before: ProgramWeek[] | null) {
     clearTimeout(copyToastTimer);
@@ -368,20 +322,12 @@
 
   function place(sid: string, weekday: number | null, index: number) {
     if (!program || !currentWeek) return;
-    setWeek(placeSession($state.snapshot(currentWeek) as ProgramWeek, sid, weekday, index));
-    if (changesLater) {
-      const weeks = $state.snapshot(program.weeks) as ProgramWeek[];
-      program.weeks = applyPlacementToAllWeeks(weeks, currentWeek.week, forwardWeeks(weeks, currentWeek.week, nowWeek));
-    }
+    program.weeks = placeInWeeks($state.snapshot(program.weeks) as ProgramWeek[], weekIndex, sid, weekday, index, changesLater, nowWeek);
   }
 
   function autoPlace() {
     if (!program) return;
-    // Each week on its own: the rules are deterministic, so identical weeks land identically.
-    program.weeks = ($state.snapshot(program.weeks) as ProgramWeek[]).map((w) => ({
-      ...w,
-      sessions: placeSessions(w.sessions, { trainingDays, cardioDays, longRunDay }, patternOf),
-    }));
+    program.weeks = autoPlaceWeeks($state.snapshot(program.weeks) as ProgramWeek[], { trainingDays, cardioDays, longRunDay }, patternOf);
   }
 
   function addNewSession(kind: SessionKind) {
@@ -492,28 +438,16 @@
     if (!program || !validation.ok) return;
     saving = true;
     saveError = null;
-    const saved = () => {
-      baseline = snapshot(program!);
-      savedAt = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    };
     try {
-      program = await api.saveProgram(program.id, program.weeks, program.phasing ?? null, program.version);
-      saved();
-    } catch (e) {
-      // The edits stay on screen either way; a 409 means only a reload can get past it.
-      saveError = isTransient(e) ? saveErrorText(e) : `Save failed: ${saveErrorText(e)}`;
-      stale = (e as { status?: unknown }).status === 409;
-      if (stale) {
-        // A save whose reply was lost (gym Wi-Fi) already landed: the server holds exactly these edits.
-        const latest = await api.program(program.id).catch(() => null);
-        if (latest && program && sameProgramDoc(latest, program)) {
-          program = latest;
-          saved();
-          saveError = null;
-          stale = false;
-        } else if (latest) {
-          saveError = "This program changed since you opened it. Reload to see the latest.";
-        }
+      // The edits stay on screen when it fails; a 409 means only a reload can get past it.
+      const r = await saveProgramDoc(api, program);
+      if (r.ok) {
+        program = r.program;
+        baseline = snapshot(program);
+        savedAt = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      } else {
+        saveError = r.error;
+        stale = r.stale;
       }
     } finally {
       saving = false;
@@ -582,12 +516,10 @@
 
   function applyDeload() {
     if (!currentWeek) return;
+    if (!program) return;
     const undo = new Map(deloadUndo);
-    const week1 =
-      deload.loadBasis === "week1" && program
-        ? deloadBasisWeek($state.snapshot(program.weeks) as ProgramWeek[], $state.snapshot(currentWeek)?.week ?? 1)
-        : undefined;
-    setWeek(toggleDeload(undo, $state.snapshot(currentWeek) as ProgramWeek, $state.snapshot(deload), week1));
+    const next = deloadToggle(undo, $state.snapshot(program.weeks) as ProgramWeek[], weekIndex, $state.snapshot(deload));
+    if (next) setWeek(next);
     deloadUndo = undo;
   }
 
