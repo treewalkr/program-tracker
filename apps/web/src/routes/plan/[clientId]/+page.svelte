@@ -334,8 +334,8 @@
 
   /* ---------------- the program panel (`?program=<id>`) ---------------- */
 
-  /** A saved program open in the canvas in place of a draft; its own panel, reload-safe. A draft in the URL wins. */
-  const programParam = $derived(loading || draftParam ? null : page.url.searchParams.get("program"));
+  /** A saved program open in the canvas in place of a draft; its own panel, reload-safe. A draft in the URL wins, while it exists. */
+  const programParam = $derived(loading || tip ? null : page.url.searchParams.get("program"));
   let programOpener: HTMLElement | null = null;
   /** "Open program": the program panel takes the canvas (a draft there closes). */
   async function showProgram(programId: string) {
