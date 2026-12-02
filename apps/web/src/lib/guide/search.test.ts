@@ -4,12 +4,14 @@ import { PROGRAMS_GUIDE_IDS } from "./programsWeeks";
 import { commonQuestions, expandWords, guideSections, guideUnits, plain, searchGuides, snippet } from "./search";
 import { TRAINER_ACCESS_IDS } from "./trainerAccess";
 import { CARDIO_GUIDE_IDS } from "./cardio";
+import { PLAN_CHAT_GUIDE_IDS } from "./planChat";
 
 const SECTION_IDS: Record<string, readonly string[]> = {
   "/guide/programs-and-weeks": PROGRAMS_GUIDE_IDS,
   "/guide/client-portal": GUIDE_IDS,
   "/guide/trainer-access": TRAINER_ACCESS_IDS,
   "/guide/cardio": CARDIO_GUIDE_IDS,
+  "/guide/plan-chat": PLAN_CHAT_GUIDE_IDS,
 };
 
 describe("guide search index", () => {
@@ -29,8 +31,9 @@ describe("guide search index", () => {
 
   test("no inline markup survives", () => {
     expect(plain("**Bold** *it* `code` ⟦neutral|draft⟧")).toBe("Bold it code draft");
+    expect(plain("[See the Plan chat guide](/guide/plan-chat) now")).toBe("See the Plan chat guide now");
     for (const l of ["en", "th"] as const)
-      for (const u of guideUnits(l, { admin: true })) expect(u.title + u.body).not.toMatch(/\*|`|⟦|⟧/);
+      for (const u of guideUnits(l, { admin: true })) expect(u.title + u.body).not.toMatch(/\*|`|⟦|⟧|\]\(/);
   });
 
   test("Trainer access is for the admin only", () => {
@@ -130,14 +133,27 @@ describe("empty state", () => {
   test("common questions are the two Q&A tables", () => {
     const qs = commonQuestions("en");
     expect(qs).toHaveLength(12);
+    expect(new Set(qs.map((u) => u.guide))).toEqual(new Set(["programs", "portal"]));
     expect(qs.every((u) => u.kind === "question")).toBe(true);
     expect(commonQuestions("th").map((u) => u.key)).toEqual(qs.map((u) => u.key));
   });
 
   test("sections are grouped per guide", () => {
     const groups = guideSections("en");
-    expect(groups.map((g) => g.guide)).toEqual(["programs", "portal", "cardio"]);
+    expect(groups.map((g) => g.guide)).toEqual(["programs", "portal", "cardio", "plan"]);
     expect(groups[0].units.map((u) => u.sectionId)).toEqual([...PROGRAMS_GUIDE_IDS]);
-    expect(guideSections("en", { admin: true }).map((g) => g.guide)).toEqual(["programs", "portal", "cardio", "access"]);
+    expect(guideSections("en", { admin: true }).map((g) => g.guide)).toEqual(["programs", "portal", "cardio", "plan", "access"]);
+  });
+});
+
+describe("Plan chat in search", () => {
+  test("its quick answers are found by their words", () => {
+    const [top] = searchGuides("plan isn't in my menu", "en");
+    expect(top.unit.guide).toBe("plan");
+    expect(top.unit.href).toBe("/guide/plan-chat#answers");
+  });
+
+  test("a section title leads to the guide", () => {
+    expect(searchGuides("the brief", "en").some((h) => h.unit.guide === "plan" && h.unit.kind === "section" && h.unit.sectionId === "brief")).toBe(true);
   });
 });
