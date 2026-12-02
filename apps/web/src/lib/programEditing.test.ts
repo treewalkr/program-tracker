@@ -32,4 +32,12 @@ describe("program weeks: add and remove", () => {
     expect(removeWeekRefusal(doc.weeks, 1, (w) => w === 1)).toBe("Week 1 has logs, so it stays.");
     expect(removeWeekRefusal([wk(1, "A")], 1, () => false)).toBe("A program needs at least one week.");
   });
+
+  test("with A/B weeks, only the last week can go: a middle one would swap the letters after it", () => {
+    const ab = [wk(1, "A1", "A"), wk(2, "B1", "B"), wk(3, "A2", "A"), wk(4, "B2", "B")];
+    expect(removeWeekRefusal(ab, 2, () => false)).toBe("This block alternates A/B weeks, so only the last week (4) can be removed.");
+    expect(removeWeekRefusal(ab, 1, () => false)).toBe("This block alternates A/B weeks, so only the last week (4) can be removed.");
+    expect(removeWeekRefusal(ab, 4, () => false)).toBeNull();
+    expect(removeProgramWeek({ weeks: ab, phasing: null }, 4).weeks.map((w) => [w.week, w.rotation])).toEqual([[1, "A"], [2, "B"], [3, "A"]]);
+  });
 });

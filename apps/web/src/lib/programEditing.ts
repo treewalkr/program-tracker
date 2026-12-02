@@ -248,14 +248,17 @@ export function addProgramWeek(doc: WeeksAndPlan, isDeload: (week: number) => bo
 }
 
 /**
- * Why week `week` can't be removed, or null when it can: a program keeps at least one week, and a
+ * Why week `week` can't be removed, or null when it can: a program keeps at least one week, a
  * logged week (or any week up to the last logged one) stays, so the weeks after it can move up
- * without moving a log.
+ * without moving a log, and an A/B block only loses its last week, so the letters keep their order.
  */
 export function removeWeekRefusal(weeks: readonly ProgramWeek[], week: number, hasLogs: (week: number) => boolean): string | null {
   if (weeks.length <= 1) return "A program needs at least one week.";
   const lastLogged = Math.max(0, ...weeks.filter((w) => hasLogs(w.week)).map((w) => w.week));
   if (week <= lastLogged) return lastLogged === 1 ? "Week 1 has logs, so it stays." : `Weeks 1–${lastLogged} have logs, so they stay.`;
+  // A/B weeks are always odd = A, even = B: removing a middle week would swap the letters after it.
+  const last = Math.max(...weeks.map((w) => w.week));
+  if (week !== last && weeks.some((w) => w.rotation)) return `This block alternates A/B weeks, so only the last week (${last}) can be removed.`;
   return null;
 }
 
