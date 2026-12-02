@@ -426,7 +426,9 @@
     else textarea?.focus();
   }
   /** Saved: as a draft it opens in the program panel; with fill the AI writes the rest, its card in the chat. */
-  function handSaved(p: ProgramDto, fill: number[] | null) {
+  function handSaved(p: ProgramDto, fill: number[] | null, savedFor: string) {
+    // Saved after the trainer moved to another member: that member's list and thread pick it up there.
+    if (savedFor !== id) return void shell.refresh(savedFor);
     programs = [p, ...programs.filter((x) => x.id !== p.id)];
     void shell.refresh(id);
     if (!fill || !providerId) {
@@ -1566,6 +1568,7 @@
         onopen={(start, scheme) => openHand(start, scheme ?? null)}
         onstart={(start) => plan(HAND_PROMPTS[start])}
         onprogram={(p) => {
+          if (p.clientId !== id) return; // copied for a member the trainer has since left
           programChanged(p);
           void showProgram(p.id);
         }}

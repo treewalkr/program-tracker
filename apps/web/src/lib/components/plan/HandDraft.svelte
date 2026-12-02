@@ -107,8 +107,11 @@
     onclose: () => void;
     /** Paste notes became the draft: the page keeps `?hand=blank` so a reload opens it. */
     onstart?: (start: "blank" | "paste") => void;
-    /** Saved as a draft program; `fill`: the weeks the AI writes next (W2 on, or W3 on with A/B). */
-    onsaved: (program: ProgramDto, fill: number[] | null) => void;
+    /**
+     * Saved as a draft program; `fill`: the weeks the AI writes next (W2 on, or W3 on with A/B).
+     * `clientId` is the member it was saved for: the page may have moved to another one meanwhile.
+     */
+    onsaved: (program: ProgramDto, fill: number[] | null, clientId: string) => void;
     /** The draft was thrown away. */
     ondiscard?: () => void;
   }
@@ -307,12 +310,13 @@
     if (!h || blocker || saving || (fill && fillWhy)) return;
     saving = fill ? "fill" : "draft";
     error = null;
+    const forClient = clientId;
     try {
-      const program = await api.createProgram(handProgramInput($state.snapshot(h) as HandDraft, { clientId, catalog, types, schemes, newId: uuid }));
+      const program = await api.createProgram(handProgramInput($state.snapshot(h) as HandDraft, { clientId: forClient, catalog, types, schemes, newId: uuid }));
       autosave = false;
       keep.stop();
       clearDraft(key);
-      onsaved(program, fill ? handFillWeeks(h) : null);
+      onsaved(program, fill ? handFillWeeks(h) : null, forClient);
     } catch (err) {
       error = (err as Error).message || "Couldn't save the draft";
     } finally {
