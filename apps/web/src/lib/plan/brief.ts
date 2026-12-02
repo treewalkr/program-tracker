@@ -51,17 +51,24 @@ export type HandStart = "blank" | "copy" | "example" | "paste" | "scheme";
  */
 export function schemeAsk(text: string): boolean {
   const t = text.trim().replace(SCHEME_LEAD, "");
-  if (SCHEME_LIST.test(t) || SCHEME_WHICH.test(t)) return true;
-  // "Compare the linear and wave schemes", but not a lift compared over/across schemes.
-  const m = /^compare\b(.*)\bschemes?\b/i.exec(t);
-  return !!m && !/\b(over|across|between|during|through|his|her|their)\b|\w['’]s\b/i.test(m[1].replace(/\b(progression|periodi[sz]ation)\b/gi, ""));
+  return SCHEME_LIST.test(t) || SCHEME_WHICH.test(t) || SCHEME_COMPARE.test(t);
 }
 
 /** "Please", "Can you", "I'd like to", "Let's": lead-ins before the ask. */
 const SCHEME_LEAD = /^(?:(?:please|ok(?:ay)?|so|hey|can you|could you|would you|will you|i'?d like to|i want to|i wanna|let'?s|let me)[\s,]+)*/i;
-/** "Show me all of the schemes", "list the progression schemes", "compare scheme options". */
-const SCHEME_LIST =
-  /^(show|list|see|view|compare)\s+(me\s+)?(the\s+|all\s+(of\s+)?(the\s+|my\s+)?|my\s+|every\s+|your\s+)?(\w+\s+)?(periodi[sz]ation\s+|progression\s+)?(schemes\b|scheme\s+options\b)/i;
+/** What may end the ask: "options", "for Maya", then a question mark or a stop. */
+const SCHEME_END = String.raw`\s*(options\b)?\s*(for\s+.+)?[?.!]*$`;
+/** "Show me all of the schemes", "list the progression schemes", "see scheme options", and nothing after them. */
+const SCHEME_LIST = new RegExp(
+  String.raw`^(show|list|see|view)\s+(me\s+)?(the\s+|all\s+(of\s+)?(the\s+|my\s+)?|my\s+|every\s+|your\s+)?(\w+\s+)?(periodi[sz]ation\s+|progression\s+)?(schemes\b|scheme\s+options\b)${SCHEME_END}`,
+  "i",
+);
+/**
+ * "Compare the linear and wave schemes": only determiners, counts, scheme names and "and" sit
+ * between compare and schemes, so a lift or a member compared on schemes stays a question.
+ */
+const SCHEME_WORDS = String.raw`the|a|all|both|these|those|my|your|our|of|every|various|different|available|possible|preset|built-in|own|\d+|two|three|four|five|six|seven|and|or|vs\.?|versus|&|linear|wave|waves|undulating|dup|block|conjugate|peak(ing)?|taper|hypertrophy|volume|ramp|novice|strength|weekly|daily|return|periodi[sz]ation|progression`;
+const SCHEME_COMPARE = new RegExp(String.raw`^compare\s+((${SCHEME_WORDS})[\s,]+)*(schemes\b|scheme\s+options\b)${SCHEME_END}`, "i");
 /** "What schemes can I pick from?", "Which schemes are there?" — not "Which schemes has Jonas run?". */
 const SCHEME_WHICH = /^(what|which)\s+(periodi[sz]ation\s+|progression\s+)?schemes\s+(can|could)\s+(i|we)\b|^(what|which)\s+(periodi[sz]ation\s+|progression\s+)?schemes\s+(are\s+(there|available)|do\s+(i|we|you)\s+have|is\s+there)\b/i;
 

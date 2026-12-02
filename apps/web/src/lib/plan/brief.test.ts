@@ -253,8 +253,18 @@ describe("briefAsk", () => {
       "How did the squat compare between the two schemes?",
       "Which schemes has Jonas run? Show me",
       "Compare Maya's deadlift on the two schemes",
+      "compare the squat on the wave and linear schemes",
+      "compare bench under the linear and wave schemes",
+      "Compare how Maya did on these schemes",
+      "compare the last two blocks and suggest schemes",
+      "show me the schemes Jonas ran",
     ])
       expect([q, schemeAsk(q)]).toEqual([q, false]);
+  });
+
+  test("only scheme words sit between compare and schemes; a list ask ends at schemes (or options, or for whom)", () => {
+    for (const ask of ["compare the two schemes", "compare linear vs undulating schemes", "Compare all the progression schemes for Maya", "compare the schemes.", "show me the scheme options"])
+      expect([ask, schemeAsk(ask)]).toEqual([ask, true]);
   });
 });
 
