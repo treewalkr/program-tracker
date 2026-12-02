@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { COPY_LOAD_STEP_PERCENT } from "@pt/shared";
   import { api } from "$lib/api";
   import type { ClientDto, PeriodizationSchemeDto, ProgramDto, ProgramExampleDto } from "$lib/api/types";
@@ -104,7 +104,11 @@
   /** One volume axis for every shape in the card, so they compare. */
   const scale = $derived(Math.max(120, ...choices.flatMap((c) => planIndexes({ weeks: c.weeks }).map((x) => x.vol))));
   let compare = $state<string | null>(null);
+  /** The scheme Use this opened; the card unlocks once that draft closes (saved, thrown away or closed). */
   let picked = $state<string | null>(null);
+  $effect(() => {
+    if (!open) untrack(() => (picked = null));
+  });
   const SHORT: Record<string, string> = { "+volume": "+vol", "+intensity": "+int" };
   const TONE: Record<string, string> = { "+volume": "vol", "+intensity": "int", deload: "dl", transition: "tr", test: "test" };
   const schemeLine = (c: SchemeChoice) =>
