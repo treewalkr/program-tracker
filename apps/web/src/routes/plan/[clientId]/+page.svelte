@@ -1595,6 +1595,7 @@
   {:else if m.kind === "draft"}
     {@const body = stripDraftNotice(m.content)}
     {@const stamp = stamps.get(m.id)}
+    {@const r = remember[m.id]}
     <div class="m ai">
       {@render aiMark()}
       <div class="ai-body">
@@ -1605,8 +1606,7 @@
             <Button small onclick={() => showDraft(stamp.generationId)}>{#snippet icon()}<Icon name="layers" />{/snippet}Open v{stamp.version}</Button>
           </div>
         {/if}
-        {#if canRemember(m, gens)}
-          {@const r = remember[m.id]}
+        {#if r?.asked || canRemember(m, gens, messages, rules, id)}
           <p class="remember">
             {#if r?.asked}
               <span class="muted"><Icon name="sparkle" />Rule suggested below. Keep it, change the wording or dismiss it.</span>
