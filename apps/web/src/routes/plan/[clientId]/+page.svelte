@@ -878,7 +878,9 @@
   }
 
   /** Generate: send the brief; the draft card shows progress until the draft lands. */
-  async function go(turnId: string) {
+  /** `over`: the model for this send only (Retry with a stronger model); the picker keeps its own. */
+  type ModelOver = { providerId: string; model: string };
+  async function go(turnId: string, over: ModelOver | null = null) {
     const turn = turns.find((t): t is BriefTurn => t.type === "brief" && t.id === turnId);
     if (!turn || turn.state === "sending") return;
     const check = checkOf(turn);
@@ -891,7 +893,7 @@
     askNotifyPermission();
     let request: Promise<GenerationDto>;
     try {
-      request = sendBrief(api, turn.brief, { clientId, current: turn.brief.mode === "block" ? current : liveProgram, check, model: { providerId, model, effort } });
+      request = sendBrief(api, turn.brief, { clientId, current: turn.brief.mode === "block" ? current : liveProgram, check, model: over ? { ...over, effort } : { providerId, model, effort } });
     } catch (err) {
       turn.state = "open";
       sendError = (err as Error).message;
@@ -985,26 +987,26 @@
   }
 
   /** Try again: re-send the brief that made this draft (as it stands), else the instructions it was sent with. */
-  function retry(g: GenerationDto) {
+  function retry(g: GenerationDto, over: ModelOver | null = null) {
     const turn = turns.find((t): t is BriefTurn => t.type === "brief" && t.generationId === g.id);
     if (turn) {
       turn.state = "open";
-      void go(turn.id);
+      void go(turn.id, over);
     } else {
-      void retryStored(g);
+      void retryStored(g, over);
     }
   }
 
   /** Try again after a reload (or on an older failed card): the same kind of draft, from the instructions it was sent with. */
-  async function retryStored(g: GenerationDto) {
-    if (!providerId) {
+  async function retryStored(g: GenerationDto, over: ModelOver | null = null) {
+    if (!providerId && !over) {
       sendError = "No AI model is set up.";
       return;
     }
     const clientId = id;
     sendError = null;
     askNotifyPermission();
-    const m = { providerId, model: model || undefined, effort: effort || undefined, instructions: g.instructions ?? undefined };
+    const m = { providerId: over?.providerId ?? providerId, model: (over?.model ?? model) || undefined, effort: effort || undefined, instructions: g.instructions ?? undefined };
     const weeks = cellsByGen[g.id];
     let request: Promise<GenerationDto>;
     if (g.kind === "fill") {
@@ -1957,12 +1959,7 @@
         onretry={writing ? undefined : () => retry(g)}
         onbrief={() => changeBrief(g)}
         stronger={up ? modelName(up) : null}
-        onstronger={() => {
-          if (!up) return;
-          providerId = g.providerId;
-          model = up;
-          retry(g);
-        }}
+        onstronger={writing || !up ? undefined : () => retry(g, { providerId: g.providerId, model: up })}
       />
       {@render replyNote(`g:${g.id}`)}
       {@render followRow(`draft-${g.id}`)}
