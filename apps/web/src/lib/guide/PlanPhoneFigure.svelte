@@ -50,7 +50,7 @@
         <p class="sess-h">Session 1 · Lower</p>
         <p class="ex"><span class="k">A</span>Back squat<span class="grow"></span><span class="pf-cell">5×5</span></p>
         <p class="ex"><span class="k">B</span>Front squat<span class="grow"></span><span class="pf-cell">3×6</span></p>
-        <p class="ex"><span class="k">C</span>Romanian deadlift<span class="grow"></span><span class="pf-cell">3×8</span></p>
+        <p class="ex"><span class="k">C</span>Romanian deadlift<span class="grow"></span><span class="pf-cell">4×8</span></p>
       </div>
       <div class="sess">
         <p class="sess-h">Session 2 · Upper</p>
@@ -79,10 +79,10 @@
   .phones { width: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
   .shot { display: grid; justify-items: center; gap: 6px; }
   .cap { display: flex; align-items: center; gap: 6px; font: 600 12px/1.3 var(--font-ui); }
-  /* Three phones fit side by side only when shrunk; below that they stack at full size. */
-  /* PhoneFrame shrinks itself to 0.75 between 442 and 583px; these bring three to a row. */
-  @container (min-width: 442px) and (max-width: 583px) { .shot { zoom: 0.82; } .cap { font-size: 15px; } }
-  @container (min-width: 584px) { .shot { zoom: 0.62; } .cap { font-size: 19px; } }
+  /* From 442px the phones show at 0.8 (two or three to a row); below that they stack at full size.
+     The frame's own shrink is turned off here so the zooms don't multiply. Every text in a phone
+     is 11.5px or more, so nothing renders under 9px at 0.8. */
+  @container (min-width: 442px) { .shot { zoom: 0.8; } .shot :global(.phone) { zoom: 1; } .cap { font-size: 15px; } }
 
   .bar { display: flex; align-items: center; gap: 5px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
   .bar :global(svg) { width: 12px; height: 12px; }
@@ -91,14 +91,17 @@
   .pf-pin { margin-bottom: 10px; align-items: flex-start; }
   .pf-pin .pf-lamp { margin-top: 4px; }
   .pt { display: grid; gap: 1px; min-width: 0; }
-  .pt small { font-size: 10.5px; color: var(--muted); }
+  .pt small { font-size: 11.5px; color: var(--muted); }
   .thread { display: flex; flex-direction: column; gap: 10px; }
-  .thread.dim { opacity: 0.45; margin-top: 10px; }
+  /* the chat behind the open menu, dimmed with colour (not opacity) so it still reads at 4.5:1 */
+  .thread.dim { margin-top: 10px; }
+  .thread.dim .pf-you { color: var(--muted); background: var(--surface); border-color: var(--line-soft); }
   .dcard { display: grid; gap: 5px; justify-items: start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
-  .dcard .muted { font-size: 11px; }
+  .dcard .muted { font-size: 11.5px; }
+  .dcard .pf-wk { font-size: 11.5px; }
   .pf-link { display: inline-flex; align-items: center; gap: 3px; }
   .pf-link :global(svg) { width: 11px; height: 11px; }
-  .box { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 9px 9px 9px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 11px; }
+  .box { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 9px 9px 9px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 11.5px; }
   .send { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--hover-ink); color: var(--on-ink); }
   .send :global(svg) { width: 11px; height: 11px; }
 
@@ -106,22 +109,25 @@
   .sheet-h b { font-size: 13px; }
   .hide { box-shadow: 0 0 0 2px var(--blue); }
   .sheet-h :global(svg) { width: 11px; height: 11px; }
-  .ftabs { display: flex; gap: 2px; margin-bottom: 8px; border-bottom: 1px solid var(--line-soft); font: 500 11px/1 var(--font-mono); color: var(--muted); }
+  .ftabs { display: flex; gap: 2px; margin-bottom: 8px; border-bottom: 1px solid var(--line-soft); font: 500 11.5px/1 var(--font-mono); color: var(--muted); }
   .ftabs span { padding: 6px 6px 7px; }
   .ftabs .on { color: var(--ink); box-shadow: inset 0 -2px 0 var(--tab-on); }
   .sess { margin-bottom: 8px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
   .sess-h { padding: 5px 8px; background: var(--well); border-bottom: 1px solid var(--line-soft); font-weight: 600; font-size: 11.5px; }
   .ex { display: flex; align-items: center; gap: 6px; padding: 5px 8px; font-size: 11.5px; }
   .ex + .ex { border-top: 1px solid var(--line-soft); }
-  .k { display: grid; place-items: center; width: 16px; height: 16px; border: 1px solid var(--line); border-radius: 4px; font: 600 9.5px/1 var(--font-mono); }
-  .sheet-f { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 9px 12px 12px; border-top: 1px solid var(--line); background: var(--surface); font-size: 11px; }
+  .k { display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid var(--line); border-radius: 4px; font: 600 11.5px/1 var(--font-mono); }
+  .sheet-f { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 9px 12px 12px; border-top: 1px solid var(--line); background: var(--surface); font-size: 11.5px; }
 
   .menu { position: relative; z-index: 1; list-style: none; margin: -4px 0 0 auto; padding: 4px; width: 88%; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow-overlay); }
-  .menu li { display: flex; gap: 8px; align-items: flex-start; padding: 7px 8px; border-radius: 5px; font-size: 12px; }
+  .menu li { display: flex; gap: 8px; align-items: flex-start; padding: 7px 8px; border-radius: 5px; font-size: 12.5px; }
   .menu li:first-child { background: var(--active); }
   .menu li + li { border-top: 1px solid var(--line-soft); }
   .menu li span:last-child { display: grid; gap: 2px; }
-  .menu small { font-size: 10.5px; color: var(--muted); }
+  .menu small { font-size: 11.5px; color: var(--muted); }
   .menu :global(svg) { width: 13px; height: 13px; margin-top: 1px; color: var(--muted); }
   .sp { width: 13px; flex: none; }
+  .phones :global(.pf-btn) { font-size: 11.5px; }
+  .phones :global(.pf-cell) { font-size: 11.5px; }
+  .cap .pf-badge { width: 20px; height: 20px; font-size: 12px; }
 </style>

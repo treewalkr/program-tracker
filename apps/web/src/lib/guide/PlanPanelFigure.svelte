@@ -5,12 +5,14 @@
   /**
    * A live program open in the program panel beside the chat (sample member):
    * the Programs picker that opened it, the week tabs with dates and logs, the
-   * block's direction, Fill remaining weeks with AI, the ⋯ menu and the save bar.
+   * block's direction, Fill remaining weeks with AI, the save bar, and the panel's
+   * ⋯ menu open under its button. On a live block with week 3 logged, Remove week 3
+   * and Delete program… are greyed out with the app's own hints.
    */
   const programs = [
-    { name: "Strength II", sub: "Live · W3 of 6", on: true },
-    { name: "Strength III", sub: "Draft · not active", on: false },
-    { name: "Accumulation", sub: "Archived · 14 Sep–25 Oct", on: false },
+    { group: "Live", name: "Strength II", sub: "v3 · Mon 16 Nov – Sun 27 Dec · 6 weeks", on: true },
+    { group: "Draft", name: "Strength III", sub: "v1 · no start date yet · 6 weeks", on: false },
+    { group: "Archived", name: "Accumulation", sub: "v2 · Mon 5 Oct – Sun 15 Nov · 6 weeks", on: false },
   ];
   const tabs = [
     { w: "W1", d: "16–22 Nov", logged: 3, state: "past" },
@@ -18,7 +20,12 @@
     { w: "W3", d: "30 Nov–6 Dec", logged: 1, state: "now" },
     { w: "W4", d: "7–13 Dec", logged: 0, state: "" },
   ];
-  const menu = ["Add a week", "Remove week 3", "Mark as an example…", "Delete program…"];
+  const menu = [
+    { section: "Weeks", label: "Add a week", hint: "Copies the last full week", off: false, danger: false },
+    { section: "", label: "Remove week 3", hint: "Logged weeks stay", off: true, danger: true },
+    { section: "Example library", label: "Mark as an example…", hint: "For the same goal and level", off: false, danger: false },
+    { section: "Program", label: "Delete program…", hint: "Live: activate another first", off: true, danger: true },
+  ];
 </script>
 
 <div class="gpf panelfig">
@@ -29,13 +36,10 @@
     </div>
     <ul class="list">
       {#each programs as p (p.name)}
+        <li class="grp">{p.group}</li>
         <li class:on={p.on}><b>{p.name}</b><span class="muted">{p.sub}</span>{#if p.on}<Icon name="check" />{/if}</li>
       {/each}
       <li class="foot muted">Opens in the program panel beside the chat.</li>
-    </ul>
-    <p class="menu-h"><span class="dots">⋯</span>Program options</p>
-    <ul class="menu">
-      {#each menu as m (m)}<li class:danger={m.startsWith("Delete") || m.startsWith("Remove")}>{m}</li>{/each}
     </ul>
   </div>
 
@@ -46,6 +50,12 @@
       <span class="pf-btn ghost more">⋯</span>
       <span class="pf-btn"><Icon name="pencil" />Edit</span>
       <span class="ic"><Icon name="x" /></span>
+      <ul class="menu">
+        {#each menu as m (m.label)}
+          {#if m.section}<li class="sec">{m.section}</li>{/if}
+          <li class:off={m.off} class:danger={m.danger}><span>{m.label}</span><small>{m.hint}</small></li>
+        {/each}
+      </ul>
     </div>
     <p class="psub">v3 · Week 1 started Mon 16 Nov · now W3 <span class="pf-link">Change</span></p>
     <div class="ftabs">
@@ -82,6 +92,9 @@
   .list li { position: relative; display: grid; padding: 5px 22px 5px 7px; border-radius: 5px; font-size: 11.5px; }
   .list li span { font-size: 10.5px; }
   .list li.on { background: var(--active); }
+  /* muted alone is 4.498:1 on the selected row in dark; a touch of ink lifts it past 4.5:1 */
+  .list li.on .muted { color: color-mix(in srgb, var(--muted) 80%, var(--ink)); }
+  .list li.grp { padding: 6px 7px 2px; font: 600 10.5px/1.2 var(--font-ui); color: var(--muted); }
   .list li :global(svg) { position: absolute; right: 6px; top: 9px; width: 11px; height: 11px; }
   .list .foot { padding-right: 7px; border-top: 1px solid var(--line-soft); border-radius: 0; margin-top: 3px; padding-top: 6px; }
 
@@ -91,11 +104,16 @@
   .top :global(svg) { width: 11px; height: 11px; }
   .ic { display: grid; place-items: center; width: 18px; height: 18px; color: var(--muted); }
   .more { box-shadow: 0 0 0 2px var(--focus-ring); border: 1px solid var(--blue); }
-  .menu-h { display: flex; align-items: center; gap: 6px; margin-top: 6px !important; font: 600 11px/1.2 var(--font-ui); color: var(--muted); }
-  .dots { display: grid; place-items: center; width: 22px; height: 20px; border: 1px solid var(--blue); border-radius: 5px; color: var(--ink); box-shadow: 0 0 0 2px var(--focus-ring); }
-  .menu { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
-  .menu li { padding: 5px 8px; font-size: 11.5px; border-radius: 4px; }
+  /* the ⋯ menu, open under the panel's ⋯ button and over the panel body */
+  .pnl { position: relative; }
+  .menu { position: absolute; z-index: 2; top: calc(100% + 2px); right: 52px; width: min(178px, calc(100% - 16px)); list-style: none; margin: 0; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow-overlay); }
+  .menu li { display: grid; gap: 1px; padding: 4px 8px; font-size: 11.5px; border-radius: 4px; }
+  .menu li small { font-size: 10.5px; color: var(--muted); }
   .menu li.danger { color: var(--bad); }
+  /* greyed out as the app's disabled items: the label fades, the hint says why */
+  .menu li.off span { color: var(--faint); }
+  .menu li.sec { padding: 6px 8px 2px; font: 600 10.5px/1.2 var(--font-ui); color: var(--muted); }
+  .menu li.sec:not(:first-child) { margin-top: 3px; border-top: 1px solid var(--line-soft); border-radius: 0; }
   .psub { padding: 6px 10px 0 !important; font-size: 11px; color: var(--muted); }
   .ftabs { display: flex; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--line-soft); overflow: hidden; }
   .tab { display: grid; justify-items: start; gap: 1px; padding: 4px 6px 6px; font-size: 10px; color: var(--muted); }

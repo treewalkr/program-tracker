@@ -8,9 +8,9 @@
    * that says what the last edit did. Sample draft.
    */
   const rows = [
-    { k: "A", name: "Back squat", sets: 4, reps: "6", kg: "100", rpe: "7", rest: "180", changed: null },
-    { k: "B", name: "Romanian deadlift", sets: 3, reps: "8", kg: "80", rpe: "7", rest: "120", changed: "was 4 × 8" },
-    { k: "C", name: "Walking lunge", sets: 3, reps: "10", kg: "16", rpe: "8", rest: "90", changed: null },
+    { k: "A", name: "Back squat", sets: 5, reps: "5", kg: "100", rpe: "7", rest: "180", changed: null },
+    { k: "B", name: "Front squat", sets: 3, reps: "6", kg: "70", rpe: "7", rest: "150", changed: null },
+    { k: "C", name: "Romanian deadlift", sets: 3, reps: "8", kg: "80", rpe: "7", rest: "120", changed: "was 4 × 8" },
   ];
 </script>
 

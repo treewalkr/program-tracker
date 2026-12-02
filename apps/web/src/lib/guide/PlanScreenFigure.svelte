@@ -4,22 +4,14 @@
 
   /**
    * The plan chat at a glance: the member list, the chat and the draft canvas,
-   * with numbered callouts and their legend (sample members and draft).
+   * with numbered callouts (sample members and draft). Their legend is the
+   * figure's `key` in the guide's content, so screen readers read it.
    */
   const members = [
     { name: "Maya Lim", line: "Block draft v2 · not approved", dot: "amber", on: true },
     { name: "Boon Chaiyaporn", line: "First block · not started", dot: "", on: false },
-    { name: "Nok Saetang", line: "Strength II · week 3 of 6", dot: "green", on: false },
+    { name: "Nok Saetang", line: "Base block · week 3 of 6", dot: "green", on: false },
   ];
-  const legend = [
-    ["Members", "Needs a plan first. Each row says where that member stands."],
-    ["The header", "The member, *Programs*, the Draft button and ⋯ (*Clear chat*)."],
-    ["The pin", "Where things stand now: writing, ready to review, or live."],
-    ["The conversation", "Your messages, answers, briefs, draft cards and decisions."],
-    ["The message box", "With the model menu, and *Paste notes*."],
-    ["The draft", "Versions, *Undo*, *Edit*, week tabs and *Review & approve*."],
-  ];
-  const em = (s: string) => s.split("*").map((part, i) => ({ part, em: i % 2 === 1 }));
 </script>
 
 <div class="gpf screen">
@@ -77,22 +69,18 @@
       <div class="ftabs"><span>Plan</span><span class="on">W1</span><span>W2</span><span>W3</span><span>W4</span></div>
       <div class="sess">
         <p class="sess-h">Session 1 · Lower</p>
-        <p class="ex"><span class="k">A</span>Back squat<span class="grow"></span><span class="mono muted">4×6</span></p>
-        <p class="ex"><span class="k">B</span>Romanian deadlift<span class="grow"></span><span class="mono muted">3×8</span></p>
+        <p class="ex"><span class="k">A</span>Back squat<span class="grow"></span><span class="mono muted">5×5</span></p>
+        <p class="ex"><span class="k">B</span>Front squat<span class="grow"></span><span class="mono muted">3×6</span></p>
+        <p class="ex"><span class="k">C</span>Romanian deadlift<span class="grow"></span><span class="mono muted">4×8</span></p>
       </div>
       <div class="cv-f"><span class="muted">All 6 weeks ready</span><span class="pf-btn primary">Review &amp; approve</span></div>
     </div>
   </div>
 
-  <ol class="legend">
-    {#each legend as [h, p], i (h)}
-      <li><span class="pf-badge">{i + 1}</span><span><b>{h}.</b> {#each em(p) as s, j (j)}{#if s.em}<em>{s.part}</em>{:else}{s.part}{/if}{/each}</span></li>
-    {/each}
-  </ol>
 </div>
 
 <style>
-  .screen { width: 100%; max-width: 680px; display: grid; gap: 12px; }
+  .screen { width: 100%; max-width: 680px; }
   .app { display: grid; grid-template-columns: 0.8fr 1.4fr 1fr; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); overflow: hidden; }
   .col { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 10px 8px; }
   .col + .col { border-left: 1px solid var(--line); }
@@ -105,6 +93,8 @@
   .grp { margin-top: 4px !important; font: 600 10.5px/1.2 var(--font-ui); color: var(--muted); }
   .row { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: 6px; }
   .row.on { background: var(--active); }
+  /* muted alone is 4.498:1 on the selected row in dark; a touch of ink lifts it past 4.5:1 */
+  .row.on .muted { color: color-mix(in srgb, var(--muted) 80%, var(--ink)); }
   .av { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--avatar-bg); font: 600 9px/1 var(--font-ui); color: var(--muted); }
   .who { display: grid; min-width: 0; }
   .who b { font-weight: 600; font-size: 11.5px; }
@@ -146,16 +136,10 @@
   .k { display: grid; place-items: center; width: 16px; height: 16px; border: 1px solid var(--line); border-radius: 4px; font: 600 9.5px/1 var(--font-mono); }
   .cv-f { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; padding-top: 6px; border-top: 1px solid var(--line-soft); font-size: 10.5px; }
 
-  .legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; font-size: 12.5px; line-height: 1.45; }
-  .legend li { display: flex; gap: 8px; align-items: baseline; }
-  .legend .pf-badge { transform: translateY(3px); }
-  .legend em { font-style: normal; font-weight: 500; }
-
   /* Narrow: the three columns stack, as the screen itself folds the member list into a drawer. */
   @container (max-width: 560px) {
     .app { grid-template-columns: minmax(0, 1fr); }
     .col + .col { border-left: 0; border-top: 1px solid var(--line); }
     .side .row:not(.on), .side .grp, .search { display: none; }
-    .legend { grid-template-columns: minmax(0, 1fr); }
   }
 </style>

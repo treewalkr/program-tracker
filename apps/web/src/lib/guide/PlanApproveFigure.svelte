@@ -2,20 +2,20 @@
   import "./planFig.css";
 
   /**
-   * What Approve does to the calendar (sample dates, four weeks from Mon 23 Nov):
+   * What Approve does to the calendar (sample dates: “Strength II” runs Mon 16 Nov – Sun 27 Dec):
    * the live block moves to the archive at once and the new Week 1 starts on the
    * "Plans to start" date. Approving on the old block's last day cuts nothing;
    * approving mid-week cuts it short and leaves a gap, and the card warns first.
    */
   const weeks = [
-    { at: 1, label: "W5", date: "23 Nov" },
-    { at: 8, label: "W6", date: "30 Nov" },
-    { at: 15, label: "W1", date: "7 Dec" },
-    { at: 22, label: "W2", date: "14 Dec" },
+    { at: 1, label: "W5", date: "14 Dec" },
+    { at: 8, label: "W6", date: "21 Dec" },
+    { at: 15, label: "W1", date: "28 Dec" },
+    { at: 22, label: "W2", date: "4 Jan" },
   ];
   const cases = [
     {
-      h: "Approve on Sun 6 Dec, the old block's last day",
+      h: "Approve on Sun 27 Dec, the old block's last day",
       today: 14,
       kept: [1, 15],
       cut: null as [number, number] | null,
@@ -23,11 +23,11 @@
       warn: false,
     },
     {
-      h: "Approve on Thu 3 Dec",
+      h: "Approve on Thu 24 Dec",
       today: 11,
       kept: [1, 11],
       cut: [11, 15] as [number, number] | null,
-      note: "“Strength II” still has 4 days left. Approving ends it now, and Maya has no sessions until Mon 7 Dec. To approve without going live, use Save as draft.",
+      note: "“Strength II” still has 4 days left. Approving ends it now, and Maya has no sessions until Mon 28 Dec. To approve without going live, use Save as draft.",
       warn: true,
     },
   ];

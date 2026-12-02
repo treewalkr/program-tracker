@@ -46,7 +46,7 @@
         </dl>
       </div>
       <div class="two">
-        <div class="fl"><span class="lbl">Starts</span><span class="field">Mon 7 Dec</span></div>
+        <div class="fl"><span class="lbl">Starts</span><span class="field">Mon 28 Dec</span></div>
         <div class="fl"><span class="lbl">Progression scheme</span><span class="field">Linear strength 3:1<Icon name="chevron" /></span></div>
       </div>
     </section>
@@ -68,7 +68,7 @@
     </section>
 
     <footer>
-      <span class="muted"><Icon name="timer" />about 2 min · every week arrives at once</span>
+      <span class="muted"><Icon name="timer" />about 4 min · every week arrives at once</span>
       <span class="pf-btn primary go"><Icon name="sparkle" />Draft 6 weeks</span>
     </footer>
   </div>
