@@ -12,6 +12,7 @@ import {
   normalizeGroups,
   orderByBlock,
   removeSession,
+  sessionKey,
   setAlternating,
   type CopyTarget,
   type DeloadSettings,
@@ -71,11 +72,14 @@ const isEmptySession = (s: ProgramWeek["sessions"][number]) => (s.kind === "card
 /**
  * The week without its empty sessions, for the forward diff: a session added but not filled yet
  * isn't sent to the later weeks. With `before`, a session that held something there and is empty
- * now stays (emptied, not added), so its removals still go forward.
+ * now stays (emptied, not added), so its removals still go forward. An empty session the `later`
+ * weeks hold too (by its track) was there already, not just added: it stays, so removing it goes
+ * forward.
  */
-function withoutEmptySessions(w: ProgramWeek, before?: ProgramWeek): ProgramWeek {
+function withoutEmptySessions(w: ProgramWeek, before?: ProgramWeek, later: readonly ProgramWeek[] = []): ProgramWeek {
   const kept = new Set(before?.sessions.map((s) => s.id));
-  return { ...w, sessions: w.sessions.filter((s) => !isEmptySession(s) || kept.has(s.id)) };
+  const elsewhere = new Set(later.flatMap((x) => x.sessions.map(sessionKey)));
+  return { ...w, sessions: w.sessions.filter((s) => !isEmptySession(s) || kept.has(s.id) || elsewhere.has(sessionKey(s))) };
 }
 
 /** One step Undo can take back: the program as it was, and the week shown then. */
@@ -286,7 +290,7 @@ export class ProgramPanel {
     const ws = this.#snap();
     // A session still empty doesn't go forward yet: it goes, with what's in it, once it is filled.
     const shown = ws[wi];
-    const was = withoutEmptySessions(before);
+    const was = withoutEmptySessions(before, undefined, ws.slice(wi + 1));
     const r = forwardEdits(
       ws.map((w, i) => (i === wi ? withoutEmptySessions(w, was) : w)),
       before.week,

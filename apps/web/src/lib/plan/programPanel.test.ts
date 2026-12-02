@@ -221,6 +221,18 @@ describe("ProgramPanel: forward edits", () => {
     expect(panel.toast?.text).toBe(`Added ${added.name} to W5, W6`);
   });
 
+  test("removing an empty session the later weeks hold too removes it there as well", async () => {
+    // An empty session already in W4–W6 (as a block saved with one does).
+    for (const w of stored.weeks.filter((x) => x.week >= 4)) {
+      const seq = Math.max(...w.sessions.filter((x) => x.kind === "exercises").map((x) => x.seq)) + 1;
+      w.sessions.push({ id: `empty-w${w.week}`, name: "Extra", seq, order: w.sessions.length, kind: "exercises", weekday: null, exercises: [] } as never);
+    }
+    const panel = await open();
+    panel.selectWeek(3);
+    panel.removeSession("empty-w4");
+    for (const n of [4, 5, 6]) expect(week(panel, n).sessions.some((s) => s.name === "Extra")).toBe(false);
+  });
+
   test("moving a session to another day moves it in the later weeks too", async () => {
     const panel = await open();
     const s = lower(panel, 2);
