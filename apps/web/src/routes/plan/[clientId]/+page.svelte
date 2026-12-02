@@ -71,6 +71,7 @@
   import { briefAsk, briefCheck, briefDefaults, briefEvidence, briefPreview, briefSchemes, briefSetup, briefTemplates, fillPlan, periodContextLine, schemeAsk, sendBrief, upcomingWeek, weeksPhrase, type BriefScheme, type HandStart, type PlanBrief } from "$lib/plan/brief";
   import { planShell } from "$lib/plan/shell.svelte";
   import { planPin, type PlanPin as PlanPinState } from "$lib/plan/pin";
+  import { memberPick, type ModelPick } from "$lib/plan/modelPick";
   import { clearDraft, readDraft, writeDraft } from "$lib/localDraft";
   import { liftFeedback } from "$lib/feedback/lift";
   import Composer from "$lib/ui/Composer.svelte";
@@ -273,18 +274,15 @@
   const providerLabel = (pid: string) => providers.find((p) => p.id === pid)?.label ?? pid;
 
   /* ---- P9 item 13: the model pickers follow the draft under review, once per draft ---- */
-  /** The draft the pickers last followed: a revision asks the model that drafted it unless the trainer picks another. */
-  let followedDraft: string | null = null;
+  /** The drafts the pickers followed: a revision asks the model that drafted it unless the trainer picks another. */
+  const followed = new Map<string, ModelPick | null>();
   $effect(() => {
     const t = target;
-    if (!t || !providers.length || followedDraft === t.id) return;
-    followedDraft = t.id;
+    if (!providers.length) return;
     untrack(() => {
-      const p = providers.find((x) => x.id === t.providerId);
-      if (!p) return;
-      providerId = p.id;
-      model = t.model === p.model || !p.models.includes(t.model) ? "" : t.model;
-      effort = t.effort && p.effortLevels?.includes(t.effort) ? t.effort : "";
+      const r = memberPick(t, { providerId, model, effort }, followed, providers);
+      if (r.follow) followed.set(r.follow.id, r.follow.pick);
+      ({ providerId, model, effort } = r.pick);
     });
   });
 
@@ -298,7 +296,7 @@
 
   async function load(clientId: string) {
     loadError = null;
-    followedDraft = null; // P9 item 13: a member's draft is followed again each time their chat opens
+    followed.clear(); // P9 item 13: a member's draft is followed again each time their chat opens
     try {
       const res = await loadPlanChat(api, clientId);
       if (clientId !== id) return; // switched again meanwhile
