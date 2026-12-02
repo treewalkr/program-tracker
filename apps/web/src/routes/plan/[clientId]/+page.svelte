@@ -1372,7 +1372,12 @@
       void shell.refresh(clientId);
       if (g.kind === "block" && startsOn && p.status === "draft") {
         approving = false;
-        return void activate(startsOn, p);
+        // Approved but not live: the card says so, with why and its Activate now.
+        return void activate(startsOn, p).catch((err) => {
+          if (clientId !== id) return;
+          decideError = { id: g.id, message: `Approved, but it didn't go live: ${(err as Error).message || "could not activate it"}` };
+          void focusNext(rootOf(g.id), "activate");
+        });
       }
       void focusNext(rootOf(g.id), g.kind === "block" ? "activate" : "open");
     } catch (err) {
@@ -1435,6 +1440,7 @@
     try {
       const p = await api.setProgramStatus(p0.id, "active", startsOn);
       startFor = null;
+      if (decideError && gens.some((x) => x.id === decideError?.id && x.approvedProgramId === p.id)) decideError = null;
       if (clientId !== id) return;
       programs = programs.map((x) => (x.id === p.id ? p : x.status === "active" ? { ...x, status: "archived" as const } : x));
       current = p;

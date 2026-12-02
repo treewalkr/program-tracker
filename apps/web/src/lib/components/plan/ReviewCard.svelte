@@ -521,6 +521,7 @@
         <Button small data-act="open" onclick={() => program && onopenprogram(program.id)}>Open program</Button>
         <Button small variant="primary" data-act="activate" aria-disabled={activating || undefined} onclick={() => !activating && onactivate()}>{activating ? "Activating…" : "Activate now"}</Button>
       </span>
+      {#if error}<p class="err" role="alert">{error}</p>{/if}
     </div>
   {:else}
     <div class="decide foot" id="{uid}-foot">
