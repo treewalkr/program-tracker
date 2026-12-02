@@ -175,7 +175,7 @@
 			class:open
 			aria-pressed={isDown}
 			aria-expanded={open}
-			aria-label={isDown ? `Remove rating on this ${noun}` : `Bad ${noun}`}
+			aria-label={isDown ? `Remove rating on this ${noun}` : `${labelled ? "Not good" : "Bad"} ${noun}`}
 			title={isDown ? 'Remove rating' : `Bad ${noun}`}
 			disabled={saving}
 			onclick={down}
