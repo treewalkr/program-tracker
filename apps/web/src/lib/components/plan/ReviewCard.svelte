@@ -189,6 +189,7 @@
               : { tone: "warn", text: "Not live" },
   );
 
+  const rejectedLine = $derived(`Rejected · ${first}'s program didn't change.${gen.rejectReason?.trim() ? ` Reason: ${gen.rejectReason.trim()}` : ""}`);
   const liveLine = $derived(
     [`${first} sees week 1 in the portal now.`, archived ? `${archived} moved to the archive.` : null, program?.startsOn ? `Week 1 starts ${weekdayDayMonth(program.startsOn)}.` : null]
       .filter(Boolean)
@@ -347,7 +348,7 @@
   {#if rejected}
     <div class="decide done bad">
       <Icon name="x" />
-      <span>Rejected · {first}'s program didn't change.{#if gen.rejectReason} Reason: {gen.rejectReason}{/if}</span>
+      <span>{rejectedLine}</span>
       <span class="acts"><Button small variant="primary" data-act="again" onclick={onagain}>Draft again</Button></span>
     </div>
   {:else if approved && !program}
