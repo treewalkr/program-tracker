@@ -182,6 +182,11 @@ describe("review checks, rationale, history", () => {
     ]);
   });
 
+  test("one working set a week reads in the singular", () => {
+    const one = { ...draft, sessions: [{ name: "Day 1", exercises: [{ exerciseId: "row", exerciseName: "Row", prescribedSets: [set(8)] }] }] };
+    expect(reviewChecks(one, 1, catalog)).toContainEqual({ tone: "info", text: "1 working set / week" });
+  });
+
   test("program header and draft review agree on the same week's balance (F21)", () => {
     const backoff = { ...set(7), type: "backoff" as const };
     const week = { ...draft, sessions: [...draft.sessions, { name: "Day 3", exercises: [{ exerciseId: "row", exerciseName: "Row", prescribedSets: [set(8), set(8), backoff] }] }] };

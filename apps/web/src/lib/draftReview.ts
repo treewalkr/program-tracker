@@ -165,7 +165,7 @@ export function reviewChecks(
     );
   }
   if (maxRpe > 0) out.push({ tone: "info", text: `Highest prescribed effort: RPE ${maxRpe}` });
-  out.push({ tone: "info", text: `${total} working sets / week` });
+  out.push({ tone: "info", text: `${total} working ${total === 1 ? "set" : "sets"} / week` });
   if (sets.push + sets.pull > 0) {
     out.push(
       sets.pull >= sets.push
