@@ -1,4 +1,5 @@
 import {
+  basisWeek,
   DEFAULT_DELOAD,
   deloadLoadFactor,
   deloadVolumeDeltaPercent,
@@ -406,7 +407,9 @@ export function basisCompare(
   if (!basis?.weeks.length) return null;
   const week = firstOpenWeek(draft);
   const after = draft.weeks.find((w) => w.week === week);
-  const prior = sameProgram ? basis.weeks.find((w) => w.week === week - 1) : basis.weeks.at(-1);
+  // In the same program, the week it builds on: the one before of its own letter in an A/B block.
+  const builds = sameProgram ? basisWeek(basis.weeks, week) : null;
+  const prior = sameProgram ? basis.weeks.find((w) => w.week === builds) : basis.weeks.at(-1);
   if (!after || !prior) return null;
   const before = programWeekToDraftWeek(prior);
   // Program exercises carry ids; name them from the catalog, else from the draft (same id, same exercise).

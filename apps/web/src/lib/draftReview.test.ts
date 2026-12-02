@@ -388,6 +388,12 @@ describe("the review against the block it builds on", () => {
     expect(basisCompare({ weeks: [{ week: 1, sessions: [] }] }, basis, true)).toBeNull();
   });
 
+  test("in an A/B block a week draft is compared with the week before of its own letter", () => {
+    const ab = { weeks: [{ ...pweek(1, 90), rotation: "A" }, { ...pweek(2, 70), rotation: "B" }, { ...pweek(3, 100), rotation: "A" }, { ...pweek(4, 80), rotation: "B" }] } as never;
+    const wk3 = { weeks: [{ week: 3, sessions: [{ name: "Lower", exercises: [dex("sq", "Squat"), dex("rdl", "Romanian Deadlift"), dex("curl", "Curl")] }] }] };
+    expect(basisCompare(wk3, ab, true)?.against).toBe(1);
+  });
+
   test("newExerciseNames: named exercises in neither the catalog's ids nor its names, once each; cardio left out", () => {
     const catalog = new Map([["sq", { name: "Squat" }]]);
     const draft = {
