@@ -172,7 +172,7 @@
 			<p class="saved">
 				<span class="said">{saved.comment ?? ''}</span>{#if saved.correction}<span class="instead">→ {saved.correction}</span>{/if}
 			</p>
-			{#if onapply}
+			{#if onapply || applied}
 				<div class="actions">
 					{#if applied}
 						<span class="done"><Icon name="check" />Applied — the new version is open.</span>
