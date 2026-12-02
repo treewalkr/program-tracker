@@ -1,13 +1,17 @@
 import {
+  applyDraftEdit,
+  blockOf,
   canonicalDraft,
   copyWeekTargets,
   deloadBasisWeek,
   deloadWeek,
+  exerciseUnits,
   placeSessions,
   replaceWeeksOps,
   type AiProgramDraft,
   type CopyTarget,
   type DeloadSettings,
+  type Groupable,
   type DraftEditOp,
   type DraftSession,
   type PlacementDaysInput,
@@ -27,7 +31,7 @@ import {
 type DraftWeekLike = AiProgramDraft["weeks"][number];
 /** A plain copy: drafts on the page are reactive proxies, which structuredClone refuses. */
 const plain = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-type Opts = { labels?: readonly RoleRank[]; keepOrder?: boolean };
+type Opts = { labels?: readonly RoleRank[]; keepOrder?: boolean; /** Ops name their week (a many-week draft). */ week?: boolean };
 
 /** The draft's sessions as program sessions, for the shared rules (ids are their places: "s1", "s1e2"). */
 export function draftSessionsAsProgram(sessions: readonly DraftSession[]): ProgramSession[] {
@@ -142,4 +146,78 @@ export function restoreOps(
   if (nums(was) !== nums(latest.weeks)) return { ops: null, why: "It has a different number of weeks. Pick it in the block plan instead." };
   const ops = replaceWeeksOps(plain(latest), was.map((w) => ({ week: w.week, sessions: w.sessions })), o.labels, { keepOrder: o.keepOrder });
   return { ops, why: null };
+}
+
+/**
+ * A superset's head on the canvas: move the whole group past the unit above or below it (an
+ * exercise or another group, never across movement prep / main work), or ungroup it. One version
+ * and one Undo. Sent as the row ops when they do it ("leave" each member, or "move" the single row
+ * beside it past the group), so the change reads "moved Squat down" and Undo is a restore;
+ * otherwise (a group beside it) as one `revert` of the week. `slots` maps each shown row to its
+ * stored slot (1-based) for the first op; it defaults to the shown place.
+ */
+export function arrangeGroupOps(
+  draft: AiProgramDraft,
+  week: number,
+  day: number,
+  /** The group's first row, as the rows are shown (0-based). */
+  start: number,
+  change: "up" | "down" | "ungroup",
+  o: Opts = {},
+  slots?: readonly number[],
+): DraftEditOp[] | null {
+  const shown = shownWeeks(draft, o);
+  const at = shown.find((w) => w.week === week);
+  const s = at?.sessions[day - 1];
+  if (!at || !s) return null;
+  const units = exerciseUnits(s.exercises);
+  const ui = units.findIndex((u) => u.start === start && u.items.length > 1);
+  if (ui < 0) return null;
+  const u = units[ui];
+  const slotOf = (i: number) => slots?.[i] ?? i + 1;
+  const wk = o.week ? { week } : {};
+  let list: DraftSession["exercises"];
+  let rowOps: DraftEditOp[] | null = null;
+  if (change === "ungroup") {
+    list = s.exercises.map((e) => {
+      if (e.group !== u.group) return e;
+      const { group: _g, ...rest } = e;
+      return rest;
+    });
+    // The last member leaves in place, then the next one up, until the group is gone.
+    rowOps = u.items.slice(1).map((_, k) => {
+      const i = u.start + u.items.length - 1 - k;
+      return { op: "leave", ref: { day, slot: k === 0 ? slotOf(i) : i + 1 }, ...wk } as DraftEditOp;
+    });
+  } else {
+    const vi = ui + (change === "up" ? -1 : 1);
+    const v = units[vi];
+    if (!v || blockOf(v.items[0]) !== blockOf(u.items[0])) return null;
+    const order = [...units];
+    [order[ui], order[vi]] = [order[vi], order[ui]];
+    list = order.flatMap((x) => x.items);
+    if (v.items.length === 1) rowOps = [{ op: "move", refs: [{ day, slot: slotOf(v.start) }], dir: change === "up" ? "down" : "up", ...wk } as DraftEditOp];
+  }
+  const sessions = at.sessions.map((x, d) => (d === day - 1 ? { ...x, exercises: list } : x));
+  const revert = replaceWeeksOps(plain(draft), [{ week, sessions }], o.labels, { keepOrder: o.keepOrder });
+  if (!revert || !rowOps) return revert;
+  // Row ops only when they land exactly where the revert would.
+  const sameAs = (ops: DraftEditOp[]) => {
+    try {
+      const d = applyDraftEdit(plain(draft), ops, o.labels, { keepOrder: o.keepOrder }).draft;
+      return JSON.stringify(d.weeks.find((w) => w.week === week)?.sessions[day - 1]);
+    } catch {
+      return null;
+    }
+  };
+  const want = sameAs(revert);
+  return want && sameAs(rowOps) === want ? rowOps : revert;
+}
+
+/** Whether the group can move up / down: a unit of its own block beyond it. */
+export function groupMoves(exercises: readonly Groupable[], start: number): { up: boolean; down: boolean } {
+  const units = exerciseUnits(exercises);
+  const ui = units.findIndex((u) => u.start === start && u.items.length > 1);
+  const same = (vi: number) => vi >= 0 && vi < units.length && blockOf(units[vi].items[0]) === blockOf(units[ui].items[0]);
+  return ui < 0 ? { up: false, down: false } : { up: same(ui - 1), down: same(ui + 1) };
 }

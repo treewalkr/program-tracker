@@ -12,9 +12,11 @@
     primaryPattern,
     shownExerciseOrder,
     withSetCount,
+    type AiProgramDraft,
     type DraftEditOp,
     type SessionBlock,
   } from "@pt/shared";
+  import { arrangeGroupOps, groupMoves } from "$lib/plan/draftWeeks";
   import type { AiDraftSessionDto, CardioPrescriptionDto, CardioTemplatesDto, ModalityDto, SessionTypeDto } from "$lib/api/types";
   import type { SlotMark } from "$lib/components/SessionCard.svelte";
   import { cardioLine } from "$lib/cardioLine";
@@ -101,6 +103,23 @@
           )
         )
   );
+
+  // —— a superset's head: move the group past its neighbour, or ungroup it (one version, one Undo) ——
+  const moves = $derived(new Map(units.filter((u) => u.group && u.items.length > 1).map((u) => [u.start, groupMoves(rows, u.start)])));
+  function arrange(start: number, change: "up" | "down" | "ungroup") {
+    if (!ctx || ctx.busy) return;
+    const week = ctx.week ?? ctx.draft.weeks[0]?.week ?? 1;
+    const ops = arrangeGroupOps(
+      ctx.draft as AiProgramDraft,
+      week,
+      day,
+      start,
+      change,
+      { labels: ctx.labels, keepOrder: ctx.keepOrder, week: ctx.week != null },
+      rows.map((e) => e.slot)
+    );
+    if (ops) void ctx.run(ops);
+  }
 
   // —— session head (editing) ——————————————————————————————————————
   const typeId = $derived(types.find((t) => t.name === session.type)?.id);
@@ -200,6 +219,11 @@
           count={u.items.length}
           rounds={first.prescribedSets.length}
           onrounds={ctx ? (n) => run(inWeek({ op: "sets", ref: { day, slot: first.slot }, sets: withSetCount(first.prescribedSets, n) })) : undefined}
+          onmoveup={ctx ? () => arrange(u.start, "up") : undefined}
+          onmovedown={ctx ? () => arrange(u.start, "down") : undefined}
+          onungroup={ctx ? () => arrange(u.start, "ungroup") : undefined}
+          canMoveUp={!ctx?.busy && moves.get(u.start)?.up}
+          canMoveDown={!ctx?.busy && moves.get(u.start)?.down}
         >
           {@render rowOf(u)}
         </ExerciseGroup>

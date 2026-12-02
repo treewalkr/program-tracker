@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { applyDraftEdit, DEFAULT_DELOAD, type AiProgramDraft, type DraftEditOp } from "@pt/shared";
-import { autoPlaceOps, copyWeekOps, deloadWeekOps, draftCopyTargets, restoreOps } from "./draftWeeks";
+import { arrangeGroupOps, autoPlaceOps, copyWeekOps, deloadWeekOps, draftCopyTargets, groupMoves, restoreOps } from "./draftWeeks";
 
 const set = (n: number, kg = 100, rpe = 8) => ({ setNumber: n, type: "working" as const, reps: 5, amrap: false, targetWeightKg: kg, targetRpe: rpe });
 const sets = (n: number, kg = 100) => Array.from({ length: n }, (_, i) => set(i + 1, kg));
@@ -66,5 +66,55 @@ describe("draft week tools", () => {
     expect(res.draft.weeks.map((w) => w.sessions[0].exercises[1].prescribedSets[0].targetWeightKg)).toEqual([100, 105]);
     expect(restoreOps(v2, { draft: draft(week(1)) }, keep).why).toMatch(/different number of weeks/);
     expect(restoreOps(v1, { draft: v1 }, keep).ops).toBeNull();
+  });
+});
+
+describe("superset head", () => {
+  const sw = () => ({
+    week: 1,
+    sessions: [
+      {
+        name: "Upper",
+        kind: "exercises" as const,
+        exercises: [
+          lift("Band pull-apart", 2, 0, { block: "prep" }),
+          lift("Bench"),
+          lift("Row", 3, 60, { group: "B" }),
+          lift("Curl", 3, 20, { group: "B" }),
+          lift("Dip"),
+        ],
+      },
+    ],
+  });
+  const names = (d: AiProgramDraft) => d.weeks[0].sessions[0].exercises.map((e) => `${e.exerciseName}${e.group ? `:${e.group}` : ""}`);
+
+  test("moves the whole group past the row above or below as one revert; never into movement prep", () => {
+    const d = draft(sw() as never);
+    expect(groupMoves(d.weeks[0].sessions[0].exercises, 2)).toEqual({ up: true, down: true });
+    const up = applyDraftEdit(d, arrangeGroupOps(d, 1, 1, 2, "up", keep)!, undefined, keep).draft;
+    expect(names(up).slice(1, 4)).toEqual(["Row:A", "Curl:A", "Bench"]);
+    expect(groupMoves(up.weeks[0].sessions[0].exercises, 1).up).toBe(false);
+    expect(arrangeGroupOps(up, 1, 1, 1, "up", keep)).toBeNull();
+    const down = applyDraftEdit(d, arrangeGroupOps(d, 1, 1, 2, "down", keep)!, undefined, keep).draft;
+    expect(names(down).slice(2)).toEqual(["Dip", "Row:A", "Curl:A"]);
+  });
+
+  test("ungroup keeps the rows in place, no group left; sent as leave ops", () => {
+    const d = draft(sw() as never);
+    const ops = arrangeGroupOps(d, 1, 1, 2, "ungroup", keep)!;
+    expect(ops.map((x) => x.op)).toEqual(["leave"]);
+    const out = applyDraftEdit(d, ops, undefined, keep).draft;
+    expect(names(out)).toEqual(["Band pull-apart", "Bench", "Row", "Curl", "Dip"]);
+  });
+
+  test("past a single row the move is that row's move (Undo is a restore); past a group, one revert", () => {
+    const d = draft(sw() as never);
+    const up = arrangeGroupOps(d, 1, 1, 2, "up", keep)!;
+    expect(up).toEqual([{ op: "move", refs: [{ day: 1, slot: 2 }], dir: "down" }]);
+    const two = { week: 1, sessions: [{ name: "Upper", kind: "exercises" as const, exercises: [lift("Row", 3, 60, { group: "A" }), lift("Curl", 3, 20, { group: "A" }), lift("Dip", 3, 0, { group: "B" }), lift("Fly", 3, 0, { group: "B" }), lift("Plank", 3, 0, { group: "B" })] }] };
+    const d2 = draft(two as never);
+    const ops = arrangeGroupOps(d2, 1, 1, 0, "down", keep)!;
+    expect(ops.map((x) => x.op)).toEqual(["revert"]);
+    expect(names(applyDraftEdit(d2, ops, undefined, keep).draft)).toEqual(["Dip:B", "Fly:B", "Plank:B", "Row:A", "Curl:A"]);
   });
 });
