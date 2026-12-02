@@ -234,6 +234,28 @@ describe("briefAsk", () => {
     expect(schemeAsk("Which schemes has Jonas run? Show me")).toBe(false);
     expect(briefAsk("Show me how Jonas is progressing on this scheme", null)).toMatchObject({ kind: "brief" });
   });
+
+  test("asks for the scheme list in other words, with a lead-in; comparing a lift across schemes is Q&A", () => {
+    for (const ask of [
+      "Can you compare the schemes?",
+      "What schemes can I pick from?",
+      "show me all of the schemes",
+      "I'd like to compare periodisation schemes",
+      "compare scheme options",
+      "Could you list the progression schemes?",
+      "Which schemes are there?",
+      "Okay, compare the various schemes",
+    ])
+      expect([ask, schemeAsk(ask)]).toEqual([ask, true]);
+    for (const q of [
+      "Compare his squat over the last two schemes",
+      "Compare Jonas's bench across both schemes",
+      "How did the squat compare between the two schemes?",
+      "Which schemes has Jonas run? Show me",
+      "Compare Maya's deadlift on the two schemes",
+    ])
+      expect([q, schemeAsk(q)]).toEqual([q, false]);
+  });
 });
 
 describe("the brief's block setup (no API field: told to the AI in the instructions)", () => {

@@ -49,8 +49,21 @@ export type HandStart = "blank" | "copy" | "example" | "paste" | "scheme";
  * request for the list counts ("Compare periodization schemes", "Show me all the schemes"), not a
  * question that names a scheme ("Show me how Jonas is progressing on this scheme").
  */
-export const schemeAsk = (text: string) =>
-  /^(please\s+)?((show|list)\s+(me\s+)?(the\s+|all\s+|my\s+|every\s+)?(\w+\s+)?(periodi[sz]ation\s+|progression\s+)?schemes\b|compare\b.*\bschemes\b)/i.test(text.trim());
+export function schemeAsk(text: string): boolean {
+  const t = text.trim().replace(SCHEME_LEAD, "");
+  if (SCHEME_LIST.test(t) || SCHEME_WHICH.test(t)) return true;
+  // "Compare the linear and wave schemes", but not a lift compared over/across schemes.
+  const m = /^compare\b(.*)\bschemes?\b/i.exec(t);
+  return !!m && !/\b(over|across|between|during|through|his|her|their)\b|\w['’]s\b/i.test(m[1].replace(/\b(progression|periodi[sz]ation)\b/gi, ""));
+}
+
+/** "Please", "Can you", "I'd like to", "Let's": lead-ins before the ask. */
+const SCHEME_LEAD = /^(?:(?:please|ok(?:ay)?|so|hey|can you|could you|would you|will you|i'?d like to|i want to|i wanna|let'?s|let me)[\s,]+)*/i;
+/** "Show me all of the schemes", "list the progression schemes", "compare scheme options". */
+const SCHEME_LIST =
+  /^(show|list|see|view|compare)\s+(me\s+)?(the\s+|all\s+(of\s+)?(the\s+|my\s+)?|my\s+|every\s+|your\s+)?(\w+\s+)?(periodi[sz]ation\s+|progression\s+)?(schemes\b|scheme\s+options\b)/i;
+/** "What schemes can I pick from?", "Which schemes are there?" — not "Which schemes has Jonas run?". */
+const SCHEME_WHICH = /^(what|which)\s+(periodi[sz]ation\s+|progression\s+)?schemes\s+(can|could)\s+(i|we)\b|^(what|which)\s+(periodi[sz]ation\s+|progression\s+)?schemes\s+(are\s+(there|available)|do\s+(i|we|you)\s+have|is\s+there)\b/i;
 
 /**
  * What a "plan this" message asks for: an AI brief (and its mode), or a hand-built start. A week
