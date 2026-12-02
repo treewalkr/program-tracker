@@ -39,8 +39,8 @@ export interface ProgramsGuide {
 }
 
 /** Section ids, shared by both languages so links survive a language switch. */
-export const PROGRAMS_GUIDE_IDS = ["start", "weeks", "edit", "missed", "ab", "next-block", "ai", "move-in", "answers"] as const;
-const [start, weeks, edit, missed, ab, nextBlock, ai, moveIn, answers] = PROGRAMS_GUIDE_IDS;
+export const PROGRAMS_GUIDE_IDS = ["start", "weeks", "edit", "missed", "ab", "next-block", "ai", "plan-chat", "move-in", "answers"] as const;
+const [start, weeks, edit, missed, ab, nextBlock, ai, planChat, moveIn, answers] = PROGRAMS_GUIDE_IDS;
 
 const en: ProgramsGuide = {
   title: "Programs & weeks",
@@ -210,7 +210,7 @@ const en: ProgramsGuide = {
             },
             {
               dt: "New phase → a new program",
-              dd: "*Generate next block* on the member page, or build one by hand. It's saved as a draft; when you activate it, the old program is archived with its logs and Week 1 starts again on the date you pick.",
+              dd: "*Generate next block* on the member page, a brief in the plan chat, or build one by hand. It's saved as a draft; when you activate it, the old program is archived with its logs and Week 1 starts again on the date you pick.",
             },
             { dt: "Longer block → add weeks", dd: "A program holds up to 26 weeks. Adding weeks keeps the same program and week numbers." },
           ],
@@ -233,6 +233,42 @@ const en: ProgramsGuide = {
             },
             { dt: "Always applied", dd: "The member's limitations, the week's plan in *Block phasing* (e.g. deload) and your coaching rules." },
           ],
+        },
+      ],
+    },
+    {
+      id: planChat,
+      h: "Plan in the chat",
+      blocks: [
+        {
+          p: "With *Plan chat* on (Settings › Features), *Plan* in the menu opens one conversation per member, with their programs beside it. It drafts the same blocks and weeks as *Generate*, from one place.",
+        },
+        {
+          defs: [
+            {
+              dt: "Ask for a block or a week",
+              dd: "Write “Plan Maya's next block”, or press one of the example chips. A brief opens: weeks, sessions a week, training days, start date, focus, progression scheme, rules and a note (the starter chips fill the note). Nothing is sent until you press *Draft*.",
+            },
+            {
+              dt: "The pin says where things are",
+              dd: "At the top of the chat: `Building v2`, `Draft v1 ready`, `v1 approved, not active`, or the live program. *Cancel* stops a build and keeps your brief. You can leave meanwhile; the member's row in the list changes when the draft is ready.",
+            },
+            {
+              dt: "Review, change, approve",
+              dd: "The draft opens beside the chat. Say what to change (“lighter week 3”) for the next version, or edit it by hand. *Approve* saves it as a ⟦neutral|draft⟧ program, with the brief's start date ready under *Plans to start*; *Activate program* works as everywhere else.",
+            },
+            {
+              dt: "Every program, one click away",
+              dd: "The header's *Programs* picker opens any of the member's programs (live, drafts, archived) beside the chat. Archived blocks also sit under the member in the list, with the week that was under way when they stopped.",
+            },
+            {
+              dt: "Rules and templates on the brief",
+              dd: "*Read rules* lists the member's coaching rules: edit, retire, delete or add one there. *Manage templates* edits or deletes your own. *Clear chat* (⋯) empties the conversation; programs, drafts and rules stay.",
+            },
+          ],
+        },
+        {
+          aside: "**Nothing reaches the member** until you activate a program. A brief you changed but didn't send asks before you leave the chat.",
         },
       ],
     },
@@ -448,7 +484,7 @@ const th: ProgramsGuide = {
             },
             {
               dt: "เฟสใหม่ → โปรแกรมใหม่",
-              dd: "กด *Generate next block* ในหน้าเมมเบอร์ หรือสร้างเอง โปรแกรมใหม่จะเป็นร่างก่อน พอเปิดใช้ ระบบจะเก็บโปรแกรมเดิมเข้าคลังพร้อมบันทึก แล้วสัปดาห์ที่ 1 ก็เริ่มใหม่ในวันที่คุณเลือก",
+              dd: "กด *Generate next block* ในหน้าเมมเบอร์ ส่งบรีฟในแชทวางแผน หรือสร้างเอง โปรแกรมใหม่จะเป็นร่างก่อน พอเปิดใช้ ระบบจะเก็บโปรแกรมเดิมเข้าคลังพร้อมบันทึก แล้วสัปดาห์ที่ 1 ก็เริ่มใหม่ในวันที่คุณเลือก",
             },
             { dt: "อยากให้บล็อกยาวขึ้น → เพิ่มสัปดาห์", dd: "โปรแกรมหนึ่งมีได้ถึง 26 สัปดาห์ เพิ่มสัปดาห์แล้วก็ยังเป็นโปรแกรมเดิม เลขสัปดาห์เดิม" },
           ],
@@ -471,6 +507,42 @@ const th: ProgramsGuide = {
             },
             { dt: "ใช้เสมอ", dd: "ข้อจำกัดของเมมเบอร์ แผนของสัปดาห์ใน *Block phasing* (เช่น deload) และกฎการโค้ชของคุณ" },
           ],
+        },
+      ],
+    },
+    {
+      id: planChat,
+      h: "วางแผนผ่านแชท",
+      blocks: [
+        {
+          p: "ถ้าเปิด *Plan chat* ไว้ (Settings › Features) เมนู *Plan* จะเปิดแชทของเมมเบอร์แต่ละคน โดยมีโปรแกรมของเขาอยู่ข้างๆ ร่างบล็อกและสัปดาห์ได้เหมือนหน้า *Generate* แต่ทำจบในที่เดียว",
+        },
+        {
+          defs: [
+            {
+              dt: "ขอบล็อกใหม่หรือสัปดาห์ใหม่",
+              dd: "พิมพ์ “Plan Maya's next block” หรือกดชิปตัวอย่าง จะมีบรีฟขึ้นมาให้ตั้งจำนวนสัปดาห์ จำนวนวันซ้อมต่อสัปดาห์ วันซ้อม วันเริ่ม จุดเน้น รูปแบบการเพิ่มโหลด กฎ และโน้ต (ชิปตัวอย่างช่วยเติมโน้ตให้) ยังไม่มีอะไรถูกส่งจนกว่าคุณจะกด *Draft*",
+            },
+            {
+              dt: "ดูสถานะจากแถบด้านบน",
+              dd: "แถบบนสุดของแชทบอกว่าตอนนี้ถึงไหนแล้ว เช่น `Building v2`, `Draft v1 ready`, `v1 approved, not active` หรือโปรแกรมที่ใช้อยู่ กด *Cancel* เพื่อหยุดร่าง บรีฟของคุณยังอยู่ ระหว่างรอจะออกไปทำอย่างอื่นก็ได้ พอร่างเสร็จ แถวของเมมเบอร์ในรายการจะเปลี่ยนให้เห็น",
+            },
+            {
+              dt: "ตรวจ แก้ แล้วอนุมัติ",
+              dd: "ร่างจะเปิดข้างแชท บอกสิ่งที่อยากเปลี่ยน (“สัปดาห์ 3 เบาลงหน่อย”) เพื่อได้เวอร์ชันถัดไป หรือจะแก้เองก็ได้ กด *Approve* แล้วจะได้โปรแกรมสถานะ ⟦neutral|draft⟧ ที่ตั้งวันเริ่มจากบรีฟไว้ให้ใน *Plans to start* แล้ว ส่วน *Activate program* ใช้แบบเดียวกับที่อื่น",
+            },
+            {
+              dt: "เปิดโปรแกรมไหนก็ได้ในคลิกเดียว",
+              dd: "ตัวเลือก *Programs* ที่หัวแชทเปิดโปรแกรมทุกอันของเมมเบอร์ได้ (ที่ใช้อยู่ ร่าง และที่เก็บเข้าคลัง) ข้างแชท บล็อกที่เก็บเข้าคลังยังแสดงใต้ชื่อเมมเบอร์ในรายการด้วย พร้อมบอกว่าหยุดไว้ที่สัปดาห์ไหน",
+            },
+            {
+              dt: "กฎและเทมเพลตในบรีฟ",
+              dd: "*Read rules* แสดงกฎการโค้ชของเมมเบอร์ แก้ เลิกใช้ ลบ หรือเพิ่มกฎใหม่ได้ตรงนั้นเลย *Manage templates* ใช้แก้หรือลบเทมเพลตของคุณเอง ส่วน *Clear chat* (⋯) ล้างบทสนทนา แต่โปรแกรม ร่าง และกฎยังอยู่ครบ",
+            },
+          ],
+        },
+        {
+          aside: "**เมมเบอร์ยังไม่เห็นอะไรเลย** จนกว่าคุณจะเปิดใช้โปรแกรม ถ้าแก้บรีฟไว้แต่ยังไม่ได้ส่ง ระบบจะถามก่อนออกจากแชท",
         },
       ],
     },
