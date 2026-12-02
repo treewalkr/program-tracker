@@ -128,8 +128,10 @@
     box-shadow: 0 0 0 3px var(--focus);
   }
   .switch-btn b {
-    flex: 0 1 auto;
-    min-width: 0;
+    /* Next to nothing beside the status's 1000: the name gives no subpixel away (an ellipsis) while the status has room to give. */
+    flex: 0 0.001 auto;
+    /* Room for a letter and the ellipsis, never a bare clipped letter. */
+    min-width: 2em;
     font: 600 15px/1 var(--font-ui);
     white-space: nowrap;
     overflow: hidden;
@@ -227,9 +229,14 @@
       display: none;
     }
   }
-  /* A phone's narrowest header keeps the first name whole: the avatar and the surname go. */
+  /* A phone header gives the name the room: the avatar goes. */
+  @media (max-width: 520px) {
+    .switch-btn .av.sm {
+      display: none;
+    }
+  }
+  /* The narrowest phones keep the first name whole: the surname goes too. */
   @media (max-width: 359px) {
-    .switch-btn .av.sm,
     .switch-btn .rest {
       display: none;
     }

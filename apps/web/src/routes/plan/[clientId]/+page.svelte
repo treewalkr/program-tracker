@@ -492,6 +492,11 @@
   const wide = new MediaQuery("min-width: 921px");
   /** The header has room for the Programs picker's word, not only its count. */
   const roomy = new MediaQuery("min-width: 521px");
+  /** The narrowest phones: Programs moves into the header's ⋯ menu, so the first name fits. */
+  const tiny = new MediaQuery("max-width: 359px");
+  let programsOpen = $state(false);
+  /** The chat column's width: beside an open canvas the header is narrow too, and Programs shrinks to its icon. */
+  let talkW = $state(0);
   let catalogById = $state(new Map<string, ExerciseDto>());
   let catalogLoaded = false;
   /** Version shown in the canvas; null = the one in the URL (else the latest). */
@@ -1451,8 +1456,9 @@
     };
   });
 
-  /** The header's ⋯ menu: Clear chat (New chat's action), saying what stays. */
+  /** The header's ⋯ menu: Programs on the narrowest phones, and Clear chat (New chat's action), saying what stays. */
   const moreItems = $derived<OverflowItem[]>([
+    ...(tiny.current && programs.length ? [{ label: `Programs (${programs.length})…`, icon: "layers" as const, onselect: () => (programsOpen = true) }] : []),
     {
       label: "Clear chat",
       description: busy ? "Wait for the reply or build to finish." : messages.length || mine.length ? "Removes the messages. The draft, programs and rules stay." : "Nothing to clear yet.",
@@ -1971,11 +1977,20 @@
 {/snippet}
 
 <div class="work" class:split={canvasOpen || !!programParam || !!handParam}>
-  <div class="talk">
+  <div class="talk" bind:clientWidth={talkW}>
     <header class="plan-head">
       {@render shell.lead()}
       <PlanMemberSwitcher threads={shell.threads ?? []} activeId={id} detail={headerDetail} />
-      {#if !loading && !loadError}<ProgramsPicker {programs} {firstName} openId={programParam} compact={!roomy.current} onopen={(pid) => showProgram(pid)} />{/if}
+      {#if !loading && !loadError}<ProgramsPicker
+          {programs}
+          {firstName}
+          openId={programParam}
+          compact={!roomy.current || (talkW > 0 && talkW < 600)}
+          folded={tiny.current}
+          bind:open={programsOpen}
+          onfoldclose={() => document.querySelector<HTMLElement>('.plan-head button[aria-label="Chat actions"]')?.focus()}
+          onopen={(pid) => showProgram(pid)}
+        />{/if}
       <span class="grow"></span>
       {#if canvasOpen}
         <Button small class="draft-toggle" aria-label="Hide draft" onclick={() => closeCanvas()}>{#snippet icon()}<Icon name="sidebar" />{/snippet}<span class="label">Hide draft</span></Button>
