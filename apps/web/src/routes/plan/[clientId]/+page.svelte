@@ -267,6 +267,22 @@
   }
   const providerLabel = (pid: string) => providers.find((p) => p.id === pid)?.label ?? pid;
 
+  /* ---- P9 item 13: the model pickers follow the draft under review, once per draft ---- */
+  /** The draft the pickers last followed: a revision asks the model that drafted it unless the trainer picks another. */
+  let followedDraft: string | null = null;
+  $effect(() => {
+    const t = target;
+    if (!t || !providers.length || followedDraft === t.id) return;
+    followedDraft = t.id;
+    untrack(() => {
+      const p = providers.find((x) => x.id === t.providerId);
+      if (!p) return;
+      providerId = p.id;
+      model = t.model === p.model || !p.models.includes(t.model) ? "" : t.model;
+      effort = t.effort && p.effortLevels?.includes(t.effort) ? t.effort : "";
+    });
+  });
+
   /* ---------------- load ---------------- */
 
   // Load (and reload on a member switch) the conversation, drafts, member and providers in one round.
@@ -277,6 +293,7 @@
 
   async function load(clientId: string) {
     loadError = null;
+    followedDraft = null; // P9 item 13: a member's draft is followed again each time their chat opens
     try {
       const res = await loadPlanChat(api, clientId);
       if (clientId !== id) return; // switched again meanwhile
