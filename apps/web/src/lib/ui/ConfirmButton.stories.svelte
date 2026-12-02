@@ -71,6 +71,11 @@
   <ConfirmButton label="Turn access off" confirmLabel="Block sign-in?" variant="default" armedVariant="danger" small subject="Dana Lee" onconfirm={() => (deleted += 1)} />
 </Story>
 
+<!-- Busy: the delete is on its way. Presses do nothing; the button keeps focus (no disabled drop to the page). -->
+<Story name="Busy" asChild>
+  <ConfirmButton label="Delete" small busy subject="Keep squats under RPE 8" onconfirm={() => (deleted += 1)} />
+</Story>
+
 <Story name="Double tap only arms" asChild>
   <div style="display: grid; gap: 10px; justify-items: start;">
     <div bind:this={guardRow} style="display: flex; align-items: center; gap: 14px;">
