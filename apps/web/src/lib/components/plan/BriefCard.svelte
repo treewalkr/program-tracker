@@ -4,10 +4,9 @@
   import type { CoachingRuleDto, InstructionTemplateDto } from "$lib/api/types";
   import type { LedgerRow } from "$lib/generateForm";
   import type { ActiveRulesView } from "$lib/plan/rules";
-  import { FOCUS_TAGS, briefHeading, ledgerFold, weekNotice, type BriefCheck, type BriefFigure, type BriefScheme, type PlanBrief } from "$lib/plan/brief";
+  import { FOCUS_TAGS, briefHeading, ledgerFold, weekNotice, type BriefCheck, type BriefFigure, type BriefProfile, type BriefScheme, type PlanBrief } from "$lib/plan/brief";
   import { DAY_SHORT } from "$lib/clientProfile";
   import { weekdayDayMonth } from "$lib/programEdit";
-  import DayChips from "$lib/components/DayChips.svelte";
   import InputDate from "$lib/ui/InputDate.svelte";
   import SelectDescribed from "$lib/ui/SelectDescribed.svelte";
   import ActiveRules from "$lib/components/ActiveRules.svelte";
@@ -73,6 +72,10 @@
     schemes?: BriefScheme[];
     /** Evidence figures from the logs (e1RM change, sessions, RPE), shown under the lead. */
     evidence?: BriefFigure[];
+    /** Block mode: the member's sessions a week and training days, shown read-only (the server holds a draft to them). */
+    schedule?: Pick<BriefProfile, "sessionsPerWeek" | "trainingDays"> | null;
+    /** Where the member's profile is edited (the schedule's "Edit profile"). */
+    profileHref?: string | null;
     /** Starter lines for the note (`STARTERS`): one fills it. */
     starters?: string[];
     /** Manage templates in place: edit or delete one of the trainer's own (absent = a link to Templates). */
@@ -106,6 +109,8 @@
     schemes = [],
     evidence = [],
     starters = [],
+    schedule = null,
+    profileHref = null,
     ontemplatesave,
     ontemplatedelete,
     ongo,
@@ -151,7 +156,8 @@
     brief.selected = brief.selected.includes(id) ? brief.selected.filter((s) => s !== id) : [...brief.selected, id];
   }
 
-  const SESSIONS = [1, 2, 3, 4, 5, 6, 7];
+  const perWeek = $derived(schedule?.sessionsPerWeek ?? null);
+  const dayList = $derived(schedule?.trainingDays.length ? schedule.trainingDays.map((d) => DAY_SHORT[d - 1]).join(" · ") : null);
   const schemeOptions = $derived([
     { value: "", label: "The AI picks", description: "From the logs and the block plan" },
     ...schemes.map((x) => ({ value: x.id, label: x.name, description: x.weeks })),
@@ -173,7 +179,7 @@
   const summary = $derived(
     [
       brief.mode === "block" ? `${brief.weeks} weeks · ${brief.choice === "alternate" ? "A/B weeks" : "same every week"}` : null,
-      brief.mode === "block" && brief.per ? `${brief.per} sessions${brief.days.length ? ` · ${brief.days.map((d) => DAY_SHORT[d - 1]).join(" ")}` : ""}` : null,
+      brief.mode === "block" && perWeek ? `${perWeek} sessions${schedule?.trainingDays.length ? ` · ${schedule.trainingDays.map((d) => DAY_SHORT[d - 1]).join(" ")}` : ""}` : null,
       brief.mode === "block" && brief.startsOn ? `starts ${weekdayDayMonth(brief.startsOn)}` : null,
       brief.mode === "block" && brief.focus.length ? `focus ${brief.focus.join(", ")}` : null,
       brief.mode === "block" && schemeName ? schemeName : null,
@@ -243,12 +249,13 @@
             <button type="button" class="linkish" onclick={() => (brief.choice = "alternate")}>Turn on A/B weeks</button>
           </Note></div>
         {/if}
-        <div class="shape">
-          <div class="len">
-            <span class="lbl">Sessions a week</span>
-            <SelectStepper layout="count" label="Sessions a week" values={SESSIONS} value={brief.per ?? 3} onchange={(v) => (brief.per = v)} disabled={busy} />
-          </div>
-          <div class="days"><DayChips bind:days={brief.days} label="Training days" idPrefix="{uid}-days" empty="None picked: the AI places the sessions." /></div>
+        <div class="sched" role="group" aria-labelledby="{uid}-sched">
+          <span class="sched-h" id="{uid}-sched">From {firstName}'s profile</span>
+          <dl>
+            <div><dt>Sessions a week</dt><dd class:unset={!perWeek}>{perWeek ?? "Not set"}</dd></div>
+            <div><dt>Training days</dt><dd class:unset={!dayList}>{dayList ?? "Not set"}</dd></div>
+          </dl>
+          {#if profileHref}<a class="linkish" href={profileHref}>Edit profile</a>{/if}
         </div>
         <div class="shape">
           <div class="start"><InputDate label="Starts" bind:value={brief.startsOn} mondayOnly disabled={busy} hint="Approving carries it to Plans to start." /></div>
@@ -561,10 +568,54 @@
     font: 400 12px/1.35 var(--font-ui);
     color: var(--muted);
   }
-  .days {
-    flex: 1 1 260px;
-    min-width: 0;
-    max-width: 360px;
+  /* The schedule is the profile's: read-only figures, quieter than the inputs around them. */
+  .sched {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 18px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    background: var(--well);
+  }
+  .sched-h {
+    flex-basis: 100%;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .sched dl {
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+  }
+  .sched dl div {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .sched dt {
+    font: 500 12px/1.3 var(--font-ui);
+    color: var(--ink);
+  }
+  .sched dd {
+    margin: 0;
+    font: 600 13px/1.3 var(--font-ui);
+    font-variant-numeric: tabular-nums;
+  }
+  .sched dd.unset {
+    font-weight: 400;
+    color: var(--muted);
+  }
+  .sched .linkish {
+    margin-left: auto;
+  }
+  @media (pointer: coarse) {
+    .sched .linkish {
+      display: inline-flex;
+      align-items: center;
+      min-height: 40px;
+    }
   }
   .start {
     /* Room for the whole date beside its "Mon 7 Dec · in 5 days" readout; narrower, it wraps under. */

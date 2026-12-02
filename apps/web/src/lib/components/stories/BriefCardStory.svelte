@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { CoachingRuleDto, InstructionTemplateDto } from "$lib/api/types";
   import type { LedgerRow } from "$lib/generateForm";
-  import { briefCheck, briefPreview, briefSchemes, briefTemplates, type PlanBrief } from "$lib/plan/brief";
+  import { briefCheck, briefPreview, briefSchemes, briefTemplates, type BriefProfile, type PlanBrief } from "$lib/plan/brief";
   import BriefCard from "../plan/BriefCard.svelte";
 
   /**
@@ -22,9 +22,11 @@
     tooLong?: boolean;
     /** Save note as template, and the member's coaching rules under Read rules. */
     rules?: boolean;
+    /** The member's profile schedule, shown read-only. */
+    schedule?: Pick<BriefProfile, "sessionsPerWeek" | "trainingDays">;
   }
 
-  let { start, status = "open", loading = false, lead = "", source = "from the logs", standing = null, programWeeks = 0, askedWeek = null, kept = [], writes = [], tooLong = false, rules = false }: Props = $props();
+  let { start, status = "open", loading = false, lead = "", source = "from the logs", standing = null, programWeeks = 0, askedWeek = null, kept = [], writes = [], tooLong = false, rules = false, schedule = { sessionsPerWeek: 4, trainingDays: [1, 2, 4, 6] } }: Props = $props();
 
   let own = $state<InstructionTemplateDto[]>([{ id: "t-fri", name: "No barbell Fridays", content: "No barbell work on Fridays.", updatedAt: "" }]);
   const templates = $derived(briefTemplates(own));
@@ -85,6 +87,8 @@
       { label: "Sessions", value: "16 / 18", tone: "", src: "through week 6" },
       { label: "Avg RPE", value: "7.4", tone: "", src: "6 weeks logged" },
     ] : []}
+    {schedule}
+    profileHref="#profile"
     starters={["Push the main lift's volume, keep the rest at maintenance", "Swap anything rated above RPE 9", "Same structure, next block"]}
     ongo={() => (sent += 1)}
   />

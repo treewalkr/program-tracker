@@ -198,7 +198,7 @@
   let lastChoice = $state<WeeksChoice>("same");
   let schemeList = $state<BriefScheme[]>([]);
   const templates = $derived(briefTemplates(own));
-  /** What a block brief's sessions, days and start date start from: the member's profile and today. */
+  /** The member's sessions a week and training days (read-only on a block brief), and today (its start date starts from it). */
   const profile = $derived({ sessionsPerWeek: client?.sessionsPerWeek ?? null, trainingDays: [...(client?.trainingDays ?? [])].sort((a, b) => a - b), today: localDateOf(Date.now()) });
   const learned = $derived(effectivePreferences(prefs, id));
 
@@ -791,7 +791,7 @@
   );
 
   function checkOf(t: BriefTurn) {
-    return briefCheck(t.brief, { templates, providerId, fill: t.brief.mode === "fill" ? fill : null, setup: briefSetup(t.brief, profile, schemeList) });
+    return briefCheck(t.brief, { templates, providerId, fill: t.brief.mode === "fill" ? fill : null, setup: briefSetup(t.brief, schemeList) });
   }
 
   function ledgerOf(t: BriefTurn) {
@@ -1832,6 +1832,8 @@
         deload={client ? deloadCard : undefined}
         schemes={schemeList}
         evidence={briefFor === id ? briefEvidence(t.brief.mode === "block" ? current : liveProgram, logs, Date.now(), (kg) => fmtWeightRound(kg)) : []}
+        schedule={profile}
+        profileHref={`/clients/${id}#settings`}
         starters={STARTERS[starterMode(t.brief.mode === "block" ? current : liveProgram, t.brief.mode === "week" ? (t.brief.targetWeek ?? 1) : null)]}
         ongo={() => go(t.id)}
       />

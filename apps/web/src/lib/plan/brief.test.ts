@@ -30,14 +30,11 @@ const brief = (o: Partial<PlanBrief> = {}): PlanBrief => ({
   keep: false,
   selected: [],
   targetWeek: null,
-  per: 3,
-  days: [1, 3, 5],
   startsOn: "2026-12-07",
   focus: [],
   scheme: null,
   ...o,
 });
-const profile = { sessionsPerWeek: 3, trainingDays: [1, 3, 5] };
 
 describe("briefDefaults", () => {
   test("block length and Weeks come from the current program", () => {
@@ -269,19 +266,22 @@ describe("briefAsk", () => {
 });
 
 describe("the brief's block setup (no API field: told to the AI in the instructions)", () => {
-  test("defaults read the profile's sessions and days, and start next Monday", () => {
-    const b = briefDefaults({ mode: "block", current: null, lastChoice: "same", templates, profile: { ...profile, today: "2026-12-02" } });
-    expect(b).toMatchObject({ per: 3, days: [1, 3, 5], startsOn: "2026-12-07", focus: [], scheme: null });
+  test("defaults start next Monday; sessions a week and training days stay the profile's, not the brief's", () => {
+    const b = briefDefaults({ mode: "block", current: null, lastChoice: "same", templates, profile: { today: "2026-12-02" } });
+    expect(b).toMatchObject({ startsOn: "2026-12-07", focus: [], scheme: null });
+    expect(b).not.toHaveProperty("per");
+    expect(b).not.toHaveProperty("days");
   });
 
-  test("nothing changed from the profile, no focus, no scheme: no setup lines", () => {
-    expect(briefSetup(brief(), profile, [])).toBe("");
+  test("no focus, no scheme: no setup lines", () => {
+    expect(briefSetup(brief(), [])).toBe("");
   });
 
-  test("a changed schedule, focus tags and a scheme each get a line", () => {
+  test("focus tags and a scheme each get a line; the schedule never does (the server reads the profile's)", () => {
     const schemes = briefSchemes([{ id: "s1", name: "Wave", description: null, basedOn: null, weeks: [{ week: 1, directive: "base" }, { week: 2, directive: "deload" }], updatedAt: null }] as never, []);
-    const setup = briefSetup(brief({ per: 4, days: [1, 2, 4, 6], focus: ["Squat", "Bench"], scheme: "s1" }), profile, schemes);
-    expect(setup).toBe("Block setup:\n- Schedule: 4 sessions a week, on Mon, Tue, Thu, Sat (this block, whatever the profile says).\n- Focus: Squat, Bench.\n- Progression scheme: Wave (W1 base · W2 deload).");
+    const setup = briefSetup(brief({ focus: ["Squat", "Bench"], scheme: "s1" }), schemes);
+    expect(setup).toBe("Block setup:\n- Focus: Squat, Bench.\n- Progression scheme: Wave (W1 base · W2 deload).");
+    expect(setup).not.toMatch(/Schedule/);
     // It goes first in the instructions the generate call gets, and counts toward the limit.
     const c = briefCheck(brief({ note: "Keep it short." }), { templates, providerId: "mock", setup });
     expect(c.request.instructions.startsWith("Block setup:")).toBe(true);
@@ -290,7 +290,7 @@ describe("the brief's block setup (no API field: told to the AI in the instructi
   });
 
   test("a week or fill brief has no block setup", () => {
-    expect(briefSetup(brief({ mode: "week", per: 5 }), profile, [])).toBe("");
+    expect(briefSetup(brief({ mode: "week", focus: ["Squat"] }), [])).toBe("");
   });
 
   test("hidden presets drop out; the trainer's own schemes follow the presets", () => {
@@ -298,11 +298,6 @@ describe("the brief's block setup (no API field: told to the AI in the instructi
     const some = briefSchemes([], [all[0].id.slice("preset:".length)]);
     expect(some.length).toBe(all.length - 1);
     expect(all.every((x) => x.id.startsWith("preset:"))).toBe(true);
-  });
-
-  test("fewer training days than sessions a week blocks Draft", () => {
-    expect(briefCheck(brief({ per: 4, days: [1, 3] }), { templates, providerId: "mock" }).blocked).toBe("Pick at least 4 training days, or fewer sessions a week.");
-    expect(briefCheck(brief({ per: 4, days: [] }), { templates, providerId: "mock" }).blocked).toBeNull();
   });
 
   test("evidence: no program, no figures; sessions logged against planned", () => {

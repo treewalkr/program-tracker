@@ -12,7 +12,6 @@ import {
 import { SCHEME_PRESETS } from "@pt/shared";
 import type { InstructionTemplateDto, PeriodizationSchemeDto, ProgramDto, SessionLogDto, TrainerApi } from "$lib/api/types";
 import { nextMonday } from "$lib/startDate";
-import { DAY_SHORT } from "$lib/clientProfile";
 import {
   briefMeter,
   composeRequest,
@@ -141,10 +140,6 @@ export interface PlanBrief {
   selected: string[];
   /** Week mode: the week re-drafted. */
   targetWeek: number | null;
-  /** Block mode: sessions a week (the profile's to start); told to the AI only when changed. */
-  per: number | null;
-  /** Block mode: training weekdays, ISO 1=Mon … 7=Sun (the profile's to start). */
-  days: number[];
   /** Block mode: the day Week 1 starts (next Monday to start); the review card's "Plans to start" takes it. */
   startsOn: string;
   /** Block mode: the lifts or qualities to lean on ("Squat", "Conditioning"). */
@@ -156,9 +151,14 @@ export interface PlanBrief {
 /** The brief's focus tags, as the mock's. */
 export const FOCUS_TAGS = ["Squat", "Bench", "Deadlift", "Conditioning"] as const;
 
-/** What the brief reads the block-setup defaults from: the member's profile and today. */
+/**
+ * The member's profile as a block brief shows it, and today. Sessions a week and training days are
+ * read-only there: the server checks a draft against the profile's count and pins its days, so a
+ * brief that said otherwise would fail validation. They change on the profile.
+ */
 export interface BriefProfile {
   sessionsPerWeek: number | null;
+  /** ISO 1=Mon … 7=Sun, sorted. */
   trainingDays: number[];
   /** Today, YYYY-MM-DD (local). */
   today: string;
@@ -182,22 +182,14 @@ export function briefSchemes(own: readonly PeriodizationSchemeDto[], hiddenPrese
   ];
 }
 
-const dayNames = (days: readonly number[]) => days.map((d) => DAY_SHORT[d - 1]).join(", ");
-
 /**
  * The block-setup lines the brief adds to the instructions (the generate call takes no such
- * fields): sessions a week and training days when they differ from the profile (the AI reads the
- * profile already), the focus tags, and the progression scheme week by week. "" when none apply.
+ * fields): the focus tags, and the progression scheme week by week. "" when none apply. No schedule
+ * line: sessions a week and training days are the profile's, which the AI reads already.
  */
-export function briefSetup(b: Pick<PlanBrief, "mode" | "per" | "days" | "focus" | "scheme">, profile: Pick<BriefProfile, "sessionsPerWeek" | "trainingDays">, schemes: readonly BriefScheme[]): string {
+export function briefSetup(b: Pick<PlanBrief, "mode" | "focus" | "scheme">, schemes: readonly BriefScheme[]): string {
   if (b.mode !== "block") return "";
   const lines: string[] = [];
-  const sameDays = b.days.length === profile.trainingDays.length && b.days.every((d, i) => d === profile.trainingDays[i]);
-  if (b.per !== profile.sessionsPerWeek || !sameDays) {
-    const per = b.per ? `${b.per} session${b.per === 1 ? "" : "s"} a week` : null;
-    const on = b.days.length ? `on ${dayNames(b.days)}` : null;
-    if (per || on) lines.push(`Schedule: ${[per, on].filter(Boolean).join(", ")} (this block, whatever the profile says).`);
-  }
   if (b.focus.length) lines.push(`Focus: ${b.focus.join(", ")}.`);
   const sc = b.scheme ? schemes.find((x) => x.id === b.scheme) : null;
   if (sc) lines.push(`Progression scheme: ${sc.name} (${sc.weeks}).`);
@@ -223,8 +215,8 @@ export function briefDefaults(i: {
   note?: string | null;
   templateHint?: string | null;
   targetWeek?: number | null;
-  /** The member's profile and today: sessions, days and the start date start from them. */
-  profile?: BriefProfile | null;
+  /** Today: the start date starts from it. */
+  profile?: Pick<BriefProfile, "today"> | null;
 }): PlanBrief {
   const hint = i.templateHint && i.templates.some((t) => t.id === i.templateHint) ? [i.templateHint] : [];
   return {
@@ -235,8 +227,6 @@ export function briefDefaults(i: {
     keep: false,
     selected: hint,
     targetWeek: i.mode === "week" ? (i.targetWeek ?? null) : null,
-    per: i.profile?.sessionsPerWeek ?? null,
-    days: [...(i.profile?.trainingDays ?? [])],
     startsOn: nextMonday(i.profile?.today ?? new Date().toISOString().slice(0, 10)),
     focus: [],
     scheme: null,
@@ -292,7 +282,6 @@ export function briefCheck(
   let blocked: string | null = null;
   if (!i.providerId) blocked = "No AI model is set up.";
   else if (b.mode === "block" && !weeksValid) blocked = `AI drafts are ${MIN_BLOCK_WEEKS}–${MAX_AI_BLOCK_WEEKS} weeks. Longer blocks: build them by hand.`;
-  else if (b.mode === "block" && b.per !== null && b.days.length > 0 && b.days.length < b.per) blocked = `Pick at least ${b.per} training days, or fewer sessions a week.`;
   else if (b.mode === "week" && !b.targetWeek) blocked = "No week is left to draft in this block.";
   else if (b.mode === "fill" && i.fill?.tooLong) blocked = `AI fills blocks of up to ${MAX_AI_BLOCK_WEEKS} weeks. Fill the rest by hand.`;
   else if (b.mode === "fill" && writes.length === 0) blocked = "Every week is yours or logged: nothing left to fill.";

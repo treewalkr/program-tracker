@@ -11,13 +11,13 @@
       docs: {
         description: {
           component:
-            'The brief an AI draft is written from, in the plan chat. Block mode: weeks and Same / A/B; week mode: the upcoming week (the only one the API drafts); fill mode: the weeks kept and the weeks written. Block mode also sets sessions a week, training days, the start date, focus tags and a progression scheme (told to the AI in the instructions). Evidence figures from the logs sit under the lead; starter lines fill the note. Then the note, the rules, the size meter, what the AI reads, and the button. Sent or replaced, it locks to one line.',
+            'The brief an AI draft is written from, in the plan chat. Block mode: weeks and Same / A/B; week mode: the upcoming week (the only one the API drafts); fill mode: the weeks kept and the weeks written. Block mode shows the member’s sessions a week and training days read-only, from the profile (the server holds a draft to them; Edit profile changes them), and sets the start date, focus tags and a progression scheme (told to the AI in the instructions). Evidence figures from the logs sit under the lead; starter lines fill the note. Then the note, the rules, the size meter, what the AI reads, and the button. Sent or replaced, it locks to one line.',
         },
       },
     },
   });
 
-  const setup = { per: 4, days: [1, 2, 4, 6], startsOn: '2026-12-07', focus: [] as string[], scheme: null };
+  const setup = { startsOn: '2026-12-07', focus: [] as string[], scheme: null };
   const block: PlanBrief = { mode: 'block', weeks: 6, choice: 'same', note: 'Deload this week, then an intensification block.', keep: false, selected: ['builtin:weekly-volume'], targetWeek: null, ...setup };
   const ab: PlanBrief = { ...block, choice: 'alternate', weeks: 5 };
   const week: PlanBrief = { mode: 'week', weeks: 6, choice: 'same', note: '', keep: false, selected: [], targetWeek: 3, ...setup };
@@ -32,6 +32,10 @@
 <!-- Save note as template (the note becomes a ticked rule), and Read rules lists the member's coaching rules too. -->
 <Story name="Rules and templates" asChild>
   <BriefCardStory start={block} rules />
+</Story>
+<!-- A profile with no sessions a week or training days: the brief says Not set and links to the profile. -->
+<Story name="Profile has no schedule" asChild>
+  <BriefCardStory start={block} schedule={{ sessionsPerWeek: null, trainingDays: [] }} />
 </Story>
 <Story name="A/B weeks, odd length" asChild>
   <BriefCardStory start={ab} />
