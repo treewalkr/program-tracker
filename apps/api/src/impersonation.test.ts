@@ -380,6 +380,18 @@ describe.skipIf(!dbUp)("view as trainer", () => {
     const off = await call("PUT", "/v1/admin/flags/impersonation", token, { on: false });
     expect(await off.json()).toMatchObject({ name: "impersonation", enabled: false, stored: false });
     expect((await call("PUT", "/v1/admin/flags/nope", token, { on: true })).status).toBe(422);
+    // plan_chat takes its three modes; the older { on } body still works
+    try {
+      expect(await (await call("PUT", "/v1/admin/flags/plan_chat", token, { value: "only" })).json()).toMatchObject({ name: "plan_chat", value: "only", enabled: true });
+      expect(await (await call("PUT", "/v1/admin/flags/plan_chat", token, { on: true })).json()).toMatchObject({ value: "both", stored: true });
+      expect(await (await call("PUT", "/v1/admin/flags/plan_chat", token, { value: "off" })).json()).toMatchObject({ value: "off", enabled: false });
+      // a value the flag doesn't take, an unknown one, or nothing at all
+      expect((await call("PUT", "/v1/admin/flags/impersonation", token, { value: "only" })).status).toBe(422);
+      expect((await call("PUT", "/v1/admin/flags/plan_chat", token, { value: "maybe" })).status).toBe(422);
+      expect((await call("PUT", "/v1/admin/flags/plan_chat", token, {})).status).toBe(422);
+    } finally {
+      await db.delete(appSettings).where(eq(appSettings.key, "flag:plan_chat"));
+    }
     const kaiToken = (await createSession(kaiId)).token;
     expect((await call("PUT", "/v1/admin/flags/impersonation", kaiToken, { on: true })).status).toBe(403);
   });

@@ -5,7 +5,7 @@ import { clients, db, emailLog, feedbackItems, programs, sessionLogs, trainers, 
 import { ageOn, localDateOf, weekOf, type ProgramWeek } from "@pt/shared";
 import { toSignalProgram } from "../lib/signals-service";
 import { SESSION_COOKIE, authDisabled, deleteTrainerSessions, isAdminEmail, resolveSession } from "../lib/auth";
-import { FLAGS, flagEnabled, listFlags, setFlag } from "../lib/flags";
+import { FLAGS, FLAG_VALUES, flagEnabled, isFlagValue, listFlags, setFlag } from "../lib/flags";
 import { accessLog, startView } from "../lib/impersonation";
 import { withExerciseNames } from "../lib/exercise-names";
 import { trainerContext } from "../lib/trainer-context";
@@ -345,11 +345,21 @@ export const adminRoutes = new Elysia({ prefix: "/v1/admin", tags: ["admin"] })
   })
   .put(
     "/flags/:name",
-    ({ params, body, trainerId }) => setFlag(params.name, body.on, trainerId),
+    ({ params, body, trainerId, status }) => {
+      // `value` sets any flag's value (plan_chat: off, both, only); a plain `on` is its on/off, as before the mode.
+      const value = body.value ?? body.on;
+      if (value === undefined) return status(422, { error: "send value (or on)" });
+      if (typeof value === "string" && !isFlagValue(params.name, value))
+        return status(422, { error: `${params.name} takes ${FLAG_VALUES[params.name].join(", ")}` });
+      return setFlag(params.name, value, trainerId);
+    },
     {
       params: t.Object({ name: t.UnionEnum(FLAGS) }),
-      body: t.Object({ on: t.Boolean() }),
-      detail: { summary: "Turn a feature flag on or off (an env kill switch still wins)" },
+      body: AdminModel.setFlag,
+      detail: {
+        summary: "Set a feature flag (an env kill switch still wins)",
+        description: "`value` is one of the flag's values (impersonation: off, on; plan_chat: off, both, only). `on` is the older on/off form: true = on, or both for plan_chat.",
+      },
     },
   )
   /** Every email the app sends, rendered by the live templates from sample data. */
