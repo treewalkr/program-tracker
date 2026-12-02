@@ -276,18 +276,28 @@
 
   {#if ctx}
     <div class="quick" role="group" aria-label="Sets for {label}">
-      {#if grouped}
-        <span class="fixed" title="Rounds are set on the group">{sets.length}</span>
-      {:else}
-        <SelectStepper layout="count" values={SET_COUNTS} columns={5} label="Sets, {label}" value={sets.length} onchange={(n) => (local.prescribedSets = withSetCount(sets, n))} />
-      {/if}
+      <!-- Each cell keeps its unit beside it: a narrow row wraps between cells, never inside one. -->
+      <span class="cu">
+        {#if grouped}
+          <span class="fixed" title="Rounds are set on the group">{sets.length}</span>
+        {:else}
+          <SelectStepper layout="count" values={SET_COUNTS} columns={5} label="Sets, {label}" value={sets.length} onchange={(n) => (local.prescribedSets = withSetCount(sets, n))} />
+        {/if}
+        {#if uniform && mode !== "timed"}<span class="w">sets ×</span>{/if}
+      </span>
       {#if uniform && mode !== "timed"}
-        <span class="w">sets ×</span>
-        <InputCell figure label="Reps, {label}" placeholder={mode === "max" ? "any" : "8"} value={mode === "max" ? String(sets[0].reps || "") : repsLabel(sets[0])} oncommit={(v) => setAll((s) => reps(s, v || "0"))} />
-        <span class="w">reps</span>
-        <InputCell figure label="Load, {label}: {weightUnit()}, or % of 1RM like 75%" placeholder="—" value={loadCell(sets[0])} oncommit={(v) => setAll((s) => withLoad(s, v))} />
-        <span class="w">{weightUnit()} @ RPE</span>
-        <InputCell figure label="RPE, {label}" placeholder="—" invalid={badRpe != null} value={badRpe ?? rpeCell(sets[0], mode)} oncommit={rpe} />
+        <span class="cu">
+          <InputCell figure label="Reps, {label}" placeholder={mode === "max" ? "any" : "8"} value={mode === "max" ? String(sets[0].reps || "") : repsLabel(sets[0])} oncommit={(v) => setAll((s) => reps(s, v || "0"))} />
+          <span class="w">reps</span>
+        </span>
+        <span class="cu">
+          <InputCell figure label="Load, {label}: {weightUnit()}, or % of 1RM like 75%" placeholder="—" value={loadCell(sets[0])} oncommit={(v) => setAll((s) => withLoad(s, v))} />
+          <span class="w">{weightUnit()}</span>
+        </span>
+        <span class="cu">
+          <span class="w">@ RPE</span>
+          <InputCell figure label="RPE, {label}" placeholder="—" invalid={badRpe != null} value={badRpe ?? rpeCell(sets[0], mode)} oncommit={rpe} />
+        </span>
       {:else}
         <span class="w">{uniform ? "timed sets" : "sets, each set separately"} · {rxWords}</span>
         <button type="button" class="link" onclick={() => (open = true)}>Edit sets</button>
@@ -470,6 +480,13 @@
     gap: 6px;
     margin: 6px 0 0 66px;
     min-width: 0;
+  }
+  .cu {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    white-space: nowrap;
   }
   .w {
     font-size: 12px;
