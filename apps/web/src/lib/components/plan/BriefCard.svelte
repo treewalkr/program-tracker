@@ -4,7 +4,12 @@
   import type { CoachingRuleDto, InstructionTemplateDto } from "$lib/api/types";
   import type { LedgerRow } from "$lib/generateForm";
   import type { ActiveRulesView } from "$lib/plan/rules";
-  import { briefHeading, ledgerFold, weekNotice, type BriefCheck, type PlanBrief } from "$lib/plan/brief";
+  import { FOCUS_TAGS, briefHeading, ledgerFold, weekNotice, type BriefCheck, type BriefFigure, type BriefScheme, type PlanBrief } from "$lib/plan/brief";
+  import { DAY_SHORT } from "$lib/clientProfile";
+  import { weekdayDayMonth } from "$lib/programEdit";
+  import DayChips from "$lib/components/DayChips.svelte";
+  import InputDate from "$lib/ui/InputDate.svelte";
+  import SelectDescribed from "$lib/ui/SelectDescribed.svelte";
   import ActiveRules from "$lib/components/ActiveRules.svelte";
   import InputLedger from "$lib/components/InputLedger.svelte";
   import InputField from "$lib/ui/InputField.svelte";
@@ -59,6 +64,12 @@
     onsavetemplate?: (input: { name: string; content: string }) => Promise<InstructionTemplateDto>;
     /** The member's deload rule card, under the weeks. */
     deload?: Snippet;
+    /** Block mode: the progression schemes to pick from (presets, then the trainer's own). */
+    schemes?: BriefScheme[];
+    /** Evidence figures from the logs (e1RM change, sessions, RPE), shown under the lead. */
+    evidence?: BriefFigure[];
+    /** Starter lines for the note (`STARTERS`): one fills it. */
+    starters?: string[];
     ongo: () => void;
   }
 
@@ -82,6 +93,9 @@
     coaching = null,
     onsavetemplate,
     deload,
+    schemes = [],
+    evidence = [],
+    starters = [],
     ongo,
   }: Props = $props();
 
@@ -124,10 +138,32 @@
     brief.selected = brief.selected.includes(id) ? brief.selected.filter((s) => s !== id) : [...brief.selected, id];
   }
 
+  const SESSIONS = [1, 2, 3, 4, 5, 6, 7];
+  const schemeOptions = $derived([
+    { value: "", label: "The AI picks", description: "From the logs and the block plan" },
+    ...schemes.map((x) => ({ value: x.id, label: x.name, description: x.weeks })),
+  ]);
+  const schemeName = $derived(brief.scheme ? (schemes.find((x) => x.id === brief.scheme)?.name ?? null) : null);
+
+  /** A starter fills the note, and the note takes focus. */
+  async function useStarter(line: string) {
+    brief.note = line;
+    await tick();
+    document.getElementById(`${uid}-note`)?.focus();
+  }
+
+  function toggleFocus(tag: string) {
+    brief.focus = brief.focus.includes(tag) ? brief.focus.filter((f) => f !== tag) : [...brief.focus, tag];
+  }
+
   /** The locked card's one line. */
   const summary = $derived(
     [
       brief.mode === "block" ? `${brief.weeks} weeks · ${brief.choice === "alternate" ? "A/B weeks" : "same every week"}` : null,
+      brief.mode === "block" && brief.per ? `${brief.per} sessions${brief.days.length ? ` · ${brief.days.map((d) => DAY_SHORT[d - 1]).join(" ")}` : ""}` : null,
+      brief.mode === "block" && brief.startsOn ? `starts ${weekdayDayMonth(brief.startsOn)}` : null,
+      brief.mode === "block" && brief.focus.length ? `focus ${brief.focus.join(", ")}` : null,
+      brief.mode === "block" && schemeName ? schemeName : null,
       check.rules.length ? `${check.rules.length} rule${check.rules.length === 1 ? "" : "s"}` : "no rules",
       brief.note.trim() ? `“${brief.note.trim().length > 80 ? `${brief.note.trim().slice(0, 77)}…` : brief.note.trim()}”` : "no note",
     ]
@@ -153,6 +189,13 @@
     <p class="locked-line">{summary}</p>
   {:else}
     <p class="lead">{lead}</p>
+    {#if evidence.length}
+      <dl class="evi" aria-label="From the logs">
+        {#each evidence as f (f.label)}
+          <div><dt>{f.label}</dt><dd class={f.tone}>{f.value}<small>{f.src}</small></dd></div>
+        {/each}
+      </dl>
+    {/if}
 
     {#if brief.mode === "block"}
       <div class="sec">
@@ -187,6 +230,19 @@
             <button type="button" class="linkish" onclick={() => (brief.choice = "alternate")}>Turn on A/B weeks</button>
           </Note></div>
         {/if}
+        <div class="shape">
+          <div class="len">
+            <span class="lbl">Sessions a week</span>
+            <SelectStepper layout="count" label="Sessions a week" values={SESSIONS} value={brief.per ?? 3} onchange={(v) => (brief.per = v)} disabled={busy} />
+          </div>
+          <div class="days"><DayChips bind:days={brief.days} label="Training days" idPrefix="{uid}-days" empty="None picked: the AI places the sessions." /></div>
+        </div>
+        <div class="shape">
+          <div class="start"><InputDate label="Starts" bind:value={brief.startsOn} mondayOnly disabled={busy} hint="Approving carries it to Plans to start." /></div>
+          <div class="scheme">
+            <SelectDescribed label="Progression scheme" options={schemeOptions} value={brief.scheme ?? ""} onchange={(v) => (brief.scheme = v || null)} disabled={busy} />
+          </div>
+        </div>
       </div>
     {:else if brief.mode === "week"}
       <div class="sec">
@@ -212,7 +268,25 @@
 
     <div class="sec">
       <h4>Focus and direction</h4>
+      {#if brief.mode === "block"}
+        <div class="focus" role="group" aria-labelledby="{uid}-focus">
+          <span class="lbl" id="{uid}-focus">Focus</span>
+          {#each FOCUS_TAGS as tag (tag)}
+            <ToggleChip on={brief.focus.includes(tag)} disabled={busy} onclick={() => toggleFocus(tag)}>
+              {#if brief.focus.includes(tag)}<Icon name="check" />{/if}{tag}
+            </ToggleChip>
+          {/each}
+        </div>
+      {/if}
+      {#if starters.length && !busy}
+        <div class="starters" role="group" aria-label="Starters for the note">
+          {#each starters as line (line)}
+            <button type="button" class="starter" onclick={() => useStarter(line)}>{line}</button>
+          {/each}
+        </div>
+      {/if}
       <InputNote
+        id="{uid}-note"
         label="Anything else"
         bind:value={brief.note}
         rows={2}
@@ -430,6 +504,92 @@
     margin: 0;
     color: var(--muted);
   }
+  .evi {
+    margin: 0;
+    padding: 10px 14px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 8px 16px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .evi div {
+    min-width: 0;
+  }
+  .evi dt {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .evi dd {
+    margin: 2px 0 0;
+    font: 600 15px/1.3 var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    display: grid;
+  }
+  .evi dd.good {
+    color: var(--good);
+  }
+  .evi dd.bad {
+    color: var(--bad);
+  }
+  .evi small {
+    font: 400 12px/1.35 var(--font-ui);
+    color: var(--muted);
+  }
+  .days {
+    flex: 1 1 260px;
+    min-width: 0;
+    max-width: 360px;
+  }
+  .start {
+    flex: 1 1 300px;
+    min-width: 0;
+    max-width: 360px;
+  }
+  .scheme {
+    flex: 1 1 220px;
+    min-width: 0;
+    display: grid;
+    gap: 4px;
+  }
+  .focus {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .focus .lbl {
+    margin-right: 4px;
+  }
+  .focus :global(.tchip svg) {
+    width: 12px;
+    height: 12px;
+  }
+  .starters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .starter {
+    appearance: none;
+    min-height: 32px;
+    padding: 6px 12px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--ink);
+    font: 400 13px/1.35 var(--font-ui);
+    text-align: left;
+    cursor: pointer;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .starter:hover {
+    background: var(--well);
+  }
+  .starter:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--focus);
+  }
   .check {
     display: inline-flex;
     align-items: center;
@@ -613,6 +773,9 @@
     text-align: right;
   }
   @media (max-width: 720px), (pointer: coarse) {
+    .starter {
+      min-height: 40px;
+    }
     .linkish {
       min-height: 40px;
     }

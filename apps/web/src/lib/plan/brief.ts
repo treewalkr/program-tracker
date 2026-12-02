@@ -9,7 +9,10 @@ import {
   type SignalProgram,
   type WeeksChoice,
 } from "@pt/shared";
-import type { InstructionTemplateDto, ProgramDto, SessionLogDto, TrainerApi } from "$lib/api/types";
+import { SCHEME_PRESETS } from "@pt/shared";
+import type { InstructionTemplateDto, PeriodizationSchemeDto, ProgramDto, SessionLogDto, TrainerApi } from "$lib/api/types";
+import { nextMonday } from "$lib/startDate";
+import { DAY_SHORT } from "$lib/clientProfile";
 import {
   briefMeter,
   composeRequest,
@@ -118,6 +121,67 @@ export interface PlanBrief {
   selected: string[];
   /** Week mode: the week re-drafted. */
   targetWeek: number | null;
+  /** Block mode: sessions a week (the profile's to start); told to the AI only when changed. */
+  per: number | null;
+  /** Block mode: training weekdays, ISO 1=Mon … 7=Sun (the profile's to start). */
+  days: number[];
+  /** Block mode: the day Week 1 starts (next Monday to start); the review card's "Plans to start" takes it. */
+  startsOn: string;
+  /** Block mode: the lifts or qualities to lean on ("Squat", "Conditioning"). */
+  focus: string[];
+  /** Block mode: a progression scheme to follow (`preset:<key>` or the trainer's scheme id); null = the AI picks. */
+  scheme: string | null;
+}
+
+/** The brief's focus tags, as the mock's. */
+export const FOCUS_TAGS = ["Squat", "Bench", "Deadlift", "Conditioning"] as const;
+
+/** What the brief reads the block-setup defaults from: the member's profile and today. */
+export interface BriefProfile {
+  sessionsPerWeek: number | null;
+  trainingDays: number[];
+  /** Today, YYYY-MM-DD (local). */
+  today: string;
+}
+
+/** A progression scheme the brief can name: a built-in preset or the trainer's own. */
+export interface BriefScheme {
+  id: string;
+  name: string;
+  /** "W1 base · W2 build · …". */
+  weeks: string;
+  summary: string | null;
+}
+
+/** The schemes a brief offers: the visible presets, then the trainer's own. */
+export function briefSchemes(own: readonly PeriodizationSchemeDto[], hiddenPresets: readonly string[]): BriefScheme[] {
+  const line = (weeks: readonly { week: number; directive?: string | null }[]) => weeks.map((w) => `W${w.week} ${w.directive ?? "—"}`).join(" · ");
+  return [
+    ...SCHEME_PRESETS.filter((p) => !hiddenPresets.includes(p.key)).map((p) => ({ id: `preset:${p.key}`, name: p.name, weeks: line(p.weeks), summary: p.summary })),
+    ...own.map((x) => ({ id: x.id, name: x.name, weeks: line(x.weeks), summary: x.description })),
+  ];
+}
+
+const dayNames = (days: readonly number[]) => days.map((d) => DAY_SHORT[d - 1]).join(", ");
+
+/**
+ * The block-setup lines the brief adds to the instructions (the generate call takes no such
+ * fields): sessions a week and training days when they differ from the profile (the AI reads the
+ * profile already), the focus tags, and the progression scheme week by week. "" when none apply.
+ */
+export function briefSetup(b: Pick<PlanBrief, "mode" | "per" | "days" | "focus" | "scheme">, profile: Pick<BriefProfile, "sessionsPerWeek" | "trainingDays">, schemes: readonly BriefScheme[]): string {
+  if (b.mode !== "block") return "";
+  const lines: string[] = [];
+  const sameDays = b.days.length === profile.trainingDays.length && b.days.every((d, i) => d === profile.trainingDays[i]);
+  if (b.per !== profile.sessionsPerWeek || !sameDays) {
+    const per = b.per ? `${b.per} session${b.per === 1 ? "" : "s"} a week` : null;
+    const on = b.days.length ? `on ${dayNames(b.days)}` : null;
+    if (per || on) lines.push(`Schedule: ${[per, on].filter(Boolean).join(", ")} (this block, whatever the profile says).`);
+  }
+  if (b.focus.length) lines.push(`Focus: ${b.focus.join(", ")}.`);
+  const sc = b.scheme ? schemes.find((x) => x.id === b.scheme) : null;
+  if (sc) lines.push(`Progression scheme: ${sc.name} (${sc.weeks}).`);
+  return lines.length ? `Block setup:\n${lines.map((l) => `- ${l}`).join("\n")}` : "";
 }
 
 /** Built-in rules first (read-only, ids `builtin:<key>`), then the trainer's own, as on Generate. */
@@ -139,6 +203,8 @@ export function briefDefaults(i: {
   note?: string | null;
   templateHint?: string | null;
   targetWeek?: number | null;
+  /** The member's profile and today: sessions, days and the start date start from them. */
+  profile?: BriefProfile | null;
 }): PlanBrief {
   const hint = i.templateHint && i.templates.some((t) => t.id === i.templateHint) ? [i.templateHint] : [];
   return {
@@ -149,6 +215,11 @@ export function briefDefaults(i: {
     keep: false,
     selected: hint,
     targetWeek: i.mode === "week" ? (i.targetWeek ?? null) : null,
+    per: i.profile?.sessionsPerWeek ?? null,
+    days: [...(i.profile?.trainingDays ?? [])],
+    startsOn: nextMonday(i.profile?.today ?? new Date().toISOString().slice(0, 10)),
+    focus: [],
+    scheme: null,
   };
 }
 
@@ -180,11 +251,18 @@ export interface BriefCheck {
 /** Everything the card shows that follows from the brief. */
 export function briefCheck(
   b: PlanBrief,
-  i: { templates: readonly InstructionTemplateDto[]; providerId: string; fill?: { writes: number[]; tooLong: boolean } | null },
+  i: {
+    templates: readonly InstructionTemplateDto[];
+    providerId: string;
+    fill?: { writes: number[]; tooLong: boolean } | null;
+    /** `briefSetup`'s lines, sent first in the instructions. */
+    setup?: string;
+  },
 ): BriefCheck {
   const rules = i.templates.filter((t) => b.selected.includes(t.id));
   const asDirection = b.mode === "block" && b.keep;
-  const request = composeRequest({ note: b.note, keep: asDirection, weekMode: b.mode === "week" ? (b.targetWeek ?? 0) || 1 : null, templates: rules });
+  const composed = composeRequest({ note: b.note, keep: asDirection, weekMode: b.mode === "week" ? (b.targetWeek ?? 0) || 1 : null, templates: rules });
+  const request = { ...composed, instructions: [i.setup ?? "", composed.instructions].filter(Boolean).join("\n\n") };
   const meter = briefMeter({ instructions: request.instructions, note: b.note, keep: asDirection, templates: rules });
   const weeksValid = Number.isInteger(b.weeks) && b.weeks >= MIN_BLOCK_WEEKS && b.weeks <= MAX_AI_BLOCK_WEEKS;
   const abHint = b.mode === "block" && b.choice === "same" && mentionsAlternating(b.note);
@@ -194,6 +272,7 @@ export function briefCheck(
   let blocked: string | null = null;
   if (!i.providerId) blocked = "No AI model is set up.";
   else if (b.mode === "block" && !weeksValid) blocked = `AI drafts are ${MIN_BLOCK_WEEKS}–${MAX_AI_BLOCK_WEEKS} weeks. Longer blocks: build them by hand.`;
+  else if (b.mode === "block" && b.per !== null && b.days.length > 0 && b.days.length < b.per) blocked = `Pick at least ${b.per} training days, or fewer sessions a week.`;
   else if (b.mode === "week" && !b.targetWeek) blocked = "No week is left to draft in this block.";
   else if (b.mode === "fill" && i.fill?.tooLong) blocked = `AI fills blocks of up to ${MAX_AI_BLOCK_WEEKS} weeks. Fill the rest by hand.`;
   else if (b.mode === "fill" && writes.length === 0) blocked = "Every week is yours or logged: nothing left to fill.";
@@ -290,4 +369,42 @@ export function briefHeading(b: PlanBrief, fillWrites: readonly number[] = []): 
   if (b.mode === "week") return b.targetWeek ? `Week ${b.targetWeek} brief` : "Week brief";
   if (b.mode === "fill") return fillWrites.length ? `${weeksPhrase(fillWrites)} brief` : "Fill brief";
   return "Brief";
+}
+
+/** One evidence figure on the brief ("Squat e1RM +6 kg · 118 → 124"). */
+export interface BriefFigure {
+  label: string;
+  value: string;
+  tone: "good" | "bad" | "";
+  /** Where it comes from, quietly. */
+  src: string;
+}
+
+/**
+ * The brief's evidence figures, from what the page already read (the live program and the
+ * member's logs, no extra call): the top lift's e1RM change over the block, sessions logged against
+ * those planned so far, and the average RPE. Figures with nothing behind them are left out.
+ */
+export function briefEvidence(program: ProgramDto | null, logs: readonly SessionLogDto[], now = Date.now(), fmtKg: (kg: number) => string = (kg) => `${Math.round(kg)} kg`): BriefFigure[] {
+  if (!program) return [];
+  const out: BriefFigure[] = [];
+  const pulse = blockPulse(program as unknown as SignalProgram, logs as unknown as Parameters<typeof blockPulse>[1], now).filter((w) => !w.plannedOnly);
+  const logged = pulse.filter((w) => w.bestE1rm > 0);
+  const last = logged.at(-1);
+  const lift = last?.topE1rmExerciseId ?? null;
+  const first = lift ? logged.find((w) => (w.e1rmByExercise[lift] ?? 0) > 0) : null;
+  if (last && lift && first && first !== last) {
+    const a = first.e1rmByExercise[lift];
+    const z = last.e1rmByExercise[lift];
+    const name = program.weeks.flatMap((w) => w.sessions.flatMap((x) => x.exercises ?? [])).find((e) => e.exerciseId === lift)?.exerciseName ?? "Top lift";
+    const d = Math.round(z - a);
+    out.push({ label: `${name} e1RM`, value: `${d >= 0 ? "+" : "−"}${fmtKg(Math.abs(d))}`, tone: d > 0 ? "good" : d < 0 ? "bad" : "", src: `${fmtKg(a)} → ${fmtKg(z)}` });
+  }
+  const week = weekOf(program as unknown as SignalProgram, logs as unknown as Parameters<typeof weekOf>[1], now);
+  const planned = program.weeks.filter((w) => w.week <= week).reduce((n, w) => n + w.sessions.length, 0);
+  const done = logs.filter((l) => l.programId === program.id).length;
+  if (planned > 0) out.push({ label: "Sessions", value: `${done} / ${planned}`, tone: "", src: `through week ${Math.min(week, program.weeks.length)}` });
+  const rpes = pulse.map((w) => w.avgRpe).filter((r): r is number => r != null);
+  if (rpes.length) out.push({ label: "Avg RPE", value: (rpes.reduce((x, y) => x + y, 0) / rpes.length).toFixed(1), tone: "", src: `${rpes.length} week${rpes.length === 1 ? "" : "s"} logged` });
+  return out;
 }

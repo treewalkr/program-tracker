@@ -51,7 +51,8 @@
     versionView,
     type VersionStamp as Stamp,
   } from "$lib/chatRefine";
-  import { defaultBlockWeeks, generateSubtitle, ledgerRows, pendingProgram, recentLogCount } from "$lib/generateForm";
+  import { STARTERS, defaultBlockWeeks, generateSubtitle, ledgerRows, pendingProgram, recentLogCount, starterMode } from "$lib/generateForm";
+  import { fmtWeightRound } from "$lib/units.svelte";
   import { isLivePending, latestValidatedDraft, revisionChain } from "$lib/generation";
   import { askNotifyPermission, generationWatch } from "$lib/draftWatch";
   import { DraftEditor } from "$lib/draftEditor.svelte";
@@ -64,7 +65,7 @@
   import { canRemember, chainTip, draftFollowUps, planTimeline, proposalStates, ruleLead, threadRules } from "$lib/plan/thread";
   import { activeRulesFor, ruleDecided } from "$lib/plan/rules";
   import { textAnchor } from "$lib/notes";
-  import { briefAsk, briefCheck, briefDefaults, briefPreview, briefTemplates, fillPlan, periodContextLine, schemeAsk, sendBrief, upcomingWeek, weeksPhrase, type HandStart, type PlanBrief } from "$lib/plan/brief";
+  import { briefAsk, briefCheck, briefDefaults, briefEvidence, briefPreview, briefSchemes, briefSetup, briefTemplates, fillPlan, periodContextLine, schemeAsk, sendBrief, upcomingWeek, weeksPhrase, type BriefScheme, type HandStart, type PlanBrief } from "$lib/plan/brief";
   import { planShell } from "$lib/plan/shell.svelte";
   import { planPin, type PlanPin as PlanPinState } from "$lib/plan/pin";
   import { clearDraft, readDraft, writeDraft } from "$lib/localDraft";
@@ -190,7 +191,10 @@
   let prefs = $state<PreferencesDto[]>([]);
   let examples = $state<ProgramExampleDto[]>([]);
   let lastChoice = $state<WeeksChoice>("same");
+  let schemeList = $state<BriefScheme[]>([]);
   const templates = $derived(briefTemplates(own));
+  /** What a block brief's sessions, days and start date start from: the member's profile and today. */
+  const profile = $derived({ sessionsPerWeek: client?.sessionsPerWeek ?? null, trainingDays: [...(client?.trainingDays ?? [])].sort((a, b) => a - b), today: localDateOf(Date.now()) });
   const learned = $derived(effectivePreferences(prefs, id));
 
   async function ensureBriefInputs(clientId: string) {
@@ -204,6 +208,7 @@
       prefs = res.preferences;
       examples = res.examples;
       lastChoice = res.weeksChoice;
+      schemeList = briefSchemes(res.schemes, res.hiddenPresets);
       briefFor = clientId;
     } catch (err) {
       if (clientId === id) sendError = (err as Error).message || "Couldn't load the brief's inputs";
@@ -720,7 +725,7 @@
   );
 
   function checkOf(t: BriefTurn) {
-    return briefCheck(t.brief, { templates, providerId, fill: t.brief.mode === "fill" ? fill : null });
+    return briefCheck(t.brief, { templates, providerId, fill: t.brief.mode === "fill" ? fill : null, setup: briefSetup(t.brief, profile, schemeList) });
   }
 
   function ledgerOf(t: BriefTurn) {
@@ -770,7 +775,7 @@
       clientId,
       at: new Date().toISOString(),
       prompt,
-      brief: briefDefaults({ mode: ask.mode, current: ask.mode === "block" ? current : liveProgram, lastChoice, templates, note: ask.note, templateHint: ask.templateHint, targetWeek: ask.targetWeek }),
+      brief: briefDefaults({ mode: ask.mode, current: ask.mode === "block" ? current : liveProgram, lastChoice, templates, note: ask.note, templateHint: ask.templateHint, targetWeek: ask.targetWeek, profile }),
       state: "open",
       generationId: null,
       asked,
@@ -781,7 +786,7 @@
     // The inputs landed: Weeks and the hinted rule start from them, unless the trainer already changed them.
     const live = turns.find((t) => t.id === turn.id);
     if (live?.type === "brief" && live.state === "open") {
-      const fresh = briefDefaults({ mode: ask.mode, current: ask.mode === "block" ? current : liveProgram, lastChoice, templates, note: ask.note, templateHint: ask.templateHint, targetWeek: ask.targetWeek });
+      const fresh = briefDefaults({ mode: ask.mode, current: ask.mode === "block" ? current : liveProgram, lastChoice, templates, note: ask.note, templateHint: ask.templateHint, targetWeek: ask.targetWeek, profile });
       if (live.brief.choice === turn.brief.choice) live.brief.choice = fresh.choice;
       if (live.brief.selected.length === 0) live.brief.selected = fresh.selected;
     }
@@ -1189,7 +1194,9 @@
     const g = chainTip(gens, genId);
     if (!g?.draft) return;
     if (!turns.some((t) => t.type === "review" && t.clientId === clientId && t.rootId === rootId)) {
-      plannedStart[rootId] ??= nextMonday(localDateOf(Date.now()));
+      // A block brief's Starts carries over to Plans to start.
+      const briefTurn = turns.find((t): t is BriefTurn => t.type === "brief" && t.generationId === rootId && t.brief.mode === "block");
+      plannedStart[rootId] ??= briefTurn?.brief.startsOn || nextMonday(localDateOf(Date.now()));
       turns = [...turns, { type: "review", id: `review-${rootId}`, clientId, at: new Date().toISOString(), rootId }];
     }
     if (wide.current) {
@@ -1750,6 +1757,9 @@
         coaching={memberRules}
         onsavetemplate={saveTemplate}
         deload={client ? deloadCard : undefined}
+        schemes={schemeList}
+        evidence={briefFor === id ? briefEvidence(t.brief.mode === "block" ? current : liveProgram, logs, Date.now(), (kg) => fmtWeightRound(kg)) : []}
+        starters={STARTERS[starterMode(t.brief.mode === "block" ? current : liveProgram, t.brief.mode === "week" ? (t.brief.targetWeek ?? 1) : null)]}
         ongo={() => go(t.id)}
       />
       {#if t.prompt && t.state === "open"}

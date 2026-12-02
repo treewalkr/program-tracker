@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { CoachingRuleDto, InstructionTemplateDto } from "$lib/api/types";
   import type { LedgerRow } from "$lib/generateForm";
-  import { briefCheck, briefPreview, briefTemplates, type PlanBrief } from "$lib/plan/brief";
+  import { briefCheck, briefPreview, briefSchemes, briefTemplates, type PlanBrief } from "$lib/plan/brief";
   import BriefCard from "../plan/BriefCard.svelte";
 
   /**
@@ -79,6 +79,13 @@
     {loading}
     coaching={rules ? coaching : null}
     onsavetemplate={rules ? saveTemplate : undefined}
+    schemes={briefSchemes([], [])}
+    evidence={brief.mode === "block" ? [
+      { label: "Squat e1RM", value: "+6 kg", tone: "good", src: "118 → 124 kg" },
+      { label: "Sessions", value: "16 / 18", tone: "", src: "through week 6" },
+      { label: "Avg RPE", value: "7.4", tone: "", src: "6 weeks logged" },
+    ] : []}
+    starters={["Push the main lift's volume, keep the rest at maintenance", "Swap anything rated above RPE 9", "Same structure, next block"]}
     ongo={() => (sent += 1)}
   />
   <p class="out">Generate pressed: {sent}</p>

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { INSTRUCTIONS_MAX } from "@pt/shared";
 import type { GenerationDto, InstructionTemplateDto, ProgramDto } from "$lib/api/types";
-import { briefAsk, briefCheck, briefDefaults, briefHeading, briefTemplates, fillPlan, ledgerFold, schemeAsk, sendBrief, upcomingWeek, weekNotice, type PlanBrief } from "./brief";
+import { briefAsk, briefCheck, briefDefaults, briefEvidence, briefHeading, briefSchemes, briefSetup, briefTemplates, fillPlan, ledgerFold, schemeAsk, sendBrief, upcomingWeek, weekNotice, type PlanBrief } from "./brief";
 
 const week = (n: number, rotation?: "A" | "B") => ({ week: n, ...(rotation ? { rotation } : {}), sessions: [] });
 
@@ -22,7 +22,22 @@ const program = (o: Partial<ProgramDto> = {}): ProgramDto => ({
 const own: InstructionTemplateDto[] = [{ id: "t-mine", name: "No barbell Fridays", content: "No barbell work on Fridays.", updatedAt: "" }];
 const templates = briefTemplates(own);
 
-const brief = (o: Partial<PlanBrief> = {}): PlanBrief => ({ mode: "block", weeks: 4, choice: "same", note: "", keep: false, selected: [], targetWeek: null, ...o });
+const brief = (o: Partial<PlanBrief> = {}): PlanBrief => ({
+  mode: "block",
+  weeks: 4,
+  choice: "same",
+  note: "",
+  keep: false,
+  selected: [],
+  targetWeek: null,
+  per: 3,
+  days: [1, 3, 5],
+  startsOn: "2026-12-07",
+  focus: [],
+  scheme: null,
+  ...o,
+});
+const profile = { sessionsPerWeek: 3, trainingDays: [1, 3, 5] };
 
 describe("briefDefaults", () => {
   test("block length and Weeks come from the current program", () => {
@@ -218,5 +233,55 @@ describe("briefAsk", () => {
     expect(schemeAsk("List the exercises in his current scheme week")).toBe(false);
     expect(schemeAsk("Which schemes has Jonas run? Show me")).toBe(false);
     expect(briefAsk("Show me how Jonas is progressing on this scheme", null)).toMatchObject({ kind: "brief" });
+  });
+});
+
+describe("the brief's block setup (no API field: told to the AI in the instructions)", () => {
+  test("defaults read the profile's sessions and days, and start next Monday", () => {
+    const b = briefDefaults({ mode: "block", current: null, lastChoice: "same", templates, profile: { ...profile, today: "2026-12-02" } });
+    expect(b).toMatchObject({ per: 3, days: [1, 3, 5], startsOn: "2026-12-07", focus: [], scheme: null });
+  });
+
+  test("nothing changed from the profile, no focus, no scheme: no setup lines", () => {
+    expect(briefSetup(brief(), profile, [])).toBe("");
+  });
+
+  test("a changed schedule, focus tags and a scheme each get a line", () => {
+    const schemes = briefSchemes([{ id: "s1", name: "Wave", description: null, basedOn: null, weeks: [{ week: 1, directive: "base" }, { week: 2, directive: "deload" }], updatedAt: null }] as never, []);
+    const setup = briefSetup(brief({ per: 4, days: [1, 2, 4, 6], focus: ["Squat", "Bench"], scheme: "s1" }), profile, schemes);
+    expect(setup).toBe("Block setup:\n- Schedule: 4 sessions a week, on Mon, Tue, Thu, Sat (this block, whatever the profile says).\n- Focus: Squat, Bench.\n- Progression scheme: Wave (W1 base · W2 deload).");
+    // It goes first in the instructions the generate call gets, and counts toward the limit.
+    const c = briefCheck(brief({ note: "Keep it short." }), { templates, providerId: "mock", setup });
+    expect(c.request.instructions.startsWith("Block setup:")).toBe(true);
+    expect(c.request.instructions.endsWith("Keep it short.")).toBe(true);
+    expect(c.meter.used).toBe(c.request.instructions.length);
+  });
+
+  test("a week or fill brief has no block setup", () => {
+    expect(briefSetup(brief({ mode: "week", per: 5 }), profile, [])).toBe("");
+  });
+
+  test("hidden presets drop out; the trainer's own schemes follow the presets", () => {
+    const all = briefSchemes([], []);
+    const some = briefSchemes([], [all[0].id.slice("preset:".length)]);
+    expect(some.length).toBe(all.length - 1);
+    expect(all.every((x) => x.id.startsWith("preset:"))).toBe(true);
+  });
+
+  test("fewer training days than sessions a week blocks Draft", () => {
+    expect(briefCheck(brief({ per: 4, days: [1, 3] }), { templates, providerId: "mock" }).blocked).toBe("Pick at least 4 training days, or fewer sessions a week.");
+    expect(briefCheck(brief({ per: 4, days: [] }), { templates, providerId: "mock" }).blocked).toBeNull();
+  });
+
+  test("evidence: no program, no figures; sessions logged against planned", () => {
+    expect(briefEvidence(null, [])).toEqual([]);
+    const p = program({ status: "active", startsOn: "2026-11-02", activatedAt: "2026-11-01T00:00:00Z", weeks: [1, 2, 3].map((n) => ({ week: n, sessions: [{ id: `s${n}a`, exercises: [] }, { id: `s${n}b`, exercises: [] }] })) } as never);
+    const logs = [
+      { id: "l1", programId: "p1", date: "2026-11-03", sets: [] },
+      { id: "l2", programId: "p1", date: "2026-11-10", sets: [] },
+      { id: "l3", programId: "other", date: "2026-11-10", sets: [] },
+    ] as never;
+    const figs = briefEvidence(p, logs, Date.parse("2026-11-12T12:00:00Z"));
+    expect(figs.find((f) => f.label === "Sessions")).toMatchObject({ value: "2 / 4", src: "through week 2" });
   });
 });

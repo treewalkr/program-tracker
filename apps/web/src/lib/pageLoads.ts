@@ -80,18 +80,22 @@ export async function loadPlanChat(api: TrainerApi, id: string) {
 
 /**
  * A brief card's inputs, read when the first brief opens (not with the conversation): the member's
- * logs (the ledger and a fill's kept weeks), the rules, learned preferences, example programs and
- * the trainer's last Weeks choice. Side reads fall back to empty.
+ * logs (the ledger, a fill's kept weeks and the evidence figures), the rules, learned preferences,
+ * example programs, the trainer's last Weeks choice and the progression schemes. Side reads fall
+ * back to empty.
  */
 export async function loadPlanBrief(api: TrainerApi, id: string) {
-  const [logs, templates, preferences, examples, weeksChoice] = await Promise.all([
+  const [logs, templates, preferences, examples, weeksChoice, schemes, hiddenPresets] = await Promise.all([
     api.sessionLogs(id),
     api.instructionTemplates().catch(() => []),
     api.preferences().catch(() => []),
     api.examples().catch(() => []),
     api.weeksChoice().catch(() => "same" as const),
+    // A block brief's Progression scheme: the presets the trainer hasn't hidden, then their own.
+    api.schemes().catch(() => [] as PeriodizationSchemeDto[]),
+    api.hiddenSchemePresets().catch(() => [] as string[]),
   ]);
-  return { logs, templates, preferences, examples, weeksChoice };
+  return { logs, templates, preferences, examples, weeksChoice, schemes, hiddenPresets };
 }
 
 /** The catalogue the canvas loaded, kept for its first Edit (taken once, so a later Edit reads it fresh). */
