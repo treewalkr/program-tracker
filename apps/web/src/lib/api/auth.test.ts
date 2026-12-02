@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 
 // the Eden client reads SvelteKit env modules; these helpers never call it
 mock.module("./treaty", () => ({ client: {} }));
-const { planChatOn, safeReturnTo, toLogin } = await import("./auth");
+const { planChatModeOf, planChatOn, planChatOnly, safeReturnTo, toLogin } = await import("./auth");
 
 const u = (s: string) => new URL(s, "https://pt.test");
 
@@ -69,5 +69,24 @@ describe("planChatOn", () => {
     expect(planChatOn({ kind: "open" })).toBe(false);
     expect(planChatOn({ kind: "signedOut" })).toBe(false);
     expect(planChatOn(undefined)).toBe(false);
+  });
+});
+
+describe("planChatModeOf / planChatOnly", () => {
+  const trainer = { id: "t", name: "T", email: "t@x.test", avatarUrl: null, isAdmin: false };
+  test("reads the mode; on without one (an older API) is both", () => {
+    expect(planChatModeOf({ kind: "open", flags: { impersonation: false, planChat: true, planChatMode: "only" } })).toBe("only");
+    expect(planChatModeOf({ kind: "signedIn", trainer, flags: { impersonation: false, planChat: true, planChatMode: "both" } })).toBe("both");
+    expect(planChatModeOf({ kind: "signedIn", trainer, flags: { impersonation: false, planChat: true } })).toBe("both");
+    expect(planChatModeOf({ kind: "signedIn", trainer, flags: { impersonation: false, planChat: false } })).toBe("off");
+    // planChat off wins over a stray mode
+    expect(planChatModeOf({ kind: "open", flags: { impersonation: false, planChat: false, planChatMode: "only" } })).toBe("off");
+    expect(planChatModeOf({ kind: "signedOut" })).toBe("off");
+    expect(planChatModeOf(undefined)).toBe("off");
+  });
+  test("only in plan chat only", () => {
+    expect(planChatOnly({ kind: "open", flags: { impersonation: false, planChat: true, planChatMode: "only" } })).toBe(true);
+    expect(planChatOnly({ kind: "open", flags: { impersonation: false, planChat: true, planChatMode: "both" } })).toBe(false);
+    expect(planChatOnly(undefined)).toBe(false);
   });
 });
