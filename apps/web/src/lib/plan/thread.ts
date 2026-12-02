@@ -85,12 +85,17 @@ export function planTimeline(
   const spoken = new Set(messages.map((m) => m.generationId).filter((id): id is string => !!id));
   const open = openDraftChain(gens);
 
+  const byId = new Map(programs.map((p) => [p.id, p]));
   const items: PlanTimelineItem[] = sorted.map((m) => ({ type: "message", id: m.id, at: m.createdAt, message: m }));
   for (const g of gens) {
     if (spoken.has(g.id)) continue;
     if (!open.has(g.id) && (oldest === null || g.createdAt < oldest)) continue;
     const version = revisionChain([...gens], g.id).length;
-    items.push({ type: "draft", id: `draft-${g.id}`, at: g.createdAt, generation: g, version, card: !g.parentGenerationId, ...draftEventLabel(g, version) });
+    const line = draftEventLabel(g, version);
+    // An approved revision on its own line carries what its approved line would say (that line is skipped).
+    const made = ownApprovedLine(g, spoken) ? byId.get(g.approvedProgramId ?? "") : undefined;
+    if (made?.status === "draft") line.label += " · not live yet";
+    items.push({ type: "draft", id: `draft-${g.id}`, at: g.createdAt, generation: g, version, card: !g.parentGenerationId, ...line });
   }
   for (const e of decisionEvents(gens, programs, spoken)) if (oldest !== null && e.at >= oldest) items.push(e);
   // Stable: a message and a draft at the same instant keep the message first.
@@ -100,12 +105,16 @@ export function planTimeline(
     .map(({ item }) => item);
 }
 
+/** An approved block revision that shows as its own draft line (no message speaks for it). */
+const ownApprovedLine = (g: GenerationDto, spoken: ReadonlySet<string>) =>
+  g.status === "approved" && g.kind === "block" && !!g.parentGenerationId && !spoken.has(g.id);
+
 /**
  * The decisions on drafts, as thread lines: "Approved v3 · not live yet" when a block draft's
  * program was made (its `createdAt`), "Live from Mon 8 Dec" when that program went live
  * (`activatedAt`), and "Rejected v3" on a rejected version nothing was built from (at the version's
- * own time: a rejection keeps no time of its own). A rejected version that already shows as its own
- * line says so there; a week or fill draft writes into the live program, so its program's times
+ * own time: a rejection keeps no time of its own). An approved or rejected version that already
+ * shows as its own line says so there; a week or fill draft writes into the live program, so its program's times
  * aren't its own and only the draft's line speaks for it.
  */
 export function decisionEvents(gens: readonly GenerationDto[], programs: readonly ThreadProgram[], spoken: ReadonlySet<string> = new Set()): Extract<PlanTimelineItem, { type: "event" }>[] {
@@ -117,7 +126,7 @@ export function decisionEvents(gens: readonly GenerationDto[], programs: readonl
       const p = byId.get(g.approvedProgramId);
       if (!p) continue;
       const v = version();
-      out.push({ type: "event", id: `approved-${g.id}`, at: p.createdAt, kind: "approved", label: `Approved v${v}${p.status === "draft" ? " · not live yet" : ""}`, tone: "good" });
+      if (!ownApprovedLine(g, spoken)) out.push({ type: "event", id: `approved-${g.id}`, at: p.createdAt, kind: "approved", label: `Approved v${v}${p.status === "draft" ? " · not live yet" : ""}`, tone: "good" });
       if (p.activatedAt) {
         out.push({ type: "event", id: `live-${g.id}`, at: p.activatedAt, kind: "live", label: p.startsOn ? `Live from ${weekdayDayMonth(p.startsOn)}` : "Live", tone: "good" });
       }

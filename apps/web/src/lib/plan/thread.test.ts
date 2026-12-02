@@ -196,6 +196,13 @@ describe("decisions in the thread: approved, live, rejected", () => {
     expect(items.at(-1)).toMatchObject({ type: "event", kind: "live", at: "2026-12-01T10:40:00.000Z" });
   });
 
+  test("an approved revision shown as its own line says 'not live yet' there, with no second approved line", () => {
+    const gens = [gen("v1", "10:05"), gen("v2", "10:10", { parentGenerationId: "v1", status: "approved", approvedProgramId: "p1" })];
+    const items = planTimeline([msg("q", "10:00")], gens, null, [prog("p1", "10:30")]);
+    expect(shape(items)).toEqual(["q", "Block draft v1 ready to review", "Block draft v2 approved · not live yet"]);
+    expect(decisionEvents(gens, [prog("p1", "10:30")])).toEqual([]);
+  });
+
   test("a program not loaded (deleted), or a week draft's live program: no approved line of its own", () => {
     expect(decisionEvents([gen("v1", "10:05", { status: "approved", approvedProgramId: "gone" })], [])).toEqual([]);
     expect(decisionEvents([gen("w", "10:05", { kind: "week", status: "approved", approvedProgramId: "p1" })], [prog("p1", "08:00")])).toEqual([]);
