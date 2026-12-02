@@ -21,6 +21,7 @@
   import {
     FEED_ONLY_KINDS,
     landingChips,
+    localDateOf,
     landingGreeting,
     landingStarters,
     planIntent,
@@ -54,6 +55,7 @@
   import { draftCheckSummary, draftSessionTags } from "$lib/draftReview";
   import { effectivePreferences } from "$lib/preferences";
   import { roleLabels } from "$lib/roleLabelStore.svelte";
+  import { nextMonday } from "$lib/startDate";
   import { loadPlanBrief, loadPlanCanvas, loadPlanChat } from "$lib/pageLoads";
   import { chainTip, draftFollowUps, planTimeline, proposalStates } from "$lib/plan/thread";
   import { briefAsk, briefCheck, briefDefaults, briefPreview, briefTemplates, fillPlan, periodContextLine, sendBrief, upcomingWeek, weeksPhrase, type HandStart, type PlanBrief } from "$lib/plan/brief";
@@ -78,7 +80,7 @@
   import BriefCard from "$lib/components/plan/BriefCard.svelte";
   import DraftCard from "$lib/components/plan/DraftCard.svelte";
   import PlanCanvas, { focusCanvasHead } from "$lib/components/plan/PlanCanvas.svelte";
-  import DraftReview from "$lib/components/DraftReview.svelte";
+  import ReviewCard from "$lib/components/plan/ReviewCard.svelte";
   import StartDateDialog from "$lib/components/StartDateDialog.svelte";
 
   /**
@@ -89,8 +91,9 @@
    * elapsed time and Cancel, then the draft card, which opens the canvas beside the chat
    * (`?draft=<generationId>`, so a reload reopens it). With a draft open, messages go to the chat
    * turn on it: a change comes back as a proposal, Build makes the next version. Review & approve
-   * turns the canvas into the review (DraftReview): Reject, or Approve and then Activate with the
-   * day Week 1 starts; each decision shows as a line in the thread.
+   * brings up the review card in the chat (the canvas stays on the weeks): Reject, Save as draft,
+   * or Approve and then Activate with the day Week 1 starts; each decision shows as a line in the
+   * thread.
    */
   const shell = planShell();
   const id = $derived(page.params.clientId ?? "");
@@ -145,15 +148,19 @@
     asked: number | null;
   };
   type HandTurn = { type: "hand"; id: string; clientId: string; at: string; prompt: string; start: HandStart };
-  type LocalTurn = BriefTurn | HandTurn;
+  /** The review card of a draft chain (keyed by its first version): it follows the chain's newest version. */
+  type ReviewTurn = { type: "review"; id: string; clientId: string; at: string; rootId: string };
+  type LocalTurn = BriefTurn | HandTurn | ReviewTurn;
   let turns = $state<LocalTurn[]>([]);
   const mine = $derived(turns.filter((t) => t.clientId === id));
   /** Per member: a draft decided in this visit keeps its chain (and the decision lines) in the thread from this time. */
   let keepFrom = $state<Record<string, string>>({});
   /** A brief sent before any message was stored: drafts from then on belong in the thread (a minute's slack for clock skew). */
-  const since = $derived(
-    [mine.length ? new Date(Date.parse(mine[0].at) - 60_000).toISOString() : null, keepFrom[id] ?? null].filter((x): x is string => !!x).sort()[0] ?? null,
-  );
+  const since = $derived.by(() => {
+    // A review card shows a draft already in the thread: it doesn't move the thread's start.
+    const first = mine.find((t) => t.type !== "review");
+    return [first ? new Date(Date.parse(first.at) - 60_000).toISOString() : null, keepFrom[id] ?? null].filter((x): x is string => !!x).sort()[0] ?? null;
+  });
 
   /* ---------------- the brief's inputs (loaded when the first brief opens) ---------------- */
 
@@ -258,7 +265,6 @@
       signals = res.notifications.filter((s) => s.clientId === clientId && !FEED_ONLY_KINDS.has(s.kind));
       view = null;
       draftWeekShown = null;
-      reviewing = false;
       if (!providers.length) {
         providers = res.providers;
         restorePick(res.providers);
@@ -362,13 +368,15 @@
   /** What opened the canvas, so closing it puts focus back there. */
   let canvasOpener: HTMLElement | null = null;
 
-  /** Open a draft in the canvas at the trainer's request: focus goes to its heading. */
-  async function showDraft(genId: string) {
+  /** Open a draft in the canvas at the trainer's request: focus goes to its heading (or `focus`, a selector in it). */
+  async function showDraft(genId: string, focus: string | null = null) {
     const at = document.activeElement;
     canvasOpener = at instanceof HTMLElement && at !== document.body ? at : null;
     await openDraft(genId);
     await tick();
-    focusCanvasHead();
+    const el = focus ? document.querySelector<HTMLElement>(`#plan-canvas ${focus}`) : null;
+    if (el) el.focus();
+    else focusCanvasHead();
   }
 
   /** Open (or move) the canvas onto a draft version; the URL keeps it across a reload. */
@@ -380,9 +388,9 @@
     await goto(url, { replaceState: true, noScroll: true, keepFocus: true });
   }
 
-  function closeCanvas() {
+  /** Close the canvas; focus goes back to what opened it unless `refocus` is off (the caller moves it). */
+  function closeCanvas(refocus = true) {
     view = null;
-    reviewing = false;
     editor.setSelecting(false);
     const back = canvasOpener;
     canvasOpener = null;
@@ -390,6 +398,7 @@
     void openDraft(null)
       .then(() => tick())
       .then(() => {
+        if (!refocus) return;
         const el = back?.isConnected && back.getClientRects().length ? back : document.querySelector<HTMLElement>(".plan-head .draft-toggle");
         el?.focus();
       });
@@ -404,7 +413,6 @@
 
   function pickVersion(v: number) {
     view = null;
-    reviewing = false;
     const g = chain[v - 1];
     if (g) void openDraft(g.id);
   }
@@ -698,7 +706,7 @@
   /** "Change this draft instead": a brief's one-tap switch sends its words as a change to the newest draft. */
   function reviseInstead(turnId: string) {
     const turn = turns.find((t) => t.id === turnId);
-    if (!turn || !turn.prompt || !target) return;
+    if (!turn || turn.type === "review" || !turn.prompt || !target) return;
     turns = turns.filter((t) => t.id !== turnId);
     void openDraft(target.id);
     void ask(turn.prompt, target);
@@ -768,7 +776,7 @@
   /** "Just ask": a brief or hand start's one-tap switch sends the same words as a question. */
   function justAsk(turnId: string) {
     const turn = turns.find((t) => t.id === turnId);
-    if (!turn || !turn.prompt) return;
+    if (!turn || turn.type === "review" || !turn.prompt) return;
     turns = turns.filter((t) => t.id !== turnId);
     void ask(turn.prompt);
   }
@@ -793,7 +801,6 @@
     const clientId = id;
     const parentGenerationId = m.proposal.parentGenerationId;
     building = { messageId: m.id, parentGenerationId, startedAt: Date.now(), childId: null };
-    reviewing = false;
     void openDraft(parentGenerationId);
     const poll = setInterval(async () => {
       try {
@@ -867,10 +874,6 @@
 
   /* ---------------- review, approve, reject, activate ---------------- */
 
-  /** Review mode: the canvas shows the review of the chain's newest version in place of its weeks. */
-  let reviewing = $state(false);
-  /** The week the review opens on: the first with a check to look at. */
-  let reviewStart = $state<number | null>(null);
   let approving = $state(false);
   /** Why the last approve or reject was refused, for that version only. */
   let decideError = $state<{ id: string; message: string } | null>(null);
@@ -883,11 +886,14 @@
     if (startFor) dialogProgram = startFor;
   });
   let activating = $state(false);
+  /** Per draft chain (its first version's id): the review card's "Plans to start", and Save as draft pressed. */
+  let plannedStart = $state<Record<string, string>>({});
+  let savedDraft = $state<Record<string, boolean>>({});
+  /** The canvas's Plan tab or week (the review card's links switch it). */
+  let canvasTab = $state<"week" | "plan">("week");
 
   /** The program the canvas's chain was approved into (the live program, for a week or fill). */
   const tipProgram = $derived(tip?.approvedProgramId ? (programs.find((p) => p.id === tip.approvedProgramId) ?? null) : null);
-  /** The program the chain was drafted from, for the review's "from …" (not whatever is live now). */
-  const tipBasis = $derived(tip?.basedOnProgramId ? (programs.find((p) => p.id === tip.basedOnProgramId) ?? null) : null);
   const tipChecks = $derived(
     tip?.draft && client ? draftCheckSummary(tip.draft, client.sessionsPerWeek, catalogById, client, tip.kind === "block") : { warn: 0, firstWeek: null },
   );
@@ -901,25 +907,51 @@
           : null,
   );
 
-  /** Review & approve: open the canvas on that draft (if it isn't) in review mode, at its first check. */
+  const rootOf = (genId: string) => revisionChain(gens, genId)[0]?.id ?? genId;
+  const programOf = (g: GenerationDto | null) => (g?.approvedProgramId ? (programs.find((p) => p.id === g.approvedProgramId) ?? null) : null);
+
+  /**
+   * Review & approve: the chain's review card in the chat (added once, at the end of the thread),
+   * scrolled to and focused. From 921px the draft stays open beside it, on the week with the first
+   * check; on a phone the sheet closes so the card shows.
+   */
   async function openReview(genId: string | null = tip?.id ?? null) {
-    if (!genId || building) return;
-    if (tip?.id !== chainTip(gens, genId)?.id) await showDraft(genId);
-    view = null;
-    reviewStart = tipChecks.firstWeek;
-    editor.setSelecting(false);
-    reviewing = true;
-    await tick();
-    const head = document.querySelector<HTMLElement>("#cv-review h3");
-    if (head) {
-      head.tabIndex = -1;
-      head.focus({ preventScroll: true });
+    if (!genId) return;
+    const clientId = id;
+    const rootId = rootOf(genId);
+    const g = chainTip(gens, genId);
+    if (!g?.draft) return;
+    if (!turns.some((t) => t.type === "review" && t.clientId === clientId && t.rootId === rootId)) {
+      plannedStart[rootId] ??= nextMonday(localDateOf(Date.now()));
+      turns = [...turns, { type: "review", id: `review-${rootId}`, clientId, at: new Date().toISOString(), rootId }];
     }
+    if (wide.current) {
+      const first = client ? draftCheckSummary(g.draft, client.sessionsPerWeek, catalogById, client, g.kind === "block").firstWeek : null;
+      if (first !== null && tip?.id !== g.id) draftWeekShown = first;
+      if (tip?.id !== g.id) await openDraft(g.id);
+    } else if (canvasOpen) {
+      closeCanvas(false);
+    }
+    await tick();
+    // After the thread's own scroll to its newest line: the card's top comes into view.
+    requestAnimationFrame(() => {
+      const card = document.querySelector<HTMLElement>(`[data-review="${rootId}"]`);
+      if (!card) return;
+      // Only the thread scrolls (scrollIntoView would move the page under the header too).
+      if (scrollEl) {
+        const top = card.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top + scrollEl.scrollTop - 8;
+        scrollEl.scrollTo({ top, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      }
+      card.querySelector<HTMLElement>("h3")?.focus({ preventScroll: true });
+    });
   }
 
-  function endReview() {
-    reviewing = false;
-    void tick().then(() => focusCanvasHead());
+  /** The review card's links: the canvas on that chain's newest version, at a week or on the Plan tab. */
+  function canvasAt(g: GenerationDto, week: number | null, plan = false) {
+    canvasTab = plan ? "plan" : "week";
+    if (week !== null) draftWeekShown = week;
+    view = null;
+    void showDraft(g.id, plan ? "#ptab" : week !== null ? `#wtab-${week}` : null);
   }
 
   /** A draft decided here keeps its chain in the thread, even with no message before it. */
@@ -929,8 +961,7 @@
     if (!keepFrom[clientId] || from < keepFrom[clientId]) keepFrom[clientId] = from;
   }
 
-  async function approve() {
-    const g = tip;
+  async function approve(g: GenerationDto | null = tip) {
     if (!g || approving) return;
     const clientId = id;
     approving = true;
@@ -951,8 +982,7 @@
     }
   }
 
-  async function reject(reason: string) {
-    const g = tip;
+  async function reject(g: GenerationDto | null, reason: string) {
     if (!g || rejecting) return;
     const clientId = id;
     rejecting = true;
@@ -971,18 +1001,21 @@
   }
 
   /** Draft again after a reject: the brief that made the draft opens in the chat again. */
-  function draftAgain() {
-    const g = tip;
+  function draftAgain(g: GenerationDto | null = tip) {
     if (!g) return;
     const root = revisionChain(gens, g.id)[0] ?? g;
-    closeCanvas();
+    if (tip && rootOf(tip.id) === root.id) closeCanvas(false);
     changeBrief(root);
   }
 
-  /** Activate asks when Week 1 starts first (StartDateDialog). */
-  function askStart() {
-    if (tipProgram && tipProgram.status === "draft") startFor = tipProgram;
+  /** Activate asks when Week 1 starts first (StartDateDialog), on the date the review card planned. */
+  function askStart(p: ProgramDto | null = tipProgram) {
+    if (p && p.status === "draft") startFor = p;
   }
+  const startInitial = $derived.by(() => {
+    const g = dialogProgram ? gens.find((x) => x.approvedProgramId === dialogProgram?.id && x.kind === "block") : null;
+    return g ? (plannedStart[rootOf(g.id)] ?? null) : null;
+  });
 
   /** Make the approved program live from `startsOn`; the program live until now moves to the archive. */
   async function activate(startsOn: string) {
@@ -1365,39 +1398,44 @@
   </div>
 {/snippet}
 
-{#snippet reviewPane()}
-  {#if tip?.draft && client}
-    {#key tip.id}
-      <DraftReview
-        variant="canvas"
-        gen={tip}
-        {gens}
-        {client}
-        current={tipBasis}
-        {catalogById}
-        newProgram={tipProgram}
-        {approving}
-        approveError={decideError?.id === tip.id ? decideError.message : null}
-        {rejecting}
-        startWeek={reviewStart}
-        {activating}
-        onback={endReview}
-        onapprove={approve}
-        onreject={reject}
-        onreset={draftAgain}
-        onactivate={askStart}
-        onsaveplan={async (phasing) => {
-          const child = await api.savePhasing(tip.id, phasing);
-          gens = [child, ...gens.filter((g) => g.id !== child.id)];
-          void openDraft(child.id);
-        }}
-        onrevised={(child) => {
-          gens = [child, ...gens.filter((g) => g.id !== child.id)];
-          view = null;
-          void openDraft(child.id);
-        }}
-      />
-    {/key}
+{#snippet reviewTurn(t: ReviewTurn)}
+  {@const g = chainTip(gens, t.rootId)}
+  {#if g?.draft && client}
+    {@const prog = programOf(g)}
+    {@const basis = g.basedOnProgramId ? (programs.find((p) => p.id === g.basedOnProgramId) ?? null) : null}
+    <div class="m you"><div class="bubble">Review and approve</div></div>
+    <div class="m ai" data-review={t.rootId}>
+      {@render aiMark()}
+      <div class="ai-body">
+        <div class="text">Here's v{revisionChain(gens, g.id).length} to review. Approve it, or tell me what to change.</div>
+        <ReviewCard
+          gen={g}
+          {gens}
+          {client}
+          {basis}
+          program={prog}
+          liveName={current?.status === "active" && current.id !== prog?.id ? current.name : null}
+          archived={prog?.status === "active" && basis && basis.id !== prog.id && basis.status === "archived" ? basis.name : null}
+          {catalogById}
+          week={tip?.id === g.id && vview ? vview.week : null}
+          {approving}
+          {rejecting}
+          {activating}
+          error={decideError?.id === g.id ? decideError.message : null}
+          hold={building && rootOf(building.parentGenerationId) === t.rootId ? `Building v${nextVersion(building.parentGenerationId)}…` : editor.busy && tip?.id === g.id ? "Saving your edit…" : null}
+          saved={savedDraft[t.rootId] ?? false}
+          bind:startsOn={plannedStart[t.rootId]}
+          onapprove={() => approve(g)}
+          onreject={(reason) => reject(g, reason)}
+          onsave={() => (savedDraft[t.rootId] = true)}
+          onactivate={() => askStart(prog)}
+          onagain={() => draftAgain(g)}
+          onweek={(n) => canvasAt(g, n)}
+          onplan={() => canvasAt(g, null, true)}
+          onchanges={(w) => canvasAt(g, w)}
+        />
+      </div>
+    </div>
   {/if}
 {/snippet}
 
@@ -1408,7 +1446,7 @@
       <PlanMemberSwitcher threads={shell.threads ?? []} activeId={id} detail={headerDetail} />
       <span class="grow"></span>
       {#if canvasOpen}
-        <Button small class="draft-toggle" aria-label="Hide draft" onclick={closeCanvas}>{#snippet icon()}<Icon name="sidebar" />{/snippet}<span class="label">Hide draft</span></Button>
+        <Button small class="draft-toggle" aria-label="Hide draft" onclick={() => closeCanvas()}>{#snippet icon()}<Icon name="sidebar" />{/snippet}<span class="label">Hide draft</span></Button>
       {:else if target && !loading}
         <Button small class="draft-toggle shown-label" aria-label={`Show draft v${targetVersion}`} onclick={() => showDraft(target.id)}>{#snippet icon()}<Icon name="sidebar" />{/snippet}<span class="label"><span class="word">Draft&nbsp;</span>v{targetVersion}</span></Button>
       {/if}
@@ -1459,7 +1497,7 @@
           <DraftBanner tone={pin.tone} title={pin.title} text={pin.text} spread={pin.act === "review"}>
             {#snippet actions()}
               {#if pin.act === "review"}
-                <Button small variant="primary" onclick={() => target && showDraft(target.id)}>Review</Button>
+                <Button small variant="primary" onclick={() => target && openReview(target.id)}>Review</Button>
               {:else if pin.act === "activate" || pin.act === "open"}
                 <Button small href={`/programs/${pin.program.id}`}>Open program</Button>
                 {#if pin.act === "activate"}
@@ -1476,7 +1514,7 @@
         <div class="thread" role="log" aria-live="polite" aria-relevant="additions" aria-label={`Conversation about ${firstName}`}>
           {#each rows as r (r.type === "item" ? r.item.id : r.turn.id)}
             {#if r.type === "local"}
-              {#if r.turn.type === "brief"}{@render briefTurn(r.turn)}{:else}{@render handTurn(r.turn)}{/if}
+              {#if r.turn.type === "brief"}{@render briefTurn(r.turn)}{:else if r.turn.type === "review"}{@render reviewTurn(r.turn)}{:else}{@render handTurn(r.turn)}{/if}
             {:else if r.item.type === "message"}
               {@render message(r.item.message)}
             {:else if r.item.type === "event"}
@@ -1499,7 +1537,7 @@
           {/if}
         </div>
       </div>
-      <div class="dock" {@attach canvasOpen ? undefined : liftFeedback}>
+      <div class="dock" {@attach canvasOpen ? undefined : (el) => liftFeedback(el, () => document.querySelectorAll("[data-review] .decide"))}>
         <div class="dock-in">
           {@render errorNote()}
           {@render chatComposer(false)}
@@ -1518,19 +1556,17 @@
       unproposed={[...stamps.values()].find((s) => s.generationId === vview.generation.id)?.unproposed ?? []}
       building={building ? { next: nextVersion(building.parentGenerationId), elapsed: fmtElapsed(now - building.startedAt) } : null}
       {editor}
-      {reviewing}
-      review={reviewPane}
+      bind:tab={canvasTab}
       checks={tipChecks.warn}
       {decision}
       member={firstName}
       onreview={() => openReview()}
-      onreviewend={() => (reviewing = false)}
-      onactivate={askStart}
-      onagain={draftAgain}
+      onactivate={() => askStart()}
+      onagain={() => draftAgain()}
       onview={pickVersion}
       onweek={(w) => (draftWeekShown = w)}
       oncancel={cancelBuild}
-      onclose={closeCanvas}
+      onclose={() => closeCanvas()}
     />
   {/if}
 </div>
@@ -1543,6 +1579,7 @@
     onclose={() => (startFor = null)}
     replacing={current?.status === "active" && current.id !== dialogProgram.id ? current.name : null}
     member={firstName}
+    initial={startInitial}
   />
 {/if}
 

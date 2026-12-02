@@ -46,3 +46,5 @@
     },
   }}
 />
+
+<Story name="Labelled (plan chat review card)" args={{ subjectKind: 'generation', subjectId: 'story-labelled', noun: 'draft', initial: null, labelled: true }} />

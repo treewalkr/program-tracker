@@ -9,12 +9,9 @@
   import { api } from "$lib/api";
   import { revisionChain } from "$lib/generation";
   import { renderMarkdown } from "$lib/chatRefine";
-  import { untrack } from "svelte";
   import {
     ago,
     clientDeload,
-    draftCheckSummary,
-    reviewQuad,
     defaultPlan,
     deloadLoadPhrase,
     draftSessionTags,
@@ -24,7 +21,6 @@
     reviewChecks,
     type PlanChange,
   } from "$lib/draftReview";
-  import { weekdayDayMonth } from "$lib/programEdit";
   import SessionCard, { type SessionEditable, type SlotMark } from "./SessionCard.svelte";
   import CardioBreakdown from "./CardioBreakdown.svelte";
   import type { HrZone } from "@pt/shared";
@@ -73,20 +69,6 @@
     oneditsaved?: (res: DraftEditResultDto) => void;
     /** The member's bpm zones in effect now, for the interval breakdown; null = zones only. */
     zones?: readonly HrZone[] | null;
-    /**
-     * `canvas`: hosted in the plan chat's canvas beside the chat. No crumbs or page title (the
-     * canvas head names the draft); the figures at a glance, then the review's sections stacked;
-     * the block plan stays on the canvas's Plan tab; Reject and Approve (then Activate) sit in a
-     * bar pinned to the bottom of the canvas at every width.
-     */
-    variant?: "page" | "canvas";
-    /** The week the review opens on (the first week with a check to look at). */
-    startWeek?: number | null;
-    /** Canvas: back to the draft's weeks. */
-    onback?: () => void;
-    /** Canvas: make the approved program live (asks when Week 1 starts first). */
-    onactivate?: () => void;
-    activating?: boolean;
   }
 
   let {
@@ -107,13 +89,7 @@
     onrevised,
     oneditsaved,
     zones = null,
-    variant = "page",
-    startWeek = null,
-    onback,
-    onactivate,
-    activating = false,
   }: Props = $props();
-  const canvas = $derived(variant === "canvas");
 
   let rejectOpen = $state(false);
   let rejectReason = $state("");
@@ -122,7 +98,7 @@
   let revising = $state(false);
   let planSaving = $state(false);
   let planError = $state<string | null>(null);
-  let week = $state(untrack(() => startWeek ?? 1));
+  let week = $state(1);
   let mode = $state<"sessions" | "compare">("sessions");
   let base = $state<number | null>(null);
   /** Open note editor: draft session index + exercise slot (1-based; null = whole session). */
@@ -158,7 +134,7 @@
   const isWeek = $derived(gen.kind === "week");
   const decided = $derived(newProgram !== null || gen.status === "rejected" || gen.status === "approved");
   // Week and fill drafts follow the program's plan: no plan editing here.
-  const canEdit = $derived(gen.status === "validated" && !newProgram && !approving && !isWeek && gen.kind !== "fill" && !canvas);
+  const canEdit = $derived(gen.status === "validated" && !newProgram && !approving && !isWeek && gen.kind !== "fill");
 
   /** Noted slots per session (0 = the session itself), for the row marks. */
   const notedByDay = $derived(
@@ -304,20 +280,6 @@
   const planDelta = $derived(prev?.draft ? planChanges(prev.draft.phasing ?? null, plan) : []);
   const changedWeeks = $derived(new Set(planDelta.map((c) => c.week).filter((w): w is number => w !== null)));
   const checks = $derived(reviewChecks(shown, client.sessionsPerWeek, catalogById, client));
-  /** Every week's checks to look at (the canvas counts them all, and links the other weeks). */
-  const checkSum = $derived(draftCheckSummary(draft, client.sessionsPerWeek, catalogById, client, !isWeek && !isFill));
-  const otherWeekWarns = $derived(
-    canvas && draft.weeks.length > 1
-      ? draft.weeks
-          .filter((w) => w.week !== shown.week)
-          .map((w) => ({ week: w.week, n: reviewChecks(w, client.sessionsPerWeek, catalogById, client).filter((c) => c.tone === "warn").length }))
-          .filter((w) => w.n > 0)
-      : []
-  );
-  const weekWarns = $derived(checks.filter((c) => c.tone === "warn").length);
-  const quad = $derived(reviewQuad(draft, checkSum.warn));
-  /** Canvas: the approved program is live (its status after Activate). */
-  const live = $derived(newProgram?.status === "active");
   /** This client's deload rule: the default plan's deload cut and the load index follow it. */
   const deload = $derived(clientDeload(client));
   const noDeload = $derived(!isWeek && plan !== null && !(plan.weeks ?? []).some((w) => w.directive === "deload"));
@@ -433,60 +395,6 @@
   {/if}
 {/snippet}
 
-{#snippet canvasBar()}
-  <span class="cnote" role="status">
-    {#if gen.status === "rejected"}
-      Rejected · {firstName}'s program didn't change
-    {:else if newProgram && (isWeek || isFill)}
-      Written into “{newProgram.name}”
-    {:else if newProgram && live}
-      Live · {firstName} sees it now{newProgram.startsOn ? ` · Week 1 starts ${weekdayDayMonth(newProgram.startsOn)}` : ""}
-    {:else if newProgram}
-      Approved · not live yet
-    {:else if holdReason}
-      {holdReason}
-    {:else}
-      <Icon name="lock" />{isFill ? `Rewrites ${weekRangeLabel(fillWrites)}; your weeks stay as written.` : isWeek ? `${firstName} sees week ${gen.targetWeek ?? ""} once you apply it.` : `Creates a draft program. ${firstName} sees nothing until you activate it.`}
-    {/if}
-  </span>
-  <span class="cacts">
-    {#if gen.status === "rejected"}
-      <Button small variant="primary" onclick={onreset}>Draft again</Button>
-    {:else if newProgram}
-      <Button small href={`/programs/${newProgram.id}`}>{#snippet icon()}<Icon name="layers" />{/snippet}Open program</Button>
-      {#if !live && !isWeek && !isFill && onactivate}
-        <Button small variant="primary" disabled={activating} onclick={onactivate}>{activating ? "Activating…" : "Activate now"}</Button>
-      {/if}
-    {:else}
-      <Button small variant="danger" disabled={!!holdReason || approving} aria-expanded={rejectOpen} onclick={() => (rejectOpen = !rejectOpen)}>Reject…</Button>
-      <Button small variant="primary" disabled={!!holdReason || approving || rejecting} onclick={onapprove}>
-        {#snippet icon()}<Icon name="check" />{/snippet}{approving ? approveLabel : isWeek || isFill ? approveLabel : `Approve v${version}`}
-      </Button>
-    {/if}
-  </span>
-{/snippet}
-
-{#if canvas}
-  <div class="cv-rhead">
-    {#if onback}<button type="button" class="back" onclick={onback}><Icon name="chevron" />Draft</button>{/if}
-    <h3>Review v{version}</h3>
-    {#if gen.status === "rejected"}<span class="pill bad">Rejected</span>
-    {:else if newProgram && live}<span class="pill good"><Icon name="check" />Live</span>
-    {:else if newProgram}<span class="pill good"><Icon name="check" />{isWeek || isFill ? "Applied" : "Approved · not live"}</span>
-    {:else}<span class="pill warn">Not live</span>{/if}
-  </div>
-  <p class="sub cv-sub">
-    {#if planEdit}<span>plan edited by you · sessions by <span class="mono">{gen.model}</span></span>
-    {:else if gen.manualEdit}<span>edited by you · drafted by <span class="mono">{gen.model}</span></span>
-    {:else}<span>drafted by <span class="mono">{gen.model}</span>{gen.effort ? ` (${effortSummary(gen.effort)})` : ""}</span>{/if}
-    <span>·</span><span>{ago(gen.createdAt)}</span>
-    <span>·</span><span>from {current ? `“${current.name}” + 8 weeks of logs` : "cold start"}</span>
-    {#if gen.exampleProgramIds.length > 0}<span>· shaped by {plural(gen.exampleProgramIds.length, "example program")}</span>{/if}
-  </p>
-  <div class="quad" role="list" aria-label="At a glance">
-    {#each quad as q (q.label)}<div role="listitem" class={q.tone}><b>{q.value}</b><span>{q.label}</span></div>{/each}
-  </div>
-{:else}
 <Crumbs items={[{ href: "/clients", label: "Members" }, { href: `/clients/${client.id}`, label: client.name }, { label: "Draft review" }]} />
 <div class="rv-head">
   <div class="rv-title">
@@ -518,7 +426,6 @@
   </div>
   <div class="rv-actions">{@render actions()}</div>
 </div>
-{/if}
 
 {#if revisionCancelled}<Note tone="warn" role="status">Revision cancelled — the previous draft is untouched.</Note>{/if}
 {#if approveError && !newProgram}<Note tone="bad" role="alert">{approveError}</Note>{/if}
@@ -530,17 +437,13 @@
       ? `${weekRangeLabel(fillWrites)} written into “${newProgram.name}” (v${newProgram.version}). Weeks logged in the meantime were left as they were.`
       : isWeek
       ? `Week ${gen.targetWeek} replaced in “${newProgram.name}” (v${newProgram.version}) — the rest of the block is untouched.`
-      : canvas && live
-      ? `Live. “${newProgram.name}” is ${firstName}'s program now${newProgram.startsOn ? `, Week 1 from ${weekdayDayMonth(newProgram.startsOn)}` : ""}. The program it replaced moved to the archive.`
-      : canvas
-      ? `Approved. “${newProgram.name}” is a draft program: ${firstName} can't see it until you activate it.`
       : `Approved. “${newProgram.name}” is now a draft program — edit it, then activate when ready.`}
   </Note>
 {:else}
   <Note tone="bad" class="flash" role="status">Discarded — this draft won't be used.</Note>
 {/if}
   <!-- Phones hide the header's actions (the bottom bar held them until now): the next step goes here. -->
-  {#if !canvas}<div class="outcome-actions">{@render actions()}</div>{/if}
+  <div class="outcome-actions">{@render actions()}</div>
 </div>
 {/if}
 
@@ -563,7 +466,7 @@
   </div>
 {/if}
 
-<section class="panel band" class:stack={canvas} aria-label="Decision summary">
+<section class="panel band" aria-label="Decision summary">
   <section>
     {#if prev}
       <h3>Since v{version - 1} <span class="counter">{plural(sinceRows.length + planDelta.length, "change")}</span></h3>
@@ -612,31 +515,19 @@
     {/if}
   </section>
   <section>
-    <h3>Checks{#if canvas}<span class="counter">{weekWarns + (noDeload ? 1 : 0) ? `${weekWarns + (noDeload ? 1 : 0)} to look at` : "all clear"}{draft.weeks.length > 1 ? ` · week ${shown.week}` : ""}</span>{/if}</h3>
+    <h3>Checks</h3>
     <ul class="checks">
       {#each checks as c, i (i)}
         <li>
-          <span class={c.tone}>{#if c.tone === "info"}<span class="dot" aria-hidden="true"></span>{:else if c.tone === "warn"}<b class="bang" aria-hidden="true">!</b>{:else}<Icon name="check" />{/if}</span>
+          <span class={c.tone}>{#if c.tone === "info"}<span class="dot" aria-hidden="true"></span>{:else}<Icon name={c.tone === "ok" ? "check" : "x"} />{/if}</span>
           <span><span class="sr">{c.tone === "ok" ? "OK: " : c.tone === "warn" ? "Check: " : ""}</span>{c.text}</span>
         </li>
       {/each}
-      {#if noDeload}<li><span class="warn"><b class="bang" aria-hidden="true">!</b></span><span><span class="sr">Check: </span>No deload week in the plan</span></li>{/if}
+      {#if noDeload}<li><span class="warn"><Icon name="x" /></span><span>No deload week in the plan</span></li>{/if}
     </ul>
-    {#if otherWeekWarns.length}
-      <p class="wk-warns">
-        <span>Other weeks:</span>
-        {#each otherWeekWarns as w (w.week)}<button type="button" class="lnk" onclick={() => pickWeek(w.week)}>Week {w.week} · {w.n} to look at</button>{/each}
-      </p>
-    {/if}
   </section>
   <section>
-    {#if canvas}<details class="evolved"><summary><h3>How this draft evolved <span class="counter">{plural(history.length, "version")}</span></h3></summary>{@render evolved()}</details>{:else}
     <h3>How this draft evolved</h3>
-    {@render evolved()}{/if}
-  </section>
-</section>
-
-{#snippet evolved()}
     <ul class="hist">
       {#each history as h (h.version)}
         <li>
@@ -649,16 +540,10 @@
         </li>
       {/each}
     </ul>
-{/snippet}
+  </section>
+</section>
 
-{#if canvas && gen.status !== "rejected"}
-  <div class="rv-rate cv-rate">
-    <span>How was v{version}?</span>
-    <Verdict subjectKind="generation" subjectId={gen.id} noun="draft" clientId={client.id} clientName={firstName} />
-  </div>
-{/if}
-
-{#if !isWeek && !canvas}
+{#if !isWeek}
   <section class="panel plan" class:editing aria-label="Block plan">
     <div class="panel-head">
       <h2>Block plan</h2>
@@ -731,7 +616,7 @@
   {:else if editLock}
     <span class="subtle edit-lock"><Icon name="lock" />{editLock}</span>
   {/if}
-  {#if gen.status === "validated" && !newProgram && !canvas}
+  {#if gen.status === "validated" && !newProgram}
     <a class="ask" href={`/clients/${client.id}/chat`}><Icon name="sparkle" />Ask for exercise changes in Draft chat →</a>
   {/if}
 </div>
@@ -813,11 +698,11 @@
   {/each}
 {/if}
 
-{#if (mode === "sessions" || version < 2) && !canvas}
+{#if mode === "sessions" || version < 2}
   <DraftEditDock {editor} {draft} week={draft.weeks.length > 1 ? shown.week : null} labels={roleLabels.all} keepOrder={gen.trainerOrder} variant="page" lift={mbarHeight} />
 {/if}
 
-<div class="more" class:stack={canvas}>
+<div class="more">
   <details>
     <summary>{isWeek ? "Reasoning" : "Block rationale"} <span class="subtle">{plural(why.general.length, "note")} · trainer-facing</span></summary>
     <div class="md prose">{@html renderMarkdown(why.general.join("\n\n"))}</div>
@@ -828,9 +713,7 @@
   </details>
 </div>
 
-{#if canvas}
-  <div class="cbar" bind:clientHeight={mbarHeight}>{@render canvasBar()}</div>
-{:else if !decided}<div class="mbar" bind:clientHeight={mbarHeight}>{@render actions()}</div>{/if}
+{#if !decided}<div class="mbar" bind:clientHeight={mbarHeight}>{@render actions()}</div>{/if}
 
 <style>
   .rv-head { display: flex; align-items: flex-start; gap: 16px; margin: 4px 0 16px; flex-wrap: wrap; }
@@ -948,70 +831,6 @@
   .client .prose { background: var(--well); margin: 0 12px 12px; padding: 12px 14px; border-radius: 6px; }
 
   .mbar { display: none; }
-
-  /* —— canvas (the plan chat): the mock's review card, stacked in a ~500px panel ———————— */
-  .cv-rhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 4px; }
-  .cv-rhead h3 { margin: 0; font: 600 15px/1.3 var(--font-ui); }
-  .cv-rhead .pill { display: inline-flex; align-items: center; gap: 4px; }
-  .cv-rhead .pill :global(svg) { width: 12px; height: 12px; }
-  .back { appearance: none; display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 8px 0 4px; margin-left: -4px; border: 0; border-radius: 6px; background: none; color: var(--blue); font: 500 13px var(--font-ui); cursor: pointer; }
-  .back :global(svg) { width: 14px; height: 14px; transform: rotate(90deg); }
-  .back:hover { background: var(--well); }
-  .back:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus); }
-  .cv-sub { margin: 0 0 12px; font-size: 12px; }
-  .quad { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 6px; margin-bottom: 12px; background: var(--surface); }
-  .quad div { padding: 10px 12px; border-right: 1px solid var(--line-soft); min-width: 0; }
-  .quad div:last-child { border-right: 0; }
-  .quad b { display: block; font: 600 20px/1.2 var(--font-mono); font-variant-numeric: tabular-nums; }
-  .quad span { font-size: 12px; color: var(--muted); }
-  .quad .warn b { color: var(--warn); }
-  .band.stack { grid-template-columns: 1fr; }
-  .band.stack > section { padding: 10px 14px 12px; }
-  .band.stack > section + section { border-left: 0; border-top: 1px solid var(--line-soft); }
-  .band.stack h3 { font-size: 12px; margin-bottom: 8px; }
-  .band.stack h3 .counter { padding: 0; border: 0; background: none; font: 400 12px var(--font-ui); color: var(--muted); }
-  .bang { display: grid; place-items: center; width: 15px; height: 15px; margin-top: 1px; border-radius: 99px; border: 1.5px solid currentColor; font: 700 10px/1 var(--font-ui); }
-  .wk-warns { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 8px 0 0; font-size: 12px; color: var(--muted); }
-  .lnk { appearance: none; border: 0; background: none; padding: 0; color: var(--blue); font: 500 12px var(--font-ui); cursor: pointer; }
-  .lnk:hover { text-decoration: underline; }
-  .lnk:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus); border-radius: 4px; }
-  .evolved > summary { cursor: pointer; list-style: none; }
-  .evolved > summary::-webkit-details-marker { display: none; }
-  .evolved > summary h3 { margin: 0; }
-  .evolved > summary h3::before { content: "▸"; color: var(--muted); font-size: 10px; }
-  .evolved[open] > summary h3::before { content: "▾"; }
-  .evolved[open] > summary { margin-bottom: 8px; }
-  .cv-rate { margin: 12px 0 0; }
-  .more.stack { grid-template-columns: 1fr; }
-  .cbar {
-    position: sticky;
-    bottom: 0;
-    z-index: 5;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 12px;
-    margin: 16px -16px 0;
-    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--line);
-    background: var(--bg);
-  }
-  .cnote { flex: 1 1 200px; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-  .cnote :global(svg) { width: 13px; height: 13px; flex: none; }
-  .cacts { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
-  @media (max-width: 480px) {
-    .quad { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .quad div:nth-child(2) { border-right: 0; }
-    .quad div:nth-child(-n + 2) { border-bottom: 1px solid var(--line-soft); }
-    .cbar { margin-inline: -12px; padding-inline: 12px; }
-    .cnote { flex-basis: 100%; }
-    .cacts { width: 100%; }
-    .cacts :global(.btn) { flex: 1; justify-content: center; }
-  }
-  @media (max-width: 720px), (pointer: coarse) {
-    .cacts :global(.btn) { min-height: 44px; }
-    .back, .lnk { min-height: 40px; display: inline-flex; align-items: center; }
-  }
   @media (max-width: 1000px) {
     .band { grid-template-columns: 1fr; }
     .band > section + section { border-left: 0; border-top: 1px solid var(--line); }

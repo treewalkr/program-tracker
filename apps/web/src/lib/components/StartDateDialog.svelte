@@ -24,8 +24,10 @@
     replacing?: string | null;
     /** The member's first name, for the warning. */
     member?: string | null;
+    /** Activating: the date it opens on (a start already planned); next Monday when absent or out of range. */
+    initial?: string | null;
   }
-  let { mode, program, logs = [], onconfirm, onclose, replacing = null, member = null }: Props = $props();
+  let { mode, program, logs = [], onconfirm, onclose, replacing = null, member = null, initial = null }: Props = $props();
 
   let dialog = $state<HTMLDialogElement>();
   let opener: HTMLElement | null = null;
@@ -50,7 +52,7 @@
     if (!dialog) return;
     if (mode && !dialog.open) {
       opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      date = mode === "change" && program.startsOn ? program.startsOn : nextMonday(today);
+      date = mode === "change" && program.startsOn ? program.startsOn : initial && !startIssue(initial, today, weeks) ? initial : nextMonday(today);
       step = "pick";
       error = null;
       busy = false;

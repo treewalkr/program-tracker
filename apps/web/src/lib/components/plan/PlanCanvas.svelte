@@ -9,7 +9,7 @@
 </script>
 
 <script lang="ts">
-  import { tick, type Snippet } from "svelte";
+  import { tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { draftWeek, progressionLabel, type SlotChange } from "@pt/shared";
   import { api } from "$lib/api";
@@ -49,9 +49,8 @@
    * version it was made on is still the latest. "Edits apply to" sends structure edits to the later
    * weeks as well. Older versions, a build in flight and a fill's locked weeks stay read-only.
    * The foot says how ready the draft is ("All 6 weeks ready · 1 check to look at") with Review &
-   * approve, which turns the canvas into review mode: the page's review (DraftReview, the canvas
-   * variant) takes the place of the weeks, with Reject, Approve and then Activate pinned to its
-   * bottom. Once decided, the foot says where the draft stands. Escape closes the sheet.
+   * approve, which brings up the review card in the chat (the canvas stays on the weeks). Once
+   * decided, the foot says where the draft stands. Escape closes the sheet.
    *
    * The sheet is a modal dialog: it takes focus when it opens and Tab stays inside it. The side
    * panel is a labelled region; the page moves focus into it when the trainer opens it and back to
@@ -66,9 +65,8 @@
     unproposed?: SlotChange[];
     building?: { next: number; elapsed: string } | null;
     editor: DraftEditor;
-    /** Review mode: `review` takes the place of the weeks. */
-    reviewing?: boolean;
-    review?: Snippet;
+    /** The Plan tab or the shown week (the review card's "Open plan" and "Go to week N" set it). */
+    tab?: "week" | "plan";
     /** Warnings across the latest version's weeks, for the foot ("1 check to look at"). */
     checks?: number;
     /** Where the draft stands once decided; null while it waits for review. */
@@ -76,8 +74,6 @@
     /** The member's first name, for the foot. */
     member?: string;
     onreview?: () => void;
-    /** Review mode ends (Edit was turned on). */
-    onreviewend?: () => void;
     onactivate?: () => void;
     onagain?: () => void;
     onview: (version: number) => void;
@@ -94,13 +90,11 @@
     unproposed = [],
     building = null,
     editor,
-    reviewing = false,
-    review,
+    tab = $bindable("week"),
     checks = 0,
     decision = null,
     member = "Your member",
     onreview,
-    onreviewend,
     onactivate,
     onagain,
     onview,
@@ -135,7 +129,6 @@
 
   // —— the Plan tab ————————————————————————————————————————————————
   const hasPlan = $derived(view.generation.kind === "block" && !!draft?.phasing);
-  let tab = $state<"week" | "plan">("week");
   let scroller = $state<HTMLDivElement>();
   /** A new tab opens at its top. */
   function showTab(t: "week" | "plan") {
@@ -164,7 +157,6 @@
       });
   }
   function setEditing(on: boolean) {
-    if (on && reviewing) onreviewend?.();
     editing = on;
     editor.setSelecting(on);
     if (on) load();
@@ -400,11 +392,6 @@
       {/if}
     </div>
 
-    {#if reviewing && review}
-      <div class="scroll rscroll">
-        <div class="rbody" id="cv-review">{@render review()}</div>
-      </div>
-    {:else}
     {#if strip}
       <div class="meta">
         <Icon name="layers" />
@@ -575,7 +562,6 @@
         {/if}
       </div>
     </div>
-    {/if}
   </section>
 </aside>
 
@@ -945,11 +931,6 @@
     box-shadow: 0 0 0 3px var(--focus);
     border-radius: 4px;
   }
-  /* Review mode: the review scrolls under the head; its Reject / Approve bar sticks to the bottom. */
-  .rbody {
-    padding: 14px 16px 0;
-    min-width: 0;
-  }
   .spinner {
     width: 11px;
     height: 11px;
@@ -1022,9 +1003,6 @@
     /* Room under the last buttons so the Feedback pill above the foot never covers them. */
     .body {
       padding: 12px 12px 64px;
-    }
-    .rbody {
-      padding: 12px 12px 0;
     }
     .foot {
       padding: 10px 12px;

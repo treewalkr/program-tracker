@@ -10,7 +10,7 @@
       docs: {
         description: {
           component:
-            "The draft beside the plan chat: the draft pane without its frame, named after the draft, with the version picker, the week tabs, hand edits (⋯ per row, Select) and Undo in its head, and a close button. Its foot says how ready the draft is, with Review & approve (review mode hosts the page's DraftReview); once decided it says where the draft stands. Below 921px it opens as a full-screen sheet; Escape closes it there.",
+            "The draft beside the plan chat: the draft pane without its frame, named after the draft, with the version picker, the week tabs, hand edits (⋯ per row, Select) and Undo in its head, and a close button. Its foot says how ready the draft is, with Review & approve (which brings up the review card in the chat; the canvas stays on the weeks); once decided it says where the draft stands. Below 921px it opens as a full-screen sheet; Escape closes it there.",
         },
       },
     },

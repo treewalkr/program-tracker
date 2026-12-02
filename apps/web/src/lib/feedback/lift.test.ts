@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { docksToBottom, feedbackLift, pillHome } from "./lift";
+import { barWith, docksToBottom, feedbackLift, pillHome } from "./lift";
 
 const VW = 1280;
 const VH = 800;
@@ -60,4 +60,29 @@ describe("docksToBottom", () => {
     expect(docksToBottom({ position: "static", bottom: "auto" })).toBe(false);
     expect(docksToBottom({ position: "relative", bottom: "0px" })).toBe(false);
   });
+});
+
+describe("barWith: a row resting on the bar", () => {
+  const dock = { left: 0, top: 690, right: 390, bottom: 800 };
+  test("a sticky decision row at the bottom of the chat lifts the pill above both", () => {
+    const row = { left: 16, top: 560, right: 374, bottom: 690 };
+    expect(barWith(dock, [row])).toEqual({ left: 0, top: 560, right: 390, bottom: 800 });
+    expect(feedbackLift(barWith(dock, [row]), 390, VH)).toBe(240);
+  });
+  test("a row up in the thread, or scrolled out of view, leaves the bar as it is", () => {
+    expect(barWith(dock, [{ left: 16, top: 200, right: 374, bottom: 330 }])).toEqual(dock);
+    expect(barWith(dock, [{ left: 16, top: 820, right: 374, bottom: 950 }])).toEqual(dock);
+    expect(barWith(dock, [{ left: 0, top: 0, right: 0, bottom: 0 }])).toEqual(dock);
+  });
+});
+
+test("barWith reads a measured rect (getters, not own fields)", () => {
+  class Rect {
+    constructor(private l: number, private t: number, private r: number, private b: number) {}
+    get left() { return this.l; }
+    get top() { return this.t; }
+    get right() { return this.r; }
+    get bottom() { return this.b; }
+  }
+  expect(barWith(new Rect(0, 690, 390, 800), [new Rect(16, 560, 374, 690)])).toEqual({ left: 0, top: 560, right: 390, bottom: 800 });
 });
