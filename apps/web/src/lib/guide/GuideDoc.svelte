@@ -4,8 +4,10 @@
 
   /**
    * The guides' page body: a sticky "On this page" rail beside the article
-   * (a one-line scroller above it on narrow screens), with the current
-   * section tracked as you scroll. Every guide shares these styles.
+   * (a one-line scroller on narrow screens, which stays at the top as you
+   * scroll), with the current section tracked as you scroll. Prose is capped
+   * at a readable measure; figures and tables keep the column's full width.
+   * Every guide shares these styles.
    */
   let {
     toc,
@@ -21,6 +23,19 @@
 
   let current = $state<string | null>(null);
   const shown = $derived(current ?? toc[0]?.[0] ?? null);
+
+  // On a narrow screen the contents are a sticky one-line strip: keep the current section's
+  // link in view in it (only the strip scrolls sideways, never the page).
+  let strip = $state<HTMLUListElement | null>(null);
+  $effect(() => {
+    const id = shown;
+    if (!strip || !id || strip.scrollWidth <= strip.clientWidth) return;
+    const link = [...strip.querySelectorAll<HTMLAnchorElement>("a")].find((a) => a.getAttribute("href") === `#${id}`);
+    if (!link) return;
+    const left = link.offsetLeft - (strip.clientWidth - link.offsetWidth) / 2;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    strip.scrollTo({ left: Math.max(0, left), behavior: reduce ? "auto" : "smooth" });
+  });
 
   onMount(() => {
     const ids = toc.map(([id]) => id);
@@ -66,7 +81,7 @@
 <div class="doc" {lang}>
   <nav class="toc" aria-label={onThisPage}>
     <p class="toc-title">{onThisPage}</p>
-    <ul>
+    <ul bind:this={strip}>
       {#each toc as [id, label] (id)}
         <li><a href="#{id}" aria-current={shown === id ? "true" : undefined}>{label}</a></li>
       {/each}
@@ -98,6 +113,8 @@
   .doc :global(h3:not(.stage *)) { margin: 0 0 2px; font: 600 14px/1.45 var(--font-ui); }
   .doc :global(p:not(.stage *)) { margin: 0 0 12px; font-size: 14px; line-height: 1.6; text-wrap: pretty; }
   .doc :global(.intro) { margin-top: 4px; font-size: 15px; }
+  /* A readable measure: about 75 characters a line (ch is a "0", wider than the average letter). */
+  .doc :global(p:not(.stage *)), .doc :global(.steps), .doc :global(.rules), .doc :global(.defs), .doc :global(.col ul:not(.stage *)) { max-width: 60ch; }
   .doc :global(em:not(.stage *)) { font-style: normal; font-weight: 500; }
   .doc :global(code:not(.stage *)) { font: 500 12px/1 var(--font-mono); padding: 2px 6px; background: var(--well); border: 1px solid var(--line); border-radius: var(--radius); }
 
@@ -169,9 +186,11 @@
   /* Below the rail breakpoint the contents become a one-line scroller above the article. */
   @media (max-width: 1040px) {
     .doc { grid-template-columns: minmax(0, 72ch); grid-template-areas: "toc" "article"; gap: 0; }
-    .toc { position: static; margin-bottom: 4px; }
+    /* The strip stays at the top while you read, under the phone's status bar. */
+    .toc { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; margin-bottom: 4px; background: var(--bg); }
+    .doc :global(section:not(.stage *)) { scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 52px); }
     .toc-title { display: none; }
-    .toc ul { display: flex; gap: 4px; border-left: 0; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line-soft); }
+    .toc ul { position: relative; display: flex; gap: 4px; border-left: 0; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line-soft); }
     /* app.css .x-scroll's edge fade, only while the contents are a strip */
     @supports (animation-timeline: scroll()) {
       .toc ul { mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent); animation: x-fade linear both; animation-timeline: scroll(self inline); }
