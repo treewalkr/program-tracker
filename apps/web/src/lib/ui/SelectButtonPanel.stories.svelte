@@ -67,3 +67,9 @@
     <SelectButtonPanel label="Programs" display="3" mono compact title="Maya's programs" options={[{ value: 'p1', label: 'Foundations' }]} />
   </div>
 </Story>
+<!-- The plan chat's phone header: the layers icon alone, a 40px square; "Programs, 3" is read out. -->
+<Story name="Compact, icon only" asChild>
+  <div style="min-height: 60px">
+    <SelectButtonPanel label="Programs" display="3" compact icon="layers" title="Maya's programs" options={[{ value: 'p1', label: 'Foundations' }]} />
+  </div>
+</Story>

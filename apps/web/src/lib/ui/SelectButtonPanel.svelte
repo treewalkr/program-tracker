@@ -1,7 +1,7 @@
 <script lang="ts" generics="T extends string">
 	import Dropdown from './select/Dropdown.svelte';
 	import OptionList from './select/OptionList.svelte';
-	import Icon from './Icon.svelte';
+	import Icon, { type IconName } from './Icon.svelte';
 	import { Listbox } from './select/listbox.svelte';
 	import type { SelectOption } from './select/options';
 
@@ -28,15 +28,18 @@
 		display?: string;
 		/** Narrow headers: the key is read out, not shown. */
 		compact?: boolean;
+		/** With `compact`: a square icon button alone ("Programs, 3" read out), as the mock's phone header. */
+		icon?: IconName;
 		disabled?: boolean;
 		open?: boolean;
 	}
 
-	let { options, value = $bindable(), onchange, label, title, note, footer, mono = false, display, compact = false, disabled = false, open = $bindable(false) }: Props = $props();
+	let { options, value = $bindable(), onchange, label, title, note, footer, mono = false, display, compact = false, icon, disabled = false, open = $bindable(false) }: Props = $props();
 
 	const uid = $props.id();
 	const chosen = $derived(options.find((o) => o.value === value));
 	const shown = $derived(display ?? chosen?.label ?? '');
+	const iconOnly = $derived(compact && !!icon);
 
 	const lb = new Listbox<T>({
 		items: () => options,
@@ -58,20 +61,25 @@
 		<button
 			type="button"
 			class="sel"
+			class:icon-only={iconOnly}
 			role="combobox"
 			aria-haspopup="listbox"
 			aria-expanded={open}
 			aria-controls="{uid}-list"
-			aria-label="{label}: {shown}"
+			aria-label={iconOnly ? `${label}, ${shown}` : `${label}: ${shown}`}
 			aria-activedescendant={open ? `${uid}-list-${lb.active}` : undefined}
 			{disabled}
 			onclick={lb.toggle}
 			onkeydown={lb.onkeydown}
 		>
-			{#if chosen?.avatar && display === undefined}<span class="av" aria-hidden="true">{chosen.avatar}</span>{/if}
-			{#if !compact}<span class="k">{label}</span>{/if}
-			<span class:mono>{shown}</span>
-			<Icon name="chevron" />
+			{#if iconOnly && icon}
+				<Icon name={icon} />
+			{:else}
+				{#if chosen?.avatar && display === undefined}<span class="av" aria-hidden="true">{chosen.avatar}</span>{/if}
+				{#if !compact}<span class="k">{label}</span>{/if}
+				<span class:mono>{shown}</span>
+				<Icon name="chevron" />
+			{/if}
 		</button>
 	{/snippet}
 	<div class="hd">{title}{#if note}<span>{note}</span>{/if}</div>
@@ -94,6 +102,9 @@
 		color: var(--ink);
 		cursor: pointer;
 	}
+	/* A phone header's icon alone: a square as tall as the field (40px on a phone or touch screen). */
+	.sel.icon-only { justify-content: center; width: var(--field-h, 32px); padding: 0; }
+	.sel.icon-only :global(svg) { width: 16px; height: 16px; color: var(--ink); }
 	.sel:hover:not(:disabled) { background: var(--well-2); }
 	.sel:focus-visible, .sel[aria-expanded='true'] { border-color: var(--blue); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
 	.sel:disabled { opacity: 0.55; cursor: not-allowed; }
