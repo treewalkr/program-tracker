@@ -27,3 +27,29 @@ describe("Plan chat guide", () => {
     expect(last.blocks.some((b) => "table" in b)).toBe(true);
   });
 });
+
+describe("Plan chat guide, for a first-time reader", () => {
+  const { en } = PLAN_CHAT_GUIDE;
+
+  test("opens with six numbered steps, then the words it uses", () => {
+    expect(en.sections[0].id).toBe("steps");
+    const steps = en.sections[0].blocks.find((b) => "steps" in b);
+    expect(steps && "steps" in steps ? steps.steps.length : 0).toBe(6);
+    expect(en.sections[1].id).toBe("words");
+    const defs = en.sections[1].blocks.find((b) => "defs" in b);
+    expect(defs && "defs" in defs ? defs.defs.map((d) => d.dt) : []).toEqual(["Brief", "Draft", "Draft program", "Live", "Pin"]);
+  });
+
+  test("warns in text that Approve can't be undone, before the decisions", () => {
+    const review = en.sections.find((s) => s.id === "review")!;
+    const warn = review.blocks.findIndex((b) => "aside" in b && b.aside.includes("can't be undone"));
+    const decisions = review.blocks.findIndex((b) => "defs" in b && b.defs.some((d) => d.dt === "Approve"));
+    expect(warn).toBeGreaterThan(-1);
+    expect(warn).toBeLessThan(decisions);
+  });
+
+  test("the screen figure's numbered key is text, one line per callout", () => {
+    const fig = en.sections.flatMap((s) => s.blocks).find((b) => "fig" in b && b.fig === "plan-screen");
+    expect(fig && "fig" in fig ? fig.key?.length : 0).toBe(6);
+  });
+});
