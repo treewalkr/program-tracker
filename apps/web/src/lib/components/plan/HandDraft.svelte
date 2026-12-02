@@ -739,7 +739,7 @@
 
     <div class="foot" {@attach liftFeedback}>
       {#if error}<p class="why bad" role="alert">{error}</p>{/if}
-      <p class="why" id="hand-blocker" class:ready={!blocker}>
+      <p class="why" id="hand-blocker" class:ready={!blocker} title={blocker ?? undefined}>
         {#if blocker}{blocker}{:else}Ready to save: {h.weekB ? `Week A and Week B go into ${h.plannedWeeks} weeks` : `this week goes into all ${h.plannedWeeks} weeks`}.{/if}
       </p>
       <div class="acts">
@@ -753,7 +753,7 @@
           aria-describedby="hand-blocker"
         >
           {#snippet icon()}<Icon name="sparkle" />{/snippet}
-          {saving === "fill" ? "Saving…" : "Save & fill with AI"}
+          {#if saving === "fill"}Saving…{:else}<span class="lg">Save & fill with AI</span><span class="sm">Fill with AI</span>{/if}
         </Button>
         <Button small variant="primary" onclick={() => save(false)} disabled={!!saving || !!blocker} aria-describedby="hand-blocker">{saving === "draft" ? "Saving…" : "Save as draft"}</Button>
       </div>
@@ -1137,6 +1137,9 @@
   .why.bad {
     color: var(--bad);
   }
+  .sm {
+    display: none;
+  }
   .acts {
     display: flex;
     flex-wrap: wrap;
@@ -1180,11 +1183,43 @@
     .addsess {
       grid-template-columns: 1fr;
     }
+    /* One compact foot, as the mock: the status in up to two lines (the whole of it in the
+       title and to screen readers), then Discard · Fill with AI · Save as draft in one row. */
     .foot {
-      padding: 10px 12px;
+      gap: 6px;
+      padding: 8px 12px;
     }
-    .acts > :global(.btn:not(.ghost)) {
-      flex: 1 1 auto;
+    .why {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      overflow: hidden;
+    }
+    .acts {
+      flex-wrap: nowrap;
+      gap: 6px;
+    }
+    .acts > :global(.btn) {
+      flex: 0 1 auto;
+      min-width: 0;
+      padding-inline: 10px;
+      white-space: nowrap;
+    }
+    .lg {
+      display: none;
+    }
+    .sm {
+      display: inline;
+    }
+  }
+  /* The narrowest phones: the three buttons keep one row without the sparkle. */
+  @media (max-width: 360px) {
+    .acts > :global(.btn) {
+      padding-inline: 8px;
+    }
+    .acts > :global(.btn svg) {
+      display: none;
     }
   }
 </style>

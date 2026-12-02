@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import {
     blockOf,
     dissolveGroup,
@@ -167,6 +168,15 @@
   }
 
   let el = $state<HTMLElement | null>(null);
+  /** Removed: focus goes to the next session's name (else the one before), never the page. */
+  async function remove() {
+    const all = [...(el?.parentElement?.closest("[role=tabpanel], .body, aside") ?? document).querySelectorAll<HTMLElement>("article.sess")];
+    const i = el ? all.indexOf(el) : -1;
+    const to = all[i + 1] ?? all[i - 1] ?? null;
+    onremove();
+    await tick();
+    if (to?.isConnected) (to.querySelector<HTMLElement>("input, button") ?? to).focus();
+  }
   function leave(e: FocusEvent) {
     const to = e.relatedTarget as Node | null;
     if (to && el?.contains(to)) return;
@@ -268,7 +278,7 @@
         {ontype}
         {nextSeqFor}
         {onday}
-        {onremove}
+        onremove={remove}
         onclose={() => ondetails(false)}
         {modalities}
         templates={cardioTemplates}
@@ -280,6 +290,8 @@
     <div class="head edit">
       <small class="eyb">{tag}</small>
       <InputCell label="Name of {tag}" value={session.name} placeholder="Untitled" maxlength={160} oncommit={(v) => v.trim() && (session.name = v.trim())} />
+      <!-- Remove sits in the name's line, so a phone's controls keep one row and it never wraps alone. -->
+      <span class="rmv"><ConfirmButton label="Remove" confirmLabel="Remove {tag}?" variant="danger" class="ghost" small onconfirm={remove} /></span>
       <div class="ctl">
         <SessionTypePicker
           small
@@ -296,8 +308,6 @@
         />
         <SelectCell label="Day for {tag}" options={DAY_OPTIONS} value={String(session.weekday ?? 0)} onchange={(v) => onday(Number(v) || null)} />
         <Button small onclick={() => ondetails(true)}><Icon name={cardio ? "pulse" : "pencil"} />{cardio ? "Edit cardio" : session.notes ? "Notes" : "Note"}</Button>
-        <span class="grow"></span>
-        <ConfirmButton label="Remove" confirmLabel="Remove {tag}?" variant="danger" class="ghost" small onconfirm={onremove} />
       </div>
     </div>
   {:else}
@@ -389,9 +399,15 @@
   }
   .head.edit {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: 8px 10px;
+  }
+  .rmv {
+    display: flex;
+  }
+  .rmv :global(.btn) {
+    padding-inline: 6px;
   }
   .ctl {
     grid-column: 1 / -1;
@@ -403,9 +419,6 @@
   .ctl :global(.btn svg) {
     width: 13px;
     height: 13px;
-  }
-  .grow {
-    flex: 1;
   }
   .details {
     padding: 12px 24px;
