@@ -1322,7 +1322,7 @@
 {/snippet}
 
 {#snippet landingNotice()}
-  {#if live && !target}
+  {#if live && !target && live.id !== programParam}
     <div class="banner">
       <DraftBanner tone="done" title={`“${live.name}” is live`} text={`${firstName} can see it now. New drafts build on it.`}>
         {#snippet actions()}<Button small onclick={() => showProgram(live.id)}>Open program</Button>{/snippet}
@@ -1584,14 +1584,15 @@
         {#snippet composer()}{@render chatComposer(true)}{/snippet}
       </PlanLanding>
     {:else}
-      {#if pin}
+      <!-- "is live · Open program" has nothing to say while the panel shows that program. -->
+      {#if pin && !(pin.act === "open" && pin.program.id === programParam)}
         <div class="pin">
           <DraftBanner tone={pin.tone} title={pin.title} text={pin.text} spread={pin.act === "review"}>
             {#snippet actions()}
               {#if pin.act === "review"}
                 <Button small variant="primary" onclick={() => target && openReview(target.id)}>Review</Button>
               {:else if pin.act === "activate" || pin.act === "open"}
-                <Button small onclick={() => showProgram(pin.program.id)} data-act="open">Open program</Button>
+                {#if pin.program.id !== programParam}<Button small onclick={() => showProgram(pin.program.id)} data-act="open">Open program</Button>{/if}
                 {#if pin.act === "activate"}
                   <Button small variant="primary" data-act="activate" aria-disabled={activating || undefined} onclick={() => !activating && (startFor = pin.program)}>{activating ? "Activating…" : "Activate"}</Button>
                 {/if}
