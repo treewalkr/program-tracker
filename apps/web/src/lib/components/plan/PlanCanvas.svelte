@@ -334,7 +334,11 @@
       >
         <Icon name={editing && canEdit ? "check" : "pencil"} />{editing && canEdit ? "Done" : "Edit"}
       </button>
-      <button type="button" class="close" aria-label="Hide the draft" onclick={onclose}><Icon name="x" /></button>
+      {#if sheet.current}
+        <button type="button" class="btn small hbtn hide" onclick={onclose}><Icon name="sidebar" />Hide draft</button>
+      {:else}
+        <button type="button" class="close" aria-label="Hide the draft" onclick={onclose}><Icon name="x" /></button>
+      {/if}
     </div>
 
     {#if strip}
@@ -887,13 +891,14 @@
       height: 40px;
     }
   }
-  /* Phones: the title takes its own row; the lock note sits small beside the review button. */
+  /* Phones: the title takes its own row, Hide draft beside it; the lock note sits small beside the review button. */
   @media (max-width: 480px) {
     .top h2 {
-      flex-basis: calc(100% - 48px);
+      flex: 1 1 0;
+      flex-basis: calc(100% - 132px);
       order: -2;
     }
-    .close {
+    .hide {
       order: -1;
       margin-left: auto;
     }
