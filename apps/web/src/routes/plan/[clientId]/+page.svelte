@@ -79,6 +79,7 @@
   import BriefCard from "$lib/components/plan/BriefCard.svelte";
   import DraftCard from "$lib/components/plan/DraftCard.svelte";
   import PlanCanvas, { focusCanvasHead } from "$lib/components/plan/PlanCanvas.svelte";
+  import ProgramPanel from "$lib/components/plan/ProgramPanel.svelte";
   import DraftReview from "$lib/components/DraftReview.svelte";
   import StartDateDialog from "$lib/components/StartDateDialog.svelte";
 
@@ -326,8 +327,42 @@
   /** Messages revise a draft only while the newest one (the draft chat turns revise) is open in the canvas. */
   const revising = $derived(canvasOpen && !!tip && tip.id === target?.id);
 
+  /* ---------------- the program panel (`?program=<id>`) ---------------- */
+
+  /** A saved program open in the canvas in place of a draft; its own panel, reload-safe. */
+  const programParam = $derived(loading ? null : page.url.searchParams.get("program"));
+  let programOpener: HTMLElement | null = null;
+  /** "Open program": the program panel takes the canvas (a draft there closes). */
+  async function showProgram(programId: string) {
+    const at = document.activeElement;
+    programOpener = at instanceof HTMLElement && at !== document.body ? at : null;
+    const url = new URL(page.url);
+    url.searchParams.delete("draft");
+    url.searchParams.set("program", programId);
+    await goto(url, { replaceState: true, noScroll: true, keepFocus: true });
+    await tick();
+    focusCanvasHead(document.getElementById("program-panel"));
+  }
+  /** Close it (the panel asks first when it holds unsaved edits); focus goes back to its opener. */
+  async function closeProgram() {
+    const url = new URL(page.url);
+    url.searchParams.delete("program");
+    await goto(url, { replaceState: true, noScroll: true, keepFocus: true });
+    if (page.url.searchParams.has("program")) return; // kept editing
+    const back = programOpener;
+    programOpener = null;
+    await tick();
+    if (back?.isConnected && back.getClientRects().length) back.focus();
+  }
+  /** Saved, re-dated or activated in the panel: the banners and the thread list follow. */
+  function programChanged(p: ProgramDto) {
+    programs = programs.some((x) => x.id === p.id) ? programs.map((x) => (x.id === p.id ? p : x)) : [p, ...programs];
+    if (current?.id === p.id || p.status === "active") current = p;
+    void shell.refresh(id);
+  }
+
   $effect(() => {
-    shell.canvasOpen = canvasOpen;
+    shell.canvasOpen = canvasOpen || !!programParam;
     return () => (shell.canvasOpen = false);
   });
 
@@ -916,7 +951,7 @@
       : tip.status === "rejected"
         ? { status: "rejected", programHref: null }
         : tip.status === "approved" && tipProgram
-          ? { status: tipProgram.status === "active" ? "live" : "approved", programHref: `/programs/${tipProgram.id}` }
+          ? { status: tipProgram.status === "active" ? "live" : "approved", programHref: `/plan/${id}?program=${tipProgram.id}` }
           : null,
   );
 
@@ -1220,7 +1255,7 @@
   {#if live && !target}
     <div class="banner">
       <DraftBanner tone="done" title={`“${live.name}” is live`} text={`${firstName} can see it now. New drafts build on it.`}>
-        {#snippet actions()}<Button small href={`/programs/${live.id}`}>Open program</Button>{/snippet}
+        {#snippet actions()}<Button small onclick={() => showProgram(live.id)}>Open program</Button>{/snippet}
       </DraftBanner>
     </div>
   {/if}
@@ -1422,7 +1457,7 @@
 
 <svelte:document onfocusin={trackRow} />
 
-<div class="work" class:split={canvasOpen}>
+<div class="work" class:split={canvasOpen || !!programParam}>
   <div class="talk">
     <header class="plan-head">
       {@render shell.lead()}
@@ -1482,7 +1517,7 @@
               {#if pin.act === "review"}
                 <Button small variant="primary" onclick={() => target && showDraft(target.id)}>Review</Button>
               {:else if pin.act === "activate" || pin.act === "open"}
-                <Button small href={`/programs/${pin.program.id}`}>Open program</Button>
+                <Button small onclick={() => showProgram(pin.program.id)}>Open program</Button>
                 {#if pin.act === "activate"}
                   <Button small variant="primary" disabled={activating} onclick={() => (startFor = pin.program)}>{activating ? "Activating…" : "Activate"}</Button>
                 {/if}
@@ -1520,7 +1555,7 @@
           {/if}
         </div>
       </div>
-      <div class="dock" {@attach canvasOpen ? undefined : liftFeedback}>
+      <div class="dock" {@attach canvasOpen || programParam ? undefined : liftFeedback}>
         <div class="dock-in">
           {@render errorNote()}
           {@render chatComposer(false)}
@@ -1530,7 +1565,11 @@
     {/if}
   </div>
 
-  {#if vview}
+  {#if programParam}
+    {#key programParam}
+      <ProgramPanel clientId={id} programId={programParam} member={firstName} onclose={closeProgram} onchange={programChanged} />
+    {/key}
+  {:else if vview}
     <PlanCanvas
       view={vview}
       previous={chain[shown - 2]?.draft ?? null}
