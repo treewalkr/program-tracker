@@ -61,7 +61,9 @@
     type HandDraft,
   } from "$lib/plan/handDraft";
   import { DAY_OPTIONS } from "$lib/plan/draftCanvas";
+  import AddButton from "$lib/ui/AddButton.svelte";
   import Button from "$lib/ui/Button.svelte";
+  import CloseButton from "$lib/ui/CloseButton.svelte";
   import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import InputField from "$lib/ui/InputField.svelte";
@@ -427,7 +429,7 @@
     <div class="top">
       {#if loadError}<h2 tabindex="-1">Couldn't load the draft</h2>{:else}<Skeleton shape="line" h="18px" w="180px" />{/if}
       <span class="grow"></span>
-      <button type="button" class="close" aria-label="Close draft" onclick={onclose}><Icon name="x" /></button>
+      <CloseButton label="Close draft" onclick={onclose} />
     </div>
     <div class="scroll">
       <div class="body" aria-busy={!loadError}>
@@ -444,7 +446,7 @@
       <h2 tabindex="-1">Paste notes</h2>
       <Pill tone="neutral">nothing built yet</Pill>
       <span class="grow"></span>
-      <button type="button" class="close" aria-label="Close paste notes" onclick={onclose}><Icon name="x" /></button>
+      <CloseButton label="Close paste notes" onclick={onclose} />
     </div>
     <p class="sub">Paste a plan you already wrote. Check what was read, then Use this fills a draft you finish here. Nothing is saved until you save it.</p>
     <div class="scroll">
@@ -464,7 +466,7 @@
       <InputRename bind:value={h.name} thing="draft" tag="h2" maxlength={120} />
       <Pill tone="neutral">Not saved</Pill>
       <span class="grow"></span>
-      <button type="button" class="close" aria-label="Close draft" onclick={onclose}><Icon name="x" /></button>
+      <CloseButton label="Close draft" onclick={onclose} />
     </div>
 
     <div class="meta">
@@ -523,7 +525,7 @@
           </p>
         {/if}
         {#if notice}
-          <p class="pnote" role="status"><span>{notice}</span><button type="button" class="xbtn" aria-label="Dismiss" onclick={() => (notice = null)}><Icon name="x" /></button></p>
+          <p class="pnote" role="status"><span>{notice}</span><CloseButton small label="Dismiss" onclick={() => (notice = null)} /></p>
         {/if}
 
         {#if tab === "plan"}
@@ -654,8 +656,8 @@
           {/each}
 
           <div class="addsess">
-            <button type="button" class="addbtn" disabled={rows.length >= MAX_HAND_SESSIONS} onclick={() => addSession("exercises")}><Icon name="plus" />Exercise session</button>
-            <button type="button" class="addbtn" disabled={rows.length >= MAX_HAND_SESSIONS} onclick={() => addSession("cardio")}><Icon name="plus" />Cardio session</button>
+            <AddButton wide disabled={rows.length >= MAX_HAND_SESSIONS} onclick={() => addSession("exercises")}>Exercise session</AddButton>
+            <AddButton wide disabled={rows.length >= MAX_HAND_SESSIONS} onclick={() => addSession("cardio")}>Cardio session</AddButton>
           </div>
           {#if rows.length >= MAX_HAND_SESSIONS}<p class="hint">{MAX_HAND_SESSIONS} sessions is the weekly limit.</p>{/if}
         {/if}
@@ -734,41 +736,10 @@
   .grow {
     flex: 1;
   }
-  .close,
-  .xbtn {
-    appearance: none;
-    width: 32px;
-    height: 32px;
-    flex: none;
-    display: grid;
-    place-items: center;
-    border: 0;
-    border-radius: 6px;
-    background: none;
-    color: var(--muted);
-    cursor: pointer;
-  }
-  .xbtn {
-    width: 24px;
-    height: 24px;
-    margin-left: auto;
-  }
-  .close:hover,
-  .xbtn:hover {
-    background: var(--well);
-    color: var(--ink);
-  }
-  .close:focus-visible,
-  .xbtn:focus-visible,
   .schemebtn:focus-visible,
   .lnk:focus-visible {
     outline: none;
     box-shadow: 0 0 0 3px var(--focus);
-  }
-  .close :global(svg),
-  .xbtn :global(svg) {
-    width: 14px;
-    height: 14px;
   }
 
   /* the meta row: the scheme, sessions a week, the days */
@@ -1031,32 +1002,6 @@
     grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
-  .addbtn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 40px;
-    padding: 0 12px;
-    border: 1px dashed var(--line);
-    border-radius: 6px;
-    background: var(--surface);
-    color: var(--blue);
-    font: 500 13px var(--font-ui);
-    cursor: pointer;
-  }
-  .addbtn :global(svg) {
-    width: 13px;
-    height: 13px;
-  }
-  .addbtn:disabled {
-    color: var(--faint);
-    cursor: default;
-  }
-  .addbtn:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 3px var(--focus);
-  }
 
   /* the foot: what blocks a save, then Discard · Save & fill · Save as draft */
   .foot {
@@ -1088,11 +1033,6 @@
   }
 
   @media (pointer: coarse) {
-    .close,
-    .xbtn {
-      width: 40px;
-      height: 40px;
-    }
     .wtab {
       min-height: 44px;
     }

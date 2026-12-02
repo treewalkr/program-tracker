@@ -40,7 +40,9 @@
   import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import Icon from "$lib/ui/Icon.svelte";
+  import AddButton from "$lib/ui/AddButton.svelte";
   import Button from "$lib/ui/Button.svelte";
+  import CloseButton from "$lib/ui/CloseButton.svelte";
   import InputNote from "$lib/ui/InputNote.svelte";
   import InputField from "$lib/ui/InputField.svelte";
   import Pill from "$lib/ui/Pill.svelte";
@@ -295,7 +297,7 @@
     <div class="top">
       {#if ownerHref}<h2 tabindex="-1">This program belongs to another member</h2>{:else if panel.loadError}<h2>Couldn't load the program</h2>{:else}<Skeleton shape="line" h="18px" w="180px" />{/if}
       <span class="grow"></span>
-      <button type="button" class="close" aria-label="Close program" onclick={onclose}><Icon name="x" /></button>
+      <CloseButton label="Close program" onclick={onclose} />
     </div>
     <div class="scroll">
       <div class="body" aria-busy={!panel.loadError && !ownerHref}>
@@ -332,7 +334,7 @@
           <Icon name={panel.editing ? "check" : "pencil"} /><span class="bl">{panel.editing ? "Done" : "Edit"}</span>
         </Button>
       {/if}
-      <button type="button" class="close" aria-label="Close program" onclick={onclose}><Icon name="x" /></button>
+      <CloseButton label="Close program" onclick={onclose} />
     </div>
     <p class="sub">
       <span>{programSubline(program, panel.savedAt, weekLine(panel.weekDates))}</span>
@@ -429,7 +431,7 @@
           <p class="pnote toast" role="status">
             <span>{panel.toast.text}</span>
             {#if panel.toast.undo}<button type="button" class="lnk" onclick={() => panel.undo()}>Undo</button>{/if}
-            <button type="button" class="xbtn" aria-label="Dismiss" onclick={() => panel.dismissToast()}><Icon name="x" /></button>
+            <CloseButton small label="Dismiss" onclick={() => panel.dismissToast()} />
           </p>
         {/if}
         {#if panel.ended}<p class="pnote" role="note"><span>{panel.ended}</span></p>{/if}
@@ -560,8 +562,8 @@
 
           {#if panel.editing}
             <div class="addsess">
-              <button type="button" class="addbtn" disabled={week.sessions.length >= MAX_SESSIONS} onclick={() => addSession("exercises")}><Icon name="plus" />Exercise session</button>
-              <button type="button" class="addbtn" disabled={week.sessions.length >= MAX_SESSIONS} onclick={() => addSession("cardio")}><Icon name="plus" />Cardio session</button>
+              <AddButton wide disabled={week.sessions.length >= MAX_SESSIONS} onclick={() => addSession("exercises")}>Exercise session</AddButton>
+              <AddButton wide disabled={week.sessions.length >= MAX_SESSIONS} onclick={() => addSession("cardio")}>Cardio session</AddButton>
             </div>
           {/if}
 
@@ -688,40 +690,6 @@
     background: var(--hover-ink);
     color: var(--on-ink);
     border-color: var(--hover-ink);
-  }
-  .close,
-  .xbtn {
-    appearance: none;
-    width: 32px;
-    height: 32px;
-    flex: none;
-    display: grid;
-    place-items: center;
-    border: 0;
-    border-radius: 6px;
-    background: none;
-    color: var(--muted);
-    cursor: pointer;
-  }
-  .xbtn {
-    width: 24px;
-    height: 24px;
-    margin-left: auto;
-  }
-  .close:hover,
-  .xbtn:hover {
-    background: var(--well);
-    color: var(--ink);
-  }
-  .close:focus-visible,
-  .xbtn:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 3px var(--focus);
-  }
-  .close :global(svg),
-  .xbtn :global(svg) {
-    width: 14px;
-    height: 14px;
   }
   .sub {
     flex: none;
@@ -893,9 +861,6 @@
   .pnote.toast {
     color: var(--ink);
   }
-  .pnote .xbtn {
-    margin-left: 0;
-  }
   /* Mark as an example: a quiet row under the sub-line; its form folds open at the top of the body. */
   .pmex {
     flex: none;
@@ -1033,28 +998,6 @@
     grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
-  .addbtn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 40px;
-    padding: 0 12px;
-    border: 1px dashed var(--line);
-    border-radius: 6px;
-    background: var(--surface);
-    color: var(--blue);
-    font: 500 13px var(--font-ui);
-    cursor: pointer;
-  }
-  .addbtn :global(svg) {
-    width: 13px;
-    height: 13px;
-  }
-  .addbtn:disabled {
-    color: var(--faint);
-    cursor: default;
-  }
   .other {
     padding: 10px 12px;
     border: 1px solid var(--line);
@@ -1160,14 +1103,6 @@
   }
 
   @media (pointer: coarse) {
-    .close {
-      width: 40px;
-      height: 40px;
-    }
-    .xbtn {
-      width: 40px;
-      height: 40px;
-    }
     .top :global(.hbtn) {
       min-height: 40px;
     }
@@ -1183,12 +1118,7 @@
       min-height: 40px;
     }
   }
-  @media (max-width: 980px) {
-    .close {
-      width: 40px;
-      height: 40px;
-    }
-  }
+
   /* Phones: the head stays one row and its buttons go icon-only (named by aria-label), as in the
      mock's 390 head, so the name keeps its room; the dock's buttons share the width. */
   @media (max-width: 480px) {

@@ -60,7 +60,9 @@
   import type { DraftRowContext } from "./DraftRowEditor.svelte";
   import SelectButtonPanel from "$lib/ui/SelectButtonPanel.svelte";
   import Icon from "$lib/ui/Icon.svelte";
+  import AddButton from "$lib/ui/AddButton.svelte";
   import Button from "$lib/ui/Button.svelte";
+  import CloseButton from "$lib/ui/CloseButton.svelte";
   import LinkButton from "$lib/ui/LinkButton.svelte";
 
   /**
@@ -423,7 +425,7 @@
       {#if sheet.current}
         <Button type="button" small class="hbtn hide" onclick={onclose}><Icon name="sidebar" />Hide draft</Button>
       {:else}
-        <button type="button" class="close" aria-label="Hide the draft" onclick={onclose}><Icon name="x" /></button>
+        <CloseButton label="Hide the draft" onclick={onclose} />
       {/if}
     </div>
 
@@ -558,8 +560,8 @@
                   <Button type="button" variant="ghost" small onclick={() => (addingSession = false)}>Cancel</Button>
                 </div>
               {:else}
-                <button type="button" class="addbtn" disabled={editor.busy || sessionCount >= 14} onclick={() => (addingSession = true)}><Icon name="plus" />Exercise session</button>
-                <button type="button" class="addbtn" disabled={editor.busy || sessionCount >= 14} onclick={addCardioSession}><Icon name="plus" />Cardio session</button>
+                <AddButton disabled={editor.busy || sessionCount >= 14} onclick={() => (addingSession = true)}>Exercise session</AddButton>
+                <AddButton disabled={editor.busy || sessionCount >= 14} onclick={addCardioSession}>Cardio session</AddButton>
                 {#if sessionCount >= 14}<span class="hint">14 sessions is the weekly limit.</span>{/if}
               {/if}
             </div>
@@ -664,31 +666,6 @@
     background: var(--hover-ink);
     color: var(--on-ink);
     border-color: var(--hover-ink);
-  }
-  .close {
-    appearance: none;
-    width: 32px;
-    height: 32px;
-    flex: none;
-    display: grid;
-    place-items: center;
-    border: 0;
-    border-radius: 6px;
-    background: none;
-    color: var(--muted);
-    cursor: pointer;
-  }
-  .close:hover {
-    background: var(--well);
-    color: var(--ink);
-  }
-  .close:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 3px var(--focus);
-  }
-  .close :global(svg) {
-    width: 14px;
-    height: 14px;
   }
 
   /* the plan strip under the title */
@@ -897,27 +874,6 @@
     align-items: center;
     gap: 8px;
   }
-  .addbtn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 32px;
-    padding: 0 12px;
-    border: 1px dashed var(--line);
-    border-radius: 6px;
-    background: var(--surface);
-    color: var(--blue);
-    font: 500 13px var(--font-ui);
-    cursor: pointer;
-  }
-  .addbtn :global(svg) {
-    width: 13px;
-    height: 13px;
-  }
-  .addbtn:disabled {
-    color: var(--faint);
-    cursor: default;
-  }
 
   .bottom {
     flex: none;
@@ -971,10 +927,6 @@
 
   /* Touch screens of any width: the head's buttons and the tabs are finger-size. */
   @media (pointer: coarse) {
-    .close {
-      width: 40px;
-      height: 40px;
-    }
     .top :global(.hbtn) {
       min-height: 40px;
     }
@@ -987,19 +939,11 @@
     .wtab {
       min-height: 44px;
     }
-    .addbtn {
-      min-height: 40px;
-    }
     .foot :global(.btn) {
       min-height: 40px;
     }
   }
-  @media (max-width: 980px) {
-    .close {
-      width: 40px;
-      height: 40px;
-    }
-  }
+
   /* Phones: the title takes its own row, Hide draft beside it; the lock note sits small beside the review button. */
   @media (max-width: 480px) {
     .top h2 {
