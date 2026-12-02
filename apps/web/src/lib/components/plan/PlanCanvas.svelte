@@ -6,6 +6,33 @@
     head.tabIndex = -1;
     head.focus({ preventScroll: true });
   }
+
+  /**
+   * Focus the heading of the canvas `id` once it shows: a panel still loading has none yet. Gives
+   * up after `ms`, or when the trainer has moved focus somewhere else in the meantime.
+   */
+  export function focusCanvasHeadSoon(id: string, ms = 8000) {
+    const from = document.activeElement;
+    const moved = () => {
+      const at = document.activeElement;
+      return !!at && at !== document.body && at !== from && !document.getElementById(id)?.contains(at);
+    };
+    const go = () => {
+      if (moved()) return true;
+      const root = document.getElementById(id);
+      if (!root?.querySelector("h2")) return false;
+      focusCanvasHead(root);
+      return true;
+    };
+    if (go()) return;
+    const obs = new MutationObserver(() => go() && stop());
+    const timer = setTimeout(() => stop(), ms);
+    function stop() {
+      obs.disconnect();
+      clearTimeout(timer);
+    }
+    obs.observe(document.body, { childList: true, subtree: true });
+  }
 </script>
 
 <script lang="ts">

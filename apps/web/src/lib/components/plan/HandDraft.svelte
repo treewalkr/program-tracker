@@ -77,6 +77,7 @@
   import WeekPlanRows from "$lib/components/WeekPlanRows.svelte";
   import PasteImport from "$lib/components/PasteImport.svelte";
   import ProgramSessionCard from "./ProgramSessionCard.svelte";
+  import { focusCanvasHead } from "./PlanCanvas.svelte";
 
   /**
    * The plan chat's hand-built draft (`/plan/[clientId]?hand=blank|paste`), in the canvas beside
@@ -353,8 +354,9 @@
 
   const sheet = new MediaQuery("max-width: 920px");
   let el = $state<HTMLElement | null>(null);
+  /** The name's heading takes focus (InputRename's h2 has no tab stop of its own, so it gets tabindex -1). */
   function focusHead() {
-    el?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+    focusCanvasHead(el);
   }
   function trapTab(e: KeyboardEvent) {
     if (!el) return;

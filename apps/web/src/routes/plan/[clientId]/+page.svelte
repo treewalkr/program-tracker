@@ -80,7 +80,7 @@
   import PlanSignals from "$lib/components/plan/PlanSignals.svelte";
   import BriefCard from "$lib/components/plan/BriefCard.svelte";
   import DraftCard from "$lib/components/plan/DraftCard.svelte";
-  import PlanCanvas, { focusCanvasHead } from "$lib/components/plan/PlanCanvas.svelte";
+  import PlanCanvas, { focusCanvasHead, focusCanvasHeadSoon } from "$lib/components/plan/PlanCanvas.svelte";
   import ReviewCard from "$lib/components/plan/ReviewCard.svelte";
   import ProgramPanel from "$lib/components/plan/ProgramPanel.svelte";
   import HandDraft from "$lib/components/plan/HandDraft.svelte";
@@ -351,7 +351,8 @@
     url.searchParams.set("program", programId);
     await goto(url, { replaceState: true, noScroll: true, keepFocus: true });
     await tick();
-    focusCanvasHead(document.getElementById("program-panel"));
+    // The panel loads first (a Copy's or Save's button is gone by then): its head takes focus once it shows.
+    focusCanvasHeadSoon("program-panel");
   }
   /** Close it (the panel asks first when it holds unsaved edits); focus goes back to its opener, else (opened from the URL) to the composer. */
   async function closeProgram() {
@@ -420,8 +421,9 @@
     const back = handOpener;
     handOpener = null;
     await tick();
-    if (to) focusCanvasHead(document.getElementById("program-panel"));
+    if (to) focusCanvasHeadSoon("program-panel");
     else if (back?.isConnected && back.getClientRects().length) back.focus();
+    else textarea?.focus();
   }
   /** Saved: as a draft it opens in the program panel; with fill the AI writes the rest, its card in the chat. */
   function handSaved(p: ProgramDto, fill: number[] | null) {
