@@ -481,7 +481,7 @@
           {/if}
         {:else}
           <span class="fnote" id="cv-foot">
-            {readyLine}{#if checks > 0 && isLatest}<span class="chk"> · <button type="button" class="lnk" disabled={building !== null} onclick={() => onreview?.()}>{checks} {checks === 1 ? "check" : "checks"} to look at</button></span>{/if}
+            {readyLine}{#if checks > 0 && isLatest}<span class="chk">{" · "}<button type="button" class="lnk" disabled={building !== null} onclick={() => onreview?.()}>{checks} {checks === 1 ? "check" : "checks"} to look at</button></span>{/if}
           </span>
           <button
             type="button"
