@@ -34,6 +34,7 @@
   import StartDateDialog from "$lib/components/StartDateDialog.svelte";
   import LeaveGuard from "$lib/ui/LeaveGuard.svelte";
   import Segmented from "$lib/ui/Segmented.svelte";
+  import ToggleChip from "$lib/ui/ToggleChip.svelte";
   import SelectButtonPanel from "$lib/ui/SelectButtonPanel.svelte";
   import OverflowMenu, { type OverflowItem } from "$lib/ui/OverflowMenu.svelte";
   import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
@@ -479,7 +480,10 @@
             {#if weekPlan}<DirChip directive={weekPlan.directive}>{weekPlan.directive}</DirChip><span>{directiveLine(weekPlan.directive, panel.deload)}</span>{/if}
             {#if panel.weekDeloaded}<span class="pill neutral">deloaded</span>{/if}
             <span class="grow"></span>
-            <Segmented label="Show the week as" value={view} onchange={(v) => (view = v)} items={[{ value: "list", label: "List" }, { value: "calendar", label: "Calendar" }]} />
+            <span class="vtog" role="group" aria-label="Show the week as">
+              <ToggleChip on={view === "list"} onclick={() => (view = "list")}>List</ToggleChip>
+              <ToggleChip on={view === "calendar"} onclick={() => (view = "calendar")}>Calendar</ToggleChip>
+            </span>
             {#if planFigures}<span class="wnote">{planFigures}</span>{/if}
           </div>
 
@@ -992,6 +996,20 @@
   }
   .wnote {
     flex-basis: 100%;
+  }
+  /* List / Calendar: pills under the heading, as the mock's; the one shown takes the blue tint. */
+  .vtog {
+    flex-basis: 100%;
+    display: flex;
+    gap: 6px;
+  }
+  .vtog :global(.tchip) {
+    color: var(--ink);
+  }
+  .vtog :global(.tchip.on) {
+    background: var(--pulse-now-bg);
+    border-color: var(--blue);
+    color: var(--ink);
   }
   .balance {
     margin: 0;
