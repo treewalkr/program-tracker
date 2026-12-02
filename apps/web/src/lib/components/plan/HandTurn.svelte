@@ -1,0 +1,554 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { api } from "$lib/api";
+  import type { ClientDto, PeriodizationSchemeDto, ProgramDto, ProgramExampleDto } from "$lib/api/types";
+  import { loadPlanStarts } from "$lib/pageLoads";
+  import { toReuseInput } from "$lib/examples";
+  import { planIndexes } from "$lib/draftReview";
+  import { copyBlockInput, examplesFor, lastBlock, nextBlockName, schemeChoices, type SchemeChoice } from "$lib/plan/handDraft";
+  import type { HandStart } from "$lib/plan/brief";
+  import Button from "$lib/ui/Button.svelte";
+  import Icon from "$lib/ui/Icon.svelte";
+  import Pill from "$lib/ui/Pill.svelte";
+  import Skeleton from "$lib/ui/Skeleton.svelte";
+  import SchemeShape from "$lib/components/SchemeShape.svelte";
+  import SchemeScore from "$lib/components/SchemeScore.svelte";
+
+  /**
+   * The chat's reply to a hand-built start, as the mock's turn cards:
+   *
+   * - blank / paste: what opens in the canvas, and a button back to it;
+   * - copy: the last block, copied into a new draft program (`createProgram`) that opens in the
+   *   program panel;
+   * - example: the examples that fit the member (goal, level, days), each copied as a draft;
+   * - scheme: every scheme to start from, the member's fit first, each week a cell; "Use this"
+   *   opens a blank draft on it.
+   */
+  interface Props {
+    start: HandStart;
+    clientId: string;
+    /** The member's first name. */
+    member: string;
+    client: ClientDto | null;
+    programs: ProgramDto[];
+    /** The hand draft is open beside the chat now. */
+    open: boolean;
+    /** Open the hand draft: blank (optionally on a scheme) or Paste notes. */
+    onopen: (start: "blank" | "paste", scheme?: string) => void;
+    /** Another start from here ("From an example" when there's no block to copy). */
+    onstart: (start: HandStart) => void;
+    /** A draft program was made (a copy or an example): it opens in the program panel. */
+    onprogram: (program: ProgramDto) => void;
+  }
+
+  let { start, clientId, member, client, programs, open, onopen, onstart, onprogram }: Props = $props();
+
+  /* ---------------- examples and schemes, read when the card shows ---------------- */
+
+  let examples = $state<ProgramExampleDto[] | null>(null);
+  let schemes = $state<PeriodizationSchemeDto[]>([]);
+  let hidden = $state<string[]>([]);
+  let loadError = $state<string | null>(null);
+
+  async function load() {
+    loadError = null;
+    try {
+      const res = await loadPlanStarts(api);
+      examples = res.examples;
+      schemes = res.schemes;
+      hidden = res.hiddenPresets;
+    } catch (err) {
+      loadError = (err as Error).message || "Couldn't load them";
+    }
+  }
+  onMount(() => {
+    if (start === "example" || start === "scheme") void load();
+  });
+
+  /* ---------------- copy, examples: a draft program ---------------- */
+
+  const block = $derived(start === "copy" ? lastBlock(programs) : null);
+  let busy = $state<string | null>(null);
+  let made = $state<Record<string, ProgramDto>>({});
+  let error = $state<string | null>(null);
+
+  async function copy(key: string, input: Parameters<typeof api.createProgram>[0]) {
+    if (busy) return;
+    busy = key;
+    error = null;
+    try {
+      const p = await api.createProgram(input);
+      made[key] = p;
+      onprogram(p);
+    } catch (err) {
+      error = (err as Error).message || "Couldn't copy it";
+    } finally {
+      busy = null;
+    }
+  }
+
+  const fits = $derived(examples ? examplesFor(examples, client) : null);
+  let showAll = $state(false);
+  const exampleRows = $derived(fits ? [...fits.fit.map((e, i) => ({ e, closest: i === 0 })), ...(showAll || !fits.fit.length ? fits.rest.map((e) => ({ e, closest: false })) : [])] : []);
+  const LEVEL: Record<ProgramExampleDto["level"], string> = { beginner: "beginner", intermediate: "intermediate", advanced: "advanced" };
+  const exampleMeta = (e: ProgramExampleDto) =>
+    `${e.program.weeks.length} wk · ${e.goal}, ${LEVEL[e.level]}, ${e.daysPerWeek} days`;
+
+  /* ---------------- schemes ---------------- */
+
+  const choices = $derived(examples ? schemeChoices(schemes, hidden, client) : []);
+  const own = $derived(choices.filter((c) => c.mine));
+  const presets = $derived(choices.filter((c) => !c.mine));
+  const suggested = $derived(presets[0]?.value ?? null);
+  /** One volume axis for every shape in the card, so they compare. */
+  const scale = $derived(Math.max(120, ...choices.flatMap((c) => planIndexes({ weeks: c.weeks }).map((x) => x.vol))));
+  let compare = $state<string | null>(null);
+  let picked = $state<string | null>(null);
+  const SHORT: Record<string, string> = { "+volume": "+vol", "+intensity": "+int" };
+  const TONE: Record<string, string> = { "+volume": "vol", "+intensity": "int", deload: "dl", transition: "tr", test: "test" };
+  const schemeLine = (c: SchemeChoice) =>
+    [c.goal, c.phase ? (c.nextPhase ? `${c.phase} → ${c.nextPhase}` : c.phase) : null, `${c.weeks.length} weeks`].filter(Boolean).join(" · ");
+
+  const days = $derived(
+    client?.trainingDays?.length ? client.trainingDays.map((d) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d]).join(" · ") : null,
+  );
+</script>
+
+{#snippet schemeRow(c: SchemeChoice)}
+  <li class="srow" class:on={picked === c.value}>
+    <div class="shead">
+      <b class="sname">{c.name}</b>
+      {#if c.value === suggested}<Pill tone="good">Suggested</Pill>{/if}
+      {#if c.mine}<Pill tone="neutral">yours</Pill>{/if}
+      <span class="grow"></span>
+      <button
+        type="button"
+        class="lnk use"
+        disabled={!!picked && picked !== c.value}
+        onclick={() => {
+          picked = c.value;
+          onopen("blank", c.value);
+        }}
+      >
+        {#if picked === c.value}<Icon name="check" />Picked{:else}Use this{/if}
+      </button>
+    </div>
+    <p class="what">{schemeLine(c)}</p>
+    <ol class="cells" aria-label="{c.name}, week by week">
+      {#each c.weeks as w (w.week)}
+        <li class="cell {TONE[w.directive] ?? ''}"><span class="wk">W{w.week}</span><b>{SHORT[w.directive] ?? w.directive}</b></li>
+      {/each}
+    </ol>
+    <button type="button" class="lnk more" aria-expanded={compare === c.value} onclick={() => (compare = compare === c.value ? null : c.value)}>
+      <Icon name="chevron" />{compare === c.value ? "Hide week by week" : "Week by week"}
+    </button>
+    {#if compare === c.value}
+      <div class="detail">
+        {#if c.summary}<p class="sum">{c.summary}</p>{/if}
+        <div class="shape"><SchemeShape weeks={c.weeks} {scale} /><span>Planned volume, week 1 = 100</span></div>
+        <SchemeScore weeks={c.weeks} name={c.name} />
+      </div>
+    {/if}
+  </li>
+{/snippet}
+
+<div class="text">
+  {#if start === "blank"}
+    Here's an empty draft for {member}{client && programs.length === 0 ? "'s first program" : ""}: {client?.sessionsPerWeek ?? 3} sessions{days ? ` (${days})` : ""}, the weeks from your scheme. Add exercises in the draft, then save it as a draft, or save it and let me fill the rest of the block.
+  {:else if start === "paste"}
+    Paste the plan into the draft. I read it, you check what I read, then Use this fills a draft you finish by hand. Nothing is saved until you save it.
+  {:else if start === "copy"}
+    {#if block}
+      Here's {member}'s last block. Copying it makes a new draft program with the same weeks, sessions and loads; change them in the program before you activate it.
+    {:else}
+      {member} has no past block to copy. Start blank, or from an example that fits.
+    {/if}
+  {:else if start === "example"}
+    These match {member} on goal, level and days. Copy one as a draft program, then change it to fit.
+  {:else}
+    Here's every scheme you can start from. The first preset is the one I'd pick for {member}. Each cell is a week.
+  {/if}
+</div>
+
+{#if start === "blank" || start === "paste"}
+  <div class="card">
+    <div class="row">
+      <span class="ico" aria-hidden="true"><Icon name={start === "paste" ? "file" : "pencil"} /></span>
+      <div class="rt">
+        <b>{start === "paste" ? "Paste notes" : "Blank draft"}</b>
+        <span class="meta">{open ? "Open beside the chat" : "Kept on this device until you save it"}</span>
+      </div>
+      <span class="grow"></span>
+      {#if !open}<Button small onclick={() => onopen(start === "paste" ? "paste" : "blank")}>Open</Button>{/if}
+    </div>
+  </div>
+{:else if start === "copy"}
+  {#if block}
+    {@const m = made.copy}
+    <div class="card">
+      <div class="row">
+        <span class="ico" aria-hidden="true"><Icon name="layers" /></span>
+        <div class="rt">
+          <b>{block.name}</b>
+          <span class="meta">{block.weeks.length} weeks · {block.weeks[0]?.sessions.length ?? 0} sessions a week · {block.status === "active" ? "running now" : "archived"}</span>
+        </div>
+      </div>
+      <div class="acts">
+        {#if m}
+          <span class="done"><Icon name="check" />Copied into “{m.name}”</span>
+          <Button small onclick={() => onprogram(m)}>Open program</Button>
+        {:else}
+          <Button small variant="primary" disabled={!!busy} onclick={() => copy("copy", copyBlockInput(block, clientId))}>
+            {#snippet icon()}<Icon name="layers" />{/snippet}{busy === "copy" ? "Copying…" : `Copy as “${nextBlockName(block.name)}”`}
+          </Button>
+        {/if}
+      </div>
+    </div>
+  {:else}
+    <div class="follow">
+      <Button small onclick={() => onopen("blank")}>{#snippet icon()}<Icon name="pencil" />{/snippet}Start blank</Button>
+      <Button small onclick={() => onstart("example")}>{#snippet icon()}<Icon name="book" />{/snippet}From an example</Button>
+    </div>
+  {/if}
+{:else}
+  <div class="card">
+    <div class="head">
+      <h3>{start === "example" ? `Examples that fit ${member}` : "Periodization schemes"}</h3>
+      <span class="grow"></span>
+      <span class="src">{start === "example" ? "matched on goal, level and days" : examples ? `${choices.length} schemes` : ""}</span>
+    </div>
+    {#if loadError}
+      <p class="pad bad" role="alert">{loadError} <Button small variant="ghost" onclick={load}>Try again</Button></p>
+    {:else if !examples}
+      <div class="pad" aria-busy="true"><Skeleton h="56px" w="100%" /><Skeleton h="56px" w="100%" /></div>
+    {:else if start === "example"}
+      {#if !examples.length}
+        <p class="pad hint">Your example library is empty. Mark an approved block as an example from its program, then it shows here.</p>
+      {:else}
+        {#if !fits?.fit.length}<p class="pad hint">None match {member}'s goal yet, so here's the whole library.</p>{/if}
+        <ul class="list">
+          {#each exampleRows as { e, closest } (e.id)}
+            {@const m = made[e.id]}
+            <li class="erow">
+              <div class="shead">
+                <b class="sname">{e.program.name}</b>
+                {#if closest}<Pill tone="good">closest</Pill>{/if}
+              </div>
+              <p class="what">{exampleMeta(e)}</p>
+              {#if e.note}<p class="what">{e.note}</p>{/if}
+              <div class="acts">
+                {#if m}
+                  <span class="done"><Icon name="check" />Copied</span>
+                  <Button small onclick={() => onprogram(m)}>Open program</Button>
+                {:else}
+                  <Button small disabled={!!busy} onclick={() => copy(e.id, toReuseInput(e, clientId))}>
+                    {#snippet icon()}<Icon name="layers" />{/snippet}{busy === e.id ? "Copying…" : "Copy as a draft"}
+                  </Button>
+                {/if}
+              </div>
+            </li>
+          {/each}
+        </ul>
+        <p class="pad hint">Copy as a draft copies the example's weeks into a new draft program for {member}, without its description. Nothing is activated.</p>
+        {#if fits && fits.fit.length && fits.rest.length}
+          <button type="button" class="lnk all" aria-expanded={showAll} onclick={() => (showAll = !showAll)}>
+            {showAll ? "Show the closest only" : `Show all examples (${examples.length})`}
+          </button>
+        {/if}
+      {/if}
+    {:else}
+      <ul class="list">
+        {#if own.length}<li class="grp" aria-hidden="true">Your schemes</li>{/if}
+        {#each own as c (c.value)}{@render schemeRow(c)}{/each}
+        {#if presets.length}<li class="grp" aria-hidden="true">Presets</li>{/if}
+        {#each presets as c (c.value)}{@render schemeRow(c)}{/each}
+      </ul>
+      <p class="pad hint">Want something else? Pick the closest, then change any week on the draft's Plan tab, or set each week yourself (Custom).</p>
+    {/if}
+  </div>
+{/if}
+{#if error}<p class="err" role="alert">{error}</p>{/if}
+
+<style>
+  .text {
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--ink);
+  }
+  .card {
+    margin-top: 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    overflow: hidden;
+    min-width: 0;
+  }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+    background: var(--well);
+  }
+  .head h3 {
+    margin: 0;
+    font: 600 13px/1.3 var(--font-ui);
+  }
+  .src {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .grow {
+    flex: 1;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+  .ico {
+    width: 32px;
+    height: 32px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--well);
+    color: var(--muted);
+  }
+  .ico :global(svg) {
+    width: 15px;
+    height: 15px;
+  }
+  .rt {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .rt b {
+    font: 600 13.5px/1.3 var(--font-ui);
+    overflow-wrap: anywhere;
+  }
+  .meta,
+  .what {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--muted);
+  }
+  .what {
+    margin: 2px 0 0;
+  }
+  .acts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 0 14px 12px;
+  }
+  .erow .acts {
+    padding: 8px 0 0;
+  }
+  .done {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--good);
+  }
+  .done :global(svg) {
+    width: 13px;
+    height: 13px;
+  }
+  .follow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .grp {
+    padding: 10px 14px 0;
+    font: 600 11px/1.2 var(--font-ui);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .srow,
+  .erow {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+    min-width: 0;
+  }
+  .grp + .srow {
+    border-top: 0;
+  }
+  .srow.on {
+    background: var(--well);
+  }
+  .shead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .sname {
+    font: 600 13.5px/1.3 var(--font-ui);
+    overflow-wrap: anywhere;
+  }
+  /* each week a framed cell, tinted flat by its push, as the mock's scheme cards */
+  .cells {
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 8px 0 0;
+    padding: 0;
+  }
+  .cell {
+    flex: 1 1 0;
+    min-width: 64px;
+    max-width: 128px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 6px 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    --tone: var(--muted);
+  }
+  .cell .wk {
+    font: 500 11px/1 var(--font-mono);
+    color: var(--muted);
+  }
+  .cell b {
+    font: 600 12px/1.1 var(--font-ui);
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cell.vol {
+    --tone: var(--good);
+  }
+  .cell.int {
+    --tone: var(--warn);
+  }
+  .cell.tr,
+  .cell.test {
+    --tone: var(--blue);
+  }
+  .cell.vol,
+  .cell.int,
+  .cell.tr,
+  .cell.test,
+  .cell.dl {
+    border-color: color-mix(in srgb, var(--tone) 35%, var(--line));
+    background: color-mix(in srgb, var(--tone) 10%, var(--surface));
+  }
+  .cell.vol b,
+  .cell.int b,
+  .cell.tr b,
+  .cell.test b {
+    color: color-mix(in srgb, var(--tone) 80%, var(--ink));
+  }
+  .lnk {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 28px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--blue);
+    font: 500 13px var(--font-ui);
+    cursor: pointer;
+  }
+  .lnk:disabled {
+    color: var(--faint);
+    cursor: default;
+  }
+  .lnk:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--focus);
+  }
+  .lnk :global(svg) {
+    width: 13px;
+    height: 13px;
+  }
+  .use {
+    flex: none;
+  }
+  .more {
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .more[aria-expanded="false"] :global(svg) {
+    transform: rotate(-90deg);
+  }
+  .detail {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 6px;
+    min-width: 0;
+    overflow-x: auto;
+  }
+  .sum {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--ink);
+  }
+  .shape {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .pad {
+    margin: 0;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  p.pad {
+    display: block;
+  }
+  .hint {
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--muted);
+  }
+  .bad {
+    color: var(--bad);
+    font-size: 13px;
+  }
+  .all {
+    margin: 0 10px 10px;
+  }
+  .err {
+    margin: 8px 0 0;
+    font-size: 13px;
+    color: var(--bad);
+  }
+  @media (pointer: coarse) {
+    .lnk {
+      min-height: 40px;
+    }
+  }
+</style>
