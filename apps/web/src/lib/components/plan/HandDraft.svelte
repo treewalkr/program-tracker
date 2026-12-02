@@ -30,7 +30,7 @@
     SessionTypeDto,
   } from "$lib/api/types";
   import { clearDraft, readDraft, writeDraft } from "$lib/localDraft";
-  import { pendingWrite, type DraftForm } from "$lib/programForm";
+  import type { DraftForm } from "$lib/programForm";
   import { loadPlanHand } from "$lib/pageLoads";
   import { timedIdsOfWeek } from "$lib/programLogs";
   import { weekPlanLabel } from "$lib/format";
@@ -48,6 +48,7 @@
     handDraftKey,
     handFillBlocker,
     handFillWeeks,
+    handKeeper,
     handProgramInput,
     handSchemeName,
     handSchemeWeeks,
@@ -193,14 +194,13 @@
     if (!autosave || !h) return;
     keptAt = writeDraft(key, $state.snapshot(h));
   }
-  const keep = pendingWrite(persist, 400);
+  const keep = handKeeper(persist, 400);
   $effect(() => {
     if (!h) return;
     JSON.stringify(h); // every field, deeply
-    keep.schedule();
-    return () => keep.cancel();
+    return keep.edited();
   });
-  $effect(() => () => keep.flush());
+  $effect(() => () => keep.close());
 
   const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
@@ -306,7 +306,7 @@
     try {
       const program = await api.createProgram(handProgramInput($state.snapshot(h) as HandDraft, { clientId, catalog, types, schemes, newId: uuid }));
       autosave = false;
-      keep.cancel();
+      keep.stop();
       clearDraft(key);
       onsaved(program, fill ? handFillWeeks(h) : null);
     } catch (err) {
@@ -318,7 +318,7 @@
 
   function discard() {
     autosave = false;
-    keep.cancel();
+    keep.stop();
     clearDraft(key);
     ondiscard?.();
     onclose();
@@ -401,7 +401,7 @@
     if (e.key === "Escape") onclose();
     else if (e.key === "Tab") trapTab(e);
   }}
-  onpagehide={() => keep.flush()}
+  onpagehide={() => keep.close()}
 />
 
 <aside

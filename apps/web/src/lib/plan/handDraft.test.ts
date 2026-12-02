@@ -11,6 +11,7 @@ import {
   handBlocker,
   handFillBlocker,
   handFillWeeks,
+  handKeeper,
   handPhasing,
   handProgramInput,
   handSchemeName,
@@ -276,3 +277,28 @@ describe("examples and schemes", () => {
   });
 });
 
+
+describe("kept on this device", () => {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  test("edits close together are written once, after the pause", async () => {
+    const stored: number[] = [];
+    let v = 0;
+    const keep = handKeeper(() => stored.push(v), 20);
+    for (v = 1; v <= 3; v++) keep.edited();
+    v = 3;
+    expect(stored).toEqual([]);
+    await wait(40);
+    expect(stored).toEqual([3]);
+    keep.close();
+    expect(stored).toEqual([3]);
+  });
+
+  test("saved or thrown away: a waiting write is dropped, and closing writes nothing", () => {
+    const stored: number[] = [];
+    const keep = handKeeper(() => stored.push(1), 400);
+    keep.edited();
+    keep.stop();
+    keep.close();
+    expect(stored).toEqual([]);
+  });
+});

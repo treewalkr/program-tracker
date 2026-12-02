@@ -33,7 +33,7 @@ import type {
 } from "$lib/api/types";
 import { rowsToWeekPlans } from "$lib/phasing";
 import { validateProgramDoc } from "$lib/programDoc";
-import { exercisesForSave, type CustomWeekRow, type DraftForm, type SessionRow } from "$lib/programForm";
+import { exercisesForSave, pendingWrite, type CustomWeekRow, type DraftForm, type SessionRow } from "$lib/programForm";
 
 /**
  * The plan chat's hand-built draft (blank, or filled from pasted notes): the new-program form
@@ -345,6 +345,23 @@ export function fromDraftForm(f: DraftForm, o: { days: PlacementDaysInput; types
   };
   const { sessions, weekB, ...rest } = f;
   return { ...rest, sessions: list(sessions), weekB: weekB && weekB.length ? list(weekB) : null };
+}
+
+/**
+ * The canvas's keep-on-this-device loop: an edit waits `ms` for the next one before it is written
+ * (`edited` is the edit effect's body and returns its cleanup); closing the draft writes a waiting
+ * edit at once. `stop` drops a waiting write (the draft was saved or thrown away).
+ */
+export function handKeeper(write: () => void, ms = 400) {
+  const p = pendingWrite(write, ms);
+  return {
+    edited: () => {
+      p.schedule();
+      return () => p.cancel();
+    },
+    close: () => p.flush(),
+    stop: () => p.cancel(),
+  };
 }
 
 /** A kept draft read back: an older or damaged copy is dropped rather than crash the canvas. */
