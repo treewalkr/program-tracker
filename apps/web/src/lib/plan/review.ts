@@ -14,7 +14,7 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 /** The hint under "Plans to start" on a block draft; null with no date. */
 export function goLiveHint(startsOn: string, liveName: string | null): string | null {
   if (!startsOn) return null;
-  return `Approve makes it live ${weekdayDayMonth(startsOn)}${liveName ? `; “${liveName}” moves to the archive then` : ""}. Save as draft keeps it with no date.`;
+  return `Live as soon as you approve. Week 1 starts ${weekdayDayMonth(startsOn)}.${liveName ? ` “${liveName}” moves to the archive now.` : ""}`;
 }
 
 /** Days the live block still runs, today included; 0 once its last day is today or over, or with no calendar. */

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ProgramDto } from "$lib/api/types";
-import { cutShortWarning, liveDaysLeft, pastStartWarning } from "./review";
+import { cutShortWarning, goLiveHint, liveDaysLeft, pastStartWarning } from "./review";
 
 const live = (startsOn: string, weeks = 6): ProgramDto =>
   ({
@@ -16,6 +16,12 @@ const live = (startsOn: string, weeks = 6): ProgramDto =>
   }) as unknown as ProgramDto;
 
 describe("Plans to start: what Approve does", () => {
+  test("the hint says it goes live as soon as you approve, and the live block moves to the archive now", () => {
+    expect(goLiveHint("2026-12-07", "Strength Base A")).toBe("Live as soon as you approve. Week 1 starts Mon 7 Dec. “Strength Base A” moves to the archive now.");
+    expect(goLiveHint("2026-12-07", null)).toBe("Live as soon as you approve. Week 1 starts Mon 7 Dec.");
+    expect(goLiveHint("", "Strength Base A")).toBeNull();
+  });
+
   test("days the live block still runs, today included", () => {
     // Week 1 Mon 2 Nov → week 6 ends Sun 13 Dec.
     expect(liveDaysLeft(live("2026-11-02"), "2026-12-02")).toBe(12);
