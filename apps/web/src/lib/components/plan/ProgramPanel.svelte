@@ -782,7 +782,7 @@
   }
   .wtab[aria-selected="true"] {
     color: var(--ink);
-    border-bottom-color: var(--orange, var(--ink));
+    border-bottom-color: var(--tab-on);
   }
   .wtab:hover {
     color: var(--ink);
