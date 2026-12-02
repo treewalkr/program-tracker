@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AiDraftDto } from "$lib/api/types";
+import { diffDrafts, type AiProgramDraft } from "@pt/shared";
 import { changedWeeks, dayShort, draftExercise, groupChanges, nextSessionName, planStrip, rowKeys, startingSets, weekStatus } from "./draftCanvas";
 
 const set = (n: number, reps = 5) => ({ setNumber: n, reps, setType: "working" as const });
@@ -70,5 +71,15 @@ describe("group changes", () => {
     expect(groupChanges(flat, paired, ["Session 1"])).toEqual(["superset in Session 1: Row + Squat"]);
     expect(groupChanges(paired, flat, ["Session 1"])).toEqual(["ungrouped in Session 1: Row + Squat"]);
     expect(groupChanges(paired, relettered)).toEqual([]);
+  });
+
+  test("Mark changes: a draft whose only edit is a superset reads 1 change, not 0", () => {
+    // The canvas's count: the slot diff (blind to grouping) plus the groups made or broken.
+    const v1 = draft([{ week: 1, sessions: [session([ex("Squat"), ex("Row"), ex("Curl")])] }]);
+    const v2 = draft([{ week: 1, sessions: [session([ex("Squat", { group: "A" }), ex("Row", { group: "A" }), ex("Curl")])] }]);
+    const slots = diffDrafts(v1 as unknown as AiProgramDraft, v2 as unknown as AiProgramDraft).filter((c) => c.week === 1 && c.kind !== "plan");
+    const groups = groupChanges(v1.weeks[0], v2.weeks[0], ["Session 1"]);
+    expect(slots.length + groups.length).toBe(1);
+    expect(groups).toEqual(["superset in Session 1: Row + Squat"]);
   });
 });
