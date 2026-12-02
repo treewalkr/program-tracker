@@ -583,6 +583,15 @@ function assertLabelNameFree(name: string, exceptKey?: string) {
 }
 
 /** Mirrors the API's checkDraftRoles: missing/unknown labels → suggestRole; 2+ Primaries → a rationale note. */
+/**
+ * A draft stored as the API stores it: read through the draft schema (session `kind` and set
+ * defaults filled in), with stand-ins for the demo's non-uuid exercise ids.
+ */
+function asStored<D>(draft: D): D {
+  const r = AiProgramDraftSchema.safeParse(swapExerciseIds(draft, toStandIn));
+  return r.success ? swapExerciseIds(r.data as D, fromStandIn) : draft;
+}
+
 function checkRoles<D extends Parameters<typeof fixDraftRoles>[0]>(draft: D): D {
   const { draft: fixed, notes } = fixDraftRoles(draft, mergedLabels(), (id) => {
     const e = exercises.find((x) => x.id === id);
@@ -591,7 +600,7 @@ function checkRoles<D extends Parameters<typeof fixDraftRoles>[0]>(draft: D): D 
       : undefined;
   });
   const note = `\n\nRole check: ${notes.join(" ")}`;
-  return notes.length && !fixed.rationale.includes(note.trim()) ? { ...fixed, rationale: fixed.rationale + note } : fixed;
+  return asStored(notes.length && !fixed.rationale.includes(note.trim()) ? { ...fixed, rationale: fixed.rationale + note } : fixed);
 }
 
 const nameOf = (exerciseId: string) =>
@@ -1801,6 +1810,7 @@ const rawMockApi: TrainerApi = {
       throw err;
     }
     if (!edit.changed) throw new Error("the draft is unchanged");
+    edit = { ...edit, draft: asStored(edit.draft) };
     // Same as the API: an edit (an Undo's weeks included) brings in only exercises the library has.
     const ids = (d: { weeks: { sessions: { exercises: { exerciseId?: string }[] }[] }[] }) =>
       new Set(d.weeks.flatMap((w) => w.sessions.flatMap((s) => s.exercises.flatMap((e) => (e.exerciseId ? [e.exerciseId] : [])))));

@@ -163,4 +163,19 @@ describe("mock adapter: draft hand edits", () => {
     },
     15000
   );
+
+  test(
+    "two edits to the same week, then two Undos: both apply (a stored draft reads like the API's)",
+    async () => {
+      const g = await mockApi.generate({ clientId: "cl-maya" });
+      const day = g.draft!.weeks[0].sessions.findIndex((s) => s.kind !== "cardio") + 1;
+      const set = (reps: number, rpe: number) => [1, 2, 3].map((n) => ({ setNumber: n, type: "working" as const, reps, amrap: false, targetRpe: rpe }));
+      const a = await mockApi.editDraft(g.id, [{ op: "sets", ref: { day, slot: 1 }, sets: set(10, 7) }]);
+      const b = await mockApi.editDraft(a.generation.id, [{ op: "sets", ref: { day, slot: 1 }, sets: set(10, 8) }]);
+      const undoB = await mockApi.editDraft(b.generation.id, b.undo);
+      const undoA = await mockApi.editDraft(undoB.generation.id, a.undo);
+      expect(sameDraft(undoA.generation.draft as AiProgramDraft, g.draft as AiProgramDraft)).toBe(true);
+    },
+    15000
+  );
 });
