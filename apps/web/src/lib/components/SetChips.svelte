@@ -132,6 +132,9 @@
   /* The prescription reads as one framed cell (DESIGN.md, in-row cells): white fill, hairline
      frame, 4px radius, its runs stacked inside on no tint of their own. The column heads stay bare. */
   .aligned:not(:has(> .ghost)) {
+    /* --rx-w: the widest frame in the card (SessionCard), so every frame in it is one width */
+    min-width: var(--rx-w, auto);
+    max-width: 100%;
     gap: 2px;
     padding: 3px 8px;
     border: 1px solid var(--line);

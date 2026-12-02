@@ -115,6 +115,29 @@
   });
 
   const cardioText = $derived(cardioLine(cardio));
+
+  /**
+   * One width for every framed prescription in the card, the widest one's, so the frames line up
+   * instead of going ragged row by row. Measured from the runs inside (an open chip, showing its
+   * words, doesn't count); 18px is the frame's 8px padding and 1px border on each side (SetChips).
+   */
+  function evenFrames(body: HTMLElement) {
+    const measure = () => {
+      let w = 0;
+      for (const chip of body.querySelectorAll<HTMLElement>(".chips.aligned > .setchip:not(.ghost):not(.open)")) w = Math.max(w, chip.getBoundingClientRect().width);
+      body.style.setProperty("--rx-w", w ? `${Math.ceil(w) + 18}px` : "auto");
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(body);
+    const mo = new MutationObserver(measure);
+    mo.observe(body, { childList: true, subtree: true, characterData: true });
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }
 </script>
 
 <div class="session">
@@ -133,7 +156,7 @@
       <span class="cond"><Icon name="pulse" />{cardioText}</span>
     </div>
   {:else}
-    <div class="session-body">
+    <div class="session-body" {@attach evenFrames}>
       {#if exercises.length > 1}
         <div class="exrow colhead" class:editable={!!editable} aria-hidden="true"><span></span><SetChips sets={[]} {cols} head />{#if editable}<span></span>{/if}</div>
       {/if}
