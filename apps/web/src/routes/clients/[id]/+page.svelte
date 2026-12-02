@@ -480,8 +480,9 @@
       </div>
       <div class="head-actions">
         <Button href={`/clients/${id}/log`}>Log session</Button>
-        <Button href={draftChatHref(planMode, id)}>Ask AI</Button>
-        <Button href={newProgramHref(planMode, id)}>Write program</Button>
+        <!-- Not known yet whether the member is archived: the old screens, whose load sends a live member on to the plan chat. -->
+        <Button href={draftChatHref("off", id)}>Ask AI</Button>
+        <Button href={newProgramHref("off", id)}>Write program</Button>
         <Skeleton h="26px" w="188px" />
       </div>
     </div>
