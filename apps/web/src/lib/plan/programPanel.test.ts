@@ -253,6 +253,19 @@ describe("ProgramPanel: saving", () => {
     expect(stored.weeks[4].sessions.find((s) => s.name === "Lower")!.exercises.map((e) => e.exerciseId)).not.toContain("ex-rdl");
   });
 
+  test("an edit made while the save is on its way stays, unsaved", async () => {
+    const panel = await open();
+    removeRdl(panel, 2);
+    const saving = panel.save();
+    lower(panel, 4).name = "Legs";
+    expect(await saving).toBe(true);
+    expect(panel.program?.version).toBe(4);
+    expect(lower(panel, 4)).toBeUndefined();
+    expect(week(panel, 4).sessions.map((s) => s.name)).toContain("Legs");
+    expect(panel.dirty).toBe(true);
+    expect(stored.weeks[3].sessions.map((s) => s.name)).toContain("Lower");
+  });
+
   test("Save keeps what its own commit says about the later weeks", async () => {
     const panel = await open();
     panel.selectWeek(0);

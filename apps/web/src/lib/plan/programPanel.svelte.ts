@@ -493,13 +493,17 @@ export class ProgramPanel {
     this.saving = true;
     this.saveError = null;
     try {
+      const sent = this.#doc;
       const r = await saveProgramDoc(this.#deps.api, $state.snapshot(this.program) as ProgramDto);
       if (!r.ok) {
         this.saveError = r.error;
         this.stale = r.stale;
         return false;
       }
-      this.program = r.program;
+      // Edits made while the save was on its way stay, as unsaved edits on top of the new version.
+      const p = this.program;
+      const since = p && this.#doc !== sent ? { weeks: this.#snap(), phasing: $state.snapshot(p.phasing) ?? null } : null;
+      this.program = since ? { ...r.program, ...since } : r.program;
       this.baseline = snapshot(r.program);
       this.#committed = this.baseline;
       this.history = [];
