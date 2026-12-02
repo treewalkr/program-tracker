@@ -215,6 +215,16 @@ describe("decisions in the thread: approved, live, rejected", () => {
     expect(items.at(-1)).toMatchObject({ type: "event", kind: "rejected", tone: "quiet" });
   });
 
+  test("a rejected draft's line comes after the chat about it, not at the draft's own time", () => {
+    const gens = [gen("v1", "10:05", { status: "rejected", rejectReason: "Too much hinge volume" })];
+    const items = planTimeline(
+      [msg("q", "10:00"), msg("notice", "10:06", { role: "assistant", kind: "draft", generationId: "v1" }), msg("ask", "10:08", { generationId: "v1" }), msg("later", "10:20")],
+      gens,
+    );
+    expect(shape(items)).toEqual(["q", "notice", "ask", "Rejected v1 · “Too much hinge volume”", "later"]);
+    expect(items[3]).toMatchObject({ at: "2026-12-01T10:08:00.000Z" });
+  });
+
   test("a rejected version something was built from, or one shown as its own line, adds no rejected line", () => {
     const built = [gen("v1", "10:05", { status: "rejected" }), gen("v2", "10:10", { parentGenerationId: "v1" })];
     expect(decisionEvents(built, [])).toEqual([]);

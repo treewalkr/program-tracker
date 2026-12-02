@@ -97,7 +97,7 @@ export function planTimeline(
     if (made?.status === "draft") line.label += " · not live yet";
     items.push({ type: "draft", id: `draft-${g.id}`, at: g.createdAt, generation: g, version, card: !g.parentGenerationId, ...line });
   }
-  for (const e of decisionEvents(gens, programs, spoken)) if (oldest !== null && e.at >= oldest) items.push(e);
+  for (const e of decisionEvents(gens, programs, spoken, messages)) if (oldest !== null && e.at >= oldest) items.push(e);
   // Stable: a message and a draft at the same instant keep the message first.
   return items
     .map((item, i) => ({ item, i }))
@@ -113,11 +113,17 @@ const ownApprovedLine = (g: GenerationDto, spoken: ReadonlySet<string>) =>
  * The decisions on drafts, as thread lines: "Approved v3 · not live yet" when a block draft's
  * program was made (its `createdAt`), "Live from Mon 8 Dec" when that program went live
  * (`activatedAt`), and "Rejected v3" on a rejected version nothing was built from (at the version's
- * own time: a rejection keeps no time of its own). An approved or rejected version that already
+ * own time, or after the newest message about its chain, whichever is later: a rejection keeps no
+ * time of its own). An approved or rejected version that already
  * shows as its own line says so there; a week or fill draft writes into the live program, so its program's times
  * aren't its own and only the draft's line speaks for it.
  */
-export function decisionEvents(gens: readonly GenerationDto[], programs: readonly ThreadProgram[], spoken: ReadonlySet<string> = new Set()): Extract<PlanTimelineItem, { type: "event" }>[] {
+export function decisionEvents(
+  gens: readonly GenerationDto[],
+  programs: readonly ThreadProgram[],
+  spoken: ReadonlySet<string> = new Set(),
+  messages: readonly ChatMessageDto[] = [],
+): Extract<PlanTimelineItem, { type: "event" }>[] {
   const out: Extract<PlanTimelineItem, { type: "event" }>[] = [];
   const byId = new Map(programs.map((p) => [p.id, p]));
   for (const g of gens) {
@@ -135,7 +141,9 @@ export function decisionEvents(gens: readonly GenerationDto[], programs: readonl
       const ownLine = !!g.parentGenerationId && !spoken.has(g.id);
       if (built || ownLine) continue;
       const reason = g.rejectReason?.trim();
-      out.push({ type: "event", id: `rejected-${g.id}`, at: g.createdAt, kind: "rejected", label: `Rejected v${version()}${reason ? ` · “${reason}”` : ""}`, tone: "quiet" });
+      const chain = new Set(revisionChain([...gens], g.id).map((c) => c.id));
+      const at = messages.reduce((t, m) => (m.generationId && chain.has(m.generationId) && m.createdAt > t ? m.createdAt : t), g.createdAt);
+      out.push({ type: "event", id: `rejected-${g.id}`, at, kind: "rejected", label: `Rejected v${version()}${reason ? ` · “${reason}”` : ""}`, tone: "quiet" });
     }
   }
   return out;
