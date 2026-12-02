@@ -524,14 +524,16 @@
       {#if error}<p class="err" role="alert">{error}</p>{/if}
     </div>
   {:else}
+    <!-- The date and what Approve does scroll with the card; only the buttons stick on a phone. -->
+    {#if isBlock}
+      <div class="when">
+        <InputDate label="Plans to start" bind:value={startsOn} mondayOnly {today} min={today} hint={goLiveHint} />
+        {#if pastStart}<p class="warnline">{pastStart}</p>{/if}
+        {#if cutShort}<p class="warnline" id="{uid}-cut">{cutShort}</p>{/if}
+      </div>
+    {/if}
     <div class="decide foot" id="{uid}-foot">
-      {#if isBlock}
-        <div class="when">
-          <InputDate label="Plans to start" bind:value={startsOn} mondayOnly {today} min={today} hint={goLiveHint} />
-          {#if pastStart}<p class="warnline">{pastStart}</p>{/if}
-          {#if cutShort}<p class="warnline" id="{uid}-cut">{cutShort}</p>{/if}
-        </div>
-      {:else if lockLine}
+      {#if !isBlock && lockLine}
         <span class="lock"><Icon name="lock" />{lockLine}</span>
       {/if}
       <span class="acts">
@@ -890,9 +892,14 @@
     border-radius: 0 0 8px 8px;
   }
   .when {
-    flex: 1 1 100%;
+    padding: 10px 14px 0;
+    border-top: 1px solid var(--line-soft);
+  }
+  .when > :global(*) {
     max-width: 340px;
-    min-width: 0;
+  }
+  .when + .foot {
+    border-top: 0;
   }
   .warnline {
     margin: 6px 0 0;
@@ -969,9 +976,11 @@
       border-bottom: 1px solid var(--line-soft);
     }
   }
-  /* Phones: the decision row sticks to the bottom of the chat while the card is on screen. */
-  @media (max-width: 720px) {
+  /* Phones: the decision row sticks to the bottom of the chat while the card is on screen. Not on
+     a short screen, where even one stuck row hides too much of the card. */
+  @media (max-width: 720px) and (min-height: 701px) {
     .foot,
+    .when + .foot,
     .done {
       position: sticky;
       bottom: 0;
