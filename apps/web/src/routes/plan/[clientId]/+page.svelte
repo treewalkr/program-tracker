@@ -455,12 +455,19 @@
     own = own.map((t) => (t.id === tid ? tpl : t));
     say(`Template “${tpl.name}” saved.`);
   }
-  /** A deleted template is off in every brief. */
+  /** A deleted template is off in every open brief; its baseline drops it too, so the leave guard sees no edit (a sent brief keeps what it sent). */
   async function deleteTemplate(tid: string) {
     const gone = own.find((t) => t.id === tid);
     await api.deleteInstructionTemplate(tid);
     own = own.filter((t) => t.id !== tid);
-    for (const t of turns) if (t.type === "brief") t.brief.selected = t.brief.selected.filter((x) => x !== tid);
+    for (const t of turns) {
+      if (t.type !== "brief" || t.state !== "open") continue;
+      t.brief.selected = t.brief.selected.filter((x) => x !== tid);
+      if (t.baseline) {
+        const base = JSON.parse(t.baseline) as PlanBrief;
+        t.baseline = JSON.stringify({ ...base, selected: base.selected.filter((x) => x !== tid) });
+      }
+    }
     say(`Deleted the template “${gone?.name ?? ""}”. It is off in every brief.`);
   }
 
