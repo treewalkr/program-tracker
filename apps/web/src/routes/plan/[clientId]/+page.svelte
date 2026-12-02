@@ -79,7 +79,7 @@
   import ChatProposal from "$lib/components/ChatProposal.svelte";
   import VersionStamp from "$lib/components/VersionStamp.svelte";
   import DraftBanner from "$lib/components/DraftBanner.svelte";
-  import ModelMenu from "$lib/components/plan/ModelMenu.svelte";
+  import ModelMenu, { modelName, strongerModel } from "$lib/components/plan/ModelMenu.svelte";
   import PlanLanding from "$lib/components/plan/PlanLanding.svelte";
   import PlanMemberSwitcher from "$lib/components/plan/PlanMemberSwitcher.svelte";
   import PlanSignals from "$lib/components/plan/PlanSignals.svelte";
@@ -1070,6 +1070,13 @@
     }
   }
 
+  /** Not this: the proposal stays unbuilt (for this visit; nothing is stored) and the composer takes focus for what to do instead. */
+  let dismissed = $state<Record<string, true>>({});
+  function dismiss(m: ChatMessageDto) {
+    dismissed[m.id] = true;
+    void tick().then(() => textarea?.focus());
+  }
+
   /** Adjust: put the request that produced this proposal back in the composer. */
   function adjust(m: ChatMessageDto) {
     void api.recordLlmSignal({ subjectKind: "chat_message", subjectId: m.id, signal: "proposal_adjusted" }).catch(() => {});
@@ -1630,7 +1637,7 @@
       <div class="ai-body">
         <div class="text md" data-quote="m:{m.id}">{@html renderMarkdown(m.content)}</div>
         {#if m.kind === "proposal" && m.proposal}
-          {@const st = states.get(m.id) ?? "superseded"}
+          {@const st = dismissed[m.id] ? "dismissed" : (states.get(m.id) ?? "superseded")}
           <ChatProposal
             proposal={m.proposal}
             tags={tagsFor(m.proposal.parentGenerationId)}
@@ -1639,6 +1646,7 @@
             elapsed={building?.messageId === m.id ? fmtElapsed(now - building.startedAt) : null}
             onbuild={() => build(m)}
             onadjust={() => adjust(m)}
+            ondismiss={() => dismiss(m)}
           />
         {/if}
         <div class="ai-foot">
@@ -1734,6 +1742,7 @@
 
 {#snippet draftItem(g: GenerationDto)}
   {@const tipOf = chainTip(gens, g.id) ?? g}
+  {@const up = g.status === "failed_provider" ? strongerModel(g.model, providers.find((p) => p.id === g.providerId)?.models ?? []) : null}
   <div class="m ai" data-gen={g.id}>
     {@render aiMark()}
     <div class="ai-body">
@@ -1755,6 +1764,13 @@
         oncancel={() => cancelDraft(g)}
         onretry={writing ? undefined : () => retry(g)}
         onbrief={() => changeBrief(g)}
+        stronger={up ? modelName(up) : null}
+        onstronger={() => {
+          if (!up) return;
+          providerId = g.providerId;
+          model = up;
+          retry(g);
+        }}
       />
       {@render replyNote(`g:${g.id}`)}
       {@render followRow(`draft-${g.id}`)}

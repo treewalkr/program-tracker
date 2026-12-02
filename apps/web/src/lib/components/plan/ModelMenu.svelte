@@ -14,6 +14,14 @@
   };
 
   export const modelName = (id: string) => MODEL_INFO[id]?.[0] ?? id;
+  /** Known models, weakest first: what "Retry with a stronger model" steps up through. */
+  const STRENGTH = ["deepseek-flash", "deepseek-v4-pro"];
+  /** The next stronger model the provider offers after `id`, or null (unknown model, or already the strongest). */
+  export function strongerModel(id: string, models: readonly string[]): string | null {
+    const at = STRENGTH.indexOf(id);
+    if (at < 0) return null;
+    return STRENGTH.slice(at + 1).find((m) => models.includes(m)) ?? null;
+  }
   export const effortWord = (level: string) => (level === "none" ? "No thinking" : level.charAt(0).toUpperCase() + level.slice(1));
 </script>
 
