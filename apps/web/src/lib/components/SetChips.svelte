@@ -129,6 +129,26 @@
   /* Session card: runs (top set, back-offs) stack, right-aligned against
      the row's edge; on a phone-narrow card (rows stacked) they hug the left. */
   .aligned { flex-direction: column; align-items: flex-end; gap: 3px; }
+  /* The prescription reads as one framed cell (DESIGN.md, in-row cells): white fill, hairline
+     frame, 4px radius, its runs stacked inside on no tint of their own. The column heads stay bare. */
+  .aligned:not(:has(> .ghost)) {
+    gap: 2px;
+    padding: 3px 8px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--surface);
+  }
+  /* The heads line up over the figures inside the frame (its 8px padding and 1px border). */
+  .aligned:has(> .ghost) {
+    padding: 0 9px;
+  }
+  .aligned .setchip:not(.ghost) {
+    background: none;
+    padding: 1px 0;
+  }
+  .aligned .setchip.open {
+    outline-offset: 2px;
+  }
   @container session (max-width: 420px) {
     .aligned { align-items: flex-start; }
   }

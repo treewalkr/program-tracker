@@ -9,7 +9,7 @@
 </script>
 
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { draftWeek, progressionLabel, type SlotChange } from "@pt/shared";
   import { api } from "$lib/api";
@@ -48,7 +48,10 @@
    * as a version (or folded into the latest hand edit), with Undo in the head for as long as the
    * version it was made on is still the latest. "Edits apply to" sends structure edits to the later
    * weeks as well. Older versions, a build in flight and a fill's locked weeks stay read-only.
-   * Approving still happens on the review page it links to. Escape closes the sheet.
+   * The foot says how ready the draft is ("All 6 weeks ready · 1 check to look at") with Review &
+   * approve, which turns the canvas into review mode: the page's review (DraftReview, the canvas
+   * variant) takes the place of the weeks, with Reject, Approve and then Activate pinned to its
+   * bottom. Once decided, the foot says where the draft stands. Escape closes the sheet.
    *
    * The sheet is a modal dialog: it takes focus when it opens and Tab stays inside it. The side
    * panel is a labelled region; the page moves focus into it when the trainer opens it and back to
@@ -63,14 +66,48 @@
     unproposed?: SlotChange[];
     building?: { next: number; elapsed: string } | null;
     editor: DraftEditor;
-    reviewHref: string;
+    /** Review mode: `review` takes the place of the weeks. */
+    reviewing?: boolean;
+    review?: Snippet;
+    /** Warnings across the latest version's weeks, for the foot ("1 check to look at"). */
+    checks?: number;
+    /** Where the draft stands once decided; null while it waits for review. */
+    decision?: { status: "approved" | "live" | "rejected"; programHref: string | null } | null;
+    /** The member's first name, for the foot. */
+    member?: string;
+    onreview?: () => void;
+    /** Review mode ends (Edit was turned on). */
+    onreviewend?: () => void;
+    onactivate?: () => void;
+    onagain?: () => void;
     onview: (version: number) => void;
     onweek: (week: number) => void;
     oncancel?: () => void;
     onclose: () => void;
   }
 
-  let { view, previous = null, latest, history, unproposed = [], building = null, editor, reviewHref, onview, onweek, oncancel, onclose }: Props = $props();
+  let {
+    view,
+    previous = null,
+    latest,
+    history,
+    unproposed = [],
+    building = null,
+    editor,
+    reviewing = false,
+    review,
+    checks = 0,
+    decision = null,
+    member = "Your member",
+    onreview,
+    onreviewend,
+    onactivate,
+    onagain,
+    onview,
+    onweek,
+    oncancel,
+    onclose,
+  }: Props = $props();
 
   const draft = $derived(view.generation.draft);
   const title = $derived(draft?.name ?? "Draft");
@@ -127,6 +164,7 @@
       });
   }
   function setEditing(on: boolean) {
+    if (on && reviewing) onreviewend?.();
     editing = on;
     editor.setSelecting(on);
     if (on) load();
@@ -262,6 +300,27 @@
   }
   const createNamed = async (input: Parameters<typeof namedExercise>[0]) => namedExercise(input);
 
+  // —— the foot ————————————————————————————————————————————————————————
+  /** "All 6 weeks ready" / "Week 5 ready", or the older version on screen. */
+  const readyLine = $derived(
+    !isLatest
+      ? `Viewing v${view.version}, read-only`
+      : view.generation.kind === "week"
+        ? `Week ${view.generation.targetWeek ?? weeks[0]?.week ?? ""} ready`
+        : weeks.length === 1
+          ? "The week is ready"
+          : `All ${weeks.length} weeks ready`,
+  );
+  const decidedLine = $derived(
+    decision?.status === "live"
+      ? `Live · ${member} sees it now`
+      : decision?.status === "approved"
+        ? "Approved · not live yet"
+        : decision?.status === "rejected"
+          ? `Rejected · ${member}'s program didn't change`
+          : "",
+  );
+
   /** Below 921px the canvas is a full-screen sheet over the chat. */
   const sheet = new MediaQuery("max-width: 920px");
   let el = $state<HTMLElement | null>(null);
@@ -341,6 +400,11 @@
       {/if}
     </div>
 
+    {#if reviewing && review}
+      <div class="scroll rscroll">
+        <div class="rbody" id="cv-review">{@render review()}</div>
+      </div>
+    {:else}
     {#if strip}
       <div class="meta">
         <Icon name="layers" />
@@ -488,11 +552,30 @@
         <DraftEditDock {editor} {draft} week={opWeek} labels={roleLabels.all} keepOrder={view.generation.trainerOrder} toastUndo={false} />
       {/if}
       <div class="foot">
-        <Icon name="lock" />
-        <span>Approving creates a draft program. Your member sees nothing until you activate it.</span>
-        <a class="btn primary" href={reviewHref} aria-disabled={building !== null} tabindex={building !== null ? -1 : undefined} class:disabled={building !== null}>Review v{latest} to approve</a>
+        {#if decision}
+          <span class="fnote" id="cv-foot">{decidedLine}</span>
+          {#if decision.status === "rejected"}
+            {#if onagain}<button type="button" class="btn primary small" onclick={onagain}>Draft again</button>{/if}
+          {:else}
+            {#if decision.programHref}<a class="btn small" href={decision.programHref}>Open program</a>{/if}
+            {#if decision.status === "approved" && onactivate}<button type="button" class="btn primary small" onclick={onactivate}>Activate</button>{/if}
+          {/if}
+        {:else}
+          <span class="fnote" id="cv-foot">
+            {readyLine}{#if checks > 0 && isLatest}<span class="chk">{" · "}<button type="button" class="lnk" disabled={building !== null} onclick={() => onreview?.()}>{checks} {checks === 1 ? "check" : "checks"} to look at</button></span>{/if}
+          </span>
+          <button
+            type="button"
+            class="btn primary small"
+            aria-describedby="cv-foot"
+            disabled={building !== null || !onreview}
+            title={building ? `Wait for v${building.next} to build` : `Review v${latest}, then approve it`}
+            onclick={() => onreview?.()}>Review &amp; approve</button
+          >
+        {/if}
       </div>
     </div>
+    {/if}
   </section>
 </aside>
 
@@ -822,25 +905,50 @@
   }
   .foot {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    padding: 10px 16px;
+    gap: 8px 10px;
+    padding: 12px 16px;
     border-top: 1px solid var(--line);
     font-size: 12px;
     color: var(--muted);
   }
-  .foot :global(svg) {
-    width: 13px;
-    height: 13px;
-    flex: none;
+  .fnote {
+    flex: 1 1 auto;
+    min-width: 0;
   }
   .foot .btn {
-    margin-left: auto;
     white-space: nowrap;
   }
-  .foot .btn.disabled {
-    opacity: 0.55;
-    pointer-events: none;
+  .fnote + .btn {
+    margin-left: auto;
+  }
+  .lnk {
+    appearance: none;
+    border: 0;
+    background: none;
+    padding: 0;
+    color: var(--blue);
+    font: 500 12px var(--font-ui);
+    cursor: pointer;
+  }
+  .lnk:hover {
+    text-decoration: underline;
+  }
+  .lnk:disabled {
+    color: var(--muted);
+    cursor: default;
+    text-decoration: none;
+  }
+  .lnk:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--focus);
+    border-radius: 4px;
+  }
+  /* Review mode: the review scrolls under the head; its Reject / Approve bar sticks to the bottom. */
+  .rbody {
+    padding: 14px 16px 0;
+    min-width: 0;
   }
   .spinner {
     width: 11px;
@@ -887,6 +995,12 @@
     .addbtn {
       min-height: 40px;
     }
+    .foot .btn {
+      min-height: 40px;
+    }
+    .lnk {
+      min-height: 40px;
+    }
   }
   @media (max-width: 980px) {
     .close {
@@ -909,14 +1023,18 @@
     .body {
       padding: 12px 12px 64px;
     }
-    .foot span {
-      font-size: 11px;
-      line-height: 1.35;
+    .rbody {
+      padding: 12px 12px 0;
     }
-  }
-  @media (max-width: 360px) {
-    .foot span {
-      display: none;
+    .foot {
+      padding: 10px 12px;
+    }
+    .foot .btn {
+      flex: 1;
+      justify-content: center;
+    }
+    .fnote {
+      flex-basis: 100%;
     }
   }
 </style>

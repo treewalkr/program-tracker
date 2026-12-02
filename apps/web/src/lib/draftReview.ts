@@ -315,3 +315,55 @@ export function ago(iso: string, now = Date.now()): string {
   if (m < 1440) return `${Math.round(m / 60)} h ago`;
   return `${Math.round(m / 1440)} d ago`;
 }
+
+// ---- the review at a glance (the plan chat's canvas) ----
+
+type DraftForReview = { weeks: readonly Pick<AiDraftWeekDto, "week" | "sessions">[]; phasing?: Pick<ProgramPhasingDto, "weeks"> | null };
+
+/**
+ * What the canvas foot says before review: how many checks across the whole draft are worth a
+ * look (each week's warnings from `reviewChecks`, plus a block plan with no deload week), and the
+ * first week that has one, so the review can open there. `deloadExpected` is false for a week or
+ * fill draft, which follows the program's plan.
+ */
+export function draftCheckSummary(
+  draft: DraftForReview,
+  sessionsPerWeek: number | null,
+  catalogById: ReadonlyMap<string, Pick<ExerciseDto, "movementPatterns">>,
+  days?: PlacementDaysInput,
+  deloadExpected = true,
+): { warn: number; firstWeek: number | null } {
+  let warn = 0;
+  let firstWeek: number | null = null;
+  for (const w of draft.weeks) {
+    const n = reviewChecks(w, sessionsPerWeek, catalogById, days).filter((c) => c.tone === "warn").length;
+    warn += n;
+    if (n && firstWeek === null) firstWeek = w.week;
+  }
+  const plan = draft.phasing?.weeks ?? null;
+  if (deloadExpected && plan && !plan.some((w) => w.directive === "deload")) warn += 1;
+  return { warn, firstWeek };
+}
+
+/**
+ * The four figures over the review (the mock's quad): distinct exercises in main work, sessions
+ * across the block, weeks, and the checks to look at. Movement prep isn't counted.
+ */
+export function reviewQuad(draft: DraftForReview, warn: number): { label: string; value: number; tone: "" | "warn" }[] {
+  const names = new Set<string>();
+  let sessions = 0;
+  for (const w of draft.weeks) {
+    for (const s of w.sessions) {
+      sessions += 1;
+      if (s.kind === "cardio") continue;
+      for (const e of mainWork(s.exercises)) names.add((e.exerciseId ?? e.exerciseName ?? "").toLowerCase());
+    }
+  }
+  names.delete("");
+  return [
+    { label: names.size === 1 ? "Exercise" : "Exercises", value: names.size, tone: "" },
+    { label: "Sessions", value: sessions, tone: "" },
+    { label: draft.weeks.length === 1 ? "Week" : "Weeks", value: draft.weeks.length, tone: "" },
+    { label: "Checks to look at", value: warn, tone: warn ? "warn" : "" },
+  ];
+}

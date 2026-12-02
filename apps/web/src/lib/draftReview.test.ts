@@ -9,6 +9,8 @@ import {
   draftSessionTags,
   rationaleByDay,
   reviewChecks,
+  draftCheckSummary,
+  reviewQuad,
   validatePlanWeek,
   setProgression,
   clientDeload,
@@ -295,5 +297,43 @@ describe("review checks, rationale, history", () => {
     const h = historyEntries([g("a", null), g("b", "swap squat"), g("c", "Block plan edited by you", true)]);
     expect(h.map((x) => [x.version, x.request, x.manual])).toEqual([[1, null, false], [2, "swap squat", false], [3, "Block plan edited by you", true]]);
     expect(ago("2026-11-06T09:26:00Z", Date.parse("2026-11-06T09:40:00Z"))).toBe("14 min ago");
+  });
+});
+
+describe("the review at a glance", () => {
+  const set = (rpe: number) => ({ setNumber: 1, type: "working" as const, reps: 5, amrap: false, targetRpe: rpe });
+  const catalog = new Map([
+    ["sq", { movementPatterns: ["knee_dominant"] }],
+    ["row", { movementPatterns: ["horizontal_pull"] }],
+    ["bench", { movementPatterns: ["horizontal_push"] }],
+  ]);
+  const balanced = [
+    { name: "Day 1", exercises: [{ exerciseId: "sq", exerciseName: "Squat", prescribedSets: [set(7)] }, { exerciseId: "row", exerciseName: "Row", prescribedSets: [set(8), set(8)] }] },
+    { name: "Day 2", exercises: [{ exerciseId: "bench", exerciseName: "Bench", prescribedSets: [set(8)] }, { exerciseName: "Band pull-apart", block: "prep" as const, prescribedSets: [set(5)] }] },
+  ];
+  const pushy = [balanced[0], { name: "Day 2", exercises: [{ exerciseId: "bench", exerciseName: "Bench", prescribedSets: [set(8), set(8), set(8)] }] }];
+
+  test("draftCheckSummary counts each week's warnings and names the first week with one", () => {
+    const draft = { weeks: [{ week: 1, sessions: balanced }, { week: 2, sessions: pushy }, { week: 3, sessions: pushy }] };
+    expect(draftCheckSummary(draft, 2, catalog)).toEqual({ warn: 2, firstWeek: 2 });
+    expect(draftCheckSummary({ weeks: [{ week: 1, sessions: balanced }] }, 2, catalog)).toEqual({ warn: 0, firstWeek: null });
+  });
+
+  test("draftCheckSummary: a block plan with no deload week is one more check, unless the draft follows the program's plan", () => {
+    const draft = { weeks: [{ week: 1, sessions: balanced }], phasing: { weeks: [{ week: 1, directive: "base" as const }] } };
+    expect(draftCheckSummary(draft, 2, catalog).warn).toBe(1);
+    expect(draftCheckSummary(draft, 2, catalog, undefined, false).warn).toBe(0);
+    expect(draftCheckSummary({ ...draft, phasing: { weeks: [{ week: 1, directive: "deload" as const }] } }, 2, catalog).warn).toBe(0);
+  });
+
+  test("reviewQuad: distinct main-work exercises (prep and cardio left out), sessions across the block, weeks, checks", () => {
+    const cardio = { name: "Ride", kind: "cardio" as const, exercises: [] };
+    const quad = reviewQuad({ weeks: [{ week: 1, sessions: [...balanced, cardio] }, { week: 2, sessions: balanced }] }, 1);
+    expect(quad).toEqual([
+      { label: "Exercises", value: 3, tone: "" },
+      { label: "Sessions", value: 5, tone: "" },
+      { label: "Weeks", value: 2, tone: "" },
+      { label: "Checks to look at", value: 1, tone: "warn" },
+    ]);
   });
 });
