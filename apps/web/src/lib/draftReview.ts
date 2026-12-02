@@ -318,13 +318,14 @@ export function ago(iso: string, now = Date.now()): string {
 
 // ---- the review at a glance (the plan chat's canvas) ----
 
-type DraftForReview = { weeks: readonly Pick<AiDraftWeekDto, "week" | "sessions">[]; phasing?: Pick<ProgramPhasingDto, "weeks"> | null };
+type DraftForReview = { weeks: readonly (Pick<AiDraftWeekDto, "week" | "sessions"> & { locked?: boolean | null })[]; phasing?: Pick<ProgramPhasingDto, "weeks"> | null };
 
 /**
  * What the canvas foot says before review: how many checks across the whole draft are worth a
  * look (each week's warnings from `reviewChecks`, plus a block plan with no deload week), and the
- * first week that has one, so the review can open there. `deloadExpected` is false for a week or
- * fill draft, which follows the program's plan.
+ * first week that has one, so the review can open there. A fill's locked weeks (already logged,
+ * kept as written) aren't checked. `deloadExpected` is false for a week or fill draft, which
+ * follows the program's plan.
  */
 export function draftCheckSummary(
   draft: DraftForReview,
@@ -336,6 +337,7 @@ export function draftCheckSummary(
   let warn = 0;
   let firstWeek: number | null = null;
   for (const w of draft.weeks) {
+    if (w.locked) continue;
     const n = reviewChecks(w, sessionsPerWeek, catalogById, days).filter((c) => c.tone === "warn").length;
     warn += n;
     if (n && firstWeek === null) firstWeek = w.week;
@@ -367,3 +369,4 @@ export function reviewQuad(draft: DraftForReview, warn: number): { label: string
     { label: warn === 1 ? "Check to look at" : "Checks to look at", value: warn, tone: warn ? "warn" : "" },
   ];
 }
+

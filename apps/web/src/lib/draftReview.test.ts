@@ -319,6 +319,11 @@ describe("the review at a glance", () => {
     expect(draftCheckSummary({ weeks: [{ week: 1, sessions: balanced }] }, 2, catalog)).toEqual({ warn: 0, firstWeek: null });
   });
 
+  test("draftCheckSummary: a fill's locked weeks (already logged, kept as written) aren't checked", () => {
+    const draft = { weeks: [{ week: 1, locked: true, sessions: pushy }, { week: 2, sessions: balanced }, { week: 3, sessions: pushy }] };
+    expect(draftCheckSummary(draft, 2, catalog)).toEqual({ warn: 1, firstWeek: 3 });
+  });
+
   test("draftCheckSummary: a block plan with no deload week is one more check, unless the draft follows the program's plan", () => {
     const draft = { weeks: [{ week: 1, sessions: balanced }], phasing: { weeks: [{ week: 1, directive: "base" as const }] } };
     expect(draftCheckSummary(draft, 2, catalog).warn).toBe(1);

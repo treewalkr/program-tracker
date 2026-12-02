@@ -129,7 +129,7 @@
   const quad = $derived(reviewQuad(draft, summary.warn));
   const multiWeek = $derived(draft.weeks.length > 1);
   const shownWeek = $derived(
-    week != null && draft.weeks.some((w) => w.week === week) ? week : (summary.firstWeek ?? draft.weeks[0]?.week ?? 1),
+    week != null && draft.weeks.some((w) => w.week === week) ? week : (summary.firstWeek ?? (draft.weeks.find((w) => !w.locked) ?? draft.weeks[0])?.week ?? 1),
   );
   const shown = $derived(draftWeek(draft, shownWeek));
   const checks = $derived(reviewChecks(shown, client.sessionsPerWeek, catalogById, client));

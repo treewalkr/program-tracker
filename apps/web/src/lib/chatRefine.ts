@@ -169,7 +169,7 @@ export function draftPreviewModel(
   catalogById: ReadonlyMap<string, Pick<ExerciseDto, "movementPatterns">>,
   /** The trainer's role labels — display order follows their ranks; absent = built-ins. */
   labels?: readonly RoleRank[],
-  /** Draft week shown (by number); absent = the first week. */
+  /** Draft week shown (by number); absent = the first week the trainer can change (a fill's logged weeks are locked). */
   week?: number | null,
 ): DraftPreviewModel {
   const target = latestValidatedDraft(gens);
@@ -303,7 +303,7 @@ export function versionView(
   const gen = chain[version - 1];
   if (!gen?.draft) return null;
   const prev = version >= 2 ? chain[version - 2]?.draft ?? null : null;
-  const shown = draftWeek(gen.draft, week);
+  const shown = draftWeek(gen.draft, week ?? (gen.draft.weeks.find((w) => !w.locked) ?? gen.draft.weeks[0])?.week);
   const sessions: PreviewSessionCard[] = shown.sessions.map((s) => ({
     name: s.name,
     kind: s.kind ?? "exercises",
