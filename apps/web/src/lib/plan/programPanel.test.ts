@@ -256,6 +256,15 @@ describe("ProgramPanel: saving", () => {
     expect(names(panel, 2)).toContain("Romanian Deadlift");
   });
 
+  test("Reload latest stays on the week the trainer was on", async () => {
+    const panel = await open();
+    stored = { ...stored, version: 4 };
+    removeRdl(panel, 5);
+    expect(await panel.save()).toBe(false);
+    await panel.reloadLatest();
+    expect(panel.currentWeek?.week).toBe(5);
+  });
+
   test("a 409 on a save that already landed counts as saved", async () => {
     const panel = await open();
     removeRdl(panel, 2);

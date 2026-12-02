@@ -226,8 +226,8 @@ export class ProgramPanel {
     }
   }
 
-  /** Show `program` fresh: no edits, on the member's current week. */
-  #open(program: ProgramDto, logs: SessionLogDto[]) {
+  /** Show `program` fresh: no edits, on the member's current week (or week `keep`, while the program still has it). */
+  #open(program: ProgramDto, logs: SessionLogDto[], keep: number | null = null) {
     this.logs = logs;
     this.program = program;
     this.baseline = snapshot(program);
@@ -240,7 +240,7 @@ export class ProgramPanel {
     this.saveError = null;
     this.stale = false;
     this.resets++;
-    this.#weekIndex = openingWeekIndex(weekTabDates(program, logs, this.today));
+    this.#weekIndex = keep != null && program.weeks[keep] ? keep : openingWeekIndex(weekTabDates(program, logs, this.today));
   }
 
   // —— commit points and Undo ———————————————————————————————————————————
@@ -519,12 +519,12 @@ export class ProgramPanel {
     this.resets++;
   }
 
-  /** After a 409: drop the edits for the latest saved version. */
+  /** After a 409: drop the edits for the latest saved version, on the week the trainer was on. */
   async reloadLatest() {
     const p = this.program;
     if (!p) return;
     const [program, logs] = await Promise.all([this.#deps.api.program(p.id), p.clientId ? this.#deps.api.sessionLogs(p.clientId, p.id).catch(() => this.logs) : this.logs]);
-    this.#open(program, logs);
+    this.#open(program, logs, this.weekIndex);
   }
 
   // —— dates ————————————————————————————————————————————————————————————
