@@ -349,7 +349,16 @@
   const editor = new DraftEditor({
     api,
     target: () => (busy || !tip || tip.id !== target?.id ? null : tip),
-    lockReason: () => (sending ? "Editing pauses while the chat answers" : tip && tip.id !== target?.id ? "Only the newest draft can be edited" : null),
+    lockReason: () =>
+      tip?.status === "approved"
+        ? "Approved drafts can't be edited. Draft again to change it."
+        : tip?.status === "rejected"
+          ? "Rejected drafts can't be edited. Draft again to change it."
+          : sending
+            ? "Editing pauses while the chat answers"
+            : tip && tip.id !== target?.id
+              ? "Only the newest draft can be edited"
+              : null,
     onsaved: ({ generation, message, version }) => {
       gens = [generation, ...gens.filter((g) => g.id !== generation.id)];
       messages = messages.some((m) => m.id === message.id) ? messages.map((m) => (m.id === message.id ? message : m)) : [...messages, message];
