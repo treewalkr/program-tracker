@@ -27,10 +27,12 @@ export interface MemberRef {
 /** Whether a member's links go to the plan chat: plan chat only, and the member isn't archived. */
 export const toPlanChat = (mode: PlanChatMode, member: MemberRef = {}): boolean => mode === "only" && !member.archived;
 
+/** `path?k=v&…` with the empty values left out, encoded as the old links were (`%20`, not `+`). */
 const withQuery = (path: string, query: Record<string, string | null | undefined>): string => {
-  const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(query)) if (v != null && v !== "") q.set(k, v);
-  const s = q.toString();
+  const s = Object.entries(query)
+    .filter((e): e is [string, string] => e[1] != null && e[1] !== "")
+    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
+    .join("&");
   return s ? `${path}?${s}` : path;
 };
 

@@ -4,6 +4,8 @@
  * "weeks end soon" row.
  * The page only renders what comes out of here.
  */
+import type { PlanChatMode } from "$lib/api/auth";
+import { generateHref } from "$lib/planRoutes";
 import type { SignalDto } from "$lib/api/types";
 import type { SignalKind } from "@pt/shared";
 
@@ -62,7 +64,7 @@ export const rowSignalCount = (rows: ReviewRow[]): number => rows.reduce((n, r) 
 /** Every signal id behind a row — what its Hide snoozes. */
 export const rowSignalIds = (row: ReviewRow): string[] => (row.type === "weeks" ? row.signals.map((s) => s.id) : [row.signal.id]);
 
-/** The generate-flow link a week-ending (or any targetWeek) signal opens. */
-export function generateWeekHref(s: Pick<SignalDto, "clientId" | "targetWeek" | "prefillNote">): string {
-  return `/clients/${s.clientId}/generate?week=${s.targetWeek}${s.prefillNote ? `&note=${encodeURIComponent(s.prefillNote)}` : ""}`;
+/** The generate-flow link a week-ending (or any targetWeek) signal opens; the plan chat in plan chat only. */
+export function generateWeekHref(s: Pick<SignalDto, "clientId" | "targetWeek" | "prefillNote">, mode: PlanChatMode = "off"): string {
+  return generateHref(mode, s.clientId ?? "", { week: s.targetWeek, note: s.prefillNote });
 }

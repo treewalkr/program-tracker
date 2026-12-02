@@ -8,7 +8,7 @@ describe("hrefs: the old screens, unless plan chat only", () => {
   test("old builder and both keep the old screens, with their params", () => {
     for (const mode of ["off", "both"] as const) {
       expect(generateHref(mode, "c1")).toBe("/clients/c1/generate");
-      expect(generateHref(mode, "c1", { week: 3, note: "go easy" })).toBe("/clients/c1/generate?week=3&note=go+easy");
+      expect(generateHref(mode, "c1", { week: 3, note: "go easy" })).toBe("/clients/c1/generate?week=3&note=go%20easy");
       expect(generateHref(mode, "c1", { tpl: "strength", note: "n" })).toBe("/clients/c1/generate?tpl=strength&note=n");
       expect(generateHref(mode, "c1", { watch: true })).toBe("/clients/c1/generate?watch=1");
       expect(generateHref(mode, "c1", { fill: "p1" })).toBe("/clients/c1/generate?fill=p1");

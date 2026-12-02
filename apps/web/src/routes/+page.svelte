@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { page } from "$app/state";
   import { api, apiMode } from "$lib/api";
   import { loadOverview } from "$lib/pageLoads";
   import { reasonText } from "$lib/api/errors";
@@ -39,7 +40,11 @@
     showFilter,
     type ReviewFilter,
   } from "$lib/needsReview";
+  import { planChatModeOf } from "$lib/api/auth";
+  import { generateHref } from "$lib/planRoutes";
 
+  /** Plan chat only: the Generate links open the member's plan chat. */
+  const planMode = $derived(planChatModeOf(page.data.session));
   let clients = $state<ClientDto[] | null>(null);
   let providers = $state<ProviderDto[]>([]);
   let loadError = $state<string | null>(null);
@@ -207,7 +212,7 @@
                   {#snippet body()}
                     <ul class="week-links">
                       {#each row.signals as w (w.id)}
-                        <li><a href={generateWeekHref(w)}>{clientName(w.clientId) ?? "Member"} · wk {w.targetWeek}</a></li>
+                        <li><a href={generateWeekHref(w, planMode)}>{clientName(w.clientId) ?? "Member"} · wk {w.targetWeek}</a></li>
                       {/each}
                     </ul>
                   {/snippet}
@@ -225,7 +230,7 @@
                     {/snippet}
                     {#snippet actions()}
                       {#if signal.targetWeek}
-                        <Button variant={lead} small href={generateWeekHref(signal)}>
+                        <Button variant={lead} small href={generateWeekHref(signal, planMode)}>
                           {#snippet icon()}<Icon name="sparkle" />{/snippet}
                           Generate week {signal.targetWeek}
                         </Button>
@@ -233,7 +238,7 @@
                         <Button
                           variant={lead}
                           small
-                          href={`${clientHref}/generate?tpl=${signal.templateHint ?? ""}&note=${encodeURIComponent(signal.prefillNote)}`}
+                          href={generateHref(planMode, signal.clientId ?? "", { tpl: signal.templateHint, note: signal.prefillNote })}
                         >
                           {#snippet icon()}<Icon name="sparkle" />{/snippet}
                           Draft next block

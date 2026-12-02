@@ -62,6 +62,9 @@ test("generate link carries the week and the encoded note", () => {
     "/clients/c1/generate?week=3&note=Re-draft%20week%203%20%26%20go"
   );
   expect(generateWeekHref({ clientId: "c1", targetWeek: 3 })).toBe("/clients/c1/generate?week=3");
+  expect(generateWeekHref({ clientId: "c1", targetWeek: 3 }, "both")).toBe("/clients/c1/generate?week=3");
+  // plan chat only: the member's plan chat
+  expect(generateWeekHref({ clientId: "c1", targetWeek: 3, prefillNote: "go" }, "only")).toBe("/plan/c1");
 });
 
 test("client notes and logs leave Needs review; the logs panel lists client-log rows only", () => {
