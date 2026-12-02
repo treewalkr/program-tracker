@@ -56,7 +56,7 @@ const en: ProgramsGuide = {
             },
             {
               h: "Change what you like",
-              p: "Ask for a change in the chat, for example “Lighter squats in week 3”, or press *Edit* on the draft and change it by hand. Each change makes a new version: v2, v3…",
+              p: "Ask for a change in the chat, for example “Lighter squats in week 3”, or press *Edit* on the draft and change it by hand. Each AI change makes a new version (v2, v3…); a run of hand edits saves as one.",
             },
             { h: "Press *Review & approve*", p: "The review card opens in the chat. Read its checks; *Go to week 3* opens a week that has one." },
             {
@@ -77,7 +77,7 @@ const en: ProgramsGuide = {
         {
           defs: [
             { dt: "Brief", dd: "The form the AI writes from: weeks, start date, focus and rules. Nothing is sent until you press its button." },
-            { dt: "Draft", dd: "What the AI wrote. Each change makes a new version: v1, v2, v3… The *Draft* button in the chat header opens it and shows its version, for example *Draft v2*." },
+            { dt: "Draft", dd: "What the AI wrote. Each AI change makes a new version: v1, v2, v3… The *Draft* button in the chat header opens it and shows its version, for example *Draft v2*." },
             { dt: "Draft program", dd: "A draft you saved with *Save as draft*, or a block you built yourself. It's a program now, but the member can't see it until you activate it." },
             { dt: "Live", dd: "The program the member sees in the portal and logs. A member has one live program; when a new one goes live, the old one moves to the archive." },
             { dt: "Pin", dd: "The status line at the top of the chat: writing, ready to review, or live." },
