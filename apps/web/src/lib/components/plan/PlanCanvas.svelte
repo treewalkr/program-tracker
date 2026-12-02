@@ -33,6 +33,8 @@
   import type { DraftRowContext } from "./DraftRowEditor.svelte";
   import SelectButtonPanel from "$lib/ui/SelectButtonPanel.svelte";
   import Icon from "$lib/ui/Icon.svelte";
+  import Button from "$lib/ui/Button.svelte";
+  import LinkButton from "$lib/ui/LinkButton.svelte";
 
   /**
    * The canvas beside the plan chat: one AI draft, open on a version. A side panel from 921px; below
@@ -378,20 +380,21 @@
       <VersionPicker rows={history} current={view.version} building={building?.next ?? null} onpick={onview} />
       <span class="grow"></span>
       {#if editor.canUndo}
-        <button type="button" class="btn small hbtn undo" aria-disabled={editor.busy || undefined} title="Undo: {editor.canUndo.text}" onclick={undo}><Icon name="undo" />Undo</button>
+        <Button type="button" small class="hbtn undo" aria-disabled={editor.busy || undefined} title="Undo: {editor.canUndo.text}" onclick={undo}><Icon name="undo" />Undo</Button>
       {/if}
-      <button
+      <Button
         type="button"
-        class="btn small hbtn edit"
+        small
+        class="hbtn edit"
         aria-pressed={editing && canEdit}
         disabled={!canEdit}
         title={lockReason ?? (editing ? "Done editing" : "Change sets, exercises and sessions by hand")}
         onclick={() => setEditing(!editing)}
       >
         <Icon name={editing && canEdit ? "check" : "pencil"} />{editing && canEdit ? "Done" : "Edit"}
-      </button>
+      </Button>
       {#if sheet.current}
-        <button type="button" class="btn small hbtn hide" onclick={onclose}><Icon name="sidebar" />Hide draft</button>
+        <Button type="button" small class="hbtn hide" onclick={onclose}><Icon name="sidebar" />Hide draft</Button>
       {:else}
         <button type="button" class="close" aria-label="Hide the draft" onclick={onclose}><Icon name="x" /></button>
       {/if}
@@ -411,7 +414,7 @@
         <span class="spinner" aria-hidden="true"></span>
         <span>Building <strong>v{building.next}</strong> · v{latest} shown until it lands</span>
         <span class="elapsed">{building.elapsed}</span>
-        <button type="button" class="btn small" onclick={() => oncancel?.()}>Cancel</button>
+        <Button type="button" small onclick={() => oncancel?.()}>Cancel</Button>
       </div>
     {/if}
 
@@ -525,7 +528,7 @@
               {#if addingSession}
                 <div class="picker">
                   <ExercisePicker value="" catalog={ctx.catalog} label="First exercise of the new session" onpick={addExerciseSession} oncreate={createNamed} />
-                  <button type="button" class="btn ghost small" onclick={() => (addingSession = false)}>Cancel</button>
+                  <Button type="button" variant="ghost" small onclick={() => (addingSession = false)}>Cancel</Button>
                 </div>
               {:else}
                 <button type="button" class="addbtn" disabled={editor.busy || sessionCount >= 14} onclick={() => (addingSession = true)}><Icon name="plus" />Exercise session</button>
@@ -547,22 +550,23 @@
         {#if decision}
           <span class="fnote" id="cv-foot">{decidedLine}</span>
           {#if decision.status === "rejected"}
-            {#if onagain}<button type="button" class="btn primary small" data-act="again" onclick={onagain}>Draft again</button>{/if}
+            {#if onagain}<Button type="button" variant="primary" small data-act="again" onclick={onagain}>Draft again</Button>{/if}
           {:else}
-            {#if decision.programHref}<a class="btn small" href={decision.programHref} data-act="open">Open program</a>{/if}
-            {#if decision.status === "approved" && onactivate}<button type="button" class="btn primary small" data-act="activate" onclick={onactivate}>Activate</button>{/if}
+            {#if decision.programHref}<Button small href={decision.programHref} data-act="open">Open program</Button>{/if}
+            {#if decision.status === "approved" && onactivate}<Button type="button" variant="primary" small data-act="activate" onclick={onactivate}>Activate</Button>{/if}
           {/if}
         {:else}
           <span class="fnote" id="cv-foot">
-            {readyLine}{#if checks > 0 && isLatest}<span class="chk">{" · "}<button type="button" class="lnk" disabled={building !== null} onclick={() => onreview?.()}>{checks} {checks === 1 ? "check" : "checks"} to look at</button></span>{/if}
+            {readyLine}{#if checks > 0 && isLatest}<span class="chk">{" · "}<LinkButton disabled={building !== null} onclick={() => onreview?.()}>{checks} {checks === 1 ? "check" : "checks"} to look at</LinkButton></span>{/if}
           </span>
-          <button
+          <Button
             type="button"
-            class="btn primary small"
+            variant="primary"
+            small
             aria-describedby="cv-foot"
             disabled={building !== null || !onreview}
             title={building ? `Wait for v${building.next} to build` : `Review v${latest}, then approve it`}
-            onclick={() => onreview?.()}>Review &amp; approve</button
+            onclick={() => onreview?.()}>Review &amp; approve</Button
           >
         {/if}
       </div>
@@ -621,15 +625,15 @@
   .grow {
     flex: 1;
   }
-  .hbtn :global(svg) {
+  .top :global(.hbtn svg) {
     width: 14px;
     height: 14px;
   }
-  .undo[aria-disabled="true"] {
+  .top :global(.undo[aria-disabled="true"]) {
     opacity: 0.55;
     cursor: default;
   }
-  .edit[aria-pressed="true"] {
+  .top :global(.edit[aria-pressed="true"]) {
     background: var(--hover-ink);
     color: var(--on-ink);
     border-color: var(--hover-ink);
@@ -700,7 +704,7 @@
     border-bottom: 1px solid var(--blue-line);
     font-size: 13px;
   }
-  .building .btn {
+  .building :global(.btn) {
     margin-left: auto;
   }
   .elapsed {
@@ -908,33 +912,11 @@
     flex: 1 1 auto;
     min-width: 0;
   }
-  .foot .btn {
+  .foot :global(.btn) {
     white-space: nowrap;
   }
-  .fnote + .btn {
+  .fnote + :global(.btn) {
     margin-left: auto;
-  }
-  .lnk {
-    appearance: none;
-    border: 0;
-    background: none;
-    padding: 0;
-    color: var(--blue);
-    font: 500 12px var(--font-ui);
-    cursor: pointer;
-  }
-  .lnk:hover {
-    text-decoration: underline;
-  }
-  .lnk:disabled {
-    color: var(--muted);
-    cursor: default;
-    text-decoration: none;
-  }
-  .lnk:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 3px var(--focus);
-    border-radius: 4px;
   }
   .spinner {
     width: 11px;
@@ -966,7 +948,7 @@
       width: 40px;
       height: 40px;
     }
-    .hbtn {
+    .top :global(.hbtn) {
       min-height: 40px;
     }
     .top :global(.trigger) {
@@ -981,10 +963,7 @@
     .addbtn {
       min-height: 40px;
     }
-    .foot .btn {
-      min-height: 40px;
-    }
-    .lnk {
+    .foot :global(.btn) {
       min-height: 40px;
     }
   }
@@ -1001,7 +980,7 @@
       flex-basis: calc(100% - 132px);
       order: -2;
     }
-    .hide {
+    .top :global(.hide) {
       order: -1;
       margin-left: auto;
     }
@@ -1012,7 +991,7 @@
     .foot {
       padding: 10px 12px;
     }
-    .foot .btn {
+    .foot :global(.btn) {
       flex: 1;
       justify-content: center;
     }
