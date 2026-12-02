@@ -11,6 +11,7 @@
   import InputDate from "$lib/ui/InputDate.svelte";
   import SelectDescribed from "$lib/ui/SelectDescribed.svelte";
   import ActiveRules from "$lib/components/ActiveRules.svelte";
+  import TemplateManager from "$lib/components/plan/TemplateManager.svelte";
   import InputLedger from "$lib/components/InputLedger.svelte";
   import InputField from "$lib/ui/InputField.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -60,6 +61,10 @@
     loading?: boolean;
     /** The member's active coaching rules (`activeRulesFor`): every draft gets them, so Read rules lists them too. */
     coaching?: ActiveRulesView | null;
+    /** The member, for a rule added under Read rules. */
+    memberId?: string | null;
+    /** A rule edited, retired, added or deleted under Read rules: the page's list follows. */
+    onrulechange?: (change: { rule: CoachingRuleDto } | { deleted: string }) => void;
     /** "Save note as template": saves the note as the trainer's own rule; the card then ticks it and clears the note. */
     onsavetemplate?: (input: { name: string; content: string }) => Promise<InstructionTemplateDto>;
     /** The member's deload rule card, under the weeks. */
@@ -70,6 +75,9 @@
     evidence?: BriefFigure[];
     /** Starter lines for the note (`STARTERS`): one fills it. */
     starters?: string[];
+    /** Manage templates in place: edit or delete one of the trainer's own (absent = a link to Templates). */
+    ontemplatesave?: (id: string, input: { name: string; content: string }) => Promise<unknown>;
+    ontemplatedelete?: (id: string) => Promise<unknown>;
     ongo: () => void;
   }
 
@@ -91,11 +99,15 @@
     status = "open",
     loading = false,
     coaching = null,
+    memberId = null,
+    onrulechange,
     onsavetemplate,
     deload,
     schemes = [],
     evidence = [],
     starters = [],
+    ontemplatesave,
+    ontemplatedelete,
     ongo,
   }: Props = $props();
 
@@ -103,6 +115,7 @@
   const locked = $derived(status === "sent" || status === "superseded");
   const busy = $derived(status === "sending");
   let peek = $state(false);
+  let manage = $state(false);
   const fmt = (n: number) => n.toLocaleString("en-US");
   const BLOCK_WEEKS = Array.from({ length: MAX_AI_BLOCK_WEEKS - MIN_BLOCK_WEEKS + 1 }, (_, i) => i + MIN_BLOCK_WEEKS);
   const title = $derived(briefHeading(brief, writes));
@@ -339,7 +352,11 @@
             </ToggleChip>
           {/each}
           <button type="button" class="linkish" aria-expanded={peek} onclick={() => (peek = !peek)}>{peek ? "Hide rules" : "Read rules"}</button>
-          <a class="linkish" href="/templates">Manage templates</a>
+          {#if ontemplatesave && ontemplatedelete}
+            <button type="button" class="linkish" aria-expanded={manage} aria-controls="{uid}-tman" onclick={() => (manage = !manage)}>{manage ? "Hide templates" : "Manage templates"}</button>
+          {:else}
+            <a class="linkish" href="/templates">Manage templates</a>
+          {/if}
         </div>
         {#if onsavetemplate && templates.every((t) => t.id.startsWith("builtin:"))}<p class="muted own-hint">Write a note above and save it as your own rule.</p>{/if}
       {/if}
@@ -358,6 +375,11 @@
           </Note>
         </div>
       {/if}
+      {#if manage && ontemplatesave && ontemplatedelete}
+        <div id="{uid}-tman">
+          <TemplateManager templates={templates.filter((t) => !t.id.startsWith("builtin:"))} onsave={ontemplatesave} ondelete={ontemplatedelete} />
+        </div>
+      {/if}
       {#if peek}
         <div class="peek">
           {#each check.rules as t (t.id)}
@@ -367,7 +389,7 @@
           {/each}
           {#if coaching}
             {#if coaching.count}<p class="always">Every draft for {firstName} also gets these, ticked or not:</p>{/if}
-            <ActiveRules all={coaching.all} member={coaching.member} left={coaching.left} name={firstName} />
+            <ActiveRules all={coaching.all} member={coaching.member} left={coaching.left} name={firstName} clientId={memberId} onchange={onrulechange} />
           {/if}
         </div>
       {/if}

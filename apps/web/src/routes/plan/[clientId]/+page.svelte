@@ -63,7 +63,7 @@
   import { loadPlanBrief, loadPlanCanvas, loadPlanChat } from "$lib/pageLoads";
   import { handDraftKey } from "$lib/plan/handDraft";
   import { canRemember, chainTip, draftFollowUps, planTimeline, proposalStates, ruleLead, threadRules } from "$lib/plan/thread";
-  import { activeRulesFor, ruleDecided } from "$lib/plan/rules";
+  import { activeRulesFor, ruleDecided, upsertRule } from "$lib/plan/rules";
   import { textAnchor } from "$lib/notes";
   import { briefAsk, briefCheck, briefDefaults, briefEvidence, briefPreview, briefSchemes, briefSetup, briefTemplates, fillPlan, periodContextLine, schemeAsk, sendBrief, upcomingWeek, weeksPhrase, type BriefScheme, type HandStart, type PlanBrief } from "$lib/plan/brief";
   import { planShell } from "$lib/plan/shell.svelte";
@@ -409,11 +409,37 @@
     void shell.refresh(clientId);
   }
 
+  /** A rule edited, retired, added or deleted under a brief's Read rules: the list (and every card reading it) follows. */
+  function ruleEdited(change: { rule: CoachingRuleDto } | { deleted: string }) {
+    if ("deleted" in change) {
+      rules = rules.filter((r) => r.id !== change.deleted);
+      say("Rule deleted.");
+      return;
+    }
+    rules = upsertRule(rules, change.rule);
+    say(change.rule.status === "retired" ? "Rule retired. No draft gets it now." : "Rule saved.");
+  }
+
   /** "Save note as template" on a brief: the trainer's own rule, added to the brief's chips. */
   async function saveTemplate(input: { name: string; content: string }) {
     const tpl = await api.createInstructionTemplate(input);
     own = [...own, tpl];
     return tpl;
+  }
+
+  /** Manage templates in a brief: an edit shows in every brief's chips at once. */
+  async function editTemplate(tid: string, input: { name: string; content: string }) {
+    const tpl = await api.updateInstructionTemplate(tid, input);
+    own = own.map((t) => (t.id === tid ? tpl : t));
+    say(`Template “${tpl.name}” saved.`);
+  }
+  /** A deleted template is off in every brief. */
+  async function deleteTemplate(tid: string) {
+    const gone = own.find((t) => t.id === tid);
+    await api.deleteInstructionTemplate(tid);
+    own = own.filter((t) => t.id !== tid);
+    for (const t of turns) if (t.type === "brief") t.brief.selected = t.brief.selected.filter((x) => x !== tid);
+    say(`Deleted the template “${gone?.name ?? ""}”. It is off in every brief.`);
   }
 
   /* ---------------- drafts: the canvas, the editor, builds ---------------- */
@@ -1755,7 +1781,11 @@
         status={t.state}
         loading={briefFor !== id}
         coaching={memberRules}
+        memberId={id}
+        onrulechange={ruleEdited}
         onsavetemplate={saveTemplate}
+        ontemplatesave={editTemplate}
+        ontemplatedelete={deleteTemplate}
         deload={client ? deloadCard : undefined}
         schemes={schemeList}
         evidence={briefFor === id ? briefEvidence(t.brief.mode === "block" ? current : liveProgram, logs, Date.now(), (kg) => fmtWeightRound(kg)) : []}
