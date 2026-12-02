@@ -264,6 +264,11 @@
   /* ---------------- blank / paste: the draft card ---------------- */
 
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  /** "4 sessions a week · 2 cardio": cardio is counted apart, as the brief counts sessions. */
+  function weekShape(sessions: readonly { kind?: string | null }[], tail = "") {
+    const cardio = sessions.filter((x) => x.kind === "cardio").length;
+    return `${plural(sessions.length - cardio, "session")}${tail}${cardio ? ` · ${cardio} cardio` : ""}`;
+  }
   /** A draft being built by hand (not Paste notes still waiting for its notes). */
   const live = $derived(draft && !draft.pasting ? draft : null);
   const savedAs = $derived(outcome && "saved" in outcome ? outcome.saved : null);
@@ -356,7 +361,7 @@
     {@const p = savedAs}
     <DraftCardFace
       title="Saved as ‘{p.name}’"
-      meta="{plural(p.weeks.length, 'week')} · {plural(p.weeks[0]?.sessions.length ?? 0, 'session')} · draft program"
+      meta="{plural(p.weeks.length, 'week')} · {weekShape(p.weeks[0]?.sessions ?? [])} · draft program"
       go="Open program"
       cells={p.weeks.map((w) => ({ label: `W${w.week}`, done: true }))}
       cellsLabel="{plural(p.weeks.length, 'week')} saved"
@@ -404,7 +409,7 @@
         <span class="ico" aria-hidden="true"><Icon name="layers" /></span>
         <div class="rt">
           <b>{block.name}</b>
-          <span class="meta">{block.weeks.length} weeks · {block.weeks[0]?.sessions.length ?? 0} sessions a week · {block.status === "active" ? "running now" : "archived"}</span>
+          <span class="meta">{block.weeks.length} weeks · {weekShape(block.weeks[0]?.sessions ?? [], " a week")} · {block.status === "active" ? "running now" : "archived"}</span>
         </div>
       </div>
       <div class="acts">
