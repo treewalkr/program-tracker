@@ -26,7 +26,7 @@
    * - the head: the draft's name, its version and where it stands (Not live, Approved, Live, Applied,
    *   Rejected), then who drafted it and from what, and four figures at a glance (against the block
    *   it builds on: Kept, Added, Removed, Changed);
-   * - what changed against that block ("Week 1 against Accumulation's last week"), then since the
+   * - what changed against that block ("Week 1 against the last week of “Accumulation”"), then since the
    *   version before (links open the draft with its changes marked, or Compare on the canvas), and
    *   how the draft evolved;
    * - the checks for the week the canvas shows, with "Go to week N" for the weeks that have one;
@@ -161,7 +161,7 @@
   const vsBasis = $derived(basisCompare(draft, basis, !isBlock, (eid) => catalogById.get(eid)?.name));
   const quad = $derived(vsBasis?.quad ?? reviewQuad(draft, summary.warn));
   const basisHead = $derived(
-    vsBasis && basis ? (vsBasis.lastWeek ? `Week ${vsBasis.week} against “${basis.name}”'s last week` : `Week ${vsBasis.week} against week ${vsBasis.against}`) : "",
+    vsBasis && basis ? (vsBasis.lastWeek ? `Week ${vsBasis.week} against the last week of “${basis.name}”` : `Week ${vsBasis.week} against week ${vsBasis.against}`) : "",
   );
   const basisTags = $derived(draftSessionTags(draft.weeks.find((w) => w.week === vsBasis?.week)?.sessions ?? []));
   const SHOW_BASIS = 8;
