@@ -585,6 +585,12 @@ export class ProgramPanel {
     }
   }
 
+  /** The member's deload rule changed (the rule editor beside Deload this week): the next deload uses it. */
+  setClient(client: ClientDto) {
+    this.client = client;
+    this.deload = clientDeload(client);
+  }
+
   // —— the example library ————————————————————————————————————————————————
   /** "Mark as an example": the saved program goes in the library, matched on goal and level. */
   async markExample(mark: ExampleMark): Promise<boolean> {

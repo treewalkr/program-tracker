@@ -406,6 +406,14 @@ describe("ProgramPanel: deload", () => {
     expect(week(panel, 4)).toEqual(before);
   });
 
+  test("a rule changed beside Deload this week is the one the next deload uses", async () => {
+    const panel = await open();
+    panel.setClient({ ...panel.client!, effectiveDeload: { setsKeptPercent: 60, loadPercent: -20, loadBasis: "previous", rpeCap: 6, amrap: false } });
+    panel.selectWeek(3);
+    panel.toggleDeload();
+    expect(panel.toast?.text).toBe("Week 4 is a deload week: 60 % of the sets per exercise (rounded up), loads −20 % from last week, RPE 6 cap, no AMRAP sets.");
+  });
+
   test("Undo in the head takes the deload back too", async () => {
     const panel = await open();
     panel.selectWeek(3);

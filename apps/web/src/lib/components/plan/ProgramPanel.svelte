@@ -29,6 +29,8 @@
   import WeekCalendar from "$lib/components/WeekCalendar.svelte";
   import PhasingEditor from "$lib/components/PhasingEditor.svelte";
   import DirChip from "$lib/components/DirChip.svelte";
+  import ClientDeloadRule from "$lib/components/ClientDeloadRule.svelte";
+  import LinkButton from "$lib/ui/LinkButton.svelte";
   import StartDateDialog from "$lib/components/StartDateDialog.svelte";
   import LeaveGuard from "$lib/ui/LeaveGuard.svelte";
   import Segmented from "$lib/ui/Segmented.svelte";
@@ -207,6 +209,15 @@
     await panel.reloadLatest();
     await tick();
     if (focusLost()) focusHead();
+  }
+
+  /** "Deload rule": the member's rule, open beside Deload this week (a tooltip alone never reaches a phone). */
+  let ruleOpen = $state(false);
+  async function toggleRule() {
+    ruleOpen = !ruleOpen;
+    if (!ruleOpen) return;
+    await tick();
+    el?.querySelector<HTMLElement>("#pm-dlrule .btn")?.focus();
   }
 
   /** "Week 1 starts on": activating an approved program, or moving a live one. */
@@ -491,10 +502,16 @@
                 title={panel.weekDeloaded ? `Restore week ${week.week} as it was before the deload` : `Deload week ${week.week}: ${deloadRulesText(panel.deload)}`}
                 onclick={() => panel.toggleDeload()}>{panel.weekDeloaded ? "Undo deload" : "Deload this week"}</Button
               >
+              {#if panel.client}<LinkButton aria-expanded={ruleOpen} aria-controls="pm-dlrule" onclick={toggleRule}>Deload rule</LinkButton>{/if}
               {#if panel.trainingDays.length > 0}
                 <Button small title="Spread sessions over {member}'s exercise and run days, for every week" onclick={() => panel.autoPlace()}>Auto-place</Button>
               {/if}
             </div>
+            {#if ruleOpen && panel.client}
+              <div class="dlrule" id="pm-dlrule">
+                <ClientDeloadRule client={panel.client} onchange={(c) => panel.setClient(c)} />
+              </div>
+            {/if}
           {/if}
 
           <p class="balance"><b>Balance</b> {formatPatternBalance(sessionsPatternBalance(week.sessions, patternOf))}<span class="cap">Sets by movement pattern. Movement prep isn't counted.</span></p>
@@ -896,6 +913,8 @@
     vertical-align: -2px;
   }
   .pmex a.lnk {
+    display: inline-flex;
+    align-items: center;
     text-decoration: none;
   }
   .pmex a.lnk:hover {
@@ -952,6 +971,9 @@
     gap: 8px;
   }
   .plan {
+    min-width: 0;
+  }
+  .dlrule {
     min-width: 0;
   }
   .wkhead {
