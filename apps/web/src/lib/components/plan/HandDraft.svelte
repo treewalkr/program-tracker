@@ -131,6 +131,8 @@
   let openSession = $state<string | null>(null);
   let filledFrom = $state<string | null>(null);
   let restoredAt = $state<string | null>(null);
+  /** The scheme a picked-up draft was moved onto ("Use this" on the compare card). */
+  let reschemed = $state<string | null>(null);
   let keptAt = $state<string | null>(null);
   let saving = $state<"draft" | "fill" | null>(null);
   let error = $state<string | null>(null);
@@ -159,9 +161,10 @@
       const kept = readDraft<unknown>(key);
       const restored = kept ? readHandDraft(kept.data) : null;
       if (restored) {
-        h = restored;
-        restoredAt = scheme ? null : kept!.savedAt;
-        if (scheme) h = pickHandScheme(restored, scheme, schemes);
+        // "Use this" on a scheme over an unsaved draft: the draft is picked up on the new scheme, and says so.
+        h = scheme ? pickHandScheme(restored, scheme, schemes) : restored;
+        restoredAt = kept!.savedAt;
+        reschemed = scheme ? handSchemeName(h, schemes) : null;
       } else {
         h = blankHandDraft({
           name: blankName(member, first),
@@ -328,8 +331,9 @@
   /** Throw the kept draft away and start blank again (the draft stays open). */
   function startOver() {
     if (!client) return;
-    h = blankHandDraft({ name: blankName(member, first), sessionsPerWeek: client.sessionsPerWeek, trainingDays: client.trainingDays, schemes, hidden, newId: uuid });
+    h = blankHandDraft({ name: blankName(member, first), sessionsPerWeek: client.sessionsPerWeek, trainingDays: client.trainingDays, schemes, hidden, scheme, newId: uuid });
     restoredAt = null;
+    reschemed = null;
     filledFrom = null;
     parkedB = null;
     tab = "A";
@@ -342,6 +346,7 @@
     h = fromDraftForm(form, { days: trainingDays, types, patternOf });
     filledFrom = form.name || "your notes";
     restoredAt = null;
+    reschemed = null;
     mode = "hand";
     tab = "A";
     autosave = true;
@@ -504,7 +509,12 @@
         {/if}
         {#if restoredAt}
           <p class="pnote" role="status">
-            <Icon name="check" /><span>Picked up where you left off: unsaved work from <span class="num">{clock(restoredAt)}</span>.</span>
+            <Icon name="check" />
+            {#if reschemed}
+              <span>Picked up your unsaved draft from <span class="num">{clock(restoredAt)}</span> · scheme changed to <b>{reschemed}</b>.</span>
+            {:else}
+              <span>Picked up where you left off: unsaved work from <span class="num">{clock(restoredAt)}</span>.</span>
+            {/if}
             <ConfirmButton label="Start over" confirmLabel="Discard it?" variant="ghost" armedVariant="danger" small onconfirm={startOver} />
           </p>
         {/if}
