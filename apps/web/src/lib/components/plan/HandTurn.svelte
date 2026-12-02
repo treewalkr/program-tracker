@@ -31,8 +31,9 @@
   import type { HandStart } from "$lib/plan/brief";
   import Button from "$lib/ui/Button.svelte";
   import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
-  import InputField from "$lib/ui/InputField.svelte";
-  import SelectButtonPanel from "$lib/ui/SelectButtonPanel.svelte";
+  import InputSearch from "$lib/ui/InputSearch.svelte";
+  import SelectCombobox from "$lib/ui/SelectCombobox.svelte";
+  import SelectPrefixed from "$lib/ui/SelectPrefixed.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Pill from "$lib/ui/Pill.svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
@@ -191,6 +192,11 @@
       } catch (err) {
         error = (err as Error).message || "Couldn't load your members";
       }
+    }
+    // The member search opens ready to type in.
+    if (membersOpen) {
+      await tick();
+      document.querySelector<HTMLInputElement>(`#ex-${e.id} .for input`)?.focus();
     }
   }
   const memberOptions = $derived((members ?? []).filter((m) => m.id !== clientId).map((m) => ({ value: m.id, label: m.name })));
@@ -446,9 +452,9 @@
         <p class="pad hint">Your example library is empty. Mark an approved block as an example from its program, then it shows here.</p>
       {:else}
         <div class="filters" role="search" aria-label="Search your examples">
-          <div class="q"><InputField label="Search examples" hideLabel placeholder="Search by name, goal or note" bind:value={query} /></div>
-          <SelectButtonPanel label="Level" title="Filter by level" options={LEVELS} value={level} onchange={(v) => (level = v as typeof level)} />
-          <SelectButtonPanel label="Days" title="Filter by days a week" options={DAYS} value={String(fdays)} onchange={(v) => (fdays = v === "" ? "" : Number(v))} />
+          <div class="q"><InputSearch label="Search examples" placeholder="Search by name, goal or note" bind:value={query} /></div>
+          <SelectPrefixed prefix="Level" options={LEVELS} value={level} onchange={(v) => (level = v as typeof level)} />
+          <SelectPrefixed prefix="Days" options={DAYS} value={String(fdays)} onchange={(v) => (fdays = v === "" ? "" : Number(v))} />
           {#if filtering}<Button small variant="ghost" onclick={clearFilters}>Clear</Button>{/if}
         </div>
         {#if filtering}<p class="pad hint" role="status">{plural(rows.length, "example")} in your library match.</p>{/if}
@@ -494,7 +500,10 @@
                   {#if !members}
                     <Skeleton h="32px" w="220px" />
                   {:else if memberOptions.length}
-                    <SelectButtonPanel label="Copy for" title="Copy as a draft for" options={memberOptions} onchange={(v) => copyFor(e, v)} footer="A draft program for them, on their training days. Nothing is activated." />
+                    <div class="for">
+                      <SelectCombobox label="Copy for" placeholder="Copy as a draft for…" emptyText="No members match" options={memberOptions} onchange={(v) => copyFor(e, v)} />
+                      <span class="hint">A draft program for them, on their training days. Nothing is activated.</span>
+                    </div>
                   {:else}
                     <span class="hint">You have no other members.</span>
                   {/if}
@@ -563,6 +572,11 @@
   }
   .other {
     margin-top: 8px;
+  }
+  .for {
+    display: grid;
+    gap: 4px;
+    max-width: 320px;
   }
   .copied {
     margin: 8px 0 0;
