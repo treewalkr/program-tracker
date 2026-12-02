@@ -334,8 +334,8 @@
 
   /* ---------------- the program panel (`?program=<id>`) ---------------- */
 
-  /** A saved program open in the canvas in place of a draft; its own panel, reload-safe. */
-  const programParam = $derived(loading ? null : page.url.searchParams.get("program"));
+  /** A saved program open in the canvas in place of a draft; its own panel, reload-safe. A draft in the URL wins. */
+  const programParam = $derived(loading || draftParam ? null : page.url.searchParams.get("program"));
   let programOpener: HTMLElement | null = null;
   /** "Open program": the program panel takes the canvas (a draft there closes). */
   async function showProgram(programId: string) {
@@ -423,9 +423,13 @@
     else focusCanvasHead();
   }
 
-  /** Open (or move) the canvas onto a draft version; the URL keeps it across a reload. */
+  /**
+   * Open (or move) the canvas onto a draft version; the URL keeps it across a reload. A draft takes
+   * the canvas from the program panel, which asks first when it holds unsaved edits (its leave guard).
+   */
   async function openDraft(genId: string | null) {
     const url = new URL(page.url);
+    if (genId || url.searchParams.has("draft")) url.searchParams.delete("program");
     if (genId) url.searchParams.set("draft", genId);
     else url.searchParams.delete("draft");
     if (url.search === page.url.search) return;
@@ -489,7 +493,8 @@
     const turn = turns.find((t): t is BriefTurn => t.type === "brief" && t.generationId === row.id);
     if (turn && row.status === "cancelled") turn.state = "open";
     // A phone keeps the chat and the card: the header's Draft toggle opens the sheet.
-    if (row.status === "validated" && open && wide.current) void openDraft(row.id);
+    // A program open beside the chat stays: the draft waits on its card and the pin.
+    if (row.status === "validated" && open && wide.current && !programParam) void openDraft(row.id);
     void shell.refresh(row.clientId);
   }
 
