@@ -122,7 +122,13 @@ export const DraftEditOp = z.discriminatedUnion("op", [
    * `expect` stamps the weeks as the edit left them (draftWeeksStamp): when
    * they changed since (a newer edit, another tab), the undo is stale.
    */
-  z.object({ op: z.literal("revert"), weeks: z.array(DraftWeek).min(1).max(26), expect: z.string().min(1).max(64) }),
+  z.object({
+    op: z.literal("revert"),
+    weeks: z.array(DraftWeek).min(1).max(26),
+    expect: z.string().min(1).max(64),
+    /** Set on the inverse an edit hands back: this revert is that edit's Undo, worded as one ("Undid: …"). */
+    undo: z.literal(true).optional(),
+  }),
 ]);
 export type DraftEditOp = z.infer<typeof DraftEditOp>;
 
@@ -710,7 +716,7 @@ function applyRestore(w: Work, sessions: Extract<DraftEditOp, { op: "restore" }>
   });
   if (used.size !== total) throw new DraftEditError("every exercise must be placed");
   assertNotEmpty(w);
-  return ["undid the last hand edit"];
+  return ["order and supersets put back"];
 }
 
 // ---- content edits (sets, exercises, sessions, cardio) ---------------------------
@@ -1040,8 +1046,8 @@ function applyRevert(draft: AiProgramDraft, shown: AiProgramDraft, op: Extract<D
     out.weeks[i] = { ...out.weeks[i], sessions: clone(w.sessions) };
   }
   const weeks = [...seen];
-  const changes = revertWording(before, op.weeks, draft.weeks.length > 1);
-  return { draft: out, changes, changed: true, inverse: { op: "revert", weeks: before, expect: stampOf(out, weeks) } };
+  const changes = op.undo ? undoWording(before, op.weeks, draft.weeks.length > 1) : revertWording(before, op.weeks, draft.weeks.length > 1);
+  return { draft: out, changes, changed: true, inverse: { op: "revert", weeks: before, expect: stampOf(out, weeks), undo: true } };
 }
 
 /** Up to this many changes a week are spelled out; more are counted, naming the first exercises. */
@@ -1095,6 +1101,48 @@ function revertWording(before: readonly DraftWeek[], after: readonly DraftWeek[]
     lines.set(text, [...(lines.get(text) ?? []), w.week]);
   }
   return [...lines].map(([text, weeks]) => (tagged ? `${weeksLabel(weeks)}: ${text}` : text));
+}
+
+/** One change an Undo made, from the week as the edit left it to the week put back. */
+function undoWords(c: SlotChange, before: DraftWeek, after: DraftWeek): string {
+  const ex = (w: DraftWeek, slot: number | null) => (slot != null ? w.sessions[c.day - 1]?.exercises[slot - 1] : undefined);
+  switch (c.kind) {
+    case "swap":
+      return `${c.from} → ${c.to}`;
+    case "rx": {
+      const was = ex(before, c.beforeSlot);
+      const now = ex(after, c.afterSlot);
+      return `${c.exercise} ${was ? rxText(was.prescribedSets) : c.from} → ${now ? rxText(now.prescribedSets) : c.to}`;
+    }
+    case "added":
+      return `${c.exercise} put back`;
+    case "removed":
+      return `${c.exercise} taken out`;
+    default:
+      return c.from ? `${c.exercise} ${c.from} → ${c.to}` : `${c.exercise} ${c.to}`;
+  }
+}
+
+/**
+ * What an Undo put back, worded as an Undo whatever the edit was ("Undid: W1 Romanian Deadlift
+ * 3×10 @RPE 7 → 3×8 @RPE 7"), so neither the trainer nor the AI reads it as a new edit. A few
+ * changes are spelled out; more are counted with the first exercises named.
+ */
+function undoWording(before: readonly DraftWeek[], after: readonly DraftWeek[], tagged: boolean): string[] {
+  const lines = new Map<string, number[]>();
+  for (const w of after) {
+    const was = before.find((b) => b.week === w.week);
+    const changes = was ? diffWeekSessions(was, w) : [];
+    let text: string;
+    if (!was || changes.length === 0) text = "cues, notes or order put back";
+    else if (changes.length <= REVERT_LINES) text = changes.map((c) => undoWords(c, was, w)).join(", ");
+    else {
+      const names = [...new Set(changes.map((c) => (c.kind === "swap" ? c.to : c.exercise) ?? ""))].filter(Boolean);
+      text = `${changes.length} changes: ${names.slice(0, 3).join(", ")}${names.length > 3 ? " and more" : ""}`;
+    }
+    lines.set(text, [...(lines.get(text) ?? []), w.week]);
+  }
+  return [...lines].map(([text, weeks]) => `Undid: ${tagged ? `${weeksLabel(weeks)} ` : ""}${text}`);
 }
 
 /**
@@ -1188,7 +1236,7 @@ export function applyDraftEdit(
       said = said.map((c) => (reached.length ? `${c} (${weekRangeText([weekNo, ...reached])})` : multiWeek ? `${c} (W${weekNo})` : c));
     } else if (op.op === "block") said = applyBlock(w, op.refs, op.to);
     else if (op.op === "restore") {
-      said = applyRestore(w, op.sessions);
+      said = applyRestore(w, op.sessions).map((c) => `Undid: ${multiWeek ? `W${weekNo} ` : ""}${c}`);
       restoring = true;
     } else if (op.op === "revert") throw new DraftEditError("an undo is sent on its own");
     else {
@@ -1229,7 +1277,7 @@ export function applyDraftEdit(
     const after = canonicalDraft(out, labels, { keepOrder: true });
     const touched = shown.weeks.filter((w, i) => (i === wi || fx.hit.has(w.week)) && canon(w.sessions) !== canon(after.weeks[i].sessions));
     const weeks = touched.length ? touched.map((w) => clone(w)) : [clone(shown.weeks[wi])];
-    return { draft: out, changes, changed, inverse: { op: "revert", weeks, expect: stampOf(out, weeks.map((w) => w.week)) } };
+    return { draft: out, changes, changed, inverse: { op: "revert", weeks, expect: stampOf(out, weeks.map((w) => w.week)), undo: true } };
   }
   // Undo: every input exercise back to where it was shown, with its group and set count.
   const at = new Map<string, DraftRef>();

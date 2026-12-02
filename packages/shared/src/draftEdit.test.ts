@@ -278,7 +278,7 @@ describe("undo", () => {
       const undone = applyDraftEdit(res.draft, [res.inverse]);
       expect(undone.changed).toBe(true);
       expect(sameDraft(undone.draft, before)).toBe(true);
-      expect(undone.changes).toEqual(["undid the last hand edit"]);
+      expect(undone.changes).toEqual(["Undid: order and supersets put back"]);
     });
   }
 
@@ -366,7 +366,7 @@ describe("refs and wording", () => {
     const more = foldDraftEdit({ version: 3, revisionMessage: after.revisionMessage, lastNote: after.note, changes: ["d"], same: false });
     expect(more.note).toBe("Edited the draft by hand (v3, continued): c; d.");
 
-    const undone = foldDraftEdit({ version: 3, revisionMessage: more.revisionMessage, lastNote: more.note, changes: ["undid the last hand edit"], same: true });
+    const undone = foldDraftEdit({ version: 3, revisionMessage: more.revisionMessage, lastNote: more.note, changes: ["Undid: order and supersets put back"], same: true });
     expect(undone).toEqual({
       revisionMessage: "Edited by you: changes undone",
       note: "Edited the draft by hand (v3, continued): changes undone, the draft is back to v2.",
@@ -504,9 +504,9 @@ describe("content edits", () => {
     expect(res.inverse.op).toBe("revert");
     const back = applyDraftEdit(res.draft, [res.inverse], undefined, keep);
     expect(sameDraft(back.draft, canonicalDraft(d, undefined, keep))).toBe(true);
-    // Undo says what it put back, read from the weeks (a whole-week replacement isn't always an Undo).
+    // Undo says it's an Undo, and what it put back, read from the weeks.
     expect(back.changes.length).toBeGreaterThan(0);
-    expect(back.changes.join(" ")).not.toContain("undid");
+    for (const c of back.changes) expect(c).toStartWith("Undid: ");
     return res;
   }
 
@@ -784,9 +784,23 @@ describe("replaceWeeksOps: whole weeks set by hand", () => {
     const res = applyDraftEdit(d, ops, undefined, keep);
     expect(res.draft.weeks[2].sessions[0].exercises[0].prescribedSets).toHaveLength(5);
     expect(res.changes).toEqual(["W2, W3: Squat: 5×8"]);
-    // Its Undo puts both weeks back, and isn't worded as an Undo of something else.
+    // Its Undo puts both weeks back, worded as an Undo; the copy itself isn't one.
     const back = applyDraftEdit(res.draft, [res.inverse], undefined, keep);
     expect(sameDraft(back.draft, canonicalDraft(d, undefined, keep))).toBe(true);
+    expect(back.changes).toEqual(["Undid: W2, W3 Squat 5×8 → 3×8"]);
+  });
+
+  test("every Undo is worded as one, the same way for a prescription, a swap and a move", () => {
+    const d = threeWeeks();
+    const rdl = (reps: number, rpe: number) => [1, 2, 3].map((n) => ({ setNumber: n, type: "working" as const, reps, amrap: false, targetRpe: rpe }));
+    const two: AiProgramDraft = { ...d, weeks: d.weeks.map((w) => ({ ...w, sessions: [exerciseSession("Lower", [ex("Romanian Deadlift"), aux("Row")])] })) };
+    two.weeks.forEach((w) => (w.sessions[0].exercises[0].prescribedSets = rdl(8, 7)));
+    const edit = applyDraftEdit(two, [{ op: "sets", ref: r(1, 1), sets: rdl(10, 7), week: 1 }], undefined, keep);
+    expect(applyDraftEdit(edit.draft, [edit.inverse], undefined, keep).changes).toEqual(["Undid: W1 Romanian Deadlift 3×10 @RPE 7 → 3×8 @RPE 7"]);
+    const swap = applyDraftEdit(two, [{ op: "swap", ref: r(1, 2), exerciseName: "Pull-up", week: 1 }], undefined, keep);
+    expect(applyDraftEdit(swap.draft, [swap.inverse], undefined, keep).changes).toEqual(["Undid: W1 Pull-up → Row"]);
+    const move = applyDraftEdit(two, [{ op: "move", refs: [r(1, 2)], dir: "up", week: 1 }], undefined, keep);
+    expect(applyDraftEdit(move.draft, [move.inverse], undefined, keep).changes).toEqual(["Undid: W1 order and supersets put back"]);
   });
 
   test("many changes in a week are counted with the first exercises named, not spelled out", () => {

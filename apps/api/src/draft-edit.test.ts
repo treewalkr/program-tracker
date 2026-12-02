@@ -152,7 +152,8 @@ describe.skipIf(!dbUp)("draft hand edits (no AI)", () => {
     const original = (await call("GET", `/v1/ai/generations/${genId}`)).body;
     expect(res.body.generation.parentGenerationId).toBe(editedId);
     expect(res.body.generation.draft.weeks[0].sessions).toEqual(original.draft.weeks[0].sessions);
-    expect(res.body.message.content).toBe(`${DRAFT_EDIT_NOTE_PREFIX} (v3): undid the last hand edit.`);
+    expect(res.body.message.content).toStartWith(`${DRAFT_EDIT_NOTE_PREFIX} (v3): Undid: `);
+    expect(res.body.message.content).toEndWith("order and supersets put back.");
 
     const edits = await db
       .select()
@@ -304,7 +305,8 @@ describe.skipIf(!dbUp)("consecutive hand edits fold into one version", () => {
   test("undo folds too; undoing back to the parent keeps the version as 'changes undone'", async () => {
     const back = await edit(v2, { ops: undo });
     expect(back.status).toBe(200);
-    expect(back.body.message.content).toEndWith("undid the last hand edit.");
+    expect(back.body.message.content).toEndWith("order and supersets put back.");
+    expect(back.body.message.content).toContain("Undid: ");
     expect(back.body.generation.revisionMessage).toEndWith("…and 1 more");
 
     // Put everything back to v1 in one restore: the inverse of all hand edits.
@@ -400,9 +402,9 @@ describe.skipIf(!dbUp)("draft content edits (sets, exercises, sessions, cardio)"
     expect(res.body.undo[0].op).toBe("revert");
     const back = await edit(res.body.generation.id, res.body.undo);
     expect(back.status).toBe(200);
-    // The undo says what it put back, read from the weeks.
+    // The undo says it is one, and what it put back, read from the weeks.
     expect(back.body.changes).toHaveLength(1);
-    expect(back.body.changes[0]).toStartWith(`W1: ${name}: `);
+    expect(back.body.changes[0]).toStartWith(`Undid: W1 ${name} `);
     expect(back.body.generation.revisionMessage).toBe("Edited by you: changes undone");
   });
 
