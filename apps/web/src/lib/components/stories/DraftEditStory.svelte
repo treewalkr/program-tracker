@@ -27,9 +27,12 @@
     building?: boolean;
     /** Render it as the plan chat's canvas (PlanCanvas) instead of the chat pane. */
     canvas?: boolean;
+    /** Canvas: how many checks the foot names, and where the draft stands once decided. */
+    checks?: number;
+    decision?: { status: "approved" | "live" | "rejected"; programHref: string | null } | null;
   }
 
-  let { selected = [], building = false, canvas = false }: Props = $props();
+  let { selected = [], building = false, canvas = false, checks = 0, decision = null }: Props = $props();
 
   const set = (n: number, reps: number, rpe: number) => ({ setNumber: n, type: "working" as const, reps, amrap: false, targetRpe: rpe, restSeconds: 90 });
   const sets = (k: number, reps: number, rpe = 8) => Array.from({ length: k }, (_, i) => set(i + 1, reps, rpe));
@@ -165,7 +168,12 @@
       {latest}
       {history}
       building={building ? { next: latest + 1, elapsed: "0:42" } : null}
-      reviewHref="/clients/cl-story/generate"
+      {checks}
+      {decision}
+      member="Ada"
+      onreview={() => {}}
+      onactivate={() => {}}
+      onagain={() => {}}
       onview={(v) => (view = v)}
       onweek={() => {}}
       onclose={() => {}}

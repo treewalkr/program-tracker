@@ -30,6 +30,7 @@
     selectExamples,
     weekRangeLabel,
     type PlanIntent,
+    type SignalProgram,
     type SlotChange,
     type WeeksChoice,
   } from "@pt/shared";
@@ -46,11 +47,11 @@
     versionView,
     type VersionStamp as Stamp,
   } from "$lib/chatRefine";
-  import { defaultBlockWeeks, generateSubtitle, ledgerRows, pendingProgram, recentLogCount } from "$lib/generateForm";
+  import { approvedDraftVersion, defaultBlockWeeks, generateSubtitle, ledgerRows, pendingProgram, recentLogCount } from "$lib/generateForm";
   import { isLivePending, latestValidatedDraft, revisionChain } from "$lib/generation";
   import { askNotifyPermission, generationWatch } from "$lib/draftWatch";
   import { DraftEditor } from "$lib/draftEditor.svelte";
-  import { draftSessionTags } from "$lib/draftReview";
+  import { draftCheckSummary, draftSessionTags } from "$lib/draftReview";
   import { followSelection } from "$lib/draftEditMenu";
   import { effectivePreferences } from "$lib/preferences";
   import { roleLabels } from "$lib/roleLabelStore.svelte";
@@ -78,6 +79,8 @@
   import BriefCard from "$lib/components/plan/BriefCard.svelte";
   import DraftCard from "$lib/components/plan/DraftCard.svelte";
   import PlanCanvas, { focusCanvasHead } from "$lib/components/plan/PlanCanvas.svelte";
+  import DraftReview from "$lib/components/DraftReview.svelte";
+  import StartDateDialog from "$lib/components/StartDateDialog.svelte";
 
   /**
    * One member's plan chat. The conversation is the member's one thread, shared with Draft chat
@@ -86,7 +89,9 @@
    * the existing draft endpoints. The draft lands whole (no streaming): a progress card with
    * elapsed time and Cancel, then the draft card, which opens the canvas beside the chat
    * (`?draft=<generationId>`, so a reload reopens it). With a draft open, messages go to the chat
-   * turn on it: a change comes back as a proposal, Build makes the next version.
+   * turn on it: a change comes back as a proposal, Build makes the next version. Review & approve
+   * turns the canvas into the review (DraftReview): Reject, or Approve and then Activate with the
+   * day Week 1 starts; each decision shows as a line in the thread.
    */
   const shell = planShell();
   const id = $derived(page.params.clientId ?? "");
@@ -144,8 +149,12 @@
   type LocalTurn = BriefTurn | HandTurn;
   let turns = $state<LocalTurn[]>([]);
   const mine = $derived(turns.filter((t) => t.clientId === id));
+  /** Per member: a draft decided in this visit keeps its chain (and the decision lines) in the thread from this time. */
+  let keepFrom = $state<Record<string, string>>({});
   /** A brief sent before any message was stored: drafts from then on belong in the thread (a minute's slack for clock skew). */
-  const since = $derived(mine.length ? new Date(Date.parse(mine[0].at) - 60_000).toISOString() : null);
+  const since = $derived(
+    [mine.length ? new Date(Date.parse(mine[0].at) - 60_000).toISOString() : null, keepFrom[id] ?? null].filter((x): x is string => !!x).sort()[0] ?? null,
+  );
 
   /* ---------------- the brief's inputs (loaded when the first brief opens) ---------------- */
 
@@ -250,6 +259,7 @@
       signals = res.notifications.filter((s) => s.clientId === clientId && !FEED_ONLY_KINDS.has(s.kind));
       view = null;
       draftWeekShown = null;
+      reviewing = false;
       if (!providers.length) {
         providers = res.providers;
         restorePick(res.providers);
@@ -391,6 +401,7 @@
 
   function closeCanvas() {
     view = null;
+    reviewing = false;
     editor.setSelecting(false);
     const back = canvasOpener;
     canvasOpener = null;
@@ -412,6 +423,7 @@
 
   function pickVersion(v: number) {
     view = null;
+    reviewing = false;
     const g = chain[v - 1];
     if (g) void openDraft(g.id);
   }
@@ -800,6 +812,7 @@
     const clientId = id;
     const parentGenerationId = m.proposal.parentGenerationId;
     building = { messageId: m.id, parentGenerationId, startedAt: Date.now(), childId: null };
+    reviewing = false;
     void openDraft(parentGenerationId);
     const poll = setInterval(async () => {
       try {
@@ -868,6 +881,143 @@
     if (row) {
       row.classList.add("flash");
       setTimeout(() => row.classList.remove("flash"), 1600);
+    }
+  }
+
+  /* ---------------- review, approve, reject, activate ---------------- */
+
+  /** Review mode: the canvas shows the review of the chain's newest version in place of its weeks. */
+  let reviewing = $state(false);
+  /** The week the review opens on: the first with a check to look at. */
+  let reviewStart = $state<number | null>(null);
+  let approving = $state(false);
+  /** Why the last approve or reject was refused, for that version only. */
+  let decideError = $state<{ id: string; message: string } | null>(null);
+  let rejecting = $state(false);
+  /** The approved program the start dialog is open for. */
+  let startFor = $state<ProgramDto | null>(null);
+  /** The dialog stays mounted after it closes (it hands focus back as it closes). */
+  let dialogProgram = $state<ProgramDto | null>(null);
+  $effect(() => {
+    if (startFor) dialogProgram = startFor;
+  });
+  let activating = $state(false);
+
+  /** The program the canvas's chain was approved into (the live program, for a week or fill). */
+  const tipProgram = $derived(tip?.approvedProgramId ? (programs.find((p) => p.id === tip.approvedProgramId) ?? null) : null);
+  /** The program the chain was drafted from, for the review's "from …" (not whatever is live now). */
+  const tipBasis = $derived(tip?.basedOnProgramId ? (programs.find((p) => p.id === tip.basedOnProgramId) ?? null) : null);
+  const tipChecks = $derived(
+    tip?.draft && client ? draftCheckSummary(tip.draft, client.sessionsPerWeek, catalogById, client, tip.kind === "block") : { warn: 0, firstWeek: null },
+  );
+  const decision = $derived<{ status: "approved" | "live" | "rejected"; programHref: string | null } | null>(
+    !tip
+      ? null
+      : tip.status === "rejected"
+        ? { status: "rejected", programHref: null }
+        : tip.status === "approved" && tipProgram
+          ? { status: tipProgram.status === "active" ? "live" : "approved", programHref: `/programs/${tipProgram.id}` }
+          : null,
+  );
+
+  /** Review & approve: open the canvas on that draft (if it isn't) in review mode, at its first check. */
+  async function openReview(genId: string | null = tip?.id ?? null) {
+    if (!genId || building) return;
+    if (tip?.id !== chainTip(gens, genId)?.id) await showDraft(genId);
+    view = null;
+    reviewStart = tipChecks.firstWeek;
+    editor.setSelecting(false);
+    reviewing = true;
+    await tick();
+    const head = document.querySelector<HTMLElement>("#cv-review h3");
+    if (head) {
+      head.tabIndex = -1;
+      head.focus({ preventScroll: true });
+    }
+  }
+
+  function endReview() {
+    reviewing = false;
+    void tick().then(() => focusCanvasHead());
+  }
+
+  /** A draft decided here keeps its chain in the thread, even with no message before it. */
+  function keepChain(clientId: string, g: GenerationDto) {
+    const root = revisionChain(gens, g.id)[0] ?? g;
+    const from = new Date(Date.parse(root.createdAt) - 60_000).toISOString();
+    if (!keepFrom[clientId] || from < keepFrom[clientId]) keepFrom[clientId] = from;
+  }
+
+  async function approve() {
+    const g = tip;
+    if (!g || approving) return;
+    const clientId = id;
+    approving = true;
+    decideError = null;
+    try {
+      const p = await api.approveGeneration(g.id);
+      if (clientId !== id) return;
+      keepChain(clientId, g);
+      programs = [p, ...programs.filter((x) => x.id !== p.id)];
+      gens = gens.map((x) => (x.id === g.id ? { ...x, status: "approved", approvedProgramId: p.id } : x));
+      // A week or fill was written into the live program: it is the new version of it.
+      if (g.kind !== "block" && current?.id === p.id) current = p;
+      void shell.refresh(clientId);
+    } catch (err) {
+      decideError = { id: g.id, message: (err as Error).message || "Could not apply this draft" };
+    } finally {
+      approving = false;
+    }
+  }
+
+  async function reject(reason: string) {
+    const g = tip;
+    if (!g || rejecting) return;
+    const clientId = id;
+    rejecting = true;
+    decideError = null;
+    try {
+      const row = await api.rejectGeneration(g.id, reason || undefined);
+      if (clientId !== id) return;
+      keepChain(clientId, g);
+      gens = gens.map((x) => (x.id === row.id ? row : x));
+      void shell.refresh(clientId);
+    } catch (err) {
+      decideError = { id: g.id, message: (err as Error).message || "Could not reject this draft" };
+    } finally {
+      rejecting = false;
+    }
+  }
+
+  /** Draft again after a reject: the brief that made the draft opens in the chat again. */
+  function draftAgain() {
+    const g = tip;
+    if (!g) return;
+    const root = revisionChain(gens, g.id)[0] ?? g;
+    closeCanvas();
+    changeBrief(root);
+  }
+
+  /** Activate asks when Week 1 starts first (StartDateDialog). */
+  function askStart() {
+    if (tipProgram && tipProgram.status === "draft") startFor = tipProgram;
+  }
+
+  /** Make the approved program live from `startsOn`; the program live until now moves to the archive. */
+  async function activate(startsOn: string) {
+    const p0 = startFor;
+    if (!p0) return;
+    const clientId = id;
+    activating = true;
+    try {
+      const p = await api.setProgramStatus(p0.id, "active", startsOn);
+      startFor = null;
+      if (clientId !== id) return;
+      programs = programs.map((x) => (x.id === p.id ? p : x.status === "active" ? { ...x, status: "archived" as const } : x));
+      current = p;
+      void shell.refresh(clientId);
+    } finally {
+      activating = false;
     }
   }
 
@@ -974,6 +1124,20 @@
             : `${firstName}'s next block is waiting for your review.`;
       return { tone: "waiting" as const, title: `Draft v${targetVersion} ready`, text, act: "review" as const };
     }
+    if (pending) {
+      const v = approvedDraftVersion(gens, pending.id);
+      return {
+        tone: "waiting" as const,
+        title: v ? `v${v} approved, not active` : "Approved, not active",
+        text: `“${pending.name}”: ${firstName} can't see it yet, and new drafts can't build on it until you activate it.`,
+        act: "activate" as const,
+        program: pending,
+      };
+    }
+    // Made live in this visit: the program, until the trainer moves on.
+    if (decision?.status === "live" && tipProgram && keepFrom[id]) {
+      return { tone: "done" as const, title: `“${tipProgram.name}” is live`, text: `${firstName} can see it now. New drafts build on it.`, act: "open" as const, program: tipProgram };
+    }
     return null;
   });
   const targetVersion = $derived(target ? revisionChain(gens, target.id).length : 0);
@@ -993,7 +1157,7 @@
     target
       ? [
           ...draftFollowUps(target.draft).map((label, i) => ({ key: `f${i}`, label })),
-          { key: "review", label: "Review & approve", icon: "check" as const, href: `/clients/${id}/generate`, go: true },
+          { key: "review", label: "Review & approve", icon: "check" as const, go: true },
         ]
       : [],
   );
@@ -1001,6 +1165,7 @@
   /** A follow-up chip: its words go to the chat turn on the newest draft (an answer, or a proposal to build). */
   function followUp(c: SuggestChip) {
     if (!target || c.href) return;
+    if (c.key === "review") return void openReview(target.id);
     void ask(c.label, target);
   }
 
@@ -1219,6 +1384,42 @@
   </div>
 {/snippet}
 
+{#snippet reviewPane()}
+  {#if tip?.draft && client}
+    {#key tip.id}
+      <DraftReview
+        variant="canvas"
+        gen={tip}
+        {gens}
+        {client}
+        current={tipBasis}
+        {catalogById}
+        newProgram={tipProgram}
+        {approving}
+        approveError={decideError?.id === tip.id ? decideError.message : null}
+        {rejecting}
+        startWeek={reviewStart}
+        {activating}
+        onback={endReview}
+        onapprove={approve}
+        onreject={reject}
+        onreset={draftAgain}
+        onactivate={askStart}
+        onsaveplan={async (phasing) => {
+          const child = await api.savePhasing(tip.id, phasing);
+          gens = [child, ...gens.filter((g) => g.id !== child.id)];
+          void openDraft(child.id);
+        }}
+        onrevised={(child) => {
+          gens = [child, ...gens.filter((g) => g.id !== child.id)];
+          view = null;
+          void openDraft(child.id);
+        }}
+      />
+    {/key}
+  {/if}
+{/snippet}
+
 <svelte:document onfocusin={trackRow} />
 
 <div class="work" class:split={canvasOpen}>
@@ -1280,6 +1481,11 @@
             {#snippet actions()}
               {#if pin.act === "review"}
                 <Button small variant="primary" onclick={() => target && showDraft(target.id)}>Review</Button>
+              {:else if pin.act === "activate" || pin.act === "open"}
+                <Button small href={`/programs/${pin.program.id}`}>Open program</Button>
+                {#if pin.act === "activate"}
+                  <Button small variant="primary" disabled={activating} onclick={() => (startFor = pin.program)}>{activating ? "Activating…" : "Activate"}</Button>
+                {/if}
               {:else}
                 <Button small onclick={watchProgress}>Watch progress</Button>
               {/if}
@@ -1333,7 +1539,15 @@
       unproposed={[...stamps.values()].find((s) => s.generationId === vview.generation.id)?.unproposed ?? []}
       building={building ? { next: nextVersion(building.parentGenerationId), elapsed: fmtElapsed(now - building.startedAt) } : null}
       {editor}
-      reviewHref={`/clients/${id}/generate`}
+      {reviewing}
+      review={reviewPane}
+      checks={tipChecks.warn}
+      {decision}
+      member={firstName}
+      onreview={() => openReview()}
+      onreviewend={() => (reviewing = false)}
+      onactivate={askStart}
+      onagain={draftAgain}
       onview={pickVersion}
       onweek={(w) => (draftWeekShown = w)}
       oncancel={cancelBuild}
@@ -1341,6 +1555,17 @@
     />
   {/if}
 </div>
+
+{#if dialogProgram}
+  <StartDateDialog
+    mode={startFor ? "activate" : null}
+    program={dialogProgram as SignalProgram}
+    onconfirm={activate}
+    onclose={() => (startFor = null)}
+    replacing={current?.status === "active" && current.id !== dialogProgram.id ? current.name : null}
+    member={firstName}
+  />
+{/if}
 
 <style>
   .work {

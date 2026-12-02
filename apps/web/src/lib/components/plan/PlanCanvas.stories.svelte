@@ -10,7 +10,7 @@
       docs: {
         description: {
           component:
-            "The draft beside the plan chat: the draft pane without its frame, named after the draft, with the version picker, the week tabs, hand edits (⋯ per row, Select) and Undo in its head, and a close button. Below 921px it opens as a full-screen sheet; Escape closes it there.",
+            "The draft beside the plan chat: the draft pane without its frame, named after the draft, with the version picker, the week tabs, hand edits (⋯ per row, Select) and Undo in its head, and a close button. Its foot says how ready the draft is, with Review & approve (review mode hosts the page's DraftReview); once decided it says where the draft stands. Below 921px it opens as a full-screen sheet; Escape closes it there.",
         },
       },
     },
@@ -19,7 +19,13 @@
 
 <!-- Edits apply in memory: move a row, then Undo from the head or the toast. -->
 <Story name="Editable" asChild>
-  <DraftEditStory canvas />
+  <DraftEditStory canvas checks={1} />
+</Story>
+<Story name="Approved, not live" asChild>
+  <DraftEditStory canvas decision={{ status: 'approved', programHref: '/programs/p-story' }} />
+</Story>
+<Story name="Live" asChild>
+  <DraftEditStory canvas decision={{ status: 'live', programHref: '/programs/p-story' }} />
 </Story>
 <Story name="Building" asChild>
   <DraftEditStory canvas building />
