@@ -241,13 +241,13 @@ const en: ProgramsGuide = {
       h: "Plan in the chat",
       blocks: [
         {
-          p: "With *Plan chat* on (Settings › Features), *Plan* in the menu opens one conversation per member, with their programs beside it. It drafts the same blocks and weeks as *Generate*, from one place.",
+          p: "*Plan* in the menu opens one conversation per member, with their programs beside it. It drafts the same blocks and weeks as *Generate*, from one place. An admin turns *Plan chat* on (Settings › Features): if *Plan* isn't in your menu, ask your admin.",
         },
         {
           defs: [
             {
               dt: "Ask for a block or a week",
-              dd: "Write “Plan Maya's next block”, or press one of the example chips. A brief opens: weeks, sessions a week, training days, start date, focus, progression scheme, rules and a note (the starter chips fill the note). Nothing is sent until you press *Draft*.",
+              dd: "Write “Plan Maya's next block”, or press one of the example chips. A brief opens: weeks, start date, focus, progression scheme, rules and a note (a starter chip adds its line to the note). Sessions a week and training days come from the member's profile and show read-only: *Edit profile* changes them. Nothing is sent until you press *Draft*.",
             },
             {
               dt: "The pin says where things are",
@@ -515,13 +515,13 @@ const th: ProgramsGuide = {
       h: "วางแผนผ่านแชท",
       blocks: [
         {
-          p: "ถ้าเปิด *Plan chat* ไว้ (Settings › Features) เมนู *Plan* จะเปิดแชทของเมมเบอร์แต่ละคน โดยมีโปรแกรมของเขาอยู่ข้างๆ ร่างบล็อกและสัปดาห์ได้เหมือนหน้า *Generate* แต่ทำจบในที่เดียว",
+          p: "เมนู *Plan* จะเปิดแชทของเมมเบอร์แต่ละคน โดยมีโปรแกรมของเขาอยู่ข้างๆ ร่างบล็อกและสัปดาห์ได้เหมือนหน้า *Generate* แต่ทำจบในที่เดียว *Plan chat* ต้องให้แอดมินเปิดก่อน (Settings › Features) ถ้ายังไม่เห็นเมนู *Plan* ก็บอกแอดมินได้เลย",
         },
         {
           defs: [
             {
               dt: "ขอบล็อกใหม่หรือสัปดาห์ใหม่",
-              dd: "พิมพ์ “Plan Maya's next block” หรือกดชิปตัวอย่าง จะมีบรีฟขึ้นมาให้ตั้งจำนวนสัปดาห์ จำนวนวันซ้อมต่อสัปดาห์ วันซ้อม วันเริ่ม จุดเน้น รูปแบบการเพิ่มโหลด กฎ และโน้ต (ชิปตัวอย่างช่วยเติมโน้ตให้) ยังไม่มีอะไรถูกส่งจนกว่าคุณจะกด *Draft*",
+              dd: "พิมพ์ “Plan Maya's next block” หรือกดชิปตัวอย่าง จะมีบรีฟขึ้นมาให้ตั้งจำนวนสัปดาห์ วันเริ่ม จุดเน้น รูปแบบการเพิ่มโหลด กฎ และโน้ต (กดชิปเริ่มโน้ตแล้วบรรทัดนั้นจะต่อท้ายโน้ตให้) ส่วนจำนวนเซสชันต่อสัปดาห์กับวันซ้อมดึงมาจากโปรไฟล์ของเมมเบอร์ แก้ในบรีฟไม่ได้ ถ้าจะเปลี่ยนก็กด *Edit profile* ระบบยังไม่ส่งอะไรจนกว่าคุณจะกด *Draft*",
             },
             {
               dt: "ดูสถานะจากแถบด้านบน",
