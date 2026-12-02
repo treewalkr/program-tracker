@@ -269,7 +269,7 @@ const en: ProgramsGuide = {
             },
             {
               dt: "Review, change, approve",
-              dd: "The draft opens beside the chat. Say what to change (“lighter week 3”) for the next version, or edit it by hand. *Approve* saves it as a ⟦neutral|draft⟧ program, with the brief's start date ready under *Plans to start*; *Activate program* works as everywhere else.",
+              dd: "The draft opens beside the chat. Say what to change (“lighter week 3”) for the next version, or edit it by hand. *Approve* makes it live now, with Week 1 on the *Plans to start* date, and archives the old program with its logs. *Save as draft* approves it without going live; *Activate program* starts it later, as everywhere else.",
             },
             {
               dt: "Every program, one click away",
@@ -282,7 +282,7 @@ const en: ProgramsGuide = {
           ],
         },
         {
-          aside: "**Nothing reaches the member** until you activate a program. A brief you changed but didn't send asks before you leave the chat.",
+          aside: "**Nothing reaches the member** until you press *Approve* or activate a program. A brief you changed but didn't send asks before you leave the chat.",
         },
         { p: "[See the Plan chat guide](/guide/plan-chat) for the whole feature, step by step." },
       ],
@@ -544,7 +544,7 @@ const th: ProgramsGuide = {
             },
             {
               dt: "ตรวจ แก้ แล้วอนุมัติ",
-              dd: "ร่างจะเปิดข้างแชท บอกสิ่งที่อยากเปลี่ยน (“สัปดาห์ 3 เบาลงหน่อย”) เพื่อได้เวอร์ชันถัดไป หรือจะแก้เองก็ได้ กด *Approve* แล้วจะได้โปรแกรมสถานะ ⟦neutral|draft⟧ ที่ตั้งวันเริ่มจากบรีฟไว้ให้ใน *Plans to start* แล้ว ส่วน *Activate program* ใช้แบบเดียวกับที่อื่น",
+              dd: "ร่างจะเปิดข้างแชท บอกสิ่งที่อยากเปลี่ยน (“สัปดาห์ 3 เบาลงหน่อย”) เพื่อได้เวอร์ชันถัดไป หรือจะแก้เองก็ได้ พอกด *Approve* โปรแกรมก็ใช้งานทันที Week 1 เริ่มตามวันใน *Plans to start* ส่วนโปรแกรมเดิมจะเก็บเข้าคลังพร้อมบันทึกทั้งหมด ถ้ายังไม่อยากให้ใช้งานตอนนี้ ให้กด *Save as draft* แล้วค่อยกด *Activate program* ทีหลัง เหมือนที่อื่นๆ",
             },
             {
               dt: "เปิดโปรแกรมไหนก็ได้ในคลิกเดียว",
@@ -557,7 +557,7 @@ const th: ProgramsGuide = {
           ],
         },
         {
-          aside: "**เมมเบอร์ยังไม่เห็นอะไรเลย** จนกว่าคุณจะเปิดใช้โปรแกรม ถ้าแก้บรีฟไว้แต่ยังไม่ได้ส่ง ระบบจะถามก่อนออกจากแชท",
+          aside: "**เมมเบอร์ยังไม่เห็นอะไรเลย** จนกว่าคุณจะกด *Approve* หรือเปิดใช้โปรแกรม ถ้าแก้บรีฟไว้แต่ยังไม่ได้ส่ง ระบบจะถามก่อนออกจากแชท",
         },
         { p: "[ดูคู่มือ Plan chat](/guide/plan-chat)" },
       ],
