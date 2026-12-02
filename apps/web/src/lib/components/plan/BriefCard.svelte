@@ -567,9 +567,10 @@
     max-width: 360px;
   }
   .start {
-    flex: 1 1 300px;
+    /* Room for the whole date beside its "Mon 7 Dec · in 5 days" readout; narrower, it wraps under. */
+    flex: 1 1 340px;
     min-width: 0;
-    max-width: 360px;
+    max-width: 380px;
   }
   .scheme {
     flex: 1 1 220px;
