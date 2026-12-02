@@ -26,6 +26,7 @@
   import { canApplyDraftEdit, MOVEMENT_PATTERN_INFO, primaryPattern, type AiProgramDraft, type DraftExerciseRef, type MovementPattern } from "@pt/shared";
   import type { ExerciseRole, PrescribedSetDto, ProgramExerciseDto } from "$lib/api/types";
   import { describeGroup, groupSets } from "$lib/setChips";
+  import { RowEditQueue, sameValue } from "$lib/plan/draftRow";
   import { isUniform, loadCell, parseRange, patchAll, restIssue, rpeCell, rpeIssue, setMode, withLoad, withRpe, withSetCount, repsLabel } from "$lib/programEdit";
   import { weightUnit } from "$lib/units.svelte";
   import { patternTitle } from "$lib/exerciseLibrary";
@@ -88,19 +89,8 @@
     ...(ex.block ? { block: ex.block } : {}),
   });
 
-  /** Key order and undefined keys don't count: a cell's copy ("repsMin: undefined") and the stored row compare equal. */
-  const stable = (v: unknown): unknown =>
-    Array.isArray(v)
-      ? v.map(stable)
-      : v && typeof v === "object"
-        ? Object.fromEntries(
-            Object.keys(v as object)
-              .filter((k) => (v as Record<string, unknown>)[k] !== undefined)
-              .sort()
-              .map((k) => [k, stable((v as Record<string, unknown>)[k])])
-          )
-        : v;
-  const same = (a: unknown, b: unknown) => JSON.stringify(stable(a ?? null)) === JSON.stringify(stable(b ?? null));
+  /** Key order and undefined keys don't count (draftRow.ts). */
+  const same = sameValue;
   /** The fields an edit can change, by the op that sends them. */
   const FIELDS = ["exerciseId", "exerciseName", "role", "prescribedSets", "notes"] as const;
   const OP_FIELDS: Record<string, readonly (typeof FIELDS)[number][]> = { swap: ["exerciseId", "exerciseName"], role: ["role"], sets: ["prescribedSets"], cue: ["notes"] };
@@ -117,11 +107,8 @@
   /** The row as stored (JSON), and the copy the cells and the editor change. */
   let base = $state("");
   let local = $state<ProgramExerciseDto>(untrack(toLocal));
-  /** The copy as last sent (what the store holds once the queue lands); null when nothing is out. */
-  let sent: ProgramExerciseDto | null = null;
-  let out = 0;
-  /** Bumped when another exercise takes this slot: an edit queued before then is dropped. */
-  let resets = 0;
+  /** The row's queued cell edits (each takes the copy as it was made); `queue.sent` is the copy last sent. */
+  const queue = new RowEditQueue();
   $effect.pre(() => {
     const fresh = toLocal();
     const k = JSON.stringify(fresh);
@@ -132,8 +119,7 @@
     const prev = old ? (JSON.parse(old) as ProgramExerciseDto) : null;
     // Another exercise now sits in this slot (a remove or move above): start from it.
     if (!prev || (who(fresh) !== who(prev) && who(cur) !== who(fresh))) {
-      resets++;
-      sent = null;
+      queue.reset();
       local = fresh;
       return;
     }
@@ -162,21 +148,9 @@
    * and two Undo steps, never one.
    */
   async function commit(run: DraftRowContext["run"]) {
-    out++;
-    let tried: DraftEditOp[] = [];
-    const at = $state.snapshot(local) as ProgramExerciseDto;
-    const r = resets;
-    const saved = await run(() => {
-      if (r !== resets) return (tried = []);
-      tried = diff(toLocal(), at).ops;
-      sent = at;
-      return tried;
-    });
-    out--;
-    if (out === 0) sent = null;
+    const { saved, tried } = await queue.commit(run, $state.snapshot(local) as ProgramExerciseDto, toLocal, (from, to) => diff(from, to).ops);
     if (saved) return;
     // Refused (or editing went off): only the refused fields go back to what is stored.
-    sent = null;
     const fields = [...new Set(tried.flatMap((op) => OP_FIELDS[op.op] ?? []))];
     local = withFields($state.snapshot(local) as ProgramExerciseDto, toLocal(), fields.length ? fields : FIELDS);
   }
@@ -187,7 +161,7 @@
     const cur = $state.snapshot(local) as ProgramExerciseDto;
     const plan = untrack(() => {
       if (!ctx || !base) return null;
-      const { ops, typing } = diff(sent ?? (JSON.parse(base) as ProgramExerciseDto), cur);
+      const { ops, typing } = diff(queue.sent ?? (JSON.parse(base) as ProgramExerciseDto), cur);
       return ops.length ? { run: ctx.run, typing } : null;
     });
     if (!plan) return;
