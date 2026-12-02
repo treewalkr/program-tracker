@@ -112,6 +112,16 @@ describe("mock adapter: draft hand edits", () => {
   );
 
   test(
+    "a swap to an exercise the library doesn't have is refused",
+    async () => {
+      const g = await mockApi.generate({ clientId: "cl-maya" });
+      const day = g.draft!.weeks[0].sessions.findIndex((s) => s.kind !== "cardio") + 1;
+      await expect(mockApi.editDraft(g.id, [{ op: "swap", ref: { day, slot: 1 }, exerciseId: "ex-made-up" }])).rejects.toThrow("not in your exercise library");
+    },
+    15000
+  );
+
+  test(
     "an open proposal on the hand-edit version stops the fold",
     async () => {
       const g = await mockApi.generate({ clientId: "cl-maya" });
@@ -145,6 +155,8 @@ describe("mock adapter: draft hand edits", () => {
         { op: "addSession", session: { name: "Zone 2", kind: "cardio", cardio: { modality: "Bike", durationMin: 30 }, exercises: [] } },
       ]);
       expect(cardio.generation.draft!.weeks[0].sessions.at(-1)?.kind).toBe("cardio");
+      // A newer edit makes the swap's Undo stale.
+      await expect(mockApi.editDraft(cardio.generation.id, swap.undo)).rejects.toThrow("This draft changed since that edit; Undo is off");
       const back = await mockApi.editDraft(cardio.generation.id, cardio.undo);
       expect(back.generation.draft!.weeks[0].sessions.at(-1)?.kind).not.toBe("cardio");
       expect(back.generation.draft!.weeks[0].sessions[day - 1].exercises.some((e) => e.exerciseId === "ex-bench")).toBe(true);

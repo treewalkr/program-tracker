@@ -1,4 +1,4 @@
-import type { DraftEditOp, DraftRef } from "@pt/shared";
+import { DRAFT_UNDO_STALE, type DraftEditOp, type DraftRef } from "@pt/shared";
 import type { DraftEditResultDto, GenerationDto, ProgramPhasingDto, TrainerApi } from "$lib/api/types";
 import { followSelection, keyRef, refKey } from "$lib/draftEditMenu";
 
@@ -102,6 +102,11 @@ export class DraftEditor {
       return true;
     } catch (err) {
       this.error = (err as Error).message || "Could not save the edit";
+      // The draft changed since that edit (a newer edit, another tab): Undo would wipe it, so it goes off.
+      if (opts.undoing && this.error === DRAFT_UNDO_STALE) {
+        this.#stack = [];
+        if (this.toast) this.toast = { ...this.toast, undo: null };
+      }
       return false;
     } finally {
       this.busy = false;

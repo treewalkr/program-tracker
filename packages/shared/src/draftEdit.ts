@@ -119,8 +119,10 @@ export const DraftEditOp = z.discriminatedUnion("op", [
   /**
    * Undo for the edits above: put whole weeks back as they were shown. Sent on
    * its own; a locked week or a week the draft doesn't have is refused.
+   * `expect` stamps the weeks as the edit left them (draftWeeksStamp): when
+   * they changed since (a newer edit, another tab), the undo is stale.
    */
-  z.object({ op: z.literal("revert"), weeks: z.array(DraftWeek).min(1).max(26) }),
+  z.object({ op: z.literal("revert"), weeks: z.array(DraftWeek).min(1).max(26), expect: z.string().min(1).max(64) }),
 ]);
 export type DraftEditOp = z.infer<typeof DraftEditOp>;
 
@@ -128,6 +130,15 @@ export const DraftEditOps = z.array(DraftEditOp).min(1).max(20);
 
 /** An op that cannot apply to this draft (stale ref, empty session, …). */
 export class DraftEditError extends Error {}
+
+/** What a stale Undo says; the editor turns Undo off when it sees it. */
+export const DRAFT_UNDO_STALE = "This draft changed since that edit; Undo is off";
+/** An Undo made for weeks that have changed since (the API answers 409). */
+export class DraftEditStale extends DraftEditError {
+  constructor() {
+    super(DRAFT_UNDO_STALE);
+  }
+}
 
 export interface DraftEditResult {
   draft: AiProgramDraft;
@@ -301,6 +312,30 @@ export function canonicalDraft(d: AiProgramDraft, labels?: readonly RoleRank[], 
 
 export function sameDraft(a: AiProgramDraft, b: AiProgramDraft): boolean {
   return canon(a) === canon(b);
+}
+
+/**
+ * A short fingerprint of some weeks as shown (number and sessions, key order
+ * ignored). Not a secret: it only tells a stale Undo from a current one.
+ */
+export function draftWeeksStamp(weeks: readonly { week: number; sessions: readonly unknown[] }[]): string {
+  const text = canon([...weeks].sort((a, b) => a.week - b.week).map((w) => [w.week, w.sessions]));
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${(h2 >>> 0).toString(16).padStart(8, "0")}${(h1 >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+/** The stamp of these week numbers in a draft, as shown once the trainer has edited it. */
+function stampOf(d: AiProgramDraft, weeks: readonly number[]): string {
+  const want = new Set(weeks);
+  return draftWeeksStamp(canonicalDraft(d, undefined, { keepOrder: true }).weeks.filter((w) => want.has(w.week)));
 }
 
 /** Working state of one week: one list per session, every exercise tagged with its origin. */
@@ -922,22 +957,37 @@ export function weekRangeText(weeks: readonly number[]): string {
   return ws.map((n) => `W${n}`).join(", ");
 }
 
-function applyRevert(draft: AiProgramDraft, shown: AiProgramDraft, weeks: readonly DraftWeek[]): DraftEditResult {
+/**
+ * Undo by whole weeks. Nothing about the weeks sent is trusted: they must be
+ * the weeks the edit changed, still as it left them (`expect`, else
+ * DraftEditStale), and pass what every edit keeps — sessions with main work,
+ * the prep and main caps, no exercises in a cardio session. (The schema has
+ * already held the set and session limits.)
+ */
+function applyRevert(draft: AiProgramDraft, shown: AiProgramDraft, op: Extract<DraftEditOp, { op: "revert" }>, labels?: readonly RoleRank[]): DraftEditResult {
   const seen = new Set<number>();
   const out = clone(shown);
   const before: DraftWeek[] = [];
-  let changed = false;
-  for (const w of weeks) {
+  for (const w of op.weeks) {
     if (seen.has(w.week)) throw new DraftEditError(`week ${w.week} is listed twice`);
     seen.add(w.week);
     const i = draft.weeks.findIndex((x) => x.week === w.week);
     if (i < 0) throw new DraftEditError(`no week ${w.week}`);
     if (draft.weeks[i].locked) throw new DraftEditError(`week ${w.week} is yours — it stays as you wrote it`);
+  }
+  if (stampOf(draft, [...seen]) !== op.expect) throw new DraftEditStale();
+  for (const w of op.weeks) {
+    const i = draft.weeks.findIndex((x) => x.week === w.week);
+    // An undo only puts back weeks its edit changed.
+    if (canon(shown.weeks[i].sessions) === canon(w.sessions)) throw new DraftEditError(`week ${w.week} is already like that`);
+    const work = new Work(w.sessions, labels, true);
+    work.lists.forEach((l, d) => l.length > 0 && assertExerciseSession(work, d));
+    assertNotEmpty(work);
     before.push(clone(shown.weeks[i]));
-    if (canon(draft.weeks[i].sessions) !== canon(w.sessions)) changed = true;
     out.weeks[i] = { ...out.weeks[i], sessions: clone(w.sessions) };
   }
-  return { draft: out, changes: ["undid the last hand edit"], changed, inverse: { op: "revert", weeks: before } };
+  const weeks = [...seen];
+  return { draft: out, changes: ["undid the last hand edit"], changed: true, inverse: { op: "revert", weeks: before, expect: stampOf(out, weeks) } };
 }
 
 // ---- replay ----------------------------------------------------------------------------
@@ -966,7 +1016,7 @@ export function applyDraftEdit(
   // Other weeks are stored as shown, so the order the trainer saw stays theirs.
   const shown = canonicalDraft(draft, labels, { keepOrder });
   const first = ops[0];
-  if (first?.op === "revert" && ops.length === 1) return applyRevert(draft, shown, first.weeks);
+  if (first?.op === "revert" && ops.length === 1) return applyRevert(draft, shown, first, labels);
   if (ops.some((op) => op.op === "revert")) throw new DraftEditError("an undo is sent on its own");
   const weekOf = (op: DraftEditOp) => ("week" in op && op.week) || draft.weeks[0].week;
   const weekNo = weekOf(first);
@@ -1039,8 +1089,11 @@ export function applyDraftEdit(
   const changed = canon(before) !== canon(cur) || [...fx.hit].some((n) => canon(shown.weeks.find((w) => w.week === n)!.sessions) !== canon(fx.weeks.get(n)));
 
   if (!arrangeOnly) {
-    const touched = shown.weeks.filter((w, i) => i === wi || fx.hit.has(w.week)).map((w) => clone(w));
-    return { draft: out, changes, changed, inverse: { op: "revert", weeks: touched } };
+    // Undo lists only the weeks the edit really changed, stamped as it left them.
+    const after = canonicalDraft(out, labels, { keepOrder: true });
+    const touched = shown.weeks.filter((w, i) => (i === wi || fx.hit.has(w.week)) && canon(w.sessions) !== canon(after.weeks[i].sessions));
+    const weeks = touched.length ? touched.map((w) => clone(w)) : [clone(shown.weeks[wi])];
+    return { draft: out, changes, changed, inverse: { op: "revert", weeks, expect: stampOf(out, weeks.map((w) => w.week)) } };
   }
   // Undo: every input exercise back to where it was shown, with its group and set count.
   const at = new Map<string, DraftRef>();

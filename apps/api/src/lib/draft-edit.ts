@@ -1,11 +1,12 @@
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { db, aiGenerations, chatMessages, type AiGenerationRow, type ChatMessageRow } from "@pt/db";
+import { db, aiGenerations, chatMessages, exercises, type AiGenerationRow, type ChatMessageRow } from "@pt/db";
 import {
   AiProgramDraft,
   applyDraftEdit,
   canonicalDraft,
   DraftEditError,
+  DraftEditStale,
   DraftEditOps,
   draftEditNote,
   draftEditRevisionMessage,
@@ -93,10 +94,16 @@ export async function saveDraftEdit(targetId: string, rawOps: unknown): Promise<
       try {
         edit = applyDraftEdit(target.draft, parsed.data, labels, { keepOrder: target.trainerOrder });
       } catch (err) {
+        // A stale Undo: the weeks changed since that edit (a newer edit, another tab).
+        if (err instanceof DraftEditStale) throw new Refused({ ok: false, status: 409, error: err.message });
         if (err instanceof DraftEditError) throw new Refused({ ok: false, status: 422, error: err.message });
         throw err;
       }
       if (!edit.changed) throw new Refused({ ok: false, status: 422, error: "the draft is unchanged" });
+      const unknown = await unknownExercises(tx, target.trainerId, target.draft, edit.draft);
+      if (unknown.length) {
+        throw new Refused({ ok: false, status: 422, error: `not in your exercise library: ${unknown.join(", ")}` });
+      }
       const valid = AiProgramDraft.safeParse(edit.draft);
       if (!valid.success) {
         throw new Refused({
@@ -203,6 +210,26 @@ export async function saveDraftEdit(targetId: string, rawOps: unknown): Promise<
     if (err instanceof Refused) return err.res;
     throw err;
   }
+}
+
+const draftIds = (d: AiProgramDraft): Set<string> =>
+  new Set(d.weeks.flatMap((w) => w.sessions.flatMap((s) => s.exercises.flatMap((e) => (e.exerciseId ? [e.exerciseId] : [])))));
+
+/**
+ * Catalog ids the edit brings into the draft that the trainer's library
+ * doesn't have (the global library or their own). Every op is held to it, an
+ * Undo's weeks included: a new exercise comes in by name, added on approve.
+ */
+async function unknownExercises(tx: Tx, trainerId: string, before: AiProgramDraft, after: AiProgramDraft): Promise<string[]> {
+  const had = draftIds(before);
+  const fresh = [...draftIds(after)].filter((id) => !had.has(id));
+  if (!fresh.length) return [];
+  const rows = await tx
+    .select({ id: exercises.id })
+    .from(exercises)
+    .where(and(inArray(exercises.id, fresh), or(eq(exercises.trainerId, trainerId), isNull(exercises.trainerId))));
+  const known = new Set(rows.map((r) => r.id));
+  return fresh.filter((id) => !known.has(id));
 }
 
 /**

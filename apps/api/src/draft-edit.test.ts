@@ -404,6 +404,30 @@ describe.skipIf(!dbUp)("draft content edits (sets, exercises, sessions, cardio)"
     expect(back.body.generation.revisionMessage).toBe("Edited by you: changes undone");
   });
 
+  test("an undo made stale by a newer edit is a 409, and can't bring in made-up content", async () => {
+    const id = (await latest()).id;
+    const first = await edit(id, [{ op: "sets", ref: { day: 1, slot: 1 }, sets: [set(1), set(2)] }]);
+    expect([200, 201]).toContain(first.status);
+    const second = await edit(first.body.generation.id, [{ op: "sets", ref: { day: 1, slot: 1 }, sets: [set(1), set(2), set(3), set(4), set(5)] }]);
+    expect([200, 201]).toContain(second.status);
+    // The first edit's undo would wipe the second.
+    const stale = await edit(second.body.generation.id, first.body.undo);
+    expect(stale.status).toBe(409);
+    expect(stale.body.error).toBe("This draft changed since that edit; Undo is off");
+
+    // An undo honestly stamped but carrying an exercise the library doesn't have.
+    const undo = second.body.undo[0];
+    const forged = structuredClone(undo);
+    forged.weeks[0].sessions[0].exercises[0] = { ...forged.weeks[0].sessions[0].exercises[0], exerciseId: crypto.randomUUID() };
+    const bad = await edit(second.body.generation.id, [forged]);
+    expect(bad.status).toBe(422);
+    expect(bad.body.error).toStartWith("not in your exercise library");
+
+    // In order, the undo still works.
+    const back = await edit(second.body.generation.id, second.body.undo);
+    expect(back.status).toBe(200);
+  });
+
   test("swap, add, cue, role, session and a cardio session save as versions", async () => {
     const id = (await latest()).id;
     const res = await edit(id, [
@@ -447,7 +471,8 @@ describe.skipIf(!dbUp)("draft content edits (sets, exercises, sessions, cardio)"
       ["a cue over 1000 characters", [{ op: "cue", ref: { day: 1, slot: 1 }, notes: "x".repeat(1001) }]],
       ["a stale ref", [{ op: "remove", ref: { day: 1, slot: 99 } }]],
       ["no week 30", [{ op: "sets", ref: { day: 1, slot: 1 }, sets: [set(1)], week: 30 }]],
-      ["an undo mixed with an edit", [{ op: "revert", weeks: [g.draft!.weeks[0]] }, { op: "remove", ref: { day: 1, slot: 1 } }]],
+      ["an undo mixed with an edit", [{ op: "revert", weeks: [g.draft!.weeks[0]], expect: "x" }, { op: "remove", ref: { day: 1, slot: 1 } }]],
+      ["a swap to an id outside the library", [{ op: "swap", ref: { day: 1, slot: 1 }, exerciseId: crypto.randomUUID() }]],
       [
         "removing the last exercise",
         Array.from({ length: exercisesOf1 }, () => ({ op: "remove", ref: { day: 1, slot: 1 } })),
@@ -469,7 +494,7 @@ describe.skipIf(!dbUp)("draft content edits (sets, exercises, sessions, cardio)"
     const sets = await edit(fill.id, [{ op: "sets", ref: { day: 1, slot: 1 }, sets: [set(1)], week: 1 }]);
     expect(sets.status).toBe(422);
     expect(sets.body.error).toContain("week 1 is yours");
-    const revert = await edit(fill.id, [{ op: "revert", weeks: [g.draft!.weeks[0]] }]);
+    const revert = await edit(fill.id, [{ op: "revert", weeks: [g.draft!.weeks[0]], expect: "x" }]);
     expect(revert.status).toBe(422);
     // Forward from week 2 never touches the locked week 1, and does change week 2.
     const fwd = await edit(fill.id, [{ op: "session", day: 1, name: "Week two on", week: 2, forward: true }]);

@@ -5,6 +5,9 @@ import {
   canonicalDraft,
   canApplyDraftEdit,
   DraftEditError,
+  DraftEditStale,
+  DRAFT_UNDO_STALE,
+  draftWeeksStamp,
   type DraftEditOp,
   DraftEditOps,
   draftEditNote,
@@ -651,7 +654,7 @@ describe("content edits", () => {
     const fwd = applyDraftEdit(fill, [{ op: "swap", ref: { day: 1, slot: 1 }, exerciseName: "Box Squat", forward: true }], undefined, keep);
     expect([1, 2, 3].map((n) => names(fwd.draft, n))).toEqual(["Box Squat·Row", "Squat·Row", "Box Squat·Row"]);
     expect(() => applyDraftEdit(fill, [{ op: "sets", ref: { day: 1, slot: 1 }, sets: heavy(4), week: 2 }])).toThrow("week 2 is yours");
-    expect(() => applyDraftEdit(fill, [{ op: "revert", weeks: [fill.weeks[1]] }])).toThrow("week 2 is yours");
+    expect(() => applyDraftEdit(fill, [{ op: "revert", weeks: [fill.weeks[1]], expect: draftWeeksStamp([fill.weeks[1]]) }])).toThrow("week 2 is yours");
   });
 
   test("forward: a later week that would lose its last main work keeps it", () => {
@@ -663,13 +666,48 @@ describe("content edits", () => {
 
   test("revert is sent on its own and names weeks the draft has", () => {
     const d = block(2);
-    expect(() => applyDraftEdit(d, [{ op: "revert", weeks: [{ ...d.weeks[0], week: 9 }] }])).toThrow("no week 9");
+    expect(() => applyDraftEdit(d, [{ op: "revert", weeks: [{ ...d.weeks[0], week: 9 }], expect: "x" }])).toThrow("no week 9");
     expect(() =>
       applyDraftEdit(d, [
-        { op: "revert", weeks: [d.weeks[0]] },
+        { op: "revert", weeks: [d.weeks[0]], expect: "x" },
         { op: "remove", ref: { day: 1, slot: 1 } },
       ])
     ).toThrow("on its own");
+  });
+
+  test("revert: a stale undo is refused once the weeks changed again", () => {
+    const d = block(2);
+    const first = applyDraftEdit(d, [{ op: "sets", ref: { day: 1, slot: 1 }, sets: heavy(4) }], undefined, keep);
+    const second = applyDraftEdit(first.draft, [{ op: "sets", ref: { day: 1, slot: 1 }, sets: heavy(5) }], undefined, keep);
+    // The first edit's undo would wipe the second: refused as stale.
+    expect(() => applyDraftEdit(second.draft, [first.inverse], undefined, keep)).toThrow(DraftEditStale);
+    expect(() => applyDraftEdit(second.draft, [first.inverse], undefined, keep)).toThrow(DRAFT_UNDO_STALE);
+    // Undo in order works: the second, then the first.
+    const back = applyDraftEdit(second.draft, [second.inverse], undefined, keep);
+    expect(applyDraftEdit(back.draft, [first.inverse], undefined, keep).draft.weeks[0].sessions[0].exercises[0].prescribedSets).toHaveLength(3);
+    // A made-up stamp is stale too.
+    const forged = { ...(first.inverse as Extract<DraftEditOp, { op: "revert" }>), expect: "0000000000000000" };
+    expect(() => applyDraftEdit(first.draft, [forged], undefined, keep)).toThrow(DraftEditStale);
+  });
+
+  test("revert: only the weeks the edit changed, and only content any edit could make", () => {
+    const d = block(2);
+    const res = applyDraftEdit(d, [{ op: "sets", ref: { day: 1, slot: 1 }, sets: heavy(4) }], undefined, keep);
+    const inv = res.inverse as Extract<DraftEditOp, { op: "revert" }>;
+    expect(inv.weeks.map((w) => w.week)).toEqual([1]);
+    const revert = (weeks: AiProgramDraft["weeks"]) => applyDraftEdit(res.draft, [{ op: "revert", weeks, expect: draftWeeksStamp(canonicalDraft(res.draft, undefined, keep).weeks.filter((w) => weeks.some((x) => x.week === w.week))) }], undefined, keep);
+    // Week 2 was never touched: an undo can't list it.
+    expect(() => revert([inv.weeks[0], res.draft.weeks[1]])).toThrow("week 2 is already like that");
+    // A session left without main work.
+    const prepOnly = structuredClone(inv.weeks[0]);
+    prepOnly.sessions[0].exercises = prepOnly.sessions[0].exercises.map((e) => ({ ...e, block: "prep" as const }));
+    expect(() => revert([prepOnly])).toThrow("no main work");
+    // Exercises in a cardio session.
+    const cardio = structuredClone(inv.weeks[0]);
+    cardio.sessions[1] = { ...cardio.sessions[1], kind: "cardio", cardio: { modality: "Bike" } };
+    expect(() => revert([cardio])).toThrow("is a cardio session");
+    // The honest undo still applies.
+    expect(revert([inv.weeks[0]]).draft.weeks[0].sessions[0].exercises[0].prescribedSets).toHaveLength(3);
   });
 
   test("a mixed request (move, then sets) undoes with one revert", () => {

@@ -1801,6 +1801,12 @@ const rawMockApi: TrainerApi = {
       throw err;
     }
     if (!edit.changed) throw new Error("the draft is unchanged");
+    // Same as the API: an edit (an Undo's weeks included) brings in only exercises the library has.
+    const ids = (d: { weeks: { sessions: { exercises: { exerciseId?: string }[] }[] }[] }) =>
+      new Set(d.weeks.flatMap((w) => w.sessions.flatMap((s) => s.exercises.flatMap((e) => (e.exerciseId ? [e.exerciseId] : [])))));
+    const had = ids(parent.draft as AiProgramDraftSchema);
+    const unknown = [...ids(edit.draft)].filter((x) => !had.has(x) && !exercises.some((e) => e.id === x));
+    if (unknown.length) throw new Error(`not in your exercise library: ${unknown.join(", ")}`);
     // No full schema check here: demo exercise ids are not uuids. The ops keep sessions valid.
 
     const target = parent;
