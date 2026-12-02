@@ -104,6 +104,8 @@
   .dl-sec { display: grid; gap: 10px; min-width: 0; font-size: 13px; }
   .dl-sec h4 { margin: 0; font: 600 13px/1.3 var(--font-ui); }
   .hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+  /* A link inside a line of text is underlined, not told apart by colour alone. */
+  .hint a { text-decoration: underline; text-underline-offset: 2px; }
   @media (max-width: 720px), (pointer: coarse) {
     .hint a { display: inline-flex; align-items: center; min-height: 40px; }
   }
