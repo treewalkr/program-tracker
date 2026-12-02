@@ -32,6 +32,11 @@
 		clientName?: string | null;
 		/** What quoted words were picked from, for the heading: "this reply" (the default), "this draft". */
 		noun?: string;
+		/**
+		 * The trainer's coaching rules, when the page already has them (for "Broke a rule?"); the
+		 * editor reads them itself when not given.
+		 */
+		rules?: CoachingRuleDto[] | null;
 		/** Offer "Apply to this draft" after saving (drafts that can still be revised). */
 		onapply?: (note: LlmNoteDto) => Promise<void>;
 		onsaved?: (note: LlmNoteDto) => void;
@@ -43,13 +48,15 @@
 		onclose: () => void;
 	}
 
-	let { subjectKind, subjectId, anchor, clientId = null, clientName = null, noun = 'this reply', onapply, onsaved, onlearned, onclose }: Props = $props();
+	let { subjectKind, subjectId, anchor, clientId = null, clientName = null, noun = 'this reply', rules: given = null, onapply, onsaved, onlearned, onclose }: Props = $props();
 
 	let comment = $state('');
 	let correction = $state('');
 	let scope = $state<NoteScopeDto>('once');
 	let brokeRuleId = $state('');
-	let rules = $state<CoachingRuleDto[]>([]);
+	let fetched = $state<CoachingRuleDto[]>([]);
+	/** The active rules this member's drafts get: the ones a note can say were broken. */
+	const rules = $derived((given ?? fetched).filter((r) => r.status === 'active' && (r.clientId === null || r.clientId === clientId)));
 	let saving = $state(false);
 	let applying = $state(false);
 	let error = $state<string | null>(null);
@@ -69,13 +76,16 @@
 
 	onMount(() => {
 		document.getElementById(`${uid}-comment`)?.focus();
+		if (given) return;
 		api
 			.coachingRules()
-			.then((all) => {
-				rules = all.filter((r) => r.status === 'active' && (r.clientId === null || r.clientId === clientId));
-			})
+			.then((all) => (fetched = all))
 			.catch(() => {});
 	});
+
+	/** The scope chips say how long a note lasts, as in the mock: "Maya from now on". */
+	const scopeLabel = (s: NoteScopeDto) =>
+		s === 'client' ? `${clientName ?? 'This member'} from now on` : s === 'always' ? 'All members from now on' : NOTE_SCOPE_LABELS[s];
 
 	async function save() {
 		if (!canSave) return;
@@ -159,7 +169,7 @@
 					{#each NOTE_SCOPES as s (s)}
 						{#if s !== 'client' || clientId}
 							<ToggleChip on={scope === s} onclick={() => (scope = s)}>
-								{s === 'client' && clientName ? clientName : NOTE_SCOPE_LABELS[s]}
+								{scopeLabel(s)}
 							</ToggleChip>
 						{/if}
 					{/each}
