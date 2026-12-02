@@ -192,9 +192,11 @@
 	.n.on { background: var(--hover-ink); color: var(--on-ink); }
 	.ft { padding: 8px 12px; border-top: 1px solid var(--line-soft); background: var(--well); font-size: 12px; color: var(--muted); }
 	.sel.block { display: flex; width: 100%; }
-	/* count: − figure + (DESIGN.md › Counts in a row); --field-h makes it 40px on touch */
-	.count { display: inline-flex; align-items: stretch; height: var(--field-h, 28px); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; vertical-align: middle; }
-	.count:focus-within { border-color: var(--blue); box-shadow: 0 0 0 3px var(--focus-ring); }
+	/* count: − figure + (DESIGN.md › Counts in a row); --field-h makes it 40px on touch. The hairline
+	   frame is an inset outline drawn over the buttons, so each step button is the full --field-h
+	   square (40×40 on touch), not 38px inside a border. */
+	.count { display: inline-flex; align-items: stretch; height: var(--field-h, 28px); outline: 1px solid var(--line); outline-offset: -1px; border-radius: var(--radius); overflow: hidden; vertical-align: middle; }
+	.count:focus-within { outline-color: var(--blue); box-shadow: 0 0 0 3px var(--focus-ring); }
 	.count.off { opacity: 0.55; }
 	.cs { flex: none; width: var(--field-h, 26px); padding: 0; border: 0; background: var(--well); color: var(--muted); display: grid; place-items: center; cursor: pointer; }
 	.cs:hover:not(:disabled) { background: var(--well-2); color: var(--ink); }

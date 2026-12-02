@@ -9,7 +9,7 @@
       docs: {
         description: {
           component:
-            'Mono tabular value with a unit, stacked step buttons, and a number grid on open. For numbers picked repeatedly: reps, kg, RPE, rest. Closed, ↑/↓ step the value; open, arrows move through the grid. A null value shows the placeholder until it is picked (a required session RPE is never prefilled), and the first step lands on `start`. `layout="count"` is the small − figure + stepper for a count in a row (sets, rounds): 28px, a hairline frame, a white figure between well-gray step buttons that grow to 40px on touch; the figure still opens the grid.',
+            'Mono tabular value with a unit, stacked step buttons, and a number grid on open. For numbers picked repeatedly: reps, kg, RPE, rest. Closed, ↑/↓ step the value; open, arrows move through the grid. A null value shows the placeholder until it is picked (a required session RPE is never prefilled), and the first step lands on `start`. `layout="count"` is the small − figure + stepper for a count in a row (sets, rounds): 28px, a hairline frame, a white figure between well-gray step buttons that grow to full 40×40px squares on touch (the hairline frame is drawn over them, never inside); the figure still opens the grid.',
         },
       },
     },
