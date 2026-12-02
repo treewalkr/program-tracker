@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { WeekEdit } from "@pt/shared";
+import { DEFAULT_DELOAD, type WeekEdit } from "@pt/shared";
 import type { PrescribedSetDto, ProgramDto } from "./api/types";
-import { copyNotice, copyTargetLabel, currentWeekIndex, endedNote, forwardNotice, weekSpan, matchNotice, isUniform, parseRange, patchAll, programSubline, sameProgramDoc, setMode, snapshot, weekLine, weekRangeLabel, weekTabDates, withMode, withSetCount } from "./programEdit";
+import { copyNotice, copyTargetLabel, currentWeekIndex, directiveLine, weekPlanFigures, endedNote, forwardNotice, weekSpan, matchNotice, isUniform, parseRange, patchAll, programSubline, sameProgramDoc, setMode, snapshot, weekLine, weekRangeLabel, weekTabDates, withMode, withSetCount } from "./programEdit";
 
 const set = (o: Partial<PrescribedSetDto> = {}): PrescribedSetDto => ({
   setNumber: 1,
@@ -297,5 +297,20 @@ describe("cell issues", () => {
     expect(restIssue(-30)).toBe("Rest can't be negative");
     expect(restIssue(601)).toBe("Rest can't be over 600 s");
     expect(restIssue(12.5)).toBe("Rest must be whole seconds");
+  });
+});
+
+describe("the program panel's week plan line", () => {
+  test("a directive reads as what the week does; a deload reads the member's rule", () => {
+    expect(directiveLine("+intensity", DEFAULT_DELOAD)).toBe("More load on the main lifts, reps come down");
+    expect(directiveLine("deload", { ...DEFAULT_DELOAD, setsKeptPercent: 50 })).toMatch(/^Half the sets per exercise/);
+  });
+
+  test("its figures: the target, the rule from the week before and the note", () => {
+    expect(
+      weekPlanFigures({ week: 3, directive: "+intensity", target: { metric: "intensity", deltaPercent: 3 }, progression: { kind: "percent", amount: 2.5 }, note: "Travel" }),
+    ).toBe("Target load +3% · Rule +2.5% 1RM on week 2 · “Travel”");
+    expect(weekPlanFigures({ week: 4, directive: "deload", target: { metric: "overall_volume", deltaPercent: -40 } })).toBe("Target volume −40%");
+    expect(weekPlanFigures({ week: 1, directive: "base", progression: { kind: "kg", amount: 2.5 } })).toBe("");
   });
 });

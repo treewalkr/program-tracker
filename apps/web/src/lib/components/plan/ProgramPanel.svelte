@@ -9,7 +9,6 @@
     MAX_AI_BLOCK_WEEKS,
     nextSeq,
     profileOn,
-    progressionLabel,
     sessionDateIn,
     sessionFocus,
     sessionKey,
@@ -23,7 +22,7 @@
   import { createLeaveGuard } from "$lib/leaveGuard.svelte";
   import type { ExampleMark } from "$lib/programEditing";
   import { ProgramPanel } from "$lib/plan/programPanel.svelte";
-  import { copyTargetLabel, programSubline, weekLine, weekRangeLabel } from "$lib/programEdit";
+  import { copyTargetLabel, directiveLine, programSubline, weekLine, weekPlanFigures, weekRangeLabel } from "$lib/programEdit";
   import { cardioLine } from "$lib/cardioLine";
   import { logDateLabel, loggedSetLabel, timedIdsOfWeek } from "$lib/programLogs";
   import { liftFeedback } from "$lib/feedback/lift";
@@ -106,6 +105,7 @@
   const multi = $derived((program?.weeks.length ?? 0) > 1);
   const planOf = (n: number) => program?.phasing?.weeks?.find((w) => w.week === n) ?? null;
   const weekPlan = $derived(week ? planOf(week.week) : null);
+  const planFigures = $derived(weekPlan ? weekPlanFigures(weekPlan) : "");
   const patternsOf = (id: string) => panel.catalog.find((e) => e.id === id)?.movementPatterns ?? [];
   const patternOf = (id: string) => patternsOf(id)[0] ?? null;
   const nameOf = (id: string) => panel.catalog.find((e) => e.id === id)?.name ?? "Exercise";
@@ -462,14 +462,14 @@
         {/if}
 
         {#if week}
+          <!-- The week's plan line: its directive and what that asks, then the plan's figures for it. -->
           <div class="wkhead">
             <b>Week {week.week}{#if week.rotation} · routine {week.rotation}{/if}</b>
-            {#if weekPlan}<DirChip directive={weekPlan.directive}>{weekPlan.directive}</DirChip>{/if}
-            {#if weekPlan?.progression}<span>{progressionLabel(weekPlan.progression)}</span>{/if}
+            {#if weekPlan}<DirChip directive={weekPlan.directive}>{weekPlan.directive}</DirChip><span>{directiveLine(weekPlan.directive, panel.deload)}</span>{/if}
             {#if panel.weekDeloaded}<span class="pill neutral">deloaded</span>{/if}
             <span class="grow"></span>
             <Segmented label="Show the week as" value={view} onchange={(v) => (view = v)} items={[{ value: "list", label: "List" }, { value: "calendar", label: "Calendar" }]} />
-            {#if weekPlan?.note}<span class="wnote">{weekPlan.note}</span>{/if}
+            {#if planFigures}<span class="wnote">{planFigures}</span>{/if}
           </div>
 
           {#if panel.editing}
