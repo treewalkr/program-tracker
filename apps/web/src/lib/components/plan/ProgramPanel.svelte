@@ -244,18 +244,19 @@
       <span class="pill {pill.tone}">{pill.text}</span>
       <span class="grow"></span>
       {#if panel.editing && panel.canUndo}
-        <button type="button" class="btn small hbtn" title="Undo the last change" onclick={() => panel.undo()}><Icon name="undo" />Undo</button>
+        <Button small class="hbtn" title="Undo the last change" onclick={() => panel.undo()}><Icon name="undo" />Undo</Button>
       {/if}
       {#if panel.editable}
-        <button
-          type="button"
-          class="btn small hbtn edit"
+        <Button
+          small
+          class="hbtn edit"
+          data-act="edit"
           aria-pressed={panel.editing}
           title={panel.editing ? "Done editing" : "Change sessions, exercises and sets"}
           onclick={() => panel.setEditing(!panel.editing)}
         >
           <Icon name={panel.editing ? "check" : "pencil"} />{panel.editing ? "Done" : "Edit"}
-        </button>
+        </Button>
       {/if}
       <button type="button" class="close" aria-label="Close program" onclick={onclose}><Icon name="x" /></button>
     </div>
@@ -325,7 +326,7 @@
                 { value: "ab", label: "A/B weeks", title: "Tag odd weeks A and even weeks B. Nothing in the weeks changes; edit W2, then copy it to every B week." },
               ]}
             />
-            <button type="button" class="btn ghost small" aria-expanded={showPlan} onclick={() => (showPlan = !showPlan)}>Block phasing {showPlan ? "▴" : "▾"}</button>
+            <Button small variant="ghost" aria-expanded={showPlan} onclick={() => (showPlan = !showPlan)}>Block phasing {showPlan ? "▴" : "▾"}</Button>
           </div>
           {#if showPlan}
             {#key panel.resets}
@@ -366,15 +367,14 @@
                 />
                 <OverflowMenu items={copyItems} label="Copy week {week.week} to other weeks" text="Copy this week to…" icon="layers" triggerClass="btn small" />
               {/if}
-              <button
-                type="button"
-                class="btn small"
+              <Button
+                small
                 aria-pressed={panel.weekDeloaded}
                 title={panel.weekDeloaded ? `Restore week ${week.week} as it was before the deload` : `Deload week ${week.week}: ${deloadRulesText(panel.deload)}`}
-                onclick={() => panel.toggleDeload()}>{panel.weekDeloaded ? "Undo deload" : "Deload this week"}</button
+                onclick={() => panel.toggleDeload()}>{panel.weekDeloaded ? "Undo deload" : "Deload this week"}</Button
               >
               {#if panel.trainingDays.length > 0}
-                <button type="button" class="btn small" title="Spread sessions over {member}'s exercise and run days, for every week" onclick={() => panel.autoPlace()}>Auto-place</button>
+                <Button small title="Spread sessions over {member}'s exercise and run days, for every week" onclick={() => panel.autoPlace()}>Auto-place</Button>
               {/if}
             </div>
           {/if}
@@ -463,7 +463,7 @@
               <ConfirmButton label="Reload latest" confirmLabel="Drop my edits and reload?" variant="primary" armedVariant="danger" small onconfirm={() => panel.reloadLatest()} />
             {:else}
               <ConfirmButton label="Discard" confirmLabel="Discard all edits?" variant="ghost" armedVariant="danger" small disabled={panel.saving} onconfirm={() => panel.discard()} />
-              <button type="button" class="btn primary small" disabled={panel.saving || !panel.validation.ok} onclick={() => panel.save()}>{panel.saving ? "Saving…" : "Save changes"}</button>
+              <Button small variant="primary" disabled={panel.saving || !panel.validation.ok} onclick={() => panel.save()}>{panel.saving ? "Saving…" : "Save changes"}</Button>
             {/if}
           </div>
         </div>
@@ -471,7 +471,7 @@
       <div class="foot">
         <span class="fnote">{footLine}</span>
         {#if program.status === "draft"}
-          <button type="button" class="btn primary small" disabled={panel.activating || panel.dirty} title={panel.dirty ? "Save or discard your edits first" : undefined} onclick={() => (startDialog = "activate")}>{panel.activating ? "Activating…" : "Activate"}</button>
+          <Button small variant="primary" disabled={panel.activating || panel.dirty} title={panel.dirty ? "Save or discard your edits first" : undefined} onclick={() => (startDialog = "activate")}>{panel.activating ? "Activating…" : "Activate"}</Button>
         {/if}
       </div>
     </div>
@@ -539,11 +539,11 @@
   .grow {
     flex: 1;
   }
-  .hbtn :global(svg) {
+  .top :global(.hbtn svg) {
     width: 14px;
     height: 14px;
   }
-  .edit[aria-pressed="true"] {
+  .top :global(.edit[aria-pressed="true"]) {
     background: var(--hover-ink);
     color: var(--on-ink);
     border-color: var(--hover-ink);
@@ -928,7 +928,7 @@
       width: 40px;
       height: 40px;
     }
-    .hbtn {
+    .top :global(.hbtn) {
       min-height: 40px;
     }
     .wtab {
@@ -938,7 +938,7 @@
       min-height: 40px;
       padding: 0 6px;
     }
-    .foot .btn,
+    .foot :global(.btn),
     .dk-a :global(.btn) {
       min-height: 40px;
     }
@@ -960,7 +960,7 @@
       flex: 0 1 auto;
     }
     .top .pill,
-    .top .btn {
+    .top :global(.btn) {
       flex: none;
     }
     .sub {

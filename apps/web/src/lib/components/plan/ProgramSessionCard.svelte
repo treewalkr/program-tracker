@@ -46,6 +46,7 @@
   import SelectCell from "$lib/ui/SelectCell.svelte";
   import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
   import Icon from "$lib/ui/Icon.svelte";
+  import Button from "$lib/ui/Button.svelte";
   import ProgramExerciseRow from "./ProgramExerciseRow.svelte";
 
   /**
@@ -225,7 +226,7 @@
     {#if adding === block}
       <div class="picker">
         <ExercisePicker value="" {catalog} label={block === "prep" ? "Movement prep to add" : "Exercise to add"} onpick={(ex) => add(ex, block)} {oncreate} />
-        <button type="button" class="btn ghost small" onclick={() => (adding = null)}>Cancel</button>
+        <Button small variant="ghost" onclick={() => (adding = null)}>Cancel</Button>
       </div>
     {:else}
       <button
@@ -278,7 +279,7 @@
           }}
         />
         <SelectCell label="Day for {tag}" options={DAY_OPTIONS} value={String(session.weekday ?? 0)} onchange={(v) => onday(Number(v) || null)} />
-        <button type="button" class="btn small" onclick={() => ondetails(true)}><Icon name={cardio ? "pulse" : "pencil"} />{cardio ? "Edit cardio" : session.notes ? "Notes" : "Note"}</button>
+        <Button small onclick={() => ondetails(true)}><Icon name={cardio ? "pulse" : "pencil"} />{cardio ? "Edit cardio" : session.notes ? "Notes" : "Note"}</Button>
         <span class="grow"></span>
         <ConfirmButton label="Remove" confirmLabel="Remove {tag}?" variant="danger" class="ghost" small onconfirm={onremove} />
       </div>
@@ -372,7 +373,7 @@
     align-items: center;
     gap: 6px;
   }
-  .ctl .btn :global(svg) {
+  .ctl :global(.btn svg) {
     width: 13px;
     height: 13px;
   }
