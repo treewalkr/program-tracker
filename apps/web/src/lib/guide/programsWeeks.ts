@@ -29,7 +29,8 @@ export type GuideFig =
   | "plan-phone";
 
 export type Block =
-  | { fig: GuideFig; caption: string }
+  /** `key`: the legend for a figure's numbered callouts, read out (the picture itself is inert). */
+  | { fig: GuideFig; caption: string; key?: string[] }
   | { p: string }
   | { aside: string }
   | { steps: { h: string; p: string }[] }
