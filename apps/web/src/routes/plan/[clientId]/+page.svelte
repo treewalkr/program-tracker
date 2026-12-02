@@ -355,9 +355,12 @@
     await goto(url, { replaceState: true, noScroll: true, keepFocus: true });
     if (page.url.searchParams.has("program")) return; // kept editing
     const back = programOpener;
+    const was = programOpener?.dataset.open;
     programOpener = null;
     await tick();
-    if (back?.isConnected && back.getClientRects().length) back.focus();
+    // A banner's Open program hides while its program is open: its new button takes the focus back.
+    const el = back?.isConnected ? back : was ? document.querySelector<HTMLElement>(`[data-open="${CSS.escape(was)}"]`) : null;
+    if (el?.getClientRects().length) el.focus();
     else textarea?.focus();
   }
   /** "Fill remaining weeks with AI" in the panel: the fill brief opens in the chat (a phone's sheet closes first, to show it). */
@@ -1339,7 +1342,7 @@
   {#if live && !target && live.id !== programParam}
     <div class="banner">
       <DraftBanner tone="done" title={`“${live.name}” is live`} text={`${firstName} can see it now. New drafts build on it.`}>
-        {#snippet actions()}<Button small onclick={() => showProgram(live.id)}>Open program</Button>{/snippet}
+        {#snippet actions()}<Button small data-open={live.id} onclick={() => showProgram(live.id)}>Open program</Button>{/snippet}
       </DraftBanner>
     </div>
   {/if}
@@ -1606,7 +1609,7 @@
               {#if pin.act === "review"}
                 <Button small variant="primary" onclick={() => target && openReview(target.id)}>Review</Button>
               {:else if pin.act === "activate" || pin.act === "open"}
-                {#if pin.program.id !== programParam}<Button small onclick={() => showProgram(pin.program.id)} data-act="open">Open program</Button>{/if}
+                {#if pin.program.id !== programParam}<Button small onclick={() => showProgram(pin.program.id)} data-act="open" data-open={pin.program.id}>Open program</Button>{/if}
                 {#if pin.act === "activate"}
                   <Button small variant="primary" data-act="activate" aria-disabled={activating || undefined} onclick={() => !activating && (startFor = pin.program)}>{activating ? "Activating…" : "Activate"}</Button>
                 {/if}
