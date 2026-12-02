@@ -11,14 +11,14 @@ function draft(weeks: { week: number; sessions: ReturnType<typeof session>[] }[]
 }
 
 describe("draft canvas", () => {
-  test("plan strip: scheme, phases, sessions and their days", () => {
+  test("plan strip: scheme, sessions and their days; never a count of week directions", () => {
     const phasing = {
       phase: "accumulation",
       nextPhase: "intensification",
       weeks: [{ week: 1, directive: "base" }, { week: 2, directive: "+volume" }, { week: 3, directive: "deload" }],
     };
     const d = draft([{ week: 1, sessions: [session([ex("Squat")], { weekday: 3 }), session([ex("Bench")], { weekday: 1 })] }], phasing);
-    expect(planStrip(d)).toEqual({ scheme: "Accumulation → intensification", parts: ["3 phases", "2 sessions", "Mon Wed"] });
+    expect(planStrip(d)).toEqual({ scheme: "Accumulation → intensification", parts: ["2 sessions", "Mon Wed"] });
     const bare = draft([{ week: 1, sessions: [session([ex("Squat")])] }]);
     expect(planStrip(bare)).toEqual({ scheme: null, parts: ["1 session", "any days"] });
   });

@@ -33,17 +33,16 @@ export const DIRECTIVE_SHORT: Record<WeekDirective, string> = {
 };
 
 /**
- * The plan strip: the phase (and where it leads), how many phases the weeks run through, the
- * sessions per week and their days. "Accumulation → intensification · 3 phases · 4 sessions · Mon Wed Fri".
+ * The plan strip: the phase (and where it leads), the sessions per week and their days.
+ * "Accumulation → intensification · 4 sessions · Mon Wed Fri". (The week tabs name each week's
+ * direction; a count of them read as a count of phases, which it isn't.)
  */
 export function planStrip(d: Pick<AiDraftDto, "phasing" | "weeks">, week?: number | null): { scheme: string | null; parts: string[] } {
   const p = d.phasing ?? null;
   const shown = (week != null ? d.weeks.find((w) => w.week === week) : undefined) ?? d.weeks[0];
   const sessions = shown?.sessions ?? [];
-  const phases = new Set((p?.weeks ?? []).map((w) => w.directive)).size;
   const days = [...new Set(sessions.map((s) => s.weekday).filter((x): x is number => x != null))].sort((a, b) => a - b);
   const parts = [
-    ...(phases > 1 ? [`${phases} phases`] : []),
     `${sessions.length} ${sessions.length === 1 ? "session" : "sessions"}`,
     days.length ? days.map(dayShort).join(" ") : "any days",
   ];
