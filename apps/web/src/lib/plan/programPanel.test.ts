@@ -188,6 +188,24 @@ describe("ProgramPanel: forward edits", () => {
     expect(panel.canUndo).toBe(false);
   });
 
+  test("a new session goes forward only once it holds an exercise", async () => {
+    const panel = await open();
+    panel.selectWeek(3);
+    const sid = panel.addSession("exercises")!;
+    const count = (n: number) => week(panel, n).sessions.length;
+    const before = count(5);
+    panel.selectWeek(4);
+    expect(count(4)).toBe(before + 1);
+    for (const n of [5, 6]) expect(count(n)).toBe(before);
+    expect(panel.toast).toBeNull();
+    panel.selectWeek(3);
+    const added = week(panel, 4).sessions.find((s) => s.id === sid)!;
+    panel.addExercise(sid, "main", { id: "ex-rdl", name: "Romanian Deadlift" });
+    panel.commit();
+    for (const n of [5, 6]) expect(count(n)).toBe(before + 1);
+    expect(panel.toast?.text).toBe(`Added ${added.name} to W5, W6`);
+  });
+
   test("moving a session to another day moves it in the later weeks too", async () => {
     const panel = await open();
     const s = lower(panel, 2);

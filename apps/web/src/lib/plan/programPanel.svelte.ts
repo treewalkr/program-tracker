@@ -60,6 +60,19 @@ import {
 
 const WEEKDAY_NAMES = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+/** An exercise session with no exercises yet, or a cardio session with no prescription. */
+const isEmptySession = (s: ProgramWeek["sessions"][number]) => (s.kind === "cardio" ? !s.cardio : s.exercises.length === 0);
+
+/**
+ * The week without its empty sessions, for the forward diff: a session added but not filled yet
+ * isn't sent to the later weeks. With `before`, a session that held something there and is empty
+ * now stays (emptied, not added), so its removals still go forward.
+ */
+function withoutEmptySessions(w: ProgramWeek, before?: ProgramWeek): ProgramWeek {
+  const kept = new Set(before?.sessions.map((s) => s.id));
+  return { ...w, sessions: w.sessions.filter((s) => !isEmptySession(s) || kept.has(s.id)) };
+}
+
 /** One step Undo can take back: the program as it was, and the week shown then. */
 interface Step {
   doc: string;
@@ -242,22 +255,30 @@ export class ProgramPanel {
     if (!this.program) return;
     const now = this.#doc;
     if (now === this.#committed) return;
-    const was = JSON.parse(this.#committed) as Pick<ProgramDto, "weeks" | "phasing">;
+    const committed = JSON.parse(this.#committed) as Pick<ProgramDto, "weeks" | "phasing">;
     const wi = this.weekIndex;
     this.history = [...this.history, { doc: this.#committed, week: wi }];
     this.#committed = now;
-    const before = was.weeks[wi] as ProgramWeek | undefined;
+    const before = committed.weeks[wi] as ProgramWeek | undefined;
     if (!this.later || !before || before.week !== this.program.weeks[wi]?.week) return;
     const ws = this.#snap();
-    const r = forwardEdits(ws, before.week, before, {
-      nowWeek: this.nowWeek,
-      sessionHasLogs: this.checks.sessionHasLogs,
-      exerciseHasLogs: this.checks.exerciseHasLogs,
-      phasing: $state.snapshot(this.program.phasing) ?? null,
-    });
+    // A session still empty doesn't go forward yet: it goes, with what's in it, once it is filled.
+    const shown = ws[wi];
+    const was = withoutEmptySessions(before);
+    const r = forwardEdits(
+      ws.map((w, i) => (i === wi ? withoutEmptySessions(w, was) : w)),
+      before.week,
+      was,
+      {
+        nowWeek: this.nowWeek,
+        sessionHasLogs: this.checks.sessionHasLogs,
+        exerciseHasLogs: this.checks.exerciseHasLogs,
+        phasing: $state.snapshot(this.program.phasing) ?? null,
+      },
+    );
     if (r.weeks) {
       this.history = [...this.history, { doc: now, week: wi, forward: true }];
-      this.program.weeks = r.weeks;
+      this.program.weeks = r.weeks.map((w, i) => (i === wi ? shown : w));
       this.#committed = this.#doc;
     }
     if (r.text) this.toast = { text: r.text, undo: r.weeks != null };
@@ -396,7 +417,7 @@ export class ProgramPanel {
     this.program.weeks[this.weekIndex] = next;
     const added = next.sessions.at(-1)!;
     this.openSession = added.id;
-    // An empty session can't go forward yet: it is committed when its card is left, once named and filled.
+    // An empty session doesn't go forward (see `commit`): it reaches the later weeks once it holds an exercise.
     return added.id;
   }
 
