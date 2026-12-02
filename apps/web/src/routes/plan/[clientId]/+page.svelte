@@ -75,6 +75,7 @@
   import { memberPick, type ModelPick } from "$lib/plan/modelPick";
   import { clearDraft, readDraft, writeDraft } from "$lib/localDraft";
   import { liftFeedback } from "$lib/feedback/lift";
+  import { anchorToast } from "$lib/toastAnchor";
   import Composer from "$lib/ui/Composer.svelte";
   import SuggestChips, { type SuggestChip } from "$lib/ui/SuggestChips.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -2020,7 +2021,7 @@
 
 <div class="work" class:split={canvasOpen || !!programParam || !!handParam}>
   <div class="talk" bind:clientWidth={talkW}>
-    <header class="plan-head">
+    <header class="plan-head" {@attach anchorToast}>
       {@render shell.lead()}
       <PlanMemberSwitcher threads={shell.threads ?? []} activeId={id} detail={headerDetail} />
       {#if !loading && !loadError}<ProgramsPicker

@@ -7,6 +7,7 @@
   import SuggestChips, { type SuggestChip } from "$lib/ui/SuggestChips.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import { liftFeedback } from "$lib/feedback/lift";
+  import { anchorToast } from "$lib/toastAnchor";
 
   /** `/plan` with no member open: who to plan for, members needing a plan first. */
   const shell = planShell();
@@ -19,7 +20,7 @@
   });
 </script>
 
-<header class="plan-head">
+<header class="plan-head" {@attach anchorToast}>
   {@render shell.lead()}
   <PlanMemberSwitcher threads={shell.threads ?? []} activeId={null} />
 </header>
