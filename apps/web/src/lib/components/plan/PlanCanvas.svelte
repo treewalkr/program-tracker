@@ -686,7 +686,8 @@
         <Icon name={editing && canEdit ? "check" : "pencil"} />{editing && canEdit ? "Done" : "Edit"}
       </Button>
       {#if isLatest}
-        <OverflowMenu items={menuItems} label="Draft options" triggerClass="btn small hbtn more" />
+        <!-- Nothing to pick yet (an unapproved draft with one version): no ⋯ at all. -->
+        {#if menuItems.some((i) => !i.disabled)}<OverflowMenu items={menuItems} label="Draft options" triggerClass="btn small hbtn more" />{/if}
       {/if}
       {#if sheet.current}
         <Button type="button" small class="hbtn hide" onclick={onclose}><Icon name="sidebar" />Hide draft</Button>
