@@ -96,7 +96,7 @@
         <li>
           <div class="what">
             <strong id="flag-{flag.name}">{info.label}</strong>
-            {#each info.help as line, i (i)}<p class="muted">{#if line.term}<b>{line.term}:</b> {/if}{line.text}</p>{/each}
+            {#each info.help as line, i (i)}<p class="muted">{#if line.term}<b>{line.term}:</b>{" "}{/if}{line.text}</p>{/each}
             {#if flag.killed}
               <p class="killed">
                 Forced off on the server by <code>{info.env}</code> — your choice here applies once that's removed.
