@@ -138,5 +138,10 @@
 	.warn { display: grid; justify-items: start; gap: 2px; font: 500 12px/1.4 var(--font-ui); color: var(--warn); }
 	/* the fix reads as a link-style action (CopyButton's quiet look), its label lined up with the warning text */
 	.warn .btn { margin-left: -12px; color: var(--blue); }
-	@media (max-width: 420px) { .box { flex-wrap: wrap; } }
+	/* A narrow field: the date keeps room for all of itself and the readout wraps under it. */
+	@media (max-width: 420px) {
+		.box { flex-wrap: wrap; }
+		.in { flex: 1 0 9.5rem; }
+		.cap { flex: 1 1 auto; min-height: var(--field-h, 32px); }
+	}
 </style>
