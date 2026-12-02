@@ -417,7 +417,8 @@
   }
   .rxl {
     display: grid;
-    grid-template-columns: minmax(44px, auto) minmax(52px, auto) minmax(58px, auto) minmax(40px, auto);
+    /* --rx-card: the card's columns (DraftSessionCard), so every frame in it is one width */
+    grid-template-columns: var(--rx-card, minmax(44px, auto) minmax(52px, auto) minmax(58px, auto) minmax(40px, auto));
     column-gap: 10px;
     font: 500 12px/1.5 var(--font-mono);
     font-variant-numeric: tabular-nums;

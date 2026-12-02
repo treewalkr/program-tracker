@@ -138,6 +138,37 @@
   let ownOpen = $state<number | null>(null);
   const isOpen = (slot: number) => (onopen ? openSlot : ownOpen) === slot;
   const setOpen = (slot: number | null) => (onopen ? onopen(slot) : (ownOpen = slot));
+
+  /**
+   * One set of prescription columns for the whole card: each as wide as its widest figure or head,
+   * so every framed prescription is one width and the heads sit over their figures (each row sized
+   * its own, so the frames went ragged). Measured from the text, not the stretched cells; a hidden
+   * card measures nothing and keeps the rows' own sizing.
+   */
+  function evenColumns(card: HTMLElement) {
+    const measure = () => {
+      const w = [0, 0, 0, 0];
+      const range = document.createRange();
+      for (const row of card.querySelectorAll<HTMLElement>(".cols, .rxl")) {
+        [...row.children].slice(0, 4).forEach((cell, k) => {
+          range.selectNodeContents(cell);
+          w[k] = Math.max(w[k], Math.ceil(range.getBoundingClientRect().width));
+        });
+      }
+      if (w.every((x) => x > 0)) card.style.setProperty("--rx-card", w.map((x) => `${x}px`).join(" "));
+      else card.style.removeProperty("--rx-card");
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(card);
+    const mo = new MutationObserver(measure);
+    mo.observe(card, { childList: true, subtree: true, characterData: true });
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }
 </script>
 
 {#snippet rowOf(u: (typeof units)[number])}
@@ -201,7 +232,7 @@
   </div>
 {/snippet}
 
-<article class="sess" class:cardio class:editing={!!ctx} aria-label="{tag}: {session.name}" data-day={day}>
+<article class="sess" class:cardio class:editing={!!ctx} aria-label="{tag}: {session.name}" data-day={day} {@attach evenColumns}>
   {#if ctx}
     <div class="head edit">
       <small class="eyb">{tag}</small>
@@ -386,7 +417,7 @@
   }
   .cols {
     display: grid;
-    grid-template-columns: var(--rx-cols);
+    grid-template-columns: var(--rx-card, var(--rx-cols));
     column-gap: 10px;
     padding: 0 9px;
     font: 500 11px var(--font-ui);
