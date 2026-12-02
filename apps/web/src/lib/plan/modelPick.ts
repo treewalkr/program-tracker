@@ -19,16 +19,20 @@ export function draftPick(d: Pick<GenerationDto, "providerId" | "model" | "effor
 }
 
 /**
- * The pick a member's chat shows: the pickers follow the draft under review once (`follow` is the
- * entry to record in `followed`); otherwise `base`, the pick shown now, stays.
+ * The pick a member's chat shows. With a draft under review the pickers follow the model that wrote
+ * it, once per visit: `follow` is the entry to record in `followed` (null = its provider is gone).
+ * A draft followed before shows what it showed then, or, once the trainer picked on it (null in
+ * `followed`), the trainer's own pick. No draft: the trainer's own pick. A followed pick is never
+ * the trainer's own: the page saves only what the trainer picks.
  */
 export function memberPick(
   draft: (Pick<GenerationDto, "providerId" | "model" | "effort"> & { id: string }) | null,
-  base: ModelPick,
+  own: ModelPick,
   followed: ReadonlyMap<string, ModelPick | null>,
   providers: readonly ProviderDto[],
 ): { pick: ModelPick; follow?: { id: string; pick: ModelPick | null } } {
-  if (!draft || followed.has(draft.id)) return { pick: base };
+  if (!draft) return { pick: own };
+  if (followed.has(draft.id)) return { pick: followed.get(draft.id) ?? own };
   const pick = draftPick(draft, providers);
-  return { pick: pick ?? base, follow: { id: draft.id, pick } };
+  return { pick: pick ?? own, follow: { id: draft.id, pick } };
 }

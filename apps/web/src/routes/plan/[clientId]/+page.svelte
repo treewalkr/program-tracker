@@ -235,9 +235,8 @@
 
   /* Unsent text is kept per member (the same key as Draft chat: one conversation per member). */
   const textKey = (clientId: string) => `pt.chat.text.${clientId}`;
-  /* The model pick is remembered on this device, shared with Draft chat. */
+  /* The trainer's own model pick is remembered on this device, shared with Draft chat. */
   const PICK_KEY = "pt.chat.model";
-  type Pick = { providerId: string; model: string; effort: string };
   /** Member whose saved text is in the composer; guards saving under the wrong id mid-switch. */
   let textFor = $state("");
 
@@ -255,32 +254,33 @@
     else clearDraft(textKey(id));
   });
 
-  $effect(() => {
-    if (!providers.length || !providerId) return;
-    writeDraft<Pick>(PICK_KEY, { providerId, model, effort });
-  });
-
+  /** The trainer's own pick (saved on the device); the pickers show it unless they follow a draft. */
+  let ownPick: ModelPick = { providerId: "", model: "", effort: "" };
   function restorePick(list: ProviderDto[]) {
-    const pick = readDraft<Pick>(PICK_KEY)?.data;
+    const pick = readDraft<ModelPick>(PICK_KEY)?.data;
     const p = pick && list.find((x) => x.id === pick.providerId);
-    if (pick && p) {
-      providerId = p.id;
-      model = pick.model && p.models.includes(pick.model) ? pick.model : "";
-      effort = pick.effort && p.effortLevels?.includes(pick.effort) ? pick.effort : "";
-    } else if (!providerId) {
-      providerId = list.find((x) => x.configured)?.id ?? list[0]?.id ?? "";
-    }
+    ownPick = p
+      ? { providerId: p.id, model: pick.model && p.models.includes(pick.model) ? pick.model : "", effort: pick.effort && p.effortLevels?.includes(pick.effort) ? pick.effort : "" }
+      : { providerId: list.find((x) => x.configured)?.id ?? list[0]?.id ?? "", model: "", effort: "" };
+    ({ providerId, model, effort } = ownPick);
+  }
+  /** The trainer picks in the menu: their own pick, saved on the device; a draft under review is theirs to pick for from now on. */
+  function pickByHand(part: Partial<ModelPick>) {
+    ({ providerId, model, effort } = { providerId, model, effort, ...part });
+    ownPick = { providerId, model, effort };
+    writeDraft<ModelPick>(PICK_KEY, ownPick);
+    if (target) followed.set(target.id, null);
   }
   const providerLabel = (pid: string) => providers.find((p) => p.id === pid)?.label ?? pid;
 
-  /* ---- P9 item 13: the model pickers follow the draft under review, once per draft ---- */
-  /** The drafts the pickers followed: a revision asks the model that drafted it unless the trainer picks another. */
+  /* ---- the model pickers follow the draft under review, once per draft per visit (`memberPick`) ---- */
+  /** Drafts the pickers followed on this visit: null once the trainer picked on it (their own pick shows). */
   const followed = new Map<string, ModelPick | null>();
   $effect(() => {
     const t = target;
-    if (!providers.length) return;
+    if (loading || !providers.length) return;
     untrack(() => {
-      const r = memberPick(t, { providerId, model, effort }, followed, providers);
+      const r = memberPick(t, ownPick, followed, providers);
       if (r.follow) followed.set(r.follow.id, r.follow.pick);
       ({ providerId, model, effort } = r.pick);
     });
@@ -296,7 +296,6 @@
 
   async function load(clientId: string) {
     loadError = null;
-    followed.clear(); // P9 item 13: a member's draft is followed again each time their chat opens
     try {
       const res = await loadPlanChat(api, clientId);
       if (clientId !== id) return; // switched again meanwhile
@@ -1643,7 +1642,13 @@
     onattach={() => openHand("paste")}
   >
     {#snippet tools()}
-      {#if providers.length}<ModelMenu {providers} bind:providerId bind:model bind:effort up={!raised} />{/if}
+      {#if providers.length}<ModelMenu
+          {providers}
+          bind:providerId={() => providerId, (v) => pickByHand({ providerId: v })}
+          bind:model={() => model, (v) => pickByHand({ model: v })}
+          bind:effort={() => effort, (v) => pickByHand({ effort: v })}
+          up={!raised}
+        />{/if}
     {/snippet}
   </Composer>
 {/snippet}
