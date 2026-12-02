@@ -58,7 +58,7 @@
   .card-head b { font: 600 13px/1 var(--font-mono); color: var(--ink); }
   ul { list-style: none; margin: 0; padding: 7px 9px; display: grid; gap: 5px; flex: 1; }
   li { padding: 4px 6px; border-radius: 4px; background: var(--well); font: 400 12px/1.3 var(--font-ui); color: var(--ink); overflow-wrap: anywhere; }
-  li.swap { background: color-mix(in srgb, var(--blue) 12%, transparent); box-shadow: inset 2px 0 0 var(--blue); }
+  li.swap { background: color-mix(in srgb, var(--blue) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 45%, transparent); }
   .tick { color: var(--good); font-weight: 600; }
   .card-foot { padding: 6px 9px 8px; font: 500 11px/1.35 var(--font-ui); color: var(--muted); }
   .kept-tag { display: inline-block; padding: 2px 6px; border: 1px solid var(--warn-line); border-radius: 4px; background: var(--warn-bg); color: var(--warn); font: 500 11px/1.35 var(--font-ui); }
