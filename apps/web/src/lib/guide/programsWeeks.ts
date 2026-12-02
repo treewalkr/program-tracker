@@ -12,7 +12,21 @@ import type { Locale } from "$lib/portal/messages";
  * Inline markup: **bold**, *italic*, `code`, and ⟦tone|label⟧ for a Pill.
  * A `fig` block is a drawn diagram (see the page's figure map) with a caption.
  */
-export type GuideFig = "weeks" | "edit" | "missed" | "ab" | "shift";
+export type GuideFig =
+  | "weeks"
+  | "edit"
+  | "missed"
+  | "ab"
+  | "shift"
+  /* Plan chat */
+  | "plan-screen"
+  | "plan-flow"
+  | "plan-brief"
+  | "plan-edit"
+  | "plan-review"
+  | "plan-approve"
+  | "plan-panel"
+  | "plan-phone";
 
 export type Block =
   | { fig: GuideFig; caption: string }
@@ -270,6 +284,7 @@ const en: ProgramsGuide = {
         {
           aside: "**Nothing reaches the member** until you activate a program. A brief you changed but didn't send asks before you leave the chat.",
         },
+        { p: "[See the Plan chat guide](/guide/plan-chat) for the whole feature, step by step." },
       ],
     },
     {
@@ -544,6 +559,7 @@ const th: ProgramsGuide = {
         {
           aside: "**เมมเบอร์ยังไม่เห็นอะไรเลย** จนกว่าคุณจะเปิดใช้โปรแกรม ถ้าแก้บรีฟไว้แต่ยังไม่ได้ส่ง ระบบจะถามก่อนออกจากแชท",
         },
+        { p: "[ดูคู่มือ Plan chat](/guide/plan-chat)" },
       ],
     },
     {

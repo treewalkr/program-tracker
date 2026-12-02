@@ -3,6 +3,7 @@
   import { PROGRAMS_GUIDE } from "$lib/guide/programsWeeks";
   import { TRAINER_ACCESS_GUIDE } from "$lib/guide/trainerAccess";
   import { CARDIO_GUIDE } from "$lib/guide/cardio";
+  import { PLAN_CHAT_GUIDE } from "$lib/guide/planChat";
   import { page } from "$app/state";
   import { isAdminSession } from "$lib/settingsNav";
   import GuideSearchTrigger from "$lib/guide/GuideSearchTrigger.svelte";
@@ -52,6 +53,12 @@
         title: CARDIO_GUIDE[i18n.locale].title,
         sub: CARDIO_GUIDE[i18n.locale].sub,
         sections: CARDIO_GUIDE[i18n.locale].sections.map((s) => ({ id: s.id, h: s.h })),
+      },
+      {
+        href: "/guide/plan-chat",
+        title: PLAN_CHAT_GUIDE[i18n.locale].title,
+        sub: PLAN_CHAT_GUIDE[i18n.locale].sub,
+        sections: PLAN_CHAT_GUIDE[i18n.locale].sections.map((s) => ({ id: s.id, h: s.h })),
       },
       ...(isAdmin ? [TRAINER_ACCESS_GUIDE[i18n.locale]].map((access) => ({
         href: "/guide/trainer-access",
