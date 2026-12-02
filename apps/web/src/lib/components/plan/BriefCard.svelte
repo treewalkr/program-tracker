@@ -76,7 +76,7 @@
     schedule?: Pick<BriefProfile, "sessionsPerWeek" | "trainingDays"> | null;
     /** Where the member's profile is edited (the schedule's "Edit profile"). */
     profileHref?: string | null;
-    /** Starter lines for the note (`STARTERS`): one fills it. */
+    /** Starter lines for the note (`STARTERS`): one fills an empty note, else goes on a new line. */
     starters?: string[];
     /** Manage templates in place: edit or delete one of the trainer's own (absent = a link to Templates). */
     ontemplatesave?: (id: string, input: { name: string; content: string }) => Promise<unknown>;
@@ -164,9 +164,10 @@
   ]);
   const schemeName = $derived(brief.scheme ? (schemes.find((x) => x.id === brief.scheme)?.name ?? null) : null);
 
-  /** A starter fills the note, and the note takes focus. */
+  /** A starter fills an empty note, or goes on a new line under what's typed; the note takes focus. */
   async function useStarter(line: string) {
-    brief.note = line;
+    const typed = brief.note.replace(/\s+$/, "");
+    brief.note = typed ? `${typed}\n${line}` : line;
     await tick();
     document.getElementById(`${uid}-note`)?.focus();
   }

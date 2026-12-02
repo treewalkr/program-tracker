@@ -11,7 +11,7 @@
       docs: {
         description: {
           component:
-            'The brief an AI draft is written from, in the plan chat. Block mode: weeks and Same / A/B; week mode: the upcoming week (the only one the API drafts); fill mode: the weeks kept and the weeks written. Block mode shows the member’s sessions a week and training days read-only, from the profile (the server holds a draft to them; Edit profile changes them), and sets the start date, focus tags and a progression scheme (told to the AI in the instructions). Evidence figures from the logs sit under the lead; starter lines fill the note. Then the note, the rules, the size meter, what the AI reads, and the button. Sent or replaced, it locks to one line.',
+            'The brief an AI draft is written from, in the plan chat. Block mode: weeks and Same / A/B; week mode: the upcoming week (the only one the API drafts); fill mode: the weeks kept and the weeks written. Block mode shows the member’s sessions a week and training days read-only, from the profile (the server holds a draft to them; Edit profile changes them), and sets the start date, focus tags and a progression scheme (told to the AI in the instructions). Evidence figures from the logs sit under the lead; starter lines fill an empty note, or go on a new line under a typed one. Then the note, the rules, the size meter, what the AI reads, and the button. Sent or replaced, it locks to one line.',
         },
       },
     },
