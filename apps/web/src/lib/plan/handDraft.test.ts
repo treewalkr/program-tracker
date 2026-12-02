@@ -238,6 +238,18 @@ describe("copy the last block", () => {
     expect(input.weeks[0].sessions[0].id).not.toBe(weeks[0].sessions[0].id);
     expect(input.weeks[0].sessions[0].exercises[0].exerciseId).toBe("ex-squat");
   });
+
+  test("the copy moves the working weights up 2.5%, RPE targets kept", () => {
+    const h = filled();
+    for (const s of h.sessions) s.exercises = [ex("ex-squat", { prescribedSets: [{ ...set(1), targetWeightKg: 100, targetRpe: 8 }, { ...set(2), targetWeightKg: 80, targetRpe: 7 }] })];
+    const weeks = handProgramInput(h, { clientId: "c", catalog, types, schemes: [], newId }).weeks;
+    const input = copyBlockInput({ id: "pg-1", name: "Accumulation", description: null, weeks, phasing: null }, "cl-ploy");
+    expect(input.weeks[0].sessions[0].exercises[0].prescribedSets.map((x) => [x.targetWeightKg, x.targetRpe])).toEqual([
+      [102.5, 8],
+      [82.5, 7],
+    ]);
+    expect(weeks[0].sessions[0].exercises[0].prescribedSets[0].targetWeightKg).toBe(100);
+  });
 });
 
 describe("examples and schemes", () => {

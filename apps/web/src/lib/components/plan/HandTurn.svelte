@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { COPY_LOAD_STEP_PERCENT } from "@pt/shared";
   import { api } from "$lib/api";
   import type { ClientDto, PeriodizationSchemeDto, ProgramDto, ProgramExampleDto } from "$lib/api/types";
   import { loadPlanStarts } from "$lib/pageLoads";
@@ -159,7 +160,7 @@
     Paste the plan into the draft. I read it, you check what I read, then Use this fills a draft you finish by hand. Nothing is saved until you save it.
   {:else if start === "copy"}
     {#if block}
-      Here's {member}'s last block. Copying it makes a new draft program with the same weeks, sessions and loads; change them in the program before you activate it.
+      Here's {member}'s last block. Copying it makes a new draft program with the same weeks and sessions, the working weights up {COPY_LOAD_STEP_PERCENT}% and the same RPE targets. Change anything in the program before you activate it.
     {:else}
       {member} has no past block to copy. Start blank, or from an example that fits.
     {/if}

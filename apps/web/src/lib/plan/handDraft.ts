@@ -6,6 +6,7 @@ import {
   newBlockFillBlocker,
   nextSeq,
   placeSessions,
+  raiseLoads,
   schemePreset,
   selectExamples,
   sessionTag,
@@ -375,13 +376,16 @@ export function nextBlockName(name: string): string {
   return `${t} II`.slice(0, 120);
 }
 
-/** What "Copy as a draft" posts for the last block: its weeks with fresh ids, its plan, a new name, linked back to it. */
+/**
+ * What "Copy as a draft" posts for the last block: its weeks with fresh ids and the working weights
+ * moved up 2.5% (`raiseLoads`; reps and RPE targets kept), its plan, a new name, linked back to it.
+ */
 export function copyBlockInput(p: Pick<ProgramDto, "id" | "name" | "description" | "weeks" | "phasing">, clientId: string) {
   return {
     clientId,
     name: nextBlockName(p.name),
     description: p.description ?? null,
-    weeks: cloneProgramWeeks(p.weeks),
+    weeks: raiseLoads(cloneProgramWeeks(p.weeks)),
     phasing: p.phasing ?? null,
     createdFromProgramId: p.id,
   };
