@@ -15,7 +15,8 @@
   import { api } from "$lib/api";
   import type { AiDraftDto, CardioTemplatesDto, ExerciseDto, ModalityDto, SessionTypeDto } from "$lib/api/types";
   import { changeSummary, type VersionRow, type VersionView } from "$lib/chatRefine";
-  import type { DraftEditor } from "$lib/draftEditor.svelte";
+  import type { DraftEditor, DraftEditOps } from "$lib/draftEditor.svelte";
+  import { followSelection, refKey } from "$lib/draftEditMenu";
   import { draftSessionTags } from "$lib/draftReview";
   import { loadDraftEditing } from "$lib/pageLoads";
   import { changedWeeks, DIRECTIVE_SHORT, draftExercise, namedExercise, nextSessionName, planStrip, weekStatus } from "$lib/plan/draftCanvas";
@@ -85,9 +86,13 @@
   const planOf = (n: number) => draft?.phasing?.weeks?.find((w) => w.week === n) ?? null;
   const weekPlan = $derived(planOf(view.week));
 
-  /** Why hand edits are off right now, or null when they are on. */
+  /** Why hand edits are off right now, or null when they are on (the editor knows the chat's reasons). */
   const lockReason = $derived(
-    building ? `Editing pauses while v${building.next} builds` : !isLatest ? `Only the latest version (v${latest}) can be edited` : null
+    building
+      ? `Editing pauses while v${building.next} builds`
+      : !isLatest
+        ? `Only the latest version (v${latest}) can be edited`
+        : editor.lockReason
   );
   const canEdit = $derived(lockReason === null && !!draft);
 
@@ -138,10 +143,74 @@
           forward: forward === "later",
           busy: editor.busy,
           catalog: loaded.exercises,
-          run: (ops) => editor.run(ops),
+          run,
         }
       : null
   );
+
+  // —— where the trainer was, across a save ————————————————————————————
+  /** The row whose Details fold is open ("day:slot"); it follows its row when rows move. */
+  let openKey = $state<string | null>(null);
+  /** Where focus was in the canvas when an edit was made: its row and the control's name. */
+  let focusAt: { key: string | null; label: string | null } = { key: null, label: null };
+  function noteFocus(e: FocusEvent) {
+    const t = e.target as HTMLElement | null;
+    const row = t?.closest<HTMLElement>(".row[data-slot]");
+    const day = t?.closest<HTMLElement>("[data-day]")?.dataset.day;
+    focusAt = { key: row && day ? `${day}:${row.dataset.slot}` : null, label: t?.getAttribute("aria-label") ?? null };
+  }
+
+  /**
+   * Save an edit, then keep the trainer's place: the open Details fold follows its row, and when
+   * the focused control went away (a remove, a move, Undo) focus goes to the same control in the
+   * row's new place, else that row's Details, else Undo or Edit.
+   */
+  async function run(ops: DraftEditOps): Promise<boolean> {
+    const at = focusAt;
+    const before = openKey;
+    const ok = await editor.run(ops);
+    if (!ok) return ok;
+    // Only a content edit on the open row itself keeps the fold where it is; a remove or add closes it.
+    const list = typeof ops === "function" ? null : ops;
+    const sameRow = !list || list.every((op) => "ref" in op && before === refKey(op.ref) && ["sets", "cue", "role", "swap"].includes(op.op));
+    // A removed row's place is the next row's: focus goes to its Details, never its Remove.
+    const removed = !!list?.some((op) => op.op === "remove" || op.op === "removeSession");
+    await keepPlace(removed ? { key: at.key, label: null } : at, before, sameRow, removed);
+    return ok;
+  }
+
+  async function undo() {
+    if (editor.busy) return;
+    if (await editor.undo()) await keepPlace({ key: null, label: null }, openKey, true);
+  }
+
+  /**
+   * After a save: the open fold follows its row when rows moved, stays for an edit of its own row
+   * (`keepFold`), else closes; focus that lost its control (or a removed row's) finds its place again.
+   */
+  async function keepPlace(at: { key: string | null; label: string | null }, fold: string | null, keepFold: boolean, force = false) {
+    const undo = editor.lastSaved?.undo ?? [];
+    const moved = undo[0]?.op === "restore";
+    const follow = (k: string | null) => (k && moved ? (followSelection([k], undo)[0] ?? null) : k);
+    openKey = moved ? follow(fold) : keepFold ? fold : null;
+    await tick();
+    const now = document.activeElement as HTMLElement | null;
+    if (!force && now && now !== document.body && now.isConnected && el?.contains(now) && now.getAttribute("aria-disabled") !== "true") return;
+    refocus(follow(at.key), at.label);
+  }
+
+  function refocus(key: string | null, label: string | null) {
+    const [day, slot] = key?.split(":") ?? [];
+    const row = key ? el?.querySelector<HTMLElement>(`[data-day="${day}"] .row[data-slot="${slot}"]`) : null;
+    const same = row && label ? [...row.querySelectorAll<HTMLElement>("[aria-label]")].find((x) => x.getAttribute("aria-label") === label && !x.matches(":disabled")) : null;
+    const target =
+      same ??
+      row?.querySelector<HTMLElement>("button[aria-expanded]") ??
+      el?.querySelector<HTMLElement>(".top .undo") ??
+      el?.querySelector<HTMLElement>(".top .edit");
+    target?.focus();
+  }
+
   const hasLater = $derived(weeks.some((w) => w.week > view.week && !w.locked));
   const SCOPES = [
     { value: "week" as const, label: "This week only" },
@@ -182,12 +251,14 @@
   function addExerciseSession(ex: { id: string; name: string }) {
     addingSession = false;
     const name = nextSessionName(shownWeek?.sessions ?? [], "exercises");
-    void editor.run([fwdOp({ op: "addSession" as const, session: { name, kind: "exercises" as const, exercises: [draftExercise(ex, "main")] } })]);
+    if (editor.busy) return;
+    void run([fwdOp({ op: "addSession" as const, session: { name, kind: "exercises" as const, exercises: [draftExercise(ex, "main")] } })]);
   }
   function addCardioSession() {
     const name = nextSessionName(shownWeek?.sessions ?? [], "cardio");
     const modality = loaded?.modalities.find((m) => !m.archivedAt)?.name ?? "Bike";
-    void editor.run([fwdOp({ op: "addSession" as const, session: { name, kind: "cardio" as const, cardio: { modality, durationMin: 30 }, exercises: [] } })]);
+    if (editor.busy) return;
+    void run([fwdOp({ op: "addSession" as const, session: { name, kind: "cardio" as const, cardio: { modality, durationMin: 30 }, exercises: [] } })]);
   }
   const createNamed = async (input: Parameters<typeof namedExercise>[0]) => namedExercise(input);
 
@@ -243,6 +314,7 @@
   role={sheet.current ? "dialog" : "region"}
   aria-modal={sheet.current ? "true" : undefined}
   aria-label="Draft canvas"
+  onfocusin={noteFocus}
 >
   <section class="pane" aria-busy={building !== null} aria-label={title}>
     <div class="top">
@@ -250,7 +322,7 @@
       <VersionPicker rows={history} current={view.version} building={building?.next ?? null} onpick={onview} />
       <span class="grow"></span>
       {#if editor.canUndo}
-        <button type="button" class="btn small hbtn" disabled={editor.busy} title="Undo: {editor.canUndo.text}" onclick={() => editor.undo()}><Icon name="undo" />Undo</button>
+        <button type="button" class="btn small hbtn undo" aria-disabled={editor.busy || undefined} title="Undo: {editor.canUndo.text}" onclick={undo}><Icon name="undo" />Undo</button>
       {/if}
       <button
         type="button"
@@ -361,7 +433,7 @@
                 title="Where structure edits go"
                 options={SCOPES}
                 bind:value={forward}
-                footer="Swaps, adds, removes and session names also go to the later weeks (same A/B letter, never a locked week). Sets and cues stay in their week."
+                footer="Swaps, adds, removes, moves between prep and main, and session names also go to the later weeks (same A/B letter, never a locked week). Sets and cues stay in their week."
               />
             </div>
           {/if}
@@ -380,6 +452,8 @@
               cardioTemplates={loaded?.cardioTemplates ?? null}
               isSelected={(slot) => editor.isSelected({ day: i + 1, slot })}
               ontoggle={(slot) => editor.toggle({ day: i + 1, slot })}
+              openSlot={openKey?.startsWith(`${i + 1}:`) ? Number(openKey.split(":")[1]) : null}
+              onopen={(slot) => (openKey = slot == null ? null : `${i + 1}:${slot}`)}
             />
           {/each}
 
@@ -469,6 +543,10 @@
   .hbtn :global(svg) {
     width: 14px;
     height: 14px;
+  }
+  .undo[aria-disabled="true"] {
+    opacity: 0.55;
+    cursor: default;
   }
   .edit[aria-pressed="true"] {
     background: var(--hover-ink);

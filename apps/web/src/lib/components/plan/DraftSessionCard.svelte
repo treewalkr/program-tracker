@@ -58,9 +58,12 @@
     cardioTemplates?: CardioTemplatesDto | null;
     isSelected?: (slot: number) => boolean;
     ontoggle?: (slot: number) => void;
+    /** The row whose Details fold is open (by stored slot), when the canvas keeps it across saves; else the card does. */
+    openSlot?: number | null;
+    onopen?: (slot: number | null) => void;
   }
 
-  let { session, day, tag, shown, marks, ctx = null, sessionCount = 1, types = [], modalities = [], cardioTemplates = null, isSelected, ontoggle }: Props = $props();
+  let { session, day, tag, shown, marks, ctx = null, sessionCount = 1, types = [], modalities = [], cardioTemplates = null, isSelected, ontoggle, openSlot = null, onopen }: Props = $props();
 
   const inWeek = <T extends DraftEditOp>(op: T): T => (ctx?.week != null ? { ...op, week: ctx.week } : op);
   const fwd = <T extends DraftEditOp>(op: T): T => (ctx?.forward ? { ...op, forward: true } : op);
@@ -112,6 +115,7 @@
   let adding = $state<SessionBlock | null>(null);
   function add(ex: { id: string; name: string }, block: SessionBlock) {
     adding = null;
+    if (ctx?.busy) return;
     run(fwd(inWeek({ op: "add", day, block, exercise: draftExercise(ex, block) })));
   }
   const createNamed = async (input: Parameters<typeof namedExercise>[0]) => namedExercise(input);
@@ -128,7 +132,9 @@
   let rxOpen = $state(false);
   const rxDirty = $derived(JSON.stringify($state.snapshot(rx)) !== rxBase);
 
-  let openSlot = $state<number | null>(null);
+  let ownOpen = $state<number | null>(null);
+  const isOpen = (slot: number) => (onopen ? openSlot : ownOpen) === slot;
+  const setOpen = (slot: number | null) => (onopen ? onopen(slot) : (ownOpen = slot));
 </script>
 
 {#snippet rowOf(u: (typeof units)[number])}
@@ -145,7 +151,7 @@
       {ctx}
       selected={isSelected?.(e.slot) ?? false}
       ontoggle={() => ontoggle?.(e.slot)}
-      bind:open={() => openSlot === e.slot, (v) => (openSlot = v ? e.slot : null)}
+      bind:open={() => isOpen(e.slot), (v) => (v ? setOpen(e.slot) : isOpen(e.slot) && setOpen(null))}
     />
   {/each}
 {/snippet}
@@ -196,7 +202,7 @@
   {#if ctx}
     <div class="head edit">
       <small class="eyb">{tag}</small>
-      <InputCell label="Name of {tag}" value={session.name} maxlength={160} disabled={ctx.busy} oncommit={(v) => v.trim() && run(fwd(inWeek({ op: "session", day, name: v.trim() })))} />
+      <InputCell label="Name of {tag}" value={session.name} maxlength={160} oncommit={(v) => v.trim() && run(fwd(inWeek({ op: "session", day, name: v.trim() })))} />
       <div class="ctl">
         <SessionTypePicker
           small
@@ -206,7 +212,7 @@
           label="Session type for {tag}"
           onpick={(t) => run(fwd(inWeek({ op: "session", day, type: t.name })))}
         />
-        <SelectCell label="Day for {tag}" options={DAY_OPTIONS} value={String(session.weekday ?? 0)} disabled={ctx.busy} onchange={(v) => run(inWeek({ op: "session", day, weekday: Number(v) || null }))} />
+        <SelectCell label="Day for {tag}" options={DAY_OPTIONS} value={String(session.weekday ?? 0)} onchange={(v) => run(inWeek({ op: "session", day, weekday: Number(v) || null }))} />
         {#if !noteOpen && !session.notes}
           <button type="button" class="btn small" onclick={() => (noteOpen = true)}><Icon name="plus" />Note</button>
         {/if}

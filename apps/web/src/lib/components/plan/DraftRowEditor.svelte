@@ -1,6 +1,7 @@
 <script module lang="ts">
   import type { DraftEditOp, RoleRank } from "@pt/shared";
   import type { AiDraftDto, ExerciseDto } from "$lib/api/types";
+  import type { DraftEditOps } from "$lib/draftEditor.svelte";
 
   /** What every row of one draft week shares while it is edited. */
   export interface DraftRowContext {
@@ -12,10 +13,11 @@
     keepOrder: boolean;
     /** "This week and later": structure edits (swap, remove) also go to the later weeks. */
     forward: boolean;
+    /** An edit is saving: structure edits (remove, move) wait; cell edits queue behind it. */
     busy: boolean;
     catalog: ExerciseDto[];
-    /** Save the ops as the next version; resolves false when nothing was saved. */
-    run: (ops: DraftEditOp[]) => Promise<boolean>;
+    /** Save the ops as the next version, after any edit saving; resolves false when it was refused. */
+    run: (ops: DraftEditOps) => Promise<boolean>;
   }
 </script>
 
@@ -40,6 +42,10 @@
    * program builder's ExerciseEditor on a copy of the row. Whatever changes on that copy is sent
    * as draft-edit ops (sets, swap, role, cue), so every change is a version with Undo; a cue is
    * sent once typing pauses.
+   *
+   * The cells stay live while an edit saves: a change waits its turn and works out its ops when
+   * it goes (against the row as then stored), and a save landing never puts back a value the
+   * trainer has changed since. Only a refused edit puts its own fields back.
    */
   interface Props {
     /** The stored row, with its 1-based stored `slot`. */
@@ -82,18 +88,45 @@
     ...(ex.block ? { block: ex.block } : {}),
   });
 
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  /** The fields an edit can change, by the op that sends them. */
+  const FIELDS = ["exerciseId", "exerciseName", "role", "prescribedSets", "notes"] as const;
+  const OP_FIELDS: Record<string, readonly (typeof FIELDS)[number][]> = { swap: ["exerciseId", "exerciseName"], role: ["role"], sets: ["prescribedSets"], cue: ["notes"] };
+  const who = (e: Pick<ProgramExerciseDto, "exerciseId" | "exerciseName">) => `${e.exerciseId ?? ""}|${e.exerciseName ?? ""}`;
+  const withFields = (to: ProgramExerciseDto, from: ProgramExerciseDto, fields: readonly (typeof FIELDS)[number][]) => {
+    const out = { ...to } as Record<string, unknown>;
+    for (const f of fields) {
+      if (from[f] === undefined) delete out[f];
+      else out[f] = JSON.parse(JSON.stringify(from[f]));
+    }
+    return out as unknown as ProgramExerciseDto;
+  };
+
   /** The row as stored (JSON), and the copy the cells and the editor change. */
   let base = $state("");
   let local = $state<ProgramExerciseDto>(untrack(toLocal));
+  /** The copy as last sent (what the store holds once the queue lands); null when nothing is out. */
+  let sent: ProgramExerciseDto | null = null;
+  let out = 0;
   $effect.pre(() => {
     const fresh = toLocal();
     const k = JSON.stringify(fresh);
-    if (k === untrack(() => base)) return;
+    const old = untrack(() => base);
+    if (k === old) return;
     base = k;
-    local = fresh;
+    const cur = untrack(() => $state.snapshot(local)) as ProgramExerciseDto;
+    const prev = old ? (JSON.parse(old) as ProgramExerciseDto) : null;
+    // Another exercise now sits in this slot (a remove or move above): start from it.
+    if (!prev || (who(fresh) !== who(prev) && who(cur) !== who(fresh))) {
+      sent = null;
+      local = fresh;
+      return;
+    }
+    // A save landed: keep what the trainer changed and hasn't saved yet, so no value flashes back.
+    const pending = FIELDS.filter((f) => !same(cur[f], prev[f]));
+    const next = withFields(fresh, cur, pending);
+    if (!same(next, cur)) local = next;
   });
-
-  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
   /** The ops that turn the stored row into the copy. */
   function diff(from: ProgramExerciseDto, to: ProgramExerciseDto): { ops: DraftEditOp[]; typing: boolean } {
@@ -108,26 +141,41 @@
     return { ops, typing: cue && ops.length === 1 };
   }
 
-  async function commit(ops: DraftEditOp[]) {
-    if (!ctx) return;
-    const saved = await ctx.run(ops);
-    // Refused or not sent: the cells go back to what is stored.
-    if (!saved) local = JSON.parse(base);
+  /** Queue the copy's changes on `run`; the ops are worked out when their turn comes. */
+  async function commit(run: DraftRowContext["run"]) {
+    out++;
+    let tried: DraftEditOp[] = [];
+    const saved = await run(() => {
+      // When its turn comes: the row as stored now, against the copy as it is now.
+      const cur = $state.snapshot(local) as ProgramExerciseDto;
+      tried = diff(toLocal(), cur).ops;
+      sent = cur;
+      return tried;
+    });
+    out--;
+    if (out === 0) sent = null;
+    if (saved) return;
+    // Refused (or editing went off): only the refused fields go back to what is stored.
+    sent = null;
+    const fields = [...new Set(tried.flatMap((op) => OP_FIELDS[op.op] ?? []))];
+    local = withFields($state.snapshot(local) as ProgramExerciseDto, toLocal(), fields.length ? fields : FIELDS);
   }
 
-  // A change on the copy is saved: at once, or once a cue's typing pauses.
+  // A change on the copy is saved: at once, or once a cue's typing pauses. Only the copy is
+  // tracked here, so a save starting or landing (`ctx` changing) never re-sends or resets it.
   $effect(() => {
-    if (!ctx) return;
     const cur = $state.snapshot(local) as ProgramExerciseDto;
-    const from = untrack(() => (base ? (JSON.parse(base) as ProgramExerciseDto) : null));
-    if (!from) return;
-    const { ops, typing } = diff(from, cur);
-    if (ops.length === 0) return;
-    if (!typing) {
-      void untrack(() => commit(ops));
+    const plan = untrack(() => {
+      if (!ctx || !base) return null;
+      const { ops, typing } = diff(sent ?? (JSON.parse(base) as ProgramExerciseDto), cur);
+      return ops.length ? { run: ctx.run, typing } : null;
+    });
+    if (!plan) return;
+    if (!plan.typing) {
+      untrack(() => void commit(plan.run));
       return;
     }
-    const t = setTimeout(() => void commit(ops), 900);
+    const t = setTimeout(() => void commit(plan.run), 900);
     return () => clearTimeout(t);
   });
 
@@ -173,13 +221,23 @@
   const move = (dir: "up" | "down") => ({ op: "move" as const, refs: [ref], dir });
   const below = $derived({ op: "superset" as const, ref, with: "below" as const });
   const toBlock = $derived({ op: "block" as const, refs: [ref], to: (ex.block === "prep" ? "main" : "prep") as "main" | "prep" });
+  /** A structure edit (remove, move, superset) waits for no queue: its refs are the row as shown, so it is off while an edit saves. */
+  function structure(op: DraftEditOp) {
+    if (!ctx || ctx.busy) return;
+    void ctx.run([op]);
+  }
+  function remove() {
+    if (!ctx || ctx.busy) return;
+    open = false;
+    structure(fwd(inWeek({ op: "remove", ref })));
+  }
 </script>
 
 <div class="row" class:edit={!!ctx} class:sel={selected} class:changed={!!mark} class:unasked={mark?.kind === "unproposed"} data-slot={ex.slot}>
   <div class="line">
     {#if ctx}
       <label class="pick">
-        <input type="checkbox" checked={selected} disabled={ctx.busy} aria-label="Select {label}" onchange={() => ontoggle?.()} />
+        <input type="checkbox" checked={selected} aria-label="Select {label}" onchange={() => ontoggle?.()} />
       </label>
     {/if}
     <span class="key" aria-hidden="true">{key}</span>
@@ -200,8 +258,9 @@
           class="icon rm"
           aria-label="Remove {label}"
           title="Remove"
-          disabled={ctx.busy || !can({ op: "remove", ref })}
-          onclick={() => void ctx?.run([fwd(inWeek({ op: "remove", ref }))])}
+          disabled={!can({ op: "remove", ref })}
+          aria-disabled={ctx.busy || undefined}
+          onclick={remove}
         >
           <Icon name="x" />
         </button>
@@ -220,15 +279,15 @@
       {#if grouped}
         <span class="fixed" title="Rounds are set on the group">{sets.length}</span>
       {:else}
-        <SelectStepper layout="count" values={SET_COUNTS} columns={5} label="Sets, {label}" value={sets.length} disabled={ctx.busy} onchange={(n) => (local.prescribedSets = withSetCount(sets, n))} />
+        <SelectStepper layout="count" values={SET_COUNTS} columns={5} label="Sets, {label}" value={sets.length} onchange={(n) => (local.prescribedSets = withSetCount(sets, n))} />
       {/if}
       {#if uniform && mode !== "timed"}
         <span class="w">sets ×</span>
-        <InputCell figure label="Reps, {label}" placeholder={mode === "max" ? "any" : "8"} value={mode === "max" ? String(sets[0].reps || "") : repsLabel(sets[0])} disabled={ctx.busy} oncommit={(v) => setAll((s) => reps(s, v || "0"))} />
+        <InputCell figure label="Reps, {label}" placeholder={mode === "max" ? "any" : "8"} value={mode === "max" ? String(sets[0].reps || "") : repsLabel(sets[0])} oncommit={(v) => setAll((s) => reps(s, v || "0"))} />
         <span class="w">reps</span>
-        <InputCell figure label="Load, {label}: {weightUnit()}, or % of 1RM like 75%" placeholder="—" value={loadCell(sets[0])} disabled={ctx.busy} oncommit={(v) => setAll((s) => withLoad(s, v))} />
+        <InputCell figure label="Load, {label}: {weightUnit()}, or % of 1RM like 75%" placeholder="—" value={loadCell(sets[0])} oncommit={(v) => setAll((s) => withLoad(s, v))} />
         <span class="w">{weightUnit()} @ RPE</span>
-        <InputCell figure label="RPE, {label}" placeholder="—" invalid={badRpe != null} value={badRpe ?? rpeCell(sets[0], mode)} disabled={ctx.busy} oncommit={rpe} />
+        <InputCell figure label="RPE, {label}" placeholder="—" invalid={badRpe != null} value={badRpe ?? rpeCell(sets[0], mode)} oncommit={rpe} />
       {:else}
         <span class="w">{uniform ? "timed sets" : "sets, each set separately"} · {rxWords}</span>
         <button type="button" class="link" onclick={() => (open = true)}>Edit sets</button>
@@ -243,13 +302,13 @@
           tag={grouped ? key : null}
           canMoveUp={can(move("up"))}
           canMoveDown={can(move("down"))}
-          onmoveup={() => void ctx?.run([inWeek(move("up"))])}
-          onmovedown={() => void ctx?.run([inWeek(move("down"))])}
-          onremove={() => void ctx?.run([fwd(inWeek({ op: "remove", ref }))])}
-          onlink={can(below) ? () => void ctx?.run([inWeek(below)]) : undefined}
-          onunlink={ex.group ? () => void ctx?.run([inWeek({ op: "leave", ref })]) : undefined}
+          onmoveup={() => structure(inWeek(move("up")))}
+          onmovedown={() => structure(inWeek(move("down")))}
+          onremove={remove}
+          onlink={can(below) ? () => structure(inWeek(below)) : undefined}
+          onunlink={ex.group ? () => structure(inWeek({ op: "leave", ref })) : undefined}
           block={ex.block === "prep" ? "prep" : "main"}
-          onblock={can(toBlock) ? () => void ctx?.run([inWeek(toBlock)]) : undefined}
+          onblock={can(toBlock) ? () => structure(fwd(inWeek(toBlock))) : undefined}
         />
         {#if isNew}<p class="note">New: added to the library on approve.</p>{/if}
       </div>
@@ -395,7 +454,8 @@
   .icon.rm:hover:not(:disabled) {
     color: var(--bad);
   }
-  .icon:disabled {
+  .icon:disabled,
+  .icon[aria-disabled="true"] {
     opacity: 0.35;
     cursor: default;
   }

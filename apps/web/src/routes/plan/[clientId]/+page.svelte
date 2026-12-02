@@ -51,7 +51,6 @@
   import { askNotifyPermission, generationWatch } from "$lib/draftWatch";
   import { DraftEditor } from "$lib/draftEditor.svelte";
   import { draftSessionTags } from "$lib/draftReview";
-  import { followSelection } from "$lib/draftEditMenu";
   import { effectivePreferences } from "$lib/preferences";
   import { roleLabels } from "$lib/roleLabelStore.svelte";
   import { loadPlanBrief, loadPlanCanvas, loadPlanChat } from "$lib/pageLoads";
@@ -334,15 +333,13 @@
   const editor = new DraftEditor({
     api,
     target: () => (busy || !tip || tip.id !== target?.id ? null : tip),
-    onsaved: ({ generation, message, undo }) => {
+    lockReason: () => (sending ? "Editing pauses while the chat answers" : tip && tip.id !== target?.id ? "Only the newest draft can be edited" : null),
+    onsaved: ({ generation, message, version }) => {
       gens = [generation, ...gens.filter((g) => g.id !== generation.id)];
       messages = messages.some((m) => m.id === message.id) ? messages.map((m) => (m.id === message.id ? message : m)) : [...messages, message];
-      view = null;
-      // The rows re-render: focus goes back to the moved row's menu, where the trainer was.
-      const moved = rowKey ? followSelection([rowKey], undo)[0] : undefined;
-      void openDraft(generation.id)
-        .then(() => tick())
-        .then(() => moved && refocusRow(moved));
+      // Show the new version at once, so the canvas stays editable (and its cells mounted) while the URL catches up.
+      view = version;
+      void openDraft(generation.id).then(() => (view = null));
       void shell.refresh(id);
     },
     onplan: (generation) => {
@@ -351,22 +348,6 @@
       void openDraft(generation.id);
     },
   });
-
-  /** The canvas row whose menu last had focus ("day:slot"): a hand edit re-renders the rows. */
-  let rowKey: string | null = null;
-  function trackRow(e: FocusEvent) {
-    const row = (e.target as HTMLElement | null)?.closest?.<HTMLElement>("#plan-canvas .exrow[data-slot]");
-    const day = row?.closest<HTMLElement>(".session-slot[data-day]")?.dataset.day;
-    if (row && day) rowKey = `${day}:${row.dataset.slot}`;
-  }
-
-  function refocusRow(key: string) {
-    const at = document.activeElement;
-    // Focus moved on to something else that is still there (the select dock, the composer): leave it.
-    if (at && at !== document.body && at.isConnected && !at.closest("#plan-canvas .exrow")) return;
-    const [day, slot] = key.split(":");
-    document.querySelector<HTMLElement>(`#plan-canvas .session-slot[data-day="${day}"] .exrow[data-slot="${slot}"] .rowmenu .trigger`)?.focus();
-  }
 
   /** What opened the canvas, so closing it puts focus back there. */
   let canvasOpener: HTMLElement | null = null;
@@ -1218,7 +1199,6 @@
   </div>
 {/snippet}
 
-<svelte:document onfocusin={trackRow} />
 
 <div class="work" class:split={canvasOpen}>
   <div class="talk">
