@@ -7,6 +7,7 @@
   import { ago, basisCompare, draftCheckSummary, draftSessionTags, historyEntries, newExerciseNames, planChanges, rationaleByDay, reviewChecks, reviewQuad } from "$lib/draftReview";
   import { effortSummary } from "$lib/effort";
   import { revisionChain } from "$lib/generation";
+  import { goLiveHint as reviewGoLiveHint } from "$lib/plan/review";
   import { weekdayDayMonth } from "$lib/programEdit";
   import Verdict from "$lib/components/Verdict.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -224,9 +225,7 @@
   const addedLine = $derived(
     addedNames?.length ? `${plural(addedNames.length, "new exercise")} added to your library: ${addedNames.join(", ")}.` : null,
   );
-  const goLiveHint = $derived(
-    isBlock && startsOn ? `Approve makes it live ${weekdayDayMonth(startsOn)}${liveName ? `; “${liveName}” moves to the archive then` : ""}. Save as draft keeps it with no date.` : null,
-  );
+  const goLiveHint = $derived(isBlock ? reviewGoLiveHint(startsOn, liveName) : null);
   const fillWrites = $derived(isFill ? draft.weeks.filter((w) => !w.locked).map((w) => w.week) : []);
   const approveLabel = $derived(
     approving
