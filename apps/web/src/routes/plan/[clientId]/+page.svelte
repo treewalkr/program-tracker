@@ -1955,7 +1955,19 @@
     {/key}
   {:else if programParam}
     {#key programParam}
-      <ProgramPanel clientId={id} programId={programParam} member={firstName} onclose={closeProgram} onchange={programChanged} onfill={fillFromProgram} />
+      <ProgramPanel
+        clientId={id}
+        programId={programParam}
+        member={firstName}
+        onclose={closeProgram}
+        onchange={programChanged}
+        onfill={fillFromProgram}
+        ondeleted={(gone) => {
+          programs = programs.filter((x) => x.id !== gone);
+          closeProgram();
+          void shell.refresh(id);
+        }}
+      />
     {/key}
   {:else if vview}
     <PlanCanvas
