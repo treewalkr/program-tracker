@@ -581,7 +581,7 @@
                   onchange={(v) => panel.setLater(v === "later")}
                   footer={`Sessions and exercises you add, remove, rename or swap, and moves between days, also go to the later ${week.rotation ? `${week.rotation} ` : ""}weeks ${member} hasn't finished. Logged sessions keep theirs. Sets and loads stay per week.`}
                 />
-                <OverflowMenu items={copyItems} label="Copy week {week.week} to other weeks" text="Copy this week to…" icon="layers" triggerClass="btn small" />
+                <OverflowMenu items={copyItems} label="Copy this week to… (week {week.week})" text="Copy this week to…" icon="layers" triggerClass="btn small" />
               {/if}
               <Button
                 small

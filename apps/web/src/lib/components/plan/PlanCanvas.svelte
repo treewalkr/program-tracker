@@ -843,7 +843,7 @@
                 />
               {/if}
               {#if copyItems.length}
-                <OverflowMenu items={copyItems} label="Copy week {view.week} to other weeks" text="Copy this week to…" icon="layers" triggerClass="btn small" disabled={editor.busy} />
+                <OverflowMenu items={copyItems} label="Copy this week to… (week {view.week})" text="Copy this week to…" icon="layers" triggerClass="btn small" disabled={editor.busy} />
               {/if}
               <Button
                 small
