@@ -1062,6 +1062,9 @@
   });
 
   /** Make the approved program live from `startsOn`; the program live until now moves to the archive. */
+  /** Per member: the program made live in this visit, which the "is live" pin speaks for. */
+  let liveNow = $state<Record<string, string>>({});
+
   async function activate(startsOn: string) {
     const p0 = startFor;
     if (!p0) return;
@@ -1073,6 +1076,7 @@
       if (clientId !== id) return;
       programs = programs.map((x) => (x.id === p.id ? p : x.status === "active" ? { ...x, status: "archived" as const } : x));
       current = p;
+      liveNow[clientId] = p.id;
       void shell.refresh(clientId);
       const g = gens.find((x) => x.approvedProgramId === p.id);
       // After the dialog has handed focus back (to a button that is gone now).
@@ -1196,7 +1200,7 @@
       };
     }
     // Made live in this visit: the program, until the trainer moves on.
-    if (decision?.status === "live" && tip?.kind === "block" && tipProgram && keepFrom[id]) {
+    if (decision?.status === "live" && tip?.kind === "block" && tipProgram && liveNow[id] === tipProgram.id) {
       return { tone: "done" as const, title: `“${tipProgram.name}” is live`, text: `${firstName} can see it now. New drafts build on it.`, act: "open" as const, program: tipProgram };
     }
     return null;
