@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { ChatMessageDto, GenerationDto } from "$lib/api/types";
-import { chainTip, decisionEvents, draftEventLabel, draftFollowUps, openDraftChain, planTimeline, proposalStates, type ThreadProgram } from "./thread";
+import type { ChatMessageDto, CoachingRuleDto, GenerationDto } from "$lib/api/types";
+import { canRemember, chainTip, decisionEvents, draftEventLabel, draftFollowUps, openDraftChain, planTimeline, proposalStates, ruleLead, threadRules, type ThreadProgram } from "./thread";
 
 const msg = (id: string, at: string, over: Partial<ChatMessageDto> = {}): ChatMessageDto => ({
   id,
@@ -247,5 +247,78 @@ describe("decisions in the thread: approved, live, rejected", () => {
     expect(shape(planTimeline([msg("fresh", "12:00")], gens, null, [prog("p1", "09:30")]))).toEqual(["fresh"]);
     expect(planTimeline([], gens, null, [prog("p1", "09:30")])).toEqual([]);
     expect(shape(planTimeline([], gens, "2026-12-01T08:59:00.000Z", [prog("p1", "09:30")]))).toEqual(["Block draft v1 approved", "Approved v1 · not live yet"]);
+  });
+});
+
+const rule = (id: string, at: string, over: Partial<CoachingRuleDto> = {}): CoachingRuleDto => ({
+  id,
+  clientId: "c1",
+  clientName: null,
+  text: `rule ${id}`,
+  category: "style",
+  status: "proposed",
+  source: "chat",
+  appliedCount: 0,
+  violatedCount: 0,
+  createdAt: `2026-12-01T${at}:00.000Z`,
+  updatedAt: `2026-12-01T${at}:00.000Z`,
+  ...over,
+});
+
+describe("rule cards in the thread", () => {
+  const ruleShape = (items: ReturnType<typeof planTimeline>) => items.map((i) => (i.type === "message" ? i.message.id : i.type === "rule" ? `rule:${i.rule.id}` : i.label));
+
+  test("a learned rule shows at the time it was proposed, after the build it came from", () => {
+    const items = planTimeline(
+      [msg("ask", "10:00"), msg("built", "10:05", { role: "assistant", kind: "draft", generationId: "g2" }), msg("later", "10:20")],
+      [gen("g1", "10:01"), gen("g2", "10:05", { parentGenerationId: "g1" })],
+      null,
+      [],
+      [rule("r1", "10:06")],
+    );
+    expect(ruleShape(items)).toEqual(["ask", "Block draft v1 ready to review", "built", "rule:r1", "later"]);
+    expect(items[3]).toMatchObject({ type: "rule", id: "rule-r1" });
+  });
+
+  test("after New chat a rule older than the thread stays hidden, unless it was learned on this visit", () => {
+    const old = rule("old", "08:00");
+    expect(ruleShape(planTimeline([msg("fresh", "12:00")], [], null, [], [old]))).toEqual(["fresh"]);
+    expect(ruleShape(planTimeline([msg("fresh", "12:00")], [], null, [], [old], new Set(["old"])))).toEqual(["rule:old", "fresh"]);
+    // No thread at all: only this visit's rules.
+    expect(planTimeline([], [], null, [], [old])).toEqual([]);
+  });
+
+  test("the member's learned rules belong in their thread; a dismissed one, another member's and a written one don't", () => {
+    const rules = [
+      rule("waiting", "10:00"),
+      rule("kept", "10:01", { status: "active" }),
+      rule("dismissed", "10:02", { status: "retired" }),
+      rule("boon", "10:03", { clientId: "c2" }),
+      rule("mine", "10:04", { source: "manual", status: "active" }),
+      rule("note", "10:05", { source: "note" }),
+      rule("everyone", "10:06", { clientId: null, status: "active" }),
+    ];
+    expect(threadRules(rules, "c1").map((r) => r.id)).toEqual(["waiting", "kept", "note"]);
+  });
+
+  test("a rule decided on this visit stays, whatever became of it (kept for all members, dismissed)", () => {
+    const rules = [rule("everyone", "10:06", { clientId: null, status: "active" }), rule("dismissed", "10:02", { status: "retired" })];
+    expect(threadRules(rules, "c1", new Set(["everyone", "dismissed"])).map((r) => r.id)).toEqual(["everyone", "dismissed"]);
+  });
+
+  test("the AI's line says what it learned the rule from", () => {
+    expect(ruleLead({ source: "chat" }, "Ada")).toBe("Here's the rule I'd take from that change. Change the wording if you like, then keep it.");
+    expect(ruleLead({ source: "note" }, "Ada")).toMatch(/^That sounds like something to remember for Ada\./);
+  });
+
+  test("Remember this: only on a version built from a chat request", () => {
+    const draft = { name: "B", weeks: [] } as unknown as GenerationDto["draft"];
+    const gens = [gen("g1", "09:00", { draft }), gen("g2", "10:00", { draft, parentGenerationId: "g1", revisionMessage: "Swap the squat" }), gen("g3", "10:10", { draft, parentGenerationId: "g2" })];
+    const built = (generationId: string | null) => msg("m", "10:00", { role: "assistant", kind: "draft", generationId });
+    expect(canRemember(built("g2"), gens)).toBe(true);
+    expect(canRemember(built("g1"), gens)).toBe(false); // the first draft: no request to learn from
+    expect(canRemember(built("g3"), gens)).toBe(false); // a hand edit or plan change: no request
+    expect(canRemember({ ...built("g2"), kind: "chat" }, gens)).toBe(false);
+    expect(canRemember(built(null), gens)).toBe(false);
   });
 });

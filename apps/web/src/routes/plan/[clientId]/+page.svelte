@@ -7,10 +7,13 @@
   import type {
     ChatMessageDto,
     ClientDto,
+    CoachingRuleDto,
     ExerciseDto,
     GenerationDto,
     InstructionTemplateDto,
+    LlmNoteDto,
     LlmVerdictDto,
+    NoteAnchorDto,
     PreferencesDto,
     ProgramDto,
     ProgramExampleDto,
@@ -58,7 +61,9 @@
   import { nextMonday } from "$lib/startDate";
   import { loadPlanBrief, loadPlanCanvas, loadPlanChat } from "$lib/pageLoads";
   import { handDraftKey } from "$lib/plan/handDraft";
-  import { chainTip, draftFollowUps, planTimeline, proposalStates } from "$lib/plan/thread";
+  import { canRemember, chainTip, draftFollowUps, planTimeline, proposalStates, ruleLead, threadRules } from "$lib/plan/thread";
+  import { activeRulesFor, upsertRule } from "$lib/plan/rules";
+  import { textAnchor } from "$lib/notes";
   import { briefAsk, briefCheck, briefDefaults, briefPreview, briefTemplates, fillPlan, periodContextLine, schemeAsk, sendBrief, upcomingWeek, weeksPhrase, type HandStart, type PlanBrief } from "$lib/plan/brief";
   import { planShell } from "$lib/plan/shell.svelte";
   import { clearDraft, readDraft, writeDraft } from "$lib/localDraft";
@@ -86,6 +91,11 @@
   import HandDraft from "$lib/components/plan/HandDraft.svelte";
   import HandTurn, { type HandCardDraft, type HandOutcome } from "$lib/components/plan/HandTurn.svelte";
   import StartDateDialog from "$lib/components/StartDateDialog.svelte";
+  import LearnedRule from "$lib/components/LearnedRule.svelte";
+  import NoteEditor from "$lib/components/NoteEditor.svelte";
+  import SelectionNote from "$lib/components/SelectionNote.svelte";
+  import ClientDeloadRule from "$lib/components/ClientDeloadRule.svelte";
+  import LinkButton from "$lib/ui/LinkButton.svelte";
 
   /**
    * One member's plan chat. The conversation is the member's one thread, shared with Draft chat
@@ -267,6 +277,7 @@
       current = res.detail?.currentProgram ?? null;
       programs = res.detail?.programs ?? [];
       signals = res.notifications.filter((s) => s.clientId === clientId && !FEED_ONLY_KINDS.has(s.kind));
+      rules = res.rules;
       view = null;
       draftWeekShown = null;
       if (!providers.length) {
@@ -299,6 +310,78 @@
       })
       .catch(() => {});
   });
+
+  /* ---------------- learned rules, notes on replies ---------------- */
+
+  /** The trainer's coaching rules (one list, read with the conversation). */
+  let rules = $state<CoachingRuleDto[]>([]);
+  /** Per member: rules learned or decided on this visit, which stay in the thread whatever became of them. */
+  let rulesHere = $state<Record<string, string[]>>({});
+  const hereSet = $derived(new Set(rulesHere[id] ?? []));
+  const memberRules = $derived(activeRulesFor(rules, id));
+  /** "Remember this for next time?" per built version's message. */
+  let remember = $state<Record<string, { busy: boolean; error: string | null; asked: boolean }>>({});
+
+  /** A rule the AI just proposed: its card joins the thread, scrolled into view. */
+  function ruleLearned(clientId: string, rule: CoachingRuleDto) {
+    rules = upsertRule(rules, rule);
+    rulesHere[clientId] = [...(rulesHere[clientId] ?? []), rule.id];
+    void tick().then(() => document.querySelector<HTMLElement>(`[data-rule="${rule.id}"]`)?.scrollIntoView({ block: "nearest" }));
+  }
+
+  async function rememberThis(m: ChatMessageDto) {
+    if (!m.generationId) return;
+    const clientId = id;
+    remember[m.id] = { busy: true, error: null, asked: false };
+    try {
+      const rule = await api.extractChatRule({ generationId: m.generationId });
+      remember[m.id] = { busy: false, error: null, asked: true };
+      ruleLearned(clientId, rule);
+    } catch (err) {
+      remember[m.id] = { busy: false, error: (err as Error).message || "Could not learn from this", asked: false };
+    }
+  }
+
+  /** The open note on a reply (one at a time): on a chat reply, or on the draft text a version came with. */
+  let noteOn = $state<{ host: string; subjectKind: "chat_message" | "generation"; subjectId: string; anchor: NoteAnchorDto } | null>(null);
+
+  /** "Note on this" on selected words: `m:<message id>` (a reply, or a built version's text) or `g:<draft id>` (a draft card's rationale). */
+  function noteOnSelection(host: string, words: string) {
+    const [kind, key] = [host.slice(0, 1), host.slice(2)];
+    const m = kind === "m" ? messages.find((x) => x.id === key) : null;
+    // A draft card's text is its newest version's: the key is the card's (it outlives a new version).
+    const g = kind === "g" ? chainTip(gens, key) : null;
+    const content = m ? (m.kind === "draft" ? stripDraftNotice(m.content) : m.content) : (g?.draft?.rationale ?? "");
+    const anchor = textAnchor(content, words);
+    if (!anchor || (!m && !g)) return;
+    // Words about a version are a note on that version, so it can be applied to the draft.
+    const onDraft = m ? (m.kind === "draft" && m.generationId ? m.generationId : null) : g!.id;
+    noteOn = onDraft ? { host, subjectKind: "generation", subjectId: onDraft, anchor } : { host, subjectKind: "chat_message", subjectId: m!.id, anchor };
+  }
+
+  /** Apply to this draft: only a note on the newest version, while nothing else is changing it. */
+  const noteApplies = $derived.by(
+    () => !!noteOn && noteOn.subjectKind === "generation" && noteOn.subjectId === target?.id && target.status === "validated" && !busy && !editor.busy,
+  );
+
+  /** The note goes down the revision path: the next version opens in the canvas, its line in the thread. */
+  async function applyNote(note: LlmNoteDto) {
+    const clientId = id;
+    const child = await api.applyNote(note.id);
+    if (child.status !== "validated") throw new Error(child.error ?? `Revision ${child.status}`);
+    if (clientId !== id) return;
+    gens = [child, ...gens.filter((g) => g.id !== child.id)];
+    view = null;
+    void openDraft(child.id);
+    void shell.refresh(clientId);
+  }
+
+  /** "Save note as template" on a brief: the trainer's own rule, added to the brief's chips. */
+  async function saveTemplate(input: { name: string; content: string }) {
+    const tpl = await api.createInstructionTemplate(input);
+    own = [...own, tpl];
+    return tpl;
+  }
 
   /* ---------------- drafts: the canvas, the editor, builds ---------------- */
 
@@ -1267,7 +1350,7 @@
     else void openBrief("Draft next block", { mode: "block", targetWeek: null, note: s.prefillNote ?? "", templateHint: s.templateHint ?? null });
   }
 
-  const timeline = $derived(planTimeline(messages, gens, since, programs));
+  const timeline = $derived(planTimeline(messages, gens, since, programs, threadRules(rules, id, hereSet), hereSet));
   const empty = $derived(timeline.length === 0 && mine.length === 0 && !sending);
 
   // Keep the newest line in view.
@@ -1351,7 +1434,7 @@
     const chain = new Set(revisionChain(gens, target.id).map((g) => g.id));
     const it = last.item;
     if (it.type === "draft") return it.card && chainTip(gens, it.generation.id)?.id === target.id ? it.id : null;
-    if (it.type === "event") return null;
+    if (it.type === "event" || it.type === "rule") return null;
     return it.message.kind === "draft" && it.message.generationId && chain.has(it.message.generationId) ? it.id : null;
   });
   const followChips = $derived<SuggestChip[]>(
@@ -1462,6 +1545,42 @@
   </div>
 {/snippet}
 
+{#snippet replyNote(host: string)}
+  {#if noteOn?.host === host}
+    {@const n = noteOn}
+    {#key n.anchor}
+      <div class="reply-note">
+        <NoteEditor
+          subjectKind={n.subjectKind}
+          subjectId={n.subjectId}
+          anchor={n.anchor}
+          clientId={id}
+          clientName={firstName}
+          onapply={noteApplies ? applyNote : undefined}
+          onlearned={(r) => ruleLearned(id, r)}
+          onclose={() => (noteOn = null)}
+        />
+      </div>
+    {/key}
+  {/if}
+{/snippet}
+
+{#snippet ruleItem(rule: CoachingRuleDto)}
+  <div class="m ai" data-rule={rule.id}>
+    {@render aiMark()}
+    <div class="ai-body">
+      <div class="text">{ruleLead(rule, firstName)}</div>
+      <div class="rule-card">
+        <LearnedRule {rule} clientId={id} clientName={firstName} activeRules={memberRules} onchange={(r) => (rules = upsertRule(rules, r))} />
+      </div>
+    </div>
+  </div>
+{/snippet}
+
+{#snippet deloadCard()}
+  {#if client}<ClientDeloadRule section {client} onchange={(c) => (client = c)} />{/if}
+{/snippet}
+
 {#snippet message(m: ChatMessageDto)}
   {#if m.kind === "edit"}
     <div class="m sys"><Icon name="pencil" /><span>{m.content}</span></div>
@@ -1475,13 +1594,25 @@
     <div class="m ai">
       {@render aiMark()}
       <div class="ai-body">
-        {#if body}<div class="text md">{@html renderMarkdown(body)}</div>{/if}
+        {#if body}<div class="text md" data-quote="m:{m.id}">{@html renderMarkdown(body)}</div>{/if}
         {#if stamp}
           <div class="stamp"><VersionStamp {stamp} onpick={(c) => pickChange(c, stamp)} /></div>
           <div class="switch">
             <Button small onclick={() => showDraft(stamp.generationId)}>{#snippet icon()}<Icon name="layers" />{/snippet}Open v{stamp.version}</Button>
           </div>
         {/if}
+        {#if canRemember(m, gens)}
+          {@const r = remember[m.id]}
+          <p class="remember">
+            {#if r?.asked}
+              <span class="muted"><Icon name="sparkle" />Rule suggested below. Keep it, change the wording or dismiss it.</span>
+            {:else}
+              <LinkButton disabled={r?.busy} onclick={() => rememberThis(m)}><Icon name="sparkle" />{r?.busy ? "Learning…" : "Remember this for next time?"}</LinkButton>
+              {#if r?.error}<span class="remember-err" role="alert">{r.error}</span>{/if}
+            {/if}
+          </p>
+        {/if}
+        {@render replyNote(`m:${m.id}`)}
         {@render followRow(m.id)}
       </div>
     </div>
@@ -1489,7 +1620,7 @@
     <div class="m ai">
       {@render aiMark()}
       <div class="ai-body">
-        <div class="text md">{@html renderMarkdown(m.content)}</div>
+        <div class="text md" data-quote="m:{m.id}">{@html renderMarkdown(m.content)}</div>
         {#if m.kind === "proposal" && m.proposal}
           {@const st = states.get(m.id) ?? "superseded"}
           <ChatProposal
@@ -1506,6 +1637,7 @@
           <Verdict subjectKind="chat_message" subjectId={m.id} initial={verdicts[m.id] ?? null} noun={m.kind === "proposal" ? "proposal" : "reply"} clientId={id} clientName={firstName} />
           {#if target && m.kind === "chat"}<span class="answer-only">Answer only · draft unchanged</span>{/if}
         </div>
+        {@render replyNote(`m:${m.id}`)}
         {#if lastAsk && lastAsk.clientId === id && lastAsk.after === m.id && !revising}
           <div class="switch">
             <Button small variant="ghost" onclick={draftInstead}>{#snippet icon()}<Icon name="sparkle" />{/snippet}Draft instead</Button>
@@ -1550,6 +1682,9 @@
         writes={fill.writes}
         status={t.state}
         loading={briefFor !== id}
+        coaching={memberRules}
+        onsavetemplate={saveTemplate}
+        deload={client ? deloadCard : undefined}
         ongo={() => go(t.id)}
       />
       {#if t.prompt && t.state === "open"}
@@ -1597,7 +1732,7 @@
       {#if g.status === "pending"}
         <div class="text">Writing it now. Every week arrives at once, so the card fills when the draft is done.</div>
       {:else if tipOf.draft?.rationale}
-        <div class="text md">{@html renderMarkdown(tipOf.draft.rationale)}</div>
+        <div class="text md" data-quote="g:{g.id}">{@html renderMarkdown(tipOf.draft.rationale)}</div>
       {/if}
       <DraftCard
         generation={g}
@@ -1613,6 +1748,7 @@
         onretry={writing ? undefined : () => retry(g)}
         onbrief={() => changeBrief(g)}
       />
+      {@render replyNote(`g:${g.id}`)}
       {@render followRow(`draft-${g.id}`)}
     </div>
   </div>
@@ -1733,12 +1869,15 @@
         </div>
       {/if}
       <div class="scroll" bind:this={scrollEl}>
+        <SelectionNote root={scrollEl} onnote={noteOnSelection} />
         <div class="thread" role="log" aria-live="polite" aria-relevant="additions" aria-label={`Conversation about ${firstName}`}>
           {#each rows as r (r.type === "item" ? r.item.id : r.turn.id)}
             {#if r.type === "local"}
               {#if r.turn.type === "brief"}{@render briefTurn(r.turn)}{:else if r.turn.type === "review"}{@render reviewTurn(r.turn)}{:else}{@render handTurn(r.turn)}{/if}
             {:else if r.item.type === "message"}
               {@render message(r.item.message)}
+            {:else if r.item.type === "rule"}
+              {@render ruleItem(r.item.rule)}
             {:else if r.item.type === "event"}
               <div class="m sys" class:quiet={r.item.tone === "quiet"} data-event={r.item.kind}>
                 <Icon name={r.item.kind === "rejected" ? "x" : "check"} /><span>{r.item.label}</span>
@@ -1801,6 +1940,7 @@
       checks={tipChecks.warn}
       {decision}
       member={firstName}
+      planFoot={client ? deloadCard : undefined}
       onreview={() => openReview()}
       onactivate={() => askStart()}
       onagain={() => draftAgain()}
@@ -1862,6 +2002,39 @@
     max-width: 760px;
     margin: 0 auto;
     padding: 0 28px 8px;
+  }
+  .remember {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    margin: 8px 0 0;
+    font-size: 12px;
+  }
+  .remember :global(.lnk) {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .remember .muted {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 24px;
+  }
+  .remember :global(svg) {
+    width: 12px;
+    height: 12px;
+  }
+  .remember .muted {
+    color: var(--muted);
+  }
+  .remember-err {
+    color: var(--bad);
+  }
+  .reply-note,
+  .rule-card {
+    margin-top: 10px;
   }
   .answer-only {
     font-size: 12px;

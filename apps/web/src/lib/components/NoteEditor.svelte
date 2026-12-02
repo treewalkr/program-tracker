@@ -32,10 +32,15 @@
 		/** Offer "Apply to this draft" after saving (drafts that can still be revised). */
 		onapply?: (note: LlmNoteDto) => Promise<void>;
 		onsaved?: (note: LlmNoteDto) => void;
+		/**
+		 * The page shows the proposed rule itself (the plan chat's thread card): it gets the rule here,
+		 * and the editor says where to find it instead of showing a second card.
+		 */
+		onlearned?: (rule: CoachingRuleDto) => void;
 		onclose: () => void;
 	}
 
-	let { subjectKind, subjectId, anchor, clientId = null, clientName = null, onapply, onsaved, onclose }: Props = $props();
+	let { subjectKind, subjectId, anchor, clientId = null, clientName = null, onapply, onsaved, onlearned, onclose }: Props = $props();
 
 	let comment = $state('');
 	let correction = $state('');
@@ -86,6 +91,7 @@
 			saved = res.note;
 			learned = res.rule;
 			ruleError = res.ruleError;
+			if (res.rule) onlearned?.(res.rule);
 			onsaved?.(res.note);
 		} catch (err) {
 			error = (err as Error).message || 'Not saved';
@@ -116,9 +122,10 @@
 <div class="note-ed" role="group" aria-labelledby="{uid}-where">
 	<div class="top">
 		<Icon name="comment" />
-		<span id="{uid}-where" class="where">Note on <strong>{where}</strong></span>
+		<span id="{uid}-where" class="where">{#if anchor.type === 'text'}Note on this reply{:else}Note on <strong>{where}</strong>{/if}</span>
 		<button type="button" class="x" aria-label="Close note" onclick={onclose}><Icon name="x" /></button>
 	</div>
+	{#if anchor.type === 'text'}<blockquote class="quote">{anchor.quote}</blockquote>{/if}
 
 	{#if !saved}
 		<form
@@ -165,7 +172,7 @@
 			<p class="saved">
 				<span class="said">{saved.comment ?? ''}</span>{#if saved.correction}<span class="instead">→ {saved.correction}</span>{/if}
 			</p>
-			{#if onapply}
+			{#if onapply || applied}
 				<div class="actions">
 					{#if applied}
 						<span class="done"><Icon name="check" />Applied — the new version is open.</span>
@@ -175,7 +182,9 @@
 					{/if}
 				</div>
 			{/if}
-			{#if learned}
+			{#if learned && onlearned}
+				<span class="hint"><Icon name="sparkle" />Rule suggested below. Keep it, change the wording or dismiss it.</span>
+			{:else if learned}
 				<LearnedRule rule={learned} {clientId} {clientName} />
 			{:else if ruleError}
 				<span class="hint">Saved. No rule this time: {ruleError}</span>
@@ -193,7 +202,24 @@
 		padding: 10px 12px 12px;
 		border: 1px solid var(--line);
 		border-radius: 6px;
-		background: var(--surface);
+		background: var(--well);
+	}
+	.note-ed :global(textarea),
+	.note-ed :global(input) {
+		background: var(--bg);
+	}
+	.quote {
+		margin: 0;
+		padding: 6px 10px;
+		border-left: 3px solid var(--line-strong);
+		background: var(--bg);
+		font-size: 12px;
+		line-height: 1.5;
+		color: var(--muted);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		max-height: 7.5em;
+		overflow: auto;
 	}
 	.top {
 		display: flex;
@@ -256,6 +282,13 @@
 	.hint {
 		font-size: 12px;
 		color: var(--muted);
+	}
+	.hint :global(svg) {
+		width: 12px;
+		height: 12px;
+		margin-right: 4px;
+		vertical-align: -1px;
+		color: var(--blue);
 	}
 	.actions {
 		display: flex;

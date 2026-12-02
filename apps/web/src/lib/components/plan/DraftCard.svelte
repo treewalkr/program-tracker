@@ -69,6 +69,8 @@
       g.kind !== "block" && programName ? `adds to ${programName}` : null,
       g.kind === "block" && sessions ? plural(sessions, "session") : null,
       ready ? `v${version}` : null,
+      // The examples the AI was shown, credited as the review credits them.
+      ready && latest.exampleProgramIds.length ? `shaped by ${plural(latest.exampleProgramIds.length, "example program")}` : null,
       latest.status === "approved" ? "approved" : null,
     ]
       .filter(Boolean)

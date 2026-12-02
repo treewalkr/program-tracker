@@ -1,4 +1,4 @@
-import type { AiDraftDto, ChatMessageDto, GenerationDto, ProgramDto } from "$lib/api/types";
+import type { AiDraftDto, ChatMessageDto, CoachingRuleDto, GenerationDto, ProgramDto } from "$lib/api/types";
 import { revisionChain } from "$lib/generation";
 import { weekdayDayMonth } from "$lib/programEdit";
 
@@ -32,6 +32,13 @@ export type PlanTimelineItem =
       kind: "approved" | "live" | "rejected";
       label: string;
       tone: "good" | "quiet";
+    }
+  | {
+      /** A rule the AI learned in this conversation: waiting for the trainer, kept or dismissed. */
+      type: "rule";
+      id: string;
+      at: string;
+      rule: CoachingRuleDto;
     };
 
 /** What the thread reads of a program: when it was made (approved) and made live. */
@@ -78,6 +85,8 @@ export function planTimeline(
   gens: readonly GenerationDto[],
   since: string | null = null,
   programs: readonly ThreadProgram[] = [],
+  rules: readonly CoachingRuleDto[] = [],
+  here: ReadonlySet<string> = new Set(),
 ): PlanTimelineItem[] {
   const sorted = [...messages].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const starts = [sorted[0]?.createdAt, since].filter((x): x is string => !!x).sort();
@@ -98,6 +107,8 @@ export function planTimeline(
     items.push({ type: "draft", id: `draft-${g.id}`, at: g.createdAt, generation: g, version, card: !g.parentGenerationId, ...line });
   }
   for (const e of decisionEvents(gens, programs, spoken, messages)) if (oldest !== null && e.at >= oldest) items.push(e);
+  // A rule shows at the time it was proposed, inside the thread; one learned on this visit always shows.
+  for (const r of rules) if (here.has(r.id) || (oldest !== null && r.createdAt >= oldest)) items.push({ type: "rule", id: `rule-${r.id}`, at: r.createdAt, rule: r });
   // Stable: a message and a draft at the same instant keep the message first.
   return items
     .map((item, i) => ({ item, i }))
@@ -150,6 +161,33 @@ export function decisionEvents(
     }
   }
   return out;
+}
+
+/**
+ * The rules that belong in a member's thread: rules learned from this member's chat or notes
+ * (`clientId` is theirs) that still stand (waiting or kept; a dismissed one is gone), plus every
+ * rule learned or decided on this visit (`here`), which shows whatever became of it (kept for all
+ * members drops the member's id; dismissed). Rules the trainer wrote are managed on /rules.
+ */
+export function threadRules(rules: readonly CoachingRuleDto[], clientId: string, here: ReadonlySet<string> = new Set()): CoachingRuleDto[] {
+  return rules.filter((r) => here.has(r.id) || (r.source !== "manual" && r.clientId === clientId && r.status !== "retired"));
+}
+
+/** The AI's line above a rule card: what it learned the rule from. */
+export function ruleLead(rule: Pick<CoachingRuleDto, "source">, first: string): string {
+  return rule.source === "chat"
+    ? "Here's the rule I'd take from that change. Change the wording if you like, then keep it."
+    : `That sounds like something to remember for ${first}. Here's the rule I'd write. Change the wording if you like, then keep it.`;
+}
+
+/**
+ * A built version that can teach a rule ("Remember this for next time?"): one built from a chat
+ * request (a revision with its request), as the rule endpoint asks.
+ */
+export function canRemember(m: Pick<ChatMessageDto, "kind" | "generationId">, gens: readonly GenerationDto[]): boolean {
+  if (m.kind !== "draft" || !m.generationId) return false;
+  const g = gens.find((x) => x.id === m.generationId);
+  return !!g?.draft && !!g.parentGenerationId && !!g.revisionMessage;
 }
 
 export type ProposalState = "open" | "building" | "built" | "superseded";

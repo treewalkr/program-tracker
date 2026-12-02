@@ -1,4 +1,4 @@
-import type { CardioTemplatesDto, GenerationDto, HrProfileDto, ModalityDto, PeriodizationSchemeDto, ProgramExampleDto, ProviderDto, SignalDto, TrainerApi } from "$lib/api/types";
+import type { CardioTemplatesDto, CoachingRuleDto, GenerationDto, HrProfileDto, ModalityDto, PeriodizationSchemeDto, ProgramExampleDto, ProviderDto, SignalDto, TrainerApi } from "$lib/api/types";
 import { buildClientStrip, stripWeeks } from "$lib/overview";
 import { nextToLog } from "$lib/logRecap";
 
@@ -60,19 +60,22 @@ export function loadPlanThreads(api: TrainerApi) {
 /**
  * Plan chat (`/plan/[clientId]`): the member's conversation, their AI drafts (the thread's draft
  * cards and Q&A context), the model picker, the member and their programs (the live banner, and
- * what a week or fill brief adds to) and their training signals, in one round. The thread list
+ * what a week or fill brief adds to), their training signals and the coaching rules (the learned-rule
+ * cards, Read rules), in one round. The thread list
  * beside it is the layout's (`loadPlanThreads`), so it isn't read again here. The side reads fall
  * back to empty, so one failing never blanks the conversation.
  */
 export async function loadPlanChat(api: TrainerApi, id: string) {
-  const [messages, generations, providers, detail, notifications] = await Promise.all([
+  const [messages, generations, providers, detail, notifications, rules] = await Promise.all([
     api.chatMessages(id),
     api.generations(id).catch(() => [] as GenerationDto[]),
     api.providers().catch(() => [] as ProviderDto[]),
     api.client(id).catch(() => null),
     api.notifications().catch(() => [] as SignalDto[]),
+    // The learned-rule cards in the thread and the rules under Read rules: the trainer's one list.
+    api.coachingRules().catch(() => [] as CoachingRuleDto[]),
   ]);
-  return { messages, generations, providers, detail, notifications };
+  return { messages, generations, providers, detail, notifications, rules };
 }
 
 /**
