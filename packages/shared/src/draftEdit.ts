@@ -1024,8 +1024,8 @@ function applyRevert(draft: AiProgramDraft, shown: AiProgramDraft, op: Extract<D
   return { draft: out, changes, changed: true, inverse: { op: "revert", weeks: before, expect: stampOf(out, weeks) } };
 }
 
-/** Most change lines one week's wording lists before "and N more". */
-const REVERT_LINES = 4;
+/** Up to this many changes a week are spelled out; more are counted, naming the first exercises. */
+const REVERT_LINES = 2;
 
 /** One change in the words the other ops use ("swapped Squat for Front Squat", "Squat: 4 × 5"). */
 function changeWords(c: SlotChange, after: DraftWeek): string {
@@ -1047,20 +1047,34 @@ function changeWords(c: SlotChange, after: DraftWeek): string {
   }
 }
 
+/** "W3–W6", "W2, W4". */
+function weeksLabel(weeks: readonly number[]): string {
+  const w = [...weeks].sort((a, b) => a - b);
+  return w.length > 2 && w.every((n, i) => i === 0 || n === w[i - 1] + 1) ? `W${w[0]}–W${w.at(-1)}` : w.map((n) => `W${n}`).join(", ");
+}
+
 /**
  * What a whole-week replacement changed (an Undo, or weeks set by hand as a whole: a copied week,
- * an earlier version put back), read from the weeks themselves: "W3: swapped Squat for Front
- * Squat, Row: 3 × 10". One line per week.
+ * an earlier version put back, a deloaded or placed week), read from the weeks themselves. A few
+ * changes are spelled out ("swapped Squat for Front Squat, Row: 3×10"); more are counted with the
+ * first exercises named ("13 changes: Squat, Row, Curl and more"). Weeks with the same changes
+ * share a line ("W2–W6: …").
  */
 function revertWording(before: readonly DraftWeek[], after: readonly DraftWeek[], tagged: boolean): string[] {
-  return after.map((w) => {
+  const lines = new Map<string, number[]>();
+  for (const w of after) {
     const was = before.find((b) => b.week === w.week);
-    const words = was ? diffWeekSessions(was, w).map((c) => changeWords(c, w)) : [];
-    const shown = words.slice(0, REVERT_LINES);
-    const more = words.length - shown.length;
-    const text = shown.length ? `${shown.join(", ")}${more > 0 ? ` and ${more} more` : ""}` : "sessions rearranged";
-    return tagged ? `W${w.week}: ${text}` : text;
-  });
+    const changes = was ? diffWeekSessions(was, w) : [];
+    let text: string;
+    if (changes.length === 0) text = "cues, notes or order changed";
+    else if (changes.length <= REVERT_LINES) text = changes.map((c) => changeWords(c, w)).join(", ");
+    else {
+      const names = [...new Set(changes.map((c) => (c.kind === "swap" ? c.to : c.exercise) ?? ""))].filter(Boolean);
+      text = `${changes.length} changes: ${names.slice(0, 3).join(", ")}${names.length > 3 ? " and more" : ""}`;
+    }
+    lines.set(text, [...(lines.get(text) ?? []), w.week]);
+  }
+  return [...lines].map(([text, weeks]) => (tagged ? `${weeksLabel(weeks)}: ${text}` : text));
 }
 
 /**

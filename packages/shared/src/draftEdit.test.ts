@@ -766,16 +766,24 @@ describe("replaceWeeksOps: whole weeks set by hand", () => {
     return { ...d, weeks: [{ week: 1, sessions: heavier }, { week: 2, sessions: structuredClone(d.weeks[0].sessions) }, { week: 3, sessions: structuredClone(d.weeks[0].sessions) }] };
   };
 
-  test("copying week 1 onto 2 and 3 sends one revert and names what changed in each week", () => {
+  test("copying week 1 onto 2 and 3 sends one revert and names what changed, weeks with the same changes on one line", () => {
     const d = threeWeeks();
     const ops = replaceWeeksOps(d, [2, 3].map((week) => ({ week, sessions: structuredClone(d.weeks[0].sessions) })), undefined, keep)!;
     expect(ops).toHaveLength(1);
     const res = applyDraftEdit(d, ops, undefined, keep);
     expect(res.draft.weeks[2].sessions[0].exercises[0].prescribedSets).toHaveLength(5);
-    expect(res.changes).toEqual(["W2: Squat: 5×8", "W3: Squat: 5×8"]);
+    expect(res.changes).toEqual(["W2, W3: Squat: 5×8"]);
     // Its Undo puts both weeks back, and isn't worded as an Undo of something else.
     const back = applyDraftEdit(res.draft, [res.inverse], undefined, keep);
     expect(sameDraft(back.draft, canonicalDraft(d, undefined, keep))).toBe(true);
+  });
+
+  test("many changes in a week are counted with the first exercises named, not spelled out", () => {
+    const d = draft([aux("Squat"), aux("Row"), aux("Curl"), aux("Press")]);
+    const next = structuredClone(d.weeks[0].sessions);
+    for (const e of next[0].exercises) e.prescribedSets = Array.from({ length: 5 }, (_, i) => set(i + 1));
+    const res = applyDraftEdit(d, replaceWeeksOps(d, [{ week: 1, sessions: next }], undefined, keep)!, undefined, keep);
+    expect(res.changes).toEqual(["4 changes: Squat, Row, Curl and more"]);
   });
 
   test("weeks already like that, locked weeks and missing weeks are left out; nothing to send is null", () => {
