@@ -99,6 +99,7 @@
   import SelectionNote from "$lib/components/SelectionNote.svelte";
   import ClientDeloadRule from "$lib/components/ClientDeloadRule.svelte";
   import LinkButton from "$lib/ui/LinkButton.svelte";
+  import OverflowMenu, { type OverflowItem } from "$lib/ui/OverflowMenu.svelte";
 
   /**
    * One member's plan chat. The conversation is the member's one thread, shared with Draft chat
@@ -1356,6 +1357,21 @@
     };
   });
 
+  /** The header's ⋯ menu: Clear chat (New chat's action), saying what stays. */
+  const moreItems = $derived<OverflowItem[]>([
+    {
+      label: "Clear chat",
+      description: busy ? "Wait for the reply or build to finish." : messages.length || mine.length ? "Removes the messages. The draft, programs and rules stay." : "Nothing to clear yet.",
+      disabled: !shell.canClear,
+      confirm: {
+        title: "Clear this chat?",
+        text: `The messages go. ${target ? "The draft and its versions, " : ""}${firstName}'s programs and your rules stay.`,
+        action: "Clear chat",
+      },
+      onselect: () => void clearChat().then(() => tick()).then(() => textarea?.focus()),
+    },
+  ]);
+
   async function clearChat() {
     try {
       await api.clearChat(id);
@@ -1857,6 +1873,7 @@
       {:else if target && !loading}
         <Button small class="draft-toggle shown-label" aria-label={`Show draft v${targetVersion}`} onclick={() => showDraft(target.id)}>{#snippet icon()}<Icon name="sidebar" />{/snippet}<span class="label"><span class="word">Draft&nbsp;</span>v{targetVersion}</span></Button>
       {/if}
+      {#if !loading && !loadError}<OverflowMenu label="Chat actions" items={moreItems} />{/if}
     </header>
 
     {#if shell.threads && !thread}
