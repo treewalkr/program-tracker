@@ -49,8 +49,11 @@
   import { shortReason } from "$lib/generationWatch.svelte";
   import { generateBriefKey, initialBrief, readGenerateBrief, saveGenerateBrief, clearGenerateBrief } from "$lib/generateBrief";
   import LeaveGuard from "$lib/ui/LeaveGuard.svelte";
+  import type { OldScreenData } from "$lib/oldScreenLoad";
   import { createLeaveGuard } from "$lib/leaveGuard.svelte";
 
+  /** What the route's load read in plan chat only, when it kept this page (an archived member, a template). */
+  let { data }: { data: OldScreenData } = $props();
   const id = $derived(page.params.id ?? "");
   /** Arrived from "Watch progress": a generation is running, so the skeleton takes its shape. */
   const watching = page.url.searchParams.has("watch");
@@ -498,7 +501,7 @@
   async function firstLoad() {
     const params = new URLSearchParams(page.url.search);
     // Stage 1: just what decides the page state and draws the progress / failed view.
-    const [detail, gens, provList] = await Promise.all([api.client(id), api.generations(id), api.providers()]);
+    const [detail, gens, provList] = await Promise.all([data.member ?? api.client(id), api.generations(id), api.providers()]);
     api.hrProfiles(id).then((v) => (hrZones = profileOn(v, localDateOf(Date.now()))?.zones ?? null), () => {});
     current = detail.currentProgram;
     programs = detail.programs;

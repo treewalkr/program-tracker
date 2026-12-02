@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { OldScreenData } from "$lib/oldScreenLoad";
   import { roleLabels } from "$lib/roleLabelStore.svelte";
   import { uuid } from "$lib/uuid";
   import { clearDraft, readDraft, writeDraft } from "$lib/localDraft";
@@ -64,6 +65,8 @@
   import PasteImport from "$lib/components/PasteImport.svelte";
   import Segmented from "$lib/ui/Segmented.svelte";
 
+  /** What the route's load read in plan chat only, when it kept this page (an archived member, a template). */
+  let { data }: { data: OldScreenData } = $props();
   const id = $derived(page.params.id ?? "");
 
   let client = $state<ClientDto | null>(null);
@@ -520,7 +523,7 @@
   }
 
   async function firstLoad() {
-    const detail = await api.client(id);
+    const detail = data.member ?? (await api.client(id));
     client = detail.client;
     api.modalities().then((m) => (modalities = m), () => {});
     api.cardioTemplates().then((t) => (cardioTemplates = t), () => {});

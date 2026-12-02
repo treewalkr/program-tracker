@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { OldScreenData } from "$lib/oldScreenLoad";
   import { onMount, tick } from "svelte";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
@@ -99,6 +100,10 @@
   import StartDateDialog from "$lib/components/StartDateDialog.svelte";
   import SkeletonPanel from "$lib/ui/SkeletonPanel.svelte";
 
+  /** What the route's load read in plan chat only, when it kept this page (a template, an archived member's program). */
+  let { data }: { data: OldScreenData } = $props();
+  /** The first load reuses what the route's load read; a reload after a change asks again. */
+  let reused = false;
   const id = $derived(page.params.id ?? "");
 
   let program = $state<ProgramDto | null>(null);
@@ -368,7 +373,9 @@
   async function load() {
     // Build the page off-screen and show it only once its opening week is known: shown early it sat
     // on W1 until the member's logs landed, and "+ Exercise session" tapped then went into W1.
-    const p = await api.program(id);
+    const pre = reused ? null : data;
+    reused = true;
+    const p = pre?.program ?? (await api.program(id));
     let pLogs: SessionLogDto[] = [];
     try {
       [catalog, types] = await Promise.all([api.exercises(), api.sessionTypes()]);
@@ -379,7 +386,7 @@
       existingExample = mine[0] ?? null;
       if (!existingExample) marking = false;
       if (p.clientId) {
-        const detail = await api.client(p.clientId);
+        const detail = pre?.member ?? (await api.client(p.clientId));
         clientName = detail.client.name;
         replacing = detail.currentProgram && detail.currentProgram.id !== p.id ? detail.currentProgram.name : null;
         trainingDays = detail.client.trainingDays ?? [];
