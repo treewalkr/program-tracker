@@ -217,6 +217,28 @@ describe("ProgramPanel: forward edits", () => {
   });
 });
 
+describe("ProgramPanel: Undo steps", () => {
+  test("a tool that changes nothing adds no Undo step", async () => {
+    const panel = await open();
+    const s = lower(panel, 2);
+    const at = week(panel, 2).sessions.filter((x) => (x.weekday ?? null) === (s.weekday ?? null)).findIndex((x) => x.id === s.id);
+    panel.place(s.id, s.weekday ?? null, at);
+    expect(panel.canUndo).toBe(false);
+    panel.setRotation(false);
+    expect(panel.canUndo).toBe(false);
+    panel.place(s.id, 7, 0);
+    panel.autoPlace();
+    panel.autoPlace();
+    expect(panel.toast?.text).toBe("Every week's sessions are already on the member's days.");
+    // the second Auto-place changed nothing: the first Undo takes back the first one, the next the move
+    panel.undo();
+    expect(lower(panel, 2).weekday).toBe(7);
+    panel.undo();
+    expect(panel.dirty).toBe(false);
+    expect(panel.canUndo).toBe(false);
+  });
+});
+
 describe("ProgramPanel: saving", () => {
   test("Save sends the version it opened and makes the next one", async () => {
     const panel = await open();

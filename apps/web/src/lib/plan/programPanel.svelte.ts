@@ -289,8 +289,17 @@ export class ProgramPanel {
     this.commit();
     this.history = [...this.history, { doc: this.#committed, week: this.weekIndex }];
   }
-  /** After a tool changed the program: the new state is the commit point. */
-  #stepped(text: string | null = null, undo = true) {
+  /**
+   * After a tool changed the program: the new state is the commit point. A tool that changed
+   * nothing (a session dropped where it was, Auto-place on placed weeks) takes its Undo step back
+   * and says `same` instead, when given.
+   */
+  #stepped(text: string | null = null, undo = true, same: string | null = null) {
+    if (this.#doc === this.history.at(-1)?.doc) {
+      this.history = this.history.slice(0, -1);
+      this.toast = same ? { text: same, undo: false } : null;
+      return;
+    }
     this.#committed = this.#doc;
     this.toast = text ? { text, undo } : null;
   }
@@ -398,7 +407,7 @@ export class ProgramPanel {
     if (!this.program) return;
     this.#step();
     this.program.weeks = autoPlaceWeeks(this.#snap(), { trainingDays: this.trainingDays, cardioDays: this.cardioDays, longRunDay: this.longRunDay }, this.patternOf);
-    this.#stepped("Sessions placed on the member's days, every week.");
+    this.#stepped("Sessions placed on the member's days, every week.", true, "Every week's sessions are already on the member's days.");
   }
 
   /** The block plan's Apply rewrote the weeks. */
