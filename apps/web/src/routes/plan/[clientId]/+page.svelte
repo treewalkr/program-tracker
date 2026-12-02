@@ -995,7 +995,7 @@
   }
 
   async function approve(g: GenerationDto | null = tip) {
-    if (!g || approving) return;
+    if (!g || approving || rejecting) return;
     const clientId = id;
     approving = true;
     decideError = null;
@@ -1017,7 +1017,7 @@
   }
 
   async function reject(g: GenerationDto | null, reason: string) {
-    if (!g || rejecting) return;
+    if (!g || rejecting || approving) return;
     const clientId = id;
     rejecting = true;
     decideError = null;

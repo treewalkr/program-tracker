@@ -37,6 +37,23 @@ describe("mockApi generation and cancellation", () => {
   });
 });
 
+describe("mockApi reject", () => {
+  test("only a draft still waiting for review can be rejected (409 after approve, or twice)", async () => {
+    await expect(mockApi.rejectGeneration("non-existent")).rejects.toThrow("generation not found");
+
+    const approved = await mockApi.generate({ clientId: "cl-maya", providerId: "mock" });
+    expect(approved.status).toBe("validated");
+    await mockApi.approveGeneration(approved.id);
+    await expect(mockApi.rejectGeneration(approved.id, "too late")).rejects.toMatchObject({ status: 409, message: "This draft was already approved." });
+    expect((await mockApi.generation(approved.id)).status).toBe("approved");
+
+    const twice = await mockApi.generate({ clientId: "cl-maya", providerId: "mock" });
+    await mockApi.rejectGeneration(twice.id, "first");
+    await expect(mockApi.rejectGeneration(twice.id, "second")).rejects.toMatchObject({ status: 409, message: "generation is rejected, not validated" });
+    expect((await mockApi.generation(twice.id)).rejectReason).toBe("first");
+   }, 20_000);
+});
+
 describe("mockApi demo switches", () => {
   test("a brief with #fail ends as a provider error with no draft", async () => {
     const row = await mockApi.generate({ clientId: "cl-maya", plannedWeeks: 4, instructions: "Squat focus #fail" });

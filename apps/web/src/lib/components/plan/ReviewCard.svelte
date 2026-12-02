@@ -339,7 +339,7 @@
       />
       <div class="acts">
         <Button small variant="ghost" onclick={() => (rejectOpen = false)}>Keep it</Button>
-        <Button small variant="danger" disabled={!!hold} aria-disabled={rejecting || undefined} onclick={() => !rejecting && onreject(reason.trim())}>{rejecting ? "Rejecting…" : "Reject draft"}</Button>
+        <Button small variant="danger" disabled={!!hold || approving} aria-disabled={rejecting || undefined} onclick={() => !rejecting && onreject(reason.trim())}>{rejecting ? "Rejecting…" : "Reject draft"}</Button>
       </div>
     </div>
   {/if}

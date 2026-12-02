@@ -2345,11 +2345,14 @@ const rawMockApi: TrainerApi = {
   async rejectGeneration(id, reason) {
     await delay(300);
     const gen = state.generations.find((g) => g.id === id);
-    if (gen) {
-      gen.status = "rejected";
-      gen.rejectReason = reason ?? null;
+    if (!gen) throw Object.assign(new Error("generation not found"), { status: 404 });
+    // Mirrors the API: only a draft still waiting for review; an approve that got there first wins.
+    if (gen.status !== "validated") {
+      throw Object.assign(new Error(gen.status === "approved" ? "This draft was already approved." : `generation is ${gen.status}, not validated`), { status: 409 });
     }
-    return gen!;
+    gen.status = "rejected";
+    gen.rejectReason = reason ?? null;
+    return gen;
   },
 
   async generateClientMessage(input) {
