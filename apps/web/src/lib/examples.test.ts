@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { toReuseInput } from "./examples";
+import { filterExamples, toReuseInput } from "./examples";
 import type { ProgramExampleDto } from "./api/types";
 import type { ProgramWeek } from "@pt/shared";
 
@@ -84,5 +84,25 @@ describe("toReuseInput", () => {
       program: { ...example.program, phasing: null },
     };
     expect(toReuseInput(bare, "cl-x").phasing).toBe(null);
+  });
+});
+
+describe("toReuseInput on this member's days", () => {
+  test("the sessions move from the example member's weekdays to this member's", () => {
+    const input = toReuseInput(example, "cl-maya", { days: [3] });
+    expect(example.program.weeks[0].sessions[0].weekday).toBe(1);
+    expect(input.weeks[0].sessions[0].weekday).toBe(3);
+  });
+});
+
+describe("filterExamples", () => {
+  test("text matches name, goal or note; level and days narrow it", () => {
+    const b = { ...example, id: "ex-2", goal: "strength", level: "beginner" as const, daysPerWeek: 3, note: "Peaks for a meet", program: { ...example.program, name: "Meet Prep" } };
+    const list = [example, b];
+    expect(filterExamples(list, { query: "gold" }).map((e) => e.id)).toEqual(["ex-1"]);
+    expect(filterExamples(list, { query: "MEET" }).map((e) => e.id)).toEqual(["ex-2"]);
+    expect(filterExamples(list, { level: "beginner" }).map((e) => e.id)).toEqual(["ex-2"]);
+    expect(filterExamples(list, { days: 4 }).map((e) => e.id)).toEqual(["ex-1"]);
+    expect(filterExamples(list, { query: "", level: "", days: "" })).toHaveLength(2);
   });
 });

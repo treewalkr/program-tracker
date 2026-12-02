@@ -38,15 +38,41 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
-  import { draftWeek, progressionLabel, type SlotChange } from "@pt/shared";
+  import {
+    DEFAULT_DELOAD,
+    deloadRulesText,
+    draftWeek,
+    formatPatternBalance,
+    primaryPattern,
+    progressionLabel,
+    sessionFocus,
+    sessionsPatternBalance,
+    type AiProgramDraft,
+    type SignalProgram,
+    type SlotChange,
+  } from "@pt/shared";
   import { api } from "$lib/api";
-  import type { AiDraftDto, CardioTemplatesDto, ExerciseDto, ModalityDto, SessionTypeDto } from "$lib/api/types";
+  import type {
+    AiDraftDto,
+    CardioTemplatesDto,
+    ClientDto,
+    ExerciseDto,
+    GenerationDto,
+    ModalityDto,
+    ProgramDto,
+    ProgramExampleDto,
+    ProgramSessionDto,
+    SessionTypeDto,
+  } from "$lib/api/types";
   import { changeSummary, type VersionRow, type VersionView } from "$lib/chatRefine";
   import type { DraftEditor, DraftEditOps } from "$lib/draftEditor.svelte";
   import { followSelection, refKey } from "$lib/draftEditMenu";
   import { draftSessionTags } from "$lib/draftReview";
   import { loadDraftEditing } from "$lib/pageLoads";
-  import { changedWeeks, DIRECTIVE_SHORT, draftExercise, namedExercise, nextSessionName, planStrip, weekStatus } from "$lib/plan/draftCanvas";
+  import { changedWeeks, DIRECTIVE_SHORT, draftExercise, groupChanges, namedExercise, nextSessionName, planStrip, weekStatus } from "$lib/plan/draftCanvas";
+  import { autoPlaceOps, copyWeekOps, deloadWeekOps, draftCopyTargets, draftSessionsAsProgram, restoreOps } from "$lib/plan/draftWeeks";
+  import { copyTargetLabel, directiveLine, weekdayDayMonth } from "$lib/programEdit";
+  import { markExample, type ExampleMark } from "$lib/programEditing";
   import { roleLabels } from "$lib/roleLabelStore.svelte";
   import { liftFeedback } from "$lib/feedback/lift";
   import type { SlotMark } from "$lib/components/SessionCard.svelte";
@@ -57,6 +83,13 @@
   import DirChip from "$lib/components/DirChip.svelte";
   import ExercisePicker from "$lib/components/ExercisePicker.svelte";
   import DraftSessionCard from "./DraftSessionCard.svelte";
+  import DraftCompare from "./DraftCompare.svelte";
+  import ExampleForm from "./ExampleForm.svelte";
+  import WeekCalendar from "$lib/components/WeekCalendar.svelte";
+  import StartDateDialog from "$lib/components/StartDateDialog.svelte";
+  import OverflowMenu, { type OverflowItem } from "$lib/ui/OverflowMenu.svelte";
+  import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
+  import ToggleChip from "$lib/ui/ToggleChip.svelte";
   import type { DraftRowContext } from "./DraftRowEditor.svelte";
   import SelectButtonPanel from "$lib/ui/SelectButtonPanel.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -109,6 +142,16 @@
     member?: string;
     /** Under the block plan on the Plan tab: the member's deload rule card. */
     planFoot?: Snippet;
+    /** Every version of the chain, oldest first: Compare and Restore read their drafts. */
+    chain?: GenerationDto[];
+    /** The program the draft was approved into, once approved (the ⋯ menu acts on it). */
+    program?: ProgramDto | null;
+    /** The member: their days (Auto-place) and deload rule (Deload this week). */
+    client?: ClientDto | null;
+    /** Movement patterns by exercise id, for the week's balance line. */
+    catalogById?: ReadonlyMap<string, Pick<ExerciseDto, "movementPatterns">>;
+    /** The approved program changed (a new start date), or was deleted (null). */
+    onprogram?: (program: ProgramDto | null, deletedId?: string) => void;
     onreview?: () => void;
     onactivate?: () => void;
     onagain?: () => void;
@@ -131,6 +174,11 @@
     decision = null,
     member = "Your member",
     planFoot,
+    chain = [],
+    program = null,
+    client = null,
+    catalogById = new Map(),
+    onprogram,
     onreview,
     onactivate,
     onagain,
@@ -352,6 +400,210 @@
           : "",
   );
 
+  // —— the week: its balance, List / Calendar, supersets made or broken ——————————————
+  const patternOf = (id: string) => primaryPattern({ movementPatterns: catalogById.get(id)?.movementPatterns ?? [] });
+  const balance = $derived(shownWeek ? formatPatternBalance(sessionsPatternBalance(shownWeek.sessions.filter((s) => s.kind !== "cardio"), patternOf)) : "");
+  let weekView = $state<"list" | "calendar">("list");
+  const calSessions = $derived((shownWeek ? draftSessionsAsProgram(shownWeek.sessions as AiProgramDraft["weeks"][number]["sessions"]) : []) as unknown as ProgramSessionDto[]);
+  /** A session dragged to a day on the calendar: its day changes in this week. */
+  function calPlace(sid: string, weekday: number | null) {
+    const day = Number(sid.slice(1));
+    if (!ctx || editor.busy || !day) return;
+    void run([{ op: "session", day, weekday, ...(opWeek != null ? { week: opWeek } : {}) }]);
+  }
+  function calSelect(sid: string) {
+    el?.querySelector<HTMLElement>(`article[data-day="${sid.slice(1)}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+  const prevWeek = $derived(previous ? draftWeek(previous, view.week) : null);
+  const grouped = $derived(view.version > 1 && prevWeek && shownWeek ? groupChanges(prevWeek, shownWeek, tags) : []);
+  const changeCount = $derived(view.changes.length + grouped.length);
+
+  // —— week tools while editing: Copy this week to…, Deload this week, Auto-place ———————————
+  const toolOpts = $derived({ labels: roleLabels.all, keepOrder: view.generation.trainerOrder ?? false });
+  /** Why the last week tool changed nothing ("Week 2 is already like week 1"). */
+  let toolNote = $state<string | null>(null);
+  async function weekTool(make: () => DraftEditOps | null, same: string) {
+    if (!draft || editor.busy) return;
+    let ops: DraftEditOps | null;
+    try {
+      ops = make();
+    } catch (e) {
+      toolNote = (e as Error).message || "That didn't work on this week";
+      return;
+    }
+    if (!ops) {
+      toolNote = same;
+      return;
+    }
+    toolNote = null;
+    await run(ops);
+  }
+  const copyItems = $derived<OverflowItem[]>(
+    draft && ctx
+      ? draftCopyTargets(draft as AiProgramDraft, view.week).map((t) => ({
+          ...copyTargetLabel(t),
+          ...(t.kind === "week" ? { section: "One week" } : {}),
+          onselect: () => void weekTool(() => copyWeekOps(draft as AiProgramDraft, view.week, t.weeks, toolOpts), `Already the same as week ${view.week}.`),
+        }))
+      : [],
+  );
+  const deloadRule = $derived(client?.effectiveDeload ?? DEFAULT_DELOAD);
+  const placeDays = $derived(client?.trainingDays?.length ? { trainingDays: client.trainingDays, cardioDays: client.cardioDays ?? null, longRunDay: client.longRunDay ?? null } : null);
+
+  // —— versions: Compare, Restore ——————————————————————————————————————————
+  /** Compare two versions in place of the week (the mock's Compare tab); null when off. */
+  let cmp = $state<{ a: number; b: number } | null>(null);
+  /** Open the Compare tab: v`a` with v`b` (the review card's "Compare"), else the version shown with the latest. */
+  export async function openCompare(a0?: number, b0?: number) {
+    const b = b0 ?? latest;
+    const a = a0 ?? (view.version < latest ? view.version : Math.max(1, latest - 1));
+    cmp = { a, b };
+    scroller?.scrollTo({ top: 0 });
+    await tick();
+    el?.querySelector<HTMLElement>("#ctab")?.focus();
+  }
+  async function closeCompare() {
+    cmp = null;
+    await tick();
+    el?.querySelector<HTMLElement>(`#wtab-${view.week}, .top .trigger`)?.focus();
+  }
+  let restoring = $state(false);
+  let restoreNote = $state<string | null>(null);
+  /** Restore the version on screen as the next version (its weeks, then its block plan when that differs). */
+  async function restore() {
+    const older = chain[view.version - 1];
+    const tipGen = chain[latest - 1];
+    if (!older?.draft || !tipGen?.draft || restoring || editor.busy) return;
+    const { ops, why } = restoreOps(tipGen.draft as AiProgramDraft, { draft: older.draft as AiProgramDraft, trainerOrder: older.trainerOrder }, { labels: roleLabels.all, keepOrder: tipGen.trainerOrder ?? false });
+    const planDiffers = JSON.stringify(older.draft.phasing ?? null) !== JSON.stringify(tipGen.draft.phasing ?? null);
+    if (why) return void (restoreNote = why);
+    if (!ops && !planDiffers) return void (restoreNote = `v${view.version} is the same as v${latest}.`);
+    restoring = true;
+    restoreNote = null;
+    try {
+      if (ops && !(await editor.run(ops))) return void (restoreNote = editor.error);
+      if (planDiffers && older.draft.phasing) await editor.savePlan(older.draft.phasing);
+    } finally {
+      restoring = false;
+    }
+    await tick();
+    el?.querySelector<HTMLElement>(".top .undo, .top .edit")?.focus();
+  }
+  const canRestore = $derived(!isLatest && !building && editor.lockReason === null && view.generation.status !== "approved");
+
+  // —— the draft's ⋯ menu: Compare, Move start date, Mark as an example, Delete ————————————
+  const live = $derived(program?.status === "active");
+  /** The approved program's entry in the example library, once looked up. */
+  let example = $state<ProgramExampleDto | null>(null);
+  $effect(() => {
+    const id = program?.id;
+    example = null;
+    if (!id) return;
+    let stale = false;
+    api.examples(id).then((list) => !stale && (example = list.find((x) => x.programId === id) ?? null)).catch(() => {});
+    return () => (stale = true);
+  });
+  let marking = $state(false);
+  let markBusy = $state(false);
+  let markError = $state<string | null>(null);
+  async function mark(m: ExampleMark) {
+    if (!program) return;
+    markBusy = true;
+    markError = null;
+    try {
+      example = await markExample(api, program.id, m);
+      marking = false;
+      await tick();
+      el?.querySelector<HTMLElement>(".exnote")?.focus();
+    } catch (e) {
+      markError = (e as Error).message || "Couldn't add it to the example library";
+    } finally {
+      markBusy = false;
+    }
+  }
+  async function unmark() {
+    if (!example) return;
+    try {
+      await api.deleteExample(example.id);
+      example = null;
+    } catch (e) {
+      markError = (e as Error).message || "Couldn't remove it from the example library";
+    }
+  }
+  let deleting = $state(false);
+  let deleteAsk = $state(false);
+  let deleteError = $state<string | null>(null);
+  async function deleteProgram() {
+    if (!program || deleting) return;
+    deleting = true;
+    deleteError = null;
+    try {
+      await api.deleteProgram(program.id);
+      deleteAsk = false;
+      onprogram?.(null, program.id);
+    } catch (e) {
+      deleteError = (e as Error).message || "Couldn't delete it";
+    } finally {
+      deleting = false;
+    }
+  }
+  /** Move start date: the live program's Week 1 (its logs show which sessions change week). */
+  let moving = $state(false);
+  let moveLogs = $state<{ programId: string; date: string }[]>([]);
+  async function openMove() {
+    if (!program || !client) return;
+    moveLogs = await api.sessionLogs(client.id, program.id).catch(() => []);
+    moving = true;
+  }
+  async function moveStart(startsOn: string) {
+    if (!program) return;
+    const p = await api.setProgramStartsOn(program.id, startsOn);
+    moving = false;
+    onprogram?.(p);
+  }
+  const versions = $derived(chain.length || latest);
+  const menuItems = $derived<OverflowItem[]>([
+    ...(versions > 1 ? [{ label: "Compare versions…", icon: "layers" as const, onselect: () => void openCompare() }] : []),
+    {
+      label: "Move start date",
+      hint: live && program?.startsOn ? `Week 1 starts ${weekdayDayMonth(program.startsOn)}` : "Available once it's live",
+      disabled: !live || !client,
+      onselect: () => void openMove(),
+    },
+    example
+      ? { label: "Remove from your examples", hint: "It's an example for similar members now", onselect: () => void unmark() }
+      : {
+          label: "Mark as an example",
+          hint: program && program.status !== "archived" ? "Reuse it for similar members" : "Approve it first",
+          disabled: !program || program.status === "archived",
+          onselect: () => void openMark(),
+        },
+    {
+      label: "Delete draft",
+      hint: !program
+        ? "Not approved: reject it from the review instead"
+        : live
+          ? "It's live: start the next block to replace it"
+          : `Removes the approved program. ${member}'s live program doesn't change.`,
+      disabled: !program || live || program.status === "archived",
+      tone: "danger" as const,
+      onselect: () => void askDelete(),
+    },
+  ]);
+  async function openMark() {
+    marking = true;
+    markError = null;
+    scroller?.scrollTo({ top: 0 });
+    await tick();
+    el?.querySelector<HTMLInputElement>(".exform input")?.focus({ preventScroll: true });
+  }
+  async function askDelete() {
+    deleteAsk = true;
+    deleteError = null;
+    await tick();
+    el?.querySelector<HTMLElement>(".delask .btn")?.focus();
+  }
+
   /** Below 921px the canvas is a full-screen sheet over the chat. */
   const sheet = new MediaQuery("max-width: 920px");
   let el = $state<HTMLElement | null>(null);
@@ -425,6 +677,9 @@
       >
         <Icon name={editing && canEdit ? "check" : "pencil"} />{editing && canEdit ? "Done" : "Edit"}
       </Button>
+      {#if isLatest}
+        <OverflowMenu items={menuItems} label="Draft options" triggerClass="btn small hbtn more" />
+      {/if}
       {#if sheet.current}
         <Button type="button" small class="hbtn hide" onclick={onclose}><Icon name="sidebar" />Hide draft</Button>
       {:else}
@@ -450,15 +705,47 @@
       </div>
     {/if}
 
-    {#if multiWeek || hasPlan}
+    {#if !isLatest}
+      <div class="vbar" role="status">
+        <span>Viewing <b>v{view.version}</b>, read-only</span>
+        <span class="sep" aria-hidden="true">·</span>
+        <LinkButton onclick={() => onview(latest)}>Back to latest</LinkButton>
+        <span class="grow"></span>
+        {#if view.generation.status !== "approved"}
+          <Button
+            small
+            disabled={!canRestore || restoring}
+            title={canRestore ? `Make v${view.version} the next version (v${latest} stays in the list)` : (lockReason ?? undefined)}
+            onclick={restore}>{restoring ? "Restoring…" : "Restore this version"}</Button
+          >
+        {/if}
+        {#if restoreNote}<span class="vnote" role="alert">{restoreNote}</span>{/if}
+      </div>
+    {/if}
+
+    {#if deleteAsk && program}
+      <div class="delask" role="group" aria-label="Delete the approved program">
+        <span>Delete “{program.name}”? The approved program goes; this draft's versions stay in the chat. {member}'s live program doesn't change.</span>
+        {#if deleteError}<span class="vnote" role="alert">{deleteError}</span>{/if}
+        <span class="acts">
+          <Button small variant="ghost" onclick={() => (deleteAsk = false)}>Keep it</Button>
+          <ConfirmButton small label="Delete" confirmLabel="Really delete?" variant="danger" disabled={deleting} onconfirm={deleteProgram} />
+        </span>
+      </div>
+    {/if}
+
+    {#if multiWeek || hasPlan || cmp}
       <div class="wtabs x-scroll" role="tablist" aria-label={hasPlan ? "Plan and weeks" : "Draft week"}>
+        {#if cmp}
+          <button type="button" role="tab" class="wtab plan" id="ctab" aria-selected="true" aria-controls="cv-panel">Compare</button>
+        {/if}
         {#if hasPlan}
-          <button type="button" role="tab" class="wtab plan" id="ptab" aria-selected={tab === "plan"} aria-controls="cv-panel" onclick={() => showTab("plan")}>Plan</button>
+          <button type="button" role="tab" class="wtab plan" id="ptab" aria-selected={!cmp && tab === "plan"} aria-controls="cv-panel" onclick={() => ((cmp = null), showTab("plan"))}>Plan</button>
         {/if}
         {#each weeks as w (w.week)}
           {@const st = weekStatus(w)}
           {@const dir = planOf(w.week)?.directive}
-          {@const on = tab === "week" && w.week === view.week}
+          {@const on = !cmp && tab === "week" && w.week === view.week}
           <button
             type="button"
             role="tab"
@@ -468,7 +755,7 @@
             aria-selected={on}
             aria-controls="cv-panel"
             title={st === "locked" ? `Week ${w.week} — yours, kept as written` : undefined}
-            onclick={() => pickWeek(w.week)}
+            onclick={() => ((cmp = null), pickWeek(w.week))}
           >
             <i class="sq {st}" aria-hidden="true"></i>W{w.week}{#if w.rotation}<span class="ab">·{w.rotation}</span>{/if}
             {#if st === "locked"}<span class="lk"><Icon name="lock" /></span>{/if}
@@ -481,8 +768,25 @@
     {/if}
 
     <div class="scroll" bind:this={scroller}>
-      <div class="body" class:dim={building !== null} id="cv-panel" role={multiWeek || hasPlan ? "tabpanel" : undefined} aria-labelledby={multiWeek || hasPlan ? (tab === "plan" ? "ptab" : `wtab-${view.week}`) : undefined}>
-        {#if tab === "plan" && draft?.phasing}
+      <div class="body" class:dim={building !== null} id="cv-panel" role={multiWeek || hasPlan || cmp ? "tabpanel" : undefined} aria-labelledby={cmp ? "ctab" : multiWeek || hasPlan ? (tab === "plan" ? "ptab" : `wtab-${view.week}`) : undefined}>
+        {#if marking && program && !example}
+          <div class="exform">
+            <ExampleForm
+              lead="Members with the same goal and level can start from {program.name}. The AI copies its structure and progression, never its loads."
+              submitLabel="Add to example library"
+              busyLabel="Adding…"
+              busy={markBusy}
+              error={markError}
+              onsubmit={mark}
+              oncancel={() => (marking = false)}
+            />
+          </div>
+        {:else if example}
+          <p class="exnote" tabindex="-1"><Icon name="check" />In your examples · {example.goal} · {example.level}</p>
+        {/if}
+        {#if cmp}
+          <DraftCompare {chain} rows={history} a={cmp.a} b={cmp.b} onpick={(a, b) => (cmp = { a, b })} onclose={closeCompare} />
+        {:else if tab === "plan" && draft?.phasing}
           {#if canEdit && editor.plans}
             <BlockPlanEditor
               stacked
@@ -501,14 +805,18 @@
         {:else}
           <div class="wkhead">
             <b>Week {view.week}{#if shownWeek?.rotation} · routine {shownWeek.rotation}{/if}</b>
-            {#if weekPlan}<DirChip directive={weekPlan.directive}>{weekPlan.directive}</DirChip>{/if}
+            {#if weekPlan}<DirChip directive={weekPlan.directive}>{weekPlan.directive}</DirChip><span>{directiveLine(weekPlan.directive, deloadRule)}</span>{/if}
             {#if weekPlan?.progression}<span>{progressionLabel(weekPlan.progression)}</span>{/if}
             {#if weekPlan?.note}<span class="note">{weekPlan.note}</span>{/if}
             <label class="marks"><input type="checkbox" bind:checked={showChanges} /> Mark changes</label>
+            <span class="vtog" role="group" aria-label="Show the week as">
+              <ToggleChip on={weekView === "list"} onclick={() => (weekView = "list")}>List</ToggleChip>
+              <ToggleChip on={weekView === "calendar"} onclick={() => (weekView = "calendar")}>Calendar</ToggleChip>
+            </span>
             <span class="sum">
               {#if view.version > 1}
-                <strong>{view.changes.length} {view.changes.length === 1 ? "change" : "changes"}</strong>
-                since v{view.version - 1}{multiWeek ? ` in W${view.week}` : ""}{view.changes.length ? ` · ${changeSummary(view.changes)}` : ""}
+                <strong>{changeCount} {changeCount === 1 ? "change" : "changes"}</strong>
+                since v{view.version - 1}{multiWeek ? ` in W${view.week}` : ""}{view.changes.length ? ` · ${changeSummary(view.changes)}` : ""}{grouped.length ? ` · ${grouped.join(" · ")}` : ""}
               {:else}
                 First draft
               {/if}
@@ -523,15 +831,44 @@
             <p class="hint" role="status">{loadError ?? "Loading the exercise library…"}</p>
           {/if}
 
-          {#if ctx && hasLater}
+          {#if ctx}
             <div class="tools">
-              <SelectButtonPanel
-                label="Edits apply to"
-                title="Where structure edits go"
-                options={SCOPES}
-                bind:value={forward}
-                footer="Swaps, adds, removes, moves between prep and main, and session names also go to the later weeks (same A/B letter, never a locked week). Sets and cues stay in their week."
-              />
+              {#if hasLater}
+                <SelectButtonPanel
+                  label="Edits apply to"
+                  title="Where structure edits go"
+                  options={SCOPES}
+                  bind:value={forward}
+                  footer="Swaps, adds, removes, moves between prep and main, and session names also go to the later weeks (same A/B letter, never a locked week). Sets and cues stay in their week."
+                />
+              {/if}
+              {#if copyItems.length}
+                <OverflowMenu items={copyItems} label="Copy this week to… (week {view.week})" text="Copy this week to…" icon="layers" triggerClass="btn small" disabled={editor.busy} />
+              {/if}
+              <Button
+                small
+                aria-disabled={editor.busy || undefined}
+                title="Deload week {view.week}: {deloadRulesText(deloadRule)}"
+                onclick={() => weekTool(() => deloadWeekOps(draft as AiProgramDraft, view.week, deloadRule, toolOpts), `Week ${view.week} is already as light as the deload rule makes it.`)}>Deload this week</Button
+              >
+              {#if placeDays}
+                <Button
+                  small
+                  aria-disabled={editor.busy || undefined}
+                  title="Spread sessions over {member}'s exercise and run days, for every week"
+                  onclick={() => weekTool(() => autoPlaceOps(draft as AiProgramDraft, placeDays, patternOf, toolOpts), `Every session is on ${member}'s days already.`)}>Auto-place</Button
+                >
+              {/if}
+            </div>
+            {#if toolNote}<p class="hint" role="status">{toolNote}</p>{/if}
+          {/if}
+
+          {#if balance}
+            <p class="balance"><b>Balance</b> {balance}<span class="cap">Sets by movement pattern. Movement prep isn't counted.</span></p>
+          {/if}
+          {#if weekView === "calendar" && shownWeek}
+            <div class="cal">
+              <WeekCalendar sessions={calSessions} editable={!!ctx} focusOf={(s) => sessionFocus(s as never, patternOf)} onplace={(sid, wd) => calPlace(sid, wd)} onselect={calSelect} />
             </div>
           {/if}
 
@@ -606,6 +943,17 @@
     </div>
   </section>
 </aside>
+
+{#if program && live}
+  <StartDateDialog
+    mode={moving ? "change" : null}
+    program={program as unknown as SignalProgram}
+    logs={moveLogs}
+    onconfirm={moveStart}
+    onclose={() => (moving = false)}
+    {member}
+  />
+{/if}
 
 <style>
   .canvas {
@@ -852,6 +1200,76 @@
   }
   .sum strong {
     color: var(--ink);
+  }
+  .vtog {
+    display: inline-flex;
+    gap: 4px;
+  }
+  .balance {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--ink);
+  }
+  .balance b {
+    font-weight: 600;
+    margin-right: 4px;
+  }
+  .balance .cap {
+    display: block;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .cal {
+    min-width: 0;
+    overflow-x: auto;
+  }
+  .vbar,
+  .delask {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--line);
+    background: var(--well);
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .vbar b {
+    color: var(--ink);
+  }
+  .vbar .sep {
+    color: var(--faint);
+  }
+  .vnote {
+    flex-basis: 100%;
+    color: var(--bad-ink);
+  }
+  .delask {
+    background: var(--bad-bg);
+    color: var(--ink);
+  }
+  .delask .acts {
+    display: inline-flex;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .exnote {
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .exnote :global(svg) {
+    width: 13px;
+    height: 13px;
+    color: var(--good);
+  }
+  .exnote:focus {
+    outline: none;
   }
   .plan-foot {
     margin-top: 16px;

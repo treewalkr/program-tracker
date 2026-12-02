@@ -4,6 +4,7 @@
   import { normalizePlan, planChanges, setProgression, validatePlanWeek, PROGRESSION_STEP, type PlanWeek } from "$lib/draftReview";
   import BlockPlanStrip from "./BlockPlanStrip.svelte";
   import Icon from "$lib/ui/Icon.svelte";
+  import Button from "$lib/ui/Button.svelte";
   import InputCell from "$lib/ui/InputCell.svelte";
   import InputField from "$lib/ui/InputField.svelte";
   import SelectCell from "$lib/ui/SelectCell.svelte";
@@ -226,12 +227,12 @@
 
   <div class="foot">
     {#if !stacked}
-      <button type="button" class="btn small" onclick={addWeek} disabled={weeks.length >= MAX_WEEKS}><Icon name="plus" /> Add week</button>
+      <Button small onclick={addWeek} disabled={weeks.length >= MAX_WEEKS}>{#snippet icon()}<Icon name="plus" />{/snippet}Add week</Button>
     {/if}
-    <button type="button" class="btn primary" disabled={!changes.length || blocked || saving} onclick={() => onsave($state.snapshot(normalized))}>
+    <Button variant="primary" disabled={!changes.length || blocked || saving} onclick={() => onsave($state.snapshot(normalized))}>
       {saving ? "Saving…" : `Save as v${nextVersion}`}
-    </button>
-    <button type="button" class="btn ghost" onclick={oncancel} disabled={saving}>Cancel</button>
+    </Button>
+    <Button variant="ghost" onclick={oncancel} disabled={saving}>Cancel</Button>
     <span class="hint"><Icon name="lock" />{changes.length ? `${changes.length} change${changes.length === 1 ? "" : "s"} · no AI involved · v${nextVersion - 1} stays in history` : "No changes yet"}</span>
   </div>
 </div>
@@ -319,7 +320,7 @@
   }
   .rm :global(svg),
   .hint :global(svg),
-  .foot .btn :global(svg) {
+  .foot :global(.btn svg) {
     width: 13px;
     height: 13px;
   }

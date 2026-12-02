@@ -17,6 +17,7 @@ let saves: { baseVersion?: number }[];
 let answer: Answer;
 let asked: AskOptions[];
 let examples: ProgramExampleDto[];
+let deleted: boolean;
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 
@@ -65,6 +66,13 @@ function fakeApi(): TrainerApi {
     },
     deleteExample: async () => {
       examples = [];
+    },
+    updateExample: async (id: string, patch: { goal?: string; level?: string; note?: string | null }) => {
+      examples = examples.map((x) => (x.id === id ? ({ ...x, ...patch } as ProgramExampleDto) : x));
+      return clone(examples.find((x) => x.id === id)!);
+    },
+    deleteProgram: async () => {
+      deleted = true;
     },
     saveProgramDirection: async (_id: string, direction: string | null) => {
       stored = { ...stored, direction };
@@ -117,6 +125,7 @@ beforeEach(async () => {
   answer = "cancel";
   asked = [];
   examples = [];
+  deleted = false;
 });
 
 describe("ProgramPanel: opening", () => {
@@ -221,6 +230,18 @@ describe("ProgramPanel: forward edits", () => {
     expect(panel.toast?.text).toBe(`Added ${added.name} to W5, W6`);
   });
 
+  test("removing an empty session the later weeks hold too removes it there as well", async () => {
+    // An empty session already in W4–W6 (as a block saved with one does).
+    for (const w of stored.weeks.filter((x) => x.week >= 4)) {
+      const seq = Math.max(...w.sessions.filter((x) => x.kind === "exercises").map((x) => x.seq)) + 1;
+      w.sessions.push({ id: `empty-w${w.week}`, name: "Extra", seq, order: w.sessions.length, kind: "exercises", weekday: null, exercises: [] } as never);
+    }
+    const panel = await open();
+    panel.selectWeek(3);
+    panel.removeSession("empty-w4");
+    for (const n of [4, 5, 6]) expect(week(panel, n).sessions.some((s) => s.name === "Extra")).toBe(false);
+  });
+
   test("moving a session to another day moves it in the later weeks too", async () => {
     const panel = await open();
     const s = lower(panel, 2);
@@ -229,6 +250,39 @@ describe("ProgramPanel: forward edits", () => {
     expect(lower(panel, 4).weekday).toBe(5);
     expect(lower(panel, 1).weekday).toBe(4);
     expect(panel.toast?.text).toBe("Moved Lower to Fri, also in W3–W6");
+  });
+});
+
+describe("ProgramPanel: adding and removing weeks", () => {
+  test("Add a week copies the last week that isn't a deload, with fresh ids; Undo takes it back", async () => {
+    const panel = await open();
+    const n = panel.program!.weeks.length;
+    const ids = new Set(panel.program!.weeks.flatMap((w) => w.sessions.map((s) => s.id)));
+    panel.addWeek();
+    const weeks = panel.program!.weeks;
+    expect(weeks.length).toBe(n + 1);
+    expect(weeks.map((w) => w.week)).toEqual(Array.from({ length: n + 1 }, (_, i) => i + 1));
+    expect(panel.currentWeek?.week).toBe(n + 1);
+    expect(weeks[n].sessions.map((s) => s.name)).toEqual(weeks[n - 1].sessions.map((s) => s.name));
+    expect(weeks[n].sessions.some((s) => ids.has(s.id))).toBe(false);
+    expect(panel.toast?.text).toMatch(new RegExp(`^Week ${n + 1} added: a copy of week \\d+\\.$`));
+    panel.undo();
+    expect(panel.program!.weeks.length).toBe(n);
+  });
+
+  test("Remove a week: the weeks after it move up; logged weeks (and those before the last logged one) stay", async () => {
+    const panel = await open();
+    const n = panel.program!.weeks.length;
+    expect(panel.removeWeekWhy(1)).toBe("Weeks 1–2 have logs, so they stay.");
+    expect(panel.removeWeekWhy(2)).toBe("Weeks 1–2 have logs, so they stay.");
+    expect(panel.removeWeekWhy(4)).toBeNull();
+    const w5 = JSON.stringify(week(panel, 5).sessions.map((s) => s.id));
+    panel.removeWeek(4);
+    expect(panel.program!.weeks.length).toBe(n - 1);
+    expect(JSON.stringify(week(panel, 4).sessions.map((s) => s.id))).toBe(w5);
+    expect(panel.toast?.text).toBe("Week 4 removed. The weeks after it moved up.");
+    panel.removeWeek(2);
+    expect(panel.program!.weeks.length).toBe(n - 1);
   });
 });
 
@@ -396,6 +450,29 @@ describe("ProgramPanel: example library", () => {
     examples = [{ id: "ex-9", programId: stored.id, goal: "hypertrophy", level: "advanced", note: null, daysPerWeek: 4, createdAt: "", program: clone(stored) }];
     const panel = await open();
     expect(panel.example?.id).toBe("ex-9");
+  });
+});
+
+describe("ProgramPanel: edit an example, delete the program", () => {
+  test("Edit changes the example's goal, level and note", async () => {
+    const panel = await open();
+    await panel.markExample({ goal: "strength", level: "intermediate", note: "" });
+    expect(await panel.updateExample({ goal: " power ", level: "advanced", note: "Peak block" })).toBe(true);
+    expect(panel.example).toMatchObject({ goal: "power", level: "advanced", note: "Peak block" });
+  });
+
+  test("Delete: a live program, one with logs or an example stays; an unlogged draft goes", async () => {
+    const live = await open();
+    expect(live.deleteWhy).toMatch(/live program/);
+    expect(await live.deleteProgram()).toBe(false);
+    stored = { ...stored, status: "draft" };
+    const logged = await open();
+    expect(logged.deleteWhy).toMatch(/logged sessions/);
+    logs = [];
+    const draft = await open();
+    expect(draft.deleteWhy).toBeNull();
+    expect(await draft.deleteProgram()).toBe(true);
+    expect(deleted).toBe(true);
   });
 });
 

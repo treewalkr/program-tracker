@@ -12,9 +12,11 @@
     primaryPattern,
     shownExerciseOrder,
     withSetCount,
+    type AiProgramDraft,
     type DraftEditOp,
     type SessionBlock,
   } from "@pt/shared";
+  import { arrangeGroupOps, groupMoves } from "$lib/plan/draftWeeks";
   import type { AiDraftSessionDto, CardioPrescriptionDto, CardioTemplatesDto, ModalityDto, SessionTypeDto } from "$lib/api/types";
   import type { SlotMark } from "$lib/components/SessionCard.svelte";
   import { cardioLine } from "$lib/cardioLine";
@@ -29,6 +31,7 @@
   import InputNote from "$lib/ui/InputNote.svelte";
   import SelectCell from "$lib/ui/SelectCell.svelte";
   import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
+  import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
 
   /**
@@ -101,6 +104,23 @@
           )
         )
   );
+
+  // —— a superset's head: move the group past its neighbour, or ungroup it (one version, one Undo) ——
+  const moves = $derived(new Map(units.filter((u) => u.group && u.items.length > 1).map((u) => [u.start, groupMoves(rows, u.start)])));
+  function arrange(start: number, change: "up" | "down" | "ungroup") {
+    if (!ctx || ctx.busy) return;
+    const week = ctx.week ?? ctx.draft.weeks[0]?.week ?? 1;
+    const ops = arrangeGroupOps(
+      ctx.draft as AiProgramDraft,
+      week,
+      day,
+      start,
+      change,
+      { labels: ctx.labels, keepOrder: ctx.keepOrder, week: ctx.week != null },
+      rows.map((e) => e.slot)
+    );
+    if (ops) void ctx.run(ops);
+  }
 
   // —— session head (editing) ——————————————————————————————————————
   const typeId = $derived(types.find((t) => t.name === session.type)?.id);
@@ -200,6 +220,11 @@
           count={u.items.length}
           rounds={first.prescribedSets.length}
           onrounds={ctx ? (n) => run(inWeek({ op: "sets", ref: { day, slot: first.slot }, sets: withSetCount(first.prescribedSets, n) })) : undefined}
+          onmoveup={ctx ? () => arrange(u.start, "up") : undefined}
+          onmovedown={ctx ? () => arrange(u.start, "down") : undefined}
+          onungroup={ctx ? () => arrange(u.start, "ungroup") : undefined}
+          canMoveUp={!ctx?.busy && moves.get(u.start)?.up}
+          canMoveDown={!ctx?.busy && moves.get(u.start)?.down}
         >
           {@render rowOf(u)}
         </ExerciseGroup>
@@ -216,7 +241,7 @@
     {#if adding === block && ctx}
       <div class="picker">
         <ExercisePicker value="" catalog={ctx.catalog} label={block === "prep" ? "Movement prep to add" : "Exercise to add"} onpick={(ex) => add(ex, block)} oncreate={createNamed} />
-        <button type="button" class="btn ghost small" onclick={() => (adding = null)}>Cancel</button>
+        <Button variant="ghost" small onclick={() => (adding = null)}>Cancel</Button>
       </div>
     {:else}
       <button
@@ -248,7 +273,7 @@
         />
         <SelectCell label="Day for {tag}" options={DAY_OPTIONS} value={String(session.weekday ?? 0)} onchange={(v) => run(inWeek({ op: "session", day, weekday: Number(v) || null }))} />
         {#if !noteOpen && !session.notes}
-          <button type="button" class="btn small" onclick={() => (noteOpen = true)}><Icon name="plus" />Note</button>
+          <Button small onclick={() => (noteOpen = true)}>{#snippet icon()}<Icon name="plus" />{/snippet}Note</Button>
         {/if}
         <span class="grow"></span>
         <ConfirmButton
@@ -286,13 +311,13 @@
 
   {#if cardio}
     {#if ctx && !rxOpen}
-      <div class="add"><button type="button" class="btn small" onclick={() => (rxOpen = true)}><Icon name="pencil" />Edit cardio</button></div>
+      <div class="add"><Button small onclick={() => (rxOpen = true)}>{#snippet icon()}<Icon name="pencil" />{/snippet}Edit cardio</Button></div>
     {:else if ctx}
       <div class="cardio-edit">
         <CardioPrescriptionEditor bind:cardio={rx} {modalities} templates={cardioTemplates} />
         <div class="cardio-foot">
-          <button type="button" class="btn small ghost" onclick={() => { rx = JSON.parse(rxBase) ?? { modality: "" }; rxOpen = false; }}>{rxDirty ? "Cancel" : "Close"}</button>
-          <button type="button" class="btn small primary" disabled={!rxDirty || ctx.busy || !rx.modality} onclick={() => run(inWeek({ op: "cardio", day, cardio: $state.snapshot(rx) as never }))}>Save cardio</button>
+          <Button small variant="ghost" onclick={() => { rx = JSON.parse(rxBase) ?? { modality: "" }; rxOpen = false; }}>{rxDirty ? "Cancel" : "Close"}</Button>
+          <Button small variant="primary" disabled={!rxDirty || ctx.busy || !rx.modality} onclick={() => run(inWeek({ op: "cardio", day, cardio: $state.snapshot(rx) as never }))}>Save cardio</Button>
         </div>
       </div>
     {/if}

@@ -12,6 +12,7 @@ import {
   normalizeGroups,
   orderByBlock,
   removeSession,
+  sessionKey,
   setAlternating,
   type CopyTarget,
   type DeloadSettings,
@@ -46,6 +47,7 @@ import { validateProgramDoc } from "$lib/programDoc";
 import { currentWeekIndex as openingWeekIndex, endedNote, snapshot, weekSpan, weekTabDates } from "$lib/programEdit";
 import { programLogView } from "$lib/programLogs";
 import {
+  addProgramWeek,
   autoPlaceWeeks,
   copyWeekOnto,
   deloadToggle,
@@ -56,6 +58,9 @@ import {
   markExample,
   nowWeekOf,
   placeInWeeks,
+  MAX_PROGRAM_WEEKS,
+  removeProgramWeek,
+  removeWeekRefusal,
   ROTATION_OFF_ASK,
   rotationOff,
   saveDirection,
@@ -71,11 +76,14 @@ const isEmptySession = (s: ProgramWeek["sessions"][number]) => (s.kind === "card
 /**
  * The week without its empty sessions, for the forward diff: a session added but not filled yet
  * isn't sent to the later weeks. With `before`, a session that held something there and is empty
- * now stays (emptied, not added), so its removals still go forward.
+ * now stays (emptied, not added), so its removals still go forward. An empty session the `later`
+ * weeks hold too (by its track) was there already, not just added: it stays, so removing it goes
+ * forward.
  */
-function withoutEmptySessions(w: ProgramWeek, before?: ProgramWeek): ProgramWeek {
+function withoutEmptySessions(w: ProgramWeek, before?: ProgramWeek, later: readonly ProgramWeek[] = []): ProgramWeek {
   const kept = new Set(before?.sessions.map((s) => s.id));
-  return { ...w, sessions: w.sessions.filter((s) => !isEmptySession(s) || kept.has(s.id)) };
+  const elsewhere = new Set(later.flatMap((x) => x.sessions.map(sessionKey)));
+  return { ...w, sessions: w.sessions.filter((s) => !isEmptySession(s) || kept.has(s.id) || elsewhere.has(sessionKey(s))) };
 }
 
 /** One step Undo can take back: the program as it was, and the week shown then. */
@@ -286,7 +294,7 @@ export class ProgramPanel {
     const ws = this.#snap();
     // A session still empty doesn't go forward yet: it goes, with what's in it, once it is filled.
     const shown = ws[wi];
-    const was = withoutEmptySessions(before);
+    const was = withoutEmptySessions(before, undefined, ws.slice(wi + 1));
     const r = forwardEdits(
       ws.map((w, i) => (i === wi ? withoutEmptySessions(w, was) : w)),
       before.week,
@@ -430,6 +438,48 @@ export class ProgramPanel {
     this.#step();
     this.program.weeks = autoPlaceWeeks(this.#snap(), { trainingDays: this.trainingDays, cardioDays: this.cardioDays, longRunDay: this.longRunDay }, this.patternOf);
     this.#stepped("Sessions placed on the member's days, every week.", true, "Every week's sessions are already on the member's days.");
+  }
+
+  /** Add a week at the end, a copy of the last week that isn't a deload, and show it. */
+  addWeek() {
+    if (!this.program) return;
+    const r = addProgramWeek({ weeks: this.#snap(), phasing: ($state.snapshot(this.program.phasing) as ProgramDto["phasing"]) ?? null }, (w) =>
+      isDeloadWeek(this.program, this.deloadUndo, w),
+    );
+    if (!r) {
+      this.toast = { text: `A program holds at most ${MAX_PROGRAM_WEEKS} weeks.`, undo: false };
+      return;
+    }
+    this.#step();
+    this.program.weeks = r.weeks;
+    this.program.phasing = r.phasing;
+    this.#weekIndex = r.weeks.length - 1;
+    this.openSession = null;
+    this.resets++;
+    this.#stepped(`Week ${r.weeks.length} added: a copy of week ${r.from}.`);
+  }
+
+  /** Why week `week` can't be removed (logged, or the only week), or null. */
+  removeWeekWhy(week: number): string | null {
+    return this.program ? removeWeekRefusal(this.#snap(), week, this.checks.hasLogs) : "No program.";
+  }
+
+  /** Remove week `week`; the weeks after it move up. */
+  removeWeek(week: number) {
+    if (!this.program) return;
+    const why = this.removeWeekWhy(week);
+    if (why) {
+      this.toast = { text: why, undo: false };
+      return;
+    }
+    this.#step();
+    const r = removeProgramWeek({ weeks: this.#snap(), phasing: ($state.snapshot(this.program.phasing) as ProgramDto["phasing"]) ?? null }, week);
+    this.program.weeks = r.weeks;
+    this.program.phasing = r.phasing;
+    this.#weekIndex = Math.min(this.#weekIndex, r.weeks.length - 1);
+    this.openSession = null;
+    this.resets++;
+    this.#stepped(`Week ${week} removed. The weeks after it moved up.`);
   }
 
   /** The block plan's Apply rewrote the weeks. */
@@ -606,6 +656,54 @@ export class ProgramPanel {
       return false;
     } finally {
       this.markingExample = false;
+    }
+  }
+
+  /** Edit an example's goal, level and note (the library card's Edit). */
+  async updateExample(mark: ExampleMark): Promise<boolean> {
+    const ex = this.example;
+    if (!ex || !mark.goal.trim() || this.markingExample) return false;
+    this.markingExample = true;
+    this.exampleError = null;
+    try {
+      this.example = await this.#deps.api.updateExample(ex.id, { goal: mark.goal.trim(), level: mark.level, note: mark.note.trim() || null });
+      return true;
+    } catch (e) {
+      this.exampleError = (e as Error).message || "Couldn't save the example";
+      return false;
+    } finally {
+      this.markingExample = false;
+    }
+  }
+
+  /**
+   * Why Delete is off, or null when the program can go: as on the program page, a live program,
+   * one with logs or one in the example library stays (the API refuses them).
+   */
+  readonly deleteWhy = $derived.by(() => {
+    if (!this.program) return "No program.";
+    if (this.program.status === "active") return "A live program can't be deleted. Activate another one first.";
+    if (this.logs.length > 0) return "It has logged sessions, so it stays.";
+    if (this.example) return "Remove it from your examples first.";
+    return null;
+  });
+  deleting = $state(false);
+  deleteError = $state<string | null>(null);
+  /** Delete the program; true when it's gone. Unsaved edits go with it. */
+  async deleteProgram(): Promise<boolean> {
+    const p = this.program;
+    if (!p || this.deleteWhy || this.deleting) return false;
+    this.deleting = true;
+    this.deleteError = null;
+    try {
+      await this.#deps.api.deleteProgram(p.id);
+      this.discard();
+      return true;
+    } catch (e) {
+      this.deleteError = (e as Error).message || "Could not delete this program";
+      return false;
+    } finally {
+      this.deleting = false;
     }
   }
 

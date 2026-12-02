@@ -34,6 +34,9 @@
     onretry?: () => void;
     /** Failed: open a fresh brief. */
     onbrief?: () => void;
+    /** A provider error: the stronger model to retry with ("DeepSeek V4 Pro"), and the retry. */
+    stronger?: string | null;
+    onstronger?: () => void;
   }
 
   let {
@@ -49,6 +52,8 @@
     oncancel,
     onretry,
     onbrief,
+    stronger = null,
+    onstronger,
   }: Props = $props();
 
   const writing = $derived(g.status === "pending");
@@ -114,6 +119,7 @@
         <Pill tone="bad">{g.status === "failed_validation" ? "failed the checks" : "provider error"}</Pill>
         <span class="grow"></span>
         {#if onbrief}<Button small variant="ghost" onclick={onbrief}>Change the brief</Button>{/if}
+        {#if stronger && onstronger && g.status === "failed_provider"}<Button small onclick={onstronger}>Retry with {stronger}</Button>{/if}
         {#if onretry}<Button small variant="primary" onclick={onretry}>Try again</Button>{/if}
       </div>
     </div>

@@ -25,7 +25,7 @@ import { blockOf, isPrep, MAX_MAIN_EXERCISES, MAX_PREP_EXERCISES, mainWork, move
 import { CardioPrescription, EXERCISE_ROLE_INFO, ExerciseRole, isBuiltinRole, PrescribedSet, sortExercisesByRole, type ProgramExercise, type RoleRank } from "./domain";
 import { exerciseUnits, groupKind, normalizeGroups, withSetCount } from "./groups";
 import { progressExercise } from "./progression";
-import { rxLabel } from "./slots";
+import { diffWeekSessions, rxLabel, type SlotChange } from "./slots";
 import { forwardWeeks } from "./weekEdits";
 
 export const DraftRef = z.object({
@@ -1020,7 +1020,83 @@ function applyRevert(draft: AiProgramDraft, shown: AiProgramDraft, op: Extract<D
     out.weeks[i] = { ...out.weeks[i], sessions: clone(w.sessions) };
   }
   const weeks = [...seen];
-  return { draft: out, changes: ["undid the last hand edit"], changed: true, inverse: { op: "revert", weeks: before, expect: stampOf(out, weeks) } };
+  const changes = revertWording(before, op.weeks, draft.weeks.length > 1);
+  return { draft: out, changes, changed: true, inverse: { op: "revert", weeks: before, expect: stampOf(out, weeks) } };
+}
+
+/** Up to this many changes a week are spelled out; more are counted, naming the first exercises. */
+const REVERT_LINES = 2;
+
+/** One change in the words the other ops use ("swapped Squat for Front Squat", "Squat: 4 × 5"). */
+function changeWords(c: SlotChange, after: DraftWeek): string {
+  switch (c.kind) {
+    case "swap":
+      return `swapped ${c.from} for ${c.to}`;
+    case "rx": {
+      const e = c.afterSlot != null ? after.sessions[c.day - 1]?.exercises[c.afterSlot - 1] : undefined;
+      return `${c.exercise}: ${e ? rxText(e.prescribedSets) : c.to}`;
+    }
+    case "added":
+      return `added ${c.exercise}`;
+    case "removed":
+      return `removed ${c.exercise}`;
+    case "cardio":
+      return `${c.exercise}: ${c.to}`;
+    default:
+      return c.from ? `${c.exercise}: ${c.from} → ${c.to}` : `${c.exercise}: ${c.to}`;
+  }
+}
+
+/** "W3–W6", "W2, W4". */
+function weeksLabel(weeks: readonly number[]): string {
+  const w = [...weeks].sort((a, b) => a - b);
+  return w.length > 2 && w.every((n, i) => i === 0 || n === w[i - 1] + 1) ? `W${w[0]}–W${w.at(-1)}` : w.map((n) => `W${n}`).join(", ");
+}
+
+/**
+ * What a whole-week replacement changed (an Undo, or weeks set by hand as a whole: a copied week,
+ * an earlier version put back, a deloaded or placed week), read from the weeks themselves. A few
+ * changes are spelled out ("swapped Squat for Front Squat, Row: 3×10"); more are counted with the
+ * first exercises named ("13 changes: Squat, Row, Curl and more"). Weeks with the same changes
+ * share a line ("W2–W6: …").
+ */
+function revertWording(before: readonly DraftWeek[], after: readonly DraftWeek[], tagged: boolean): string[] {
+  const lines = new Map<string, number[]>();
+  for (const w of after) {
+    const was = before.find((b) => b.week === w.week);
+    const changes = was ? diffWeekSessions(was, w) : [];
+    let text: string;
+    if (changes.length === 0) text = "cues, notes or order changed";
+    else if (changes.length <= REVERT_LINES) text = changes.map((c) => changeWords(c, w)).join(", ");
+    else {
+      const names = [...new Set(changes.map((c) => (c.kind === "swap" ? c.to : c.exercise) ?? ""))].filter(Boolean);
+      text = `${changes.length} changes: ${names.slice(0, 3).join(", ")}${names.length > 3 ? " and more" : ""}`;
+    }
+    lines.set(text, [...(lines.get(text) ?? []), w.week]);
+  }
+  return [...lines].map(([text, weeks]) => (tagged ? `${weeksLabel(weeks)}: ${text}` : text));
+}
+
+/**
+ * Replace whole weeks of an AI draft by hand (copy a week onto others, put an earlier version
+ * back, deload or place a week): one `revert` op that sends only the weeks that change, with the
+ * stamp the server checks. Locked weeks and weeks the draft doesn't have are left out; null when
+ * nothing would change.
+ */
+export function replaceWeeksOps(
+  draft: AiProgramDraft,
+  weeks: readonly { week: number; sessions: DraftSession[] }[],
+  labels?: readonly RoleRank[],
+  opts: DraftOrderOpts = {}
+): DraftEditOp[] | null {
+  const shown = canonicalDraft(draft, labels, { keepOrder: opts.keepOrder ?? false });
+  const send = weeks.filter((w) => {
+    const i = draft.weeks.findIndex((x) => x.week === w.week);
+    return i >= 0 && !draft.weeks[i].locked && canon(shown.weeks[i].sessions) !== canon(w.sessions);
+  });
+  if (!send.length) return null;
+  const out = send.map((w) => ({ week: w.week, sessions: clone(w.sessions) as DraftSession[] }));
+  return [{ op: "revert", weeks: out as DraftWeek[], expect: stampOf(draft, out.map((w) => w.week)) }];
 }
 
 // ---- replay ----------------------------------------------------------------------------

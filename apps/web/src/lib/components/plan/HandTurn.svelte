@@ -17,23 +17,29 @@
 </script>
 
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
-  import { COPY_LOAD_STEP_PERCENT } from "@pt/shared";
+  import { onMount, tick, untrack } from "svelte";
+  import { page } from "$app/state";
+  import { COPY_LOAD_STEP_PERCENT, EXAMPLE_LEVELS } from "@pt/shared";
   import { api } from "$lib/api";
   import type { ClientDto, PeriodizationSchemeDto, ProgramDto, ProgramExampleDto } from "$lib/api/types";
   import { loadPlanStarts } from "$lib/pageLoads";
-  import { toReuseInput } from "$lib/examples";
+  import { filterExamples, toReuseInput } from "$lib/examples";
+  import type { ExampleMark } from "$lib/programEditing";
   import { planIndexes } from "$lib/draftReview";
   import { dayShort } from "$lib/plan/draftCanvas";
   import { blankName, copyBlockInput, examplesFor, lastBlock, nextBlockName, schemeChoices, type SchemeChoice } from "$lib/plan/handDraft";
   import type { HandStart } from "$lib/plan/brief";
   import Button from "$lib/ui/Button.svelte";
+  import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
+  import InputField from "$lib/ui/InputField.svelte";
+  import SelectButtonPanel from "$lib/ui/SelectButtonPanel.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Pill from "$lib/ui/Pill.svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import SchemeShape from "$lib/components/SchemeShape.svelte";
   import SchemeScore from "$lib/components/SchemeScore.svelte";
   import DraftCardFace from "./DraftCardFace.svelte";
+  import ExampleForm from "./ExampleForm.svelte";
 
   /**
    * The chat's reply to a hand-built start, as the mock's turn cards:
@@ -42,9 +48,10 @@
    *   per week, Open →), then "Saved as ‘X’ · Open program" once saved, or Discarded;
    * - copy: the last block, copied into a new draft program (`createProgram`) that opens in the
    *   program panel;
-   * - example: the examples that fit the member (goal, level, days), each copied as a draft;
+   * - example: the examples that fit the member (goal, level, days), each copied as a draft on
+   *   this member's days, or for another member; search and filter the library, edit or remove one;
    * - scheme: every scheme to start from, the member's fit first, each week a cell; "Use this"
-   *   opens a blank draft on it.
+   *   opens a blank draft on it; a preset can be hidden, one of yours deleted.
    */
   interface Props {
     start: HandStart;
@@ -113,6 +120,10 @@
     }
   }
 
+  /** Sessions land on a member's own days (the placement rules), not the example member's. */
+  const daysOf = (c: Pick<ClientDto, "trainingDays" | "cardioDays" | "longRunDay"> | null) =>
+    c ? { days: { trainingDays: c.trainingDays ?? [], cardioDays: c.cardioDays ?? null, longRunDay: c.longRunDay ?? null } } : undefined;
+
   const fits = $derived(examples ? examplesFor(examples, client) : null);
   let showAll = $state(false);
   const exampleRows = $derived(fits ? [...fits.fit.map((e, i) => ({ e, closest: i === 0 })), ...(showAll || !fits.fit.length ? fits.rest.map((e) => ({ e, closest: false })) : [])] : []);
@@ -120,10 +131,121 @@
   const exampleMeta = (e: ProgramExampleDto) =>
     `${e.program.weeks.length} wk · ${e.goal}, ${LEVEL[e.level]}, ${e.daysPerWeek} days`;
 
+  // Search and filter: the whole library, by text (name, goal, note), level and days.
+  let query = $state("");
+  let level = $state<"" | ProgramExampleDto["level"]>("");
+  let fdays = $state<"" | number>("");
+  const filtering = $derived(query.trim() !== "" || level !== "" || fdays !== "");
+  const LEVELS = [{ value: "", label: "Any level" }, ...EXAMPLE_LEVELS.map((l) => ({ value: l, label: l.charAt(0).toUpperCase() + l.slice(1) }))];
+  const DAYS = [{ value: "", label: "Any days" }, ...[1, 2, 3, 4, 5, 6, 7].map((d) => ({ value: String(d), label: `${d} ${d === 1 ? "day" : "days"}` }))];
+  const rows = $derived(
+    filtering && examples ? filterExamples(examples, { query, level, days: fdays }).map((e) => ({ e, closest: fits?.fit[0]?.id === e.id })) : exampleRows,
+  );
+
+  // Edit or remove an example, here as on the examples page.
+  let editing = $state<string | null>(null);
+  let exBusy = $state(false);
+  let exError = $state<string | null>(null);
+  async function saveExample(e: ProgramExampleDto, m: ExampleMark) {
+    exBusy = true;
+    exError = null;
+    try {
+      const next = await api.updateExample(e.id, { goal: m.goal.trim(), level: m.level, note: m.note.trim() || null });
+      examples = examples?.map((x) => (x.id === e.id ? { ...x, ...next, program: x.program } : x)) ?? null;
+      editing = null;
+      await tick();
+      document.getElementById(`ex-${e.id}`)?.querySelector<HTMLElement>("[data-act='edit']")?.focus();
+    } catch (err) {
+      exError = (err as Error).message || "Couldn't save the example";
+    } finally {
+      exBusy = false;
+    }
+  }
+  // A removed row takes its buttons with it: focus goes to the card's heading, never the page.
+  let heading = $state<HTMLElement | null>(null);
+  async function refocus() {
+    await tick();
+    heading?.focus();
+  }
+
+  async function removeExample(e: ProgramExampleDto) {
+    error = null;
+    try {
+      await api.deleteExample(e.id);
+      examples = examples?.filter((x) => x.id !== e.id) ?? null;
+      await refocus();
+    } catch (err) {
+      error = (err as Error).message || "Couldn't remove the example";
+    }
+  }
+
+  // "Use for another member…": the copy goes to that member, on their days, and opens in their chat.
+  let members = $state<ClientDto[] | null>(null);
+  let membersOpen = $state<string | null>(null);
+  async function pickMember(e: ProgramExampleDto) {
+    membersOpen = membersOpen === e.id ? null : e.id;
+    if (membersOpen && !members) {
+      try {
+        members = await api.clients();
+      } catch (err) {
+        error = (err as Error).message || "Couldn't load your members";
+      }
+    }
+  }
+  const memberOptions = $derived((members ?? []).filter((m) => m.id !== clientId).map((m) => ({ value: m.id, label: m.name })));
+  let forOther = $state<Record<string, { program: ProgramDto; name: string; href: string }>>({});
+  async function clearFilters(ev: MouseEvent) {
+    const bar = (ev.currentTarget as HTMLElement).closest(".filters");
+    query = "";
+    level = "";
+    fdays = "";
+    await tick();
+    bar?.querySelector<HTMLInputElement>("input")?.focus();
+  }
+
+  async function copyFor(e: ProgramExampleDto, memberId: string) {
+    const m = members?.find((x) => x.id === memberId);
+    if (!m || busy) return;
+    busy = e.id;
+    error = null;
+    try {
+      const p = await api.createProgram(toReuseInput(e, m.id, daysOf(m)));
+      const url = new URL(page.url);
+      url.pathname = url.pathname.replace(/\/plan\/[^/]+/, `/plan/${m.id}`);
+      for (const k of ["draft", "hand"]) url.searchParams.delete(k);
+      url.searchParams.set("program", p.id);
+      forOther[e.id] = { program: p, name: m.name.split(/\s+/)[0], href: url.pathname + url.search };
+      membersOpen = null;
+      await tick();
+      document.querySelector<HTMLElement>(`#ex-${e.id} [data-act='other']`)?.focus();
+    } catch (err) {
+      error = (err as Error).message || "Couldn't copy it";
+    } finally {
+      busy = null;
+    }
+  }
+
   /* ---------------- schemes ---------------- */
 
   const choices = $derived(examples ? schemeChoices(schemes, hidden, client) : []);
   const own = $derived(choices.filter((c) => c.mine));
+
+  // Hide a preset, or delete one of yours, here as on the schemes page.
+  async function hideScheme(c: SchemeChoice) {
+    error = null;
+    try {
+      if (c.mine) {
+        await api.deleteScheme(c.value);
+        schemes = schemes.filter((x) => x.id !== c.value);
+      } else {
+        hidden = await api.setSchemePresetHidden(c.value.replace(/^preset:/, ""), true);
+      }
+      if (compare === c.value) compare = null;
+      await refocus();
+    } catch (err) {
+      error = (err as Error).message || "Couldn't change your schemes";
+    }
+  }
   const presets = $derived(choices.filter((c) => !c.mine));
   const suggested = $derived(presets[0]?.value ?? null);
   /** One volume axis for every shape in the card, so they compare. */
@@ -142,6 +264,11 @@
   /* ---------------- blank / paste: the draft card ---------------- */
 
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  /** "4 sessions a week · 2 cardio": cardio is counted apart, as the brief counts sessions. */
+  function weekShape(sessions: readonly { kind?: string | null }[], tail = "") {
+    const cardio = sessions.filter((x) => x.kind === "cardio").length;
+    return `${plural(sessions.length - cardio, "session")}${tail}${cardio ? ` · ${cardio} cardio` : ""}`;
+  }
   /** A draft being built by hand (not Paste notes still waiting for its notes). */
   const live = $derived(draft && !draft.pasting ? draft : null);
   const savedAs = $derived(outcome && "saved" in outcome ? outcome.saved : null);
@@ -185,6 +312,15 @@
         {#if c.summary}<p class="sum">{c.summary}</p>{/if}
         <div class="shape"><SchemeShape weeks={c.weeks} {scale} /><span>Planned volume, week 1 = 100</span></div>
         <SchemeScore weeks={c.weeks} name={c.name} />
+        <div class="sacts">
+          {#if c.mine}
+            <ConfirmButton label="Delete scheme" confirmLabel="Really delete?" variant="ghost" armedVariant="danger" small disabled={picked === c.value} onconfirm={() => hideScheme(c)} />
+            <span class="hint">Plans that use it keep their weeks.</span>
+          {:else}
+            <Button small variant="ghost" disabled={picked === c.value} onclick={() => hideScheme(c)}>{#snippet icon()}<Icon name="eye" />{/snippet}Hide preset</Button>
+            <span class="hint">It leaves your scheme menus. Show it again on <a class="lnk" href="/schemes">Progression schemes</a>.</span>
+          {/if}
+        </div>
       </div>
     {/if}
   </li>
@@ -225,7 +361,7 @@
     {@const p = savedAs}
     <DraftCardFace
       title="Saved as ‘{p.name}’"
-      meta="{plural(p.weeks.length, 'week')} · {plural(p.weeks[0]?.sessions.length ?? 0, 'session')} · draft program"
+      meta="{plural(p.weeks.length, 'week')} · {weekShape(p.weeks[0]?.sessions ?? [])} · draft program"
       go="Open program"
       cells={p.weeks.map((w) => ({ label: `W${w.week}`, done: true }))}
       cellsLabel="{plural(p.weeks.length, 'week')} saved"
@@ -273,7 +409,7 @@
         <span class="ico" aria-hidden="true"><Icon name="layers" /></span>
         <div class="rt">
           <b>{block.name}</b>
-          <span class="meta">{block.weeks.length} weeks · {block.weeks[0]?.sessions.length ?? 0} sessions a week · {block.status === "active" ? "running now" : "archived"}</span>
+          <span class="meta">{block.weeks.length} weeks · {weekShape(block.weeks[0]?.sessions ?? [], " a week")} · {block.status === "active" ? "running now" : "archived"}</span>
         </div>
       </div>
       <div class="acts">
@@ -296,7 +432,7 @@
 {:else}
   <div class="card">
     <div class="head">
-      <h3>{start === "example" ? (examples && !fits?.fit.length ? "Your examples" : `Examples that fit ${member}`) : "Periodization schemes"}</h3>
+      <h3 tabindex="-1" bind:this={heading}>{start === "example" ? (examples && !fits?.fit.length ? "Your examples" : `Examples that fit ${member}`) : "Periodization schemes"}</h3>
       <span class="grow"></span>
       <span class="src">{start === "example" ? (examples && !fits?.fit.length ? `${examples.length} in your library` : "matched on goal, level and days") : examples ? `${choices.length} schemes` : ""}</span>
     </div>
@@ -308,26 +444,64 @@
       {#if !examples.length}
         <p class="pad hint">Your example library is empty. Mark an approved block as an example from its program, then it shows here.</p>
       {:else}
+        <div class="filters" role="search" aria-label="Search your examples">
+          <div class="q"><InputField label="Search examples" hideLabel placeholder="Search by name, goal or note" bind:value={query} /></div>
+          <SelectButtonPanel label="Level" title="Filter by level" options={LEVELS} value={level} onchange={(v) => (level = v as typeof level)} />
+          <SelectButtonPanel label="Days" title="Filter by days a week" options={DAYS} value={String(fdays)} onchange={(v) => (fdays = v === "" ? "" : Number(v))} />
+          {#if filtering}<Button small variant="ghost" onclick={clearFilters}>Clear</Button>{/if}
+        </div>
+        {#if filtering}<p class="pad hint" role="status">{plural(rows.length, "example")} in your library match.</p>{/if}
         <ul class="list">
-          {#each exampleRows as { e, closest } (e.id)}
+          {#each rows as { e, closest } (e.id)}
             {@const m = made[e.id]}
-            <li class="erow">
+            {@const other = forOther[e.id]}
+            <li class="erow" id="ex-{e.id}">
               <div class="shead">
                 <b class="sname">{e.program.name}</b>
                 {#if closest}<Pill tone="good">closest</Pill>{/if}
               </div>
               <p class="what">{exampleMeta(e)}</p>
               {#if e.note}<p class="what">{e.note}</p>{/if}
+              {#if editing === e.id}
+                <ExampleForm
+                  initial={{ goal: e.goal, level: e.level, note: e.note ?? "" }}
+                  lead="What members are matched on. The program itself doesn't change."
+                  submitLabel="Save example"
+                  busyLabel="Saving…"
+                  busy={exBusy}
+                  error={exError}
+                  onsubmit={(mk) => saveExample(e, mk)}
+                  oncancel={() => (editing = null)}
+                />
+              {/if}
               <div class="acts">
                 {#if m}
                   <span class="done"><Icon name="check" />Copied</span>
                   <Button small onclick={() => onprogram(m)}>Open program</Button>
                 {:else}
-                  <Button small disabled={!!busy} onclick={() => copy(e.id, toReuseInput(e, clientId))}>
+                  <Button small disabled={!!busy} onclick={() => copy(e.id, toReuseInput(e, clientId, daysOf(client)))}>
                     {#snippet icon()}<Icon name="layers" />{/snippet}{busy === e.id ? "Copying…" : "Copy as a draft"}
                   </Button>
                 {/if}
+                <Button small variant="ghost" aria-expanded={membersOpen === e.id} onclick={() => pickMember(e)}>Use for another member…</Button>
+                <span class="grow"></span>
+                <Button small variant="ghost" data-act="edit" aria-expanded={editing === e.id} onclick={() => ((editing = editing === e.id ? null : e.id), (exError = null))}>Edit</Button>
+                <ConfirmButton label="Remove" confirmLabel="Remove from examples?" variant="ghost" armedVariant="danger" small onconfirm={() => removeExample(e)} />
               </div>
+              {#if membersOpen === e.id}
+                <div class="other">
+                  {#if !members}
+                    <Skeleton h="32px" w="220px" />
+                  {:else if memberOptions.length}
+                    <SelectButtonPanel label="Copy for" title="Copy as a draft for" options={memberOptions} onchange={(v) => copyFor(e, v)} footer="A draft program for them, on their training days. Nothing is activated." />
+                  {:else}
+                    <span class="hint">You have no other members.</span>
+                  {/if}
+                </div>
+              {/if}
+              {#if other}
+                <p class="copied"><Icon name="check" /> Copied for {other.name} as “{other.program.name}” · <a class="lnk" data-act="other" href={other.href}>Open in {other.name}'s chat</a></p>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -374,9 +548,47 @@
     border-bottom: 1px solid var(--line);
     background: var(--well);
   }
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .filters .q {
+    flex: 1 1 14em;
+    min-width: 0;
+  }
+  .other {
+    margin-top: 8px;
+  }
+  .copied {
+    margin: 8px 0 0;
+    font-size: 12.5px;
+    color: var(--good);
+  }
+  .copied :global(svg) {
+    width: 14px;
+    height: 14px;
+    vertical-align: -2px;
+  }
+  .copied .lnk {
+    display: inline;
+    padding: 0;
+  }
+  .sacts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
   .head h3 {
     margin: 0;
     font: 600 13px/1.3 var(--font-ui);
+  }
+  .head h3:focus {
+    outline: none;
   }
   .src {
     font-size: 12px;

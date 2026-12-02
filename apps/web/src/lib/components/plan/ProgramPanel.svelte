@@ -5,7 +5,6 @@
   import {
     deloadRulesText,
     formatPatternBalance,
-    EXAMPLE_LEVELS,
     MAX_AI_BLOCK_WEEKS,
     nextSeq,
     profileOn,
@@ -44,9 +43,9 @@
   import Button from "$lib/ui/Button.svelte";
   import CloseButton from "$lib/ui/CloseButton.svelte";
   import InputNote from "$lib/ui/InputNote.svelte";
-  import InputField from "$lib/ui/InputField.svelte";
   import Pill from "$lib/ui/Pill.svelte";
   import ProgramSessionCard from "./ProgramSessionCard.svelte";
+  import ExampleForm from "./ExampleForm.svelte";
 
   /**
    * The plan chat's program panel (`/plan/[clientId]?program=<id>`): a saved program — live,
@@ -76,9 +75,11 @@
     onchange?: (program: ProgramDto) => void;
     /** "Fill remaining weeks with AI": the page opens the fill brief in the chat (it fills the live program). */
     onfill?: () => void;
+    /** The program was deleted from the panel's ⋯ menu: the page drops it and closes the panel. */
+    ondeleted?: (programId: string) => void;
   }
 
-  let { clientId, programId, member, onclose, onchange, onfill }: Props = $props();
+  let { clientId, programId, member, onclose, onchange, onfill, ondeleted }: Props = $props();
 
   const guard = createLeaveGuard({
     dirty: () => panel.dirty,
@@ -152,25 +153,80 @@
     else onfill?.();
   }
 
-  // —— Mark as an example: a fold at the top of the body ————————————————————————
-  let marking = $state(false);
-  let mark = $state<ExampleMark>({ goal: "", level: "intermediate", note: "" });
-  const LEVELS = EXAMPLE_LEVELS.map((l) => ({ value: l, label: l.charAt(0).toUpperCase() + l.slice(1) }));
-  async function openMark() {
-    marking = !marking;
+  // —— Mark as an example, or edit one: a fold at the top of the body ——————————————————
+  let marking = $state<"mark" | "edit" | null>(null);
+  const exampleMark = $derived<ExampleMark | undefined>(
+    panel.example ? { goal: panel.example.goal, level: panel.example.level, note: panel.example.note ?? "" } : undefined,
+  );
+  async function openMark(mode: "mark" | "edit" = "mark") {
+    marking = marking === mode ? null : mode;
     if (!marking) return;
     panel.exampleError = null;
     await tick();
     scroller?.scrollTo({ top: 0 });
-    el?.querySelector<HTMLInputElement>(".mark input")?.focus({ preventScroll: true });
+    el?.querySelector<HTMLInputElement>("#pm-mark input")?.focus({ preventScroll: true });
   }
-  async function addExample(e: SubmitEvent) {
-    e.preventDefault();
-    if (!(await panel.markExample($state.snapshot(mark)))) return;
-    marking = false;
-    mark = { goal: "", level: "intermediate", note: "" };
+  async function submitExample(m: ExampleMark) {
+    const ok = marking === "edit" ? await panel.updateExample(m) : await panel.markExample(m);
+    if (!ok) return;
+    marking = null;
     await tick();
     el?.querySelector<HTMLElement>(".pmex [data-act='ex-state']")?.focus();
+  }
+  async function cancelMark() {
+    marking = null;
+    await tick();
+    el?.querySelector<HTMLElement>(".top .pm-more")?.focus();
+  }
+
+  // —— the ⋯ menu: weeks, the example library, delete ———————————————————————————
+  let deleteAsk = $state(false);
+  const removeWhy = $derived(week ? panel.removeWeekWhy(week.week) : null);
+  const menuItems = $derived<OverflowItem[]>([
+    ...(panel.editable
+      ? [
+          {
+            label: "Add a week",
+            hint: (program?.weeks.length ?? 0) >= 26 ? "26 weeks at most" : "Copies the last full week",
+            disabled: (program?.weeks.length ?? 0) >= 26,
+            section: "Weeks",
+            onselect: () => panel.addWeek(),
+          },
+          {
+            label: `Remove week ${week?.week ?? ""}`,
+            hint: removeWhy ? ((program?.weeks.length ?? 0) <= 1 ? "The only week" : "Logged weeks stay") : "Later weeks move up",
+            disabled: !!removeWhy,
+            tone: "danger" as const,
+            section: "Weeks",
+            onselect: () => week && panel.removeWeek(week.week),
+          },
+        ]
+      : []),
+    ...(!archived
+      ? panel.example
+        ? [
+            { label: "Edit example…", hint: "Its goal, level and note", section: "Example library", onselect: () => void openMark("edit") },
+            { label: "Remove from your examples", section: "Example library", onselect: () => void panel.removeExample() },
+          ]
+        : [{ label: "Mark as an example…", hint: "For the same goal and level", section: "Example library", onselect: () => void openMark("mark") }]
+      : []),
+    {
+      label: "Delete program…",
+      hint: panel.deleteWhy ? (live ? "Live: activate another first" : panel.example ? "Remove from examples first" : "Has logs, so it stays") : "Can't be undone",
+      disabled: !!panel.deleteWhy,
+      tone: "danger" as const,
+      section: "Program",
+      onselect: () => {
+        deleteAsk = true;
+        void tick().then(() => el?.querySelector<HTMLElement>(".delask button")?.focus());
+      },
+    },
+  ]);
+  async function deleteProgram() {
+    const gone = program?.id;
+    if (!gone || !(await panel.deleteProgram())) return;
+    deleteAsk = false;
+    ondeleted?.(gone);
   }
 
   /** An approved AI draft, or a program built by hand, that isn't active yet. */
@@ -321,6 +377,7 @@
       {#if panel.editing && panel.canUndo}
         <Button small class="hbtn" aria-label="Undo" title="Undo the last change" onclick={() => panel.undo()}><Icon name="undo" /><span class="bl">Undo</span></Button>
       {/if}
+      {#if !ownerHref}<OverflowMenu items={menuItems} label="Program options" icon="more" triggerClass="btn small hbtn pm-more" />{/if}
       {#if panel.editable}
         <Button
           small
@@ -344,10 +401,11 @@
       <div class="pmex" role="group" aria-label="Example library">
         {#if panel.example}
           <span class="exstate" tabindex="-1" data-act="ex-state"><Pill><Icon name="check" />In your examples</Pill></span>
+          <Button small variant="ghost" aria-expanded={marking === "edit"} aria-controls="pm-mark" onclick={() => openMark("edit")}>Edit example</Button>
           <a class="lnk" href="/examples">View in library</a>
           <ConfirmButton label="Remove" confirmLabel="Really remove?" variant="ghost" armedVariant="danger" small onconfirm={() => panel.removeExample()} />
         {:else}
-          <Button small variant="ghost" aria-expanded={marking} aria-controls="pm-mark" onclick={openMark}>Mark as an example</Button>
+          <Button small variant="ghost" aria-expanded={marking === "mark"} aria-controls="pm-mark" onclick={() => openMark("mark")}>Mark as an example</Button>
         {/if}
         {#if panel.exampleError && !marking}<span class="why bad" role="alert">{panel.exampleError}</span>{/if}
       </div>
@@ -393,23 +451,46 @@
           <p class="pnote warn" role="note"><span>{waiting}, not active — never shown in the member portal. Change anything, then activate (the active program, if any, archives automatically).</span></p>
         {/if}
 
-        {#if marking && !panel.example && !archived}
-          <form class="mark" id="pm-mark" aria-label="Mark as an example" onsubmit={addExample}>
-            <p class="mark-lead">Members with the same goal and level can start from {program.name}. The AI copies its structure and progression, never its loads.</p>
-            <InputField label="Goal" placeholder="e.g. strength, hypertrophy, general fitness" maxlength={120} bind:value={mark.goal} />
-            <Segmented label="Level" lead="Level" value={mark.level} onchange={(v) => (mark.level = v)} items={LEVELS} />
-            <InputNote label="Note" optional rows={2} maxlength={500} placeholder="When to reuse this block" bind:value={mark.note} />
-            <div class="mark-a">
-              {#if panel.exampleError}<span class="why bad" role="alert">{panel.exampleError}</span>{/if}
-              <Button small variant="ghost" type="button" onclick={() => (marking = false)}>Cancel</Button>
-              <Button small variant="primary" type="submit" disabled={panel.markingExample || !mark.goal.trim()}>{panel.markingExample ? "Adding…" : "Add to example library"}</Button>
-            </div>
-          </form>
+        {#if deleteAsk}
+          <div class="pnote bad delask" role="group" aria-label="Delete {program.name}">
+            <span>Delete “{program.name}”? Its versions go too. This can't be undone.</span>
+            {#if panel.deleteError}<span class="why bad" role="alert">{panel.deleteError}</span>{/if}
+            <Button small variant="ghost" onclick={() => (deleteAsk = false)}>Keep it</Button>
+            <ConfirmButton label={panel.deleting ? "Deleting…" : "Delete program"} confirmLabel="Really delete?" variant="danger" armedVariant="danger" small disabled={panel.deleting} onconfirm={deleteProgram} />
+          </div>
+        {/if}
+        {#if marking === "mark" && !panel.example && !archived}
+          {#key "mark"}
+            <ExampleForm
+              id="pm-mark"
+              lead="Members with the same goal and level can start from {program.name}. The AI copies its structure and progression, never its loads."
+              submitLabel="Add to example library"
+              busyLabel="Adding…"
+              busy={panel.markingExample}
+              error={panel.exampleError}
+              onsubmit={submitExample}
+              oncancel={cancelMark}
+            />
+          {/key}
+        {:else if marking === "edit" && panel.example && !archived}
+          {#key panel.example.id}
+            <ExampleForm
+              id="pm-mark"
+              initial={exampleMark}
+              lead="What members are matched on. The program itself doesn't change."
+              submitLabel="Save example"
+              busyLabel="Saving…"
+              busy={panel.markingExample}
+              error={panel.exampleError}
+              onsubmit={submitExample}
+              oncancel={cancelMark}
+            />
+          {/key}
         {/if}
 
         {#if live}
           <!-- The block's standing direction: saved on its own, no new version. -->
-          <div class="dir">
+          <div class="direction">
             <InputNote
               label="Direction"
               rows={2}
@@ -500,7 +581,7 @@
                   onchange={(v) => panel.setLater(v === "later")}
                   footer={`Sessions and exercises you add, remove, rename or swap, and moves between days, also go to the later ${week.rotation ? `${week.rotation} ` : ""}weeks ${member} hasn't finished. Logged sessions keep theirs. Sets and loads stay per week.`}
                 />
-                <OverflowMenu items={copyItems} label="Copy week {week.week} to other weeks" text="Copy this week to…" icon="layers" triggerClass="btn small" />
+                <OverflowMenu items={copyItems} label="Copy this week to… (week {week.week})" text="Copy this week to…" icon="layers" triggerClass="btn small" />
               {/if}
               <Button
                 small
@@ -611,7 +692,7 @@
       {/if}
       <div class="foot">
         <span class="fnote">{footLine}</span>
-        <!-- Delete, the full log history and the rest live on the program page. -->
+        <!-- The full log history and the rest live on the program page (Delete is in the ⋯ menu). -->
         <a class="lnk more" href="/programs/{program.id}">More on the program page</a>
         {#if program.status === "draft"}
           <Button small variant="primary" disabled={panel.activating || panel.dirty} title={panel.dirty ? "Save or discard your edits first" : undefined} onclick={() => (startDialog = "activate")}>{panel.activating ? "Activating…" : "Activate"}</Button>
@@ -823,7 +904,8 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 16px 18px 18px;
+    /* Room at the end so the Feedback pill never sits over the last sessions or Sunday. */
+    padding: 16px 18px 56px;
     min-width: 0;
   }
   .pnote {
@@ -891,30 +973,18 @@
   .pmex a.lnk:hover {
     text-decoration: underline;
   }
-  .mark {
-    display: grid;
-    gap: 10px;
-    padding: 12px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--surface);
-  }
-  .mark-lead {
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--muted);
-  }
-  .mark-a {
-    display: flex;
+  .delask {
     flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-end;
     gap: 8px;
+  }
+  .delask > span:first-child {
+    flex: 1 1 16em;
   }
 
   /* Direction: a well box, as the mock's; the note box carries the hint and the n/500 count. */
-  .dir {
+  /* Not ".dir": that is the global directive chip's class (white-space: nowrap). */
+  .direction {
     display: grid;
     gap: 8px;
     padding: 10px 12px;

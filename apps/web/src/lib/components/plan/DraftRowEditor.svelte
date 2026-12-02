@@ -25,8 +25,8 @@
   import { untrack } from "svelte";
   import { canApplyDraftEdit, MOVEMENT_PATTERN_INFO, primaryPattern, type AiProgramDraft, type DraftExerciseRef, type MovementPattern } from "@pt/shared";
   import type { ExerciseRole, PrescribedSetDto, ProgramExerciseDto } from "$lib/api/types";
-  import { groupSets } from "$lib/setChips";
-  import { isUniform, loadCell, parseRange, patchAll, rpeCell, rpeIssue, setMode, withLoad, withRpe, withSetCount, repsLabel } from "$lib/programEdit";
+  import { describeGroup, groupSets } from "$lib/setChips";
+  import { isUniform, loadCell, parseRange, patchAll, restIssue, rpeCell, rpeIssue, setMode, withLoad, withRpe, withSetCount, repsLabel } from "$lib/programEdit";
   import { weightUnit } from "$lib/units.svelte";
   import { patternTitle } from "$lib/exerciseLibrary";
   import ExerciseEditor from "$lib/components/ExerciseEditor.svelte";
@@ -88,7 +88,19 @@
     ...(ex.block ? { block: ex.block } : {}),
   });
 
-  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  /** Key order and undefined keys don't count: a cell's copy ("repsMin: undefined") and the stored row compare equal. */
+  const stable = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(stable)
+      : v && typeof v === "object"
+        ? Object.fromEntries(
+            Object.keys(v as object)
+              .filter((k) => (v as Record<string, unknown>)[k] !== undefined)
+              .sort()
+              .map((k) => [k, stable((v as Record<string, unknown>)[k])])
+          )
+        : v;
+  const same = (a: unknown, b: unknown) => JSON.stringify(stable(a ?? null)) === JSON.stringify(stable(b ?? null));
   /** The fields an edit can change, by the op that sends them. */
   const FIELDS = ["exerciseId", "exerciseName", "role", "prescribedSets", "notes"] as const;
   const OP_FIELDS: Record<string, readonly (typeof FIELDS)[number][]> = { swap: ["exerciseId", "exerciseName"], role: ["role"], sets: ["prescribedSets"], cue: ["notes"] };
@@ -108,6 +120,8 @@
   /** The copy as last sent (what the store holds once the queue lands); null when nothing is out. */
   let sent: ProgramExerciseDto | null = null;
   let out = 0;
+  /** Bumped when another exercise takes this slot: an edit queued before then is dropped. */
+  let resets = 0;
   $effect.pre(() => {
     const fresh = toLocal();
     const k = JSON.stringify(fresh);
@@ -118,6 +132,7 @@
     const prev = old ? (JSON.parse(old) as ProgramExerciseDto) : null;
     // Another exercise now sits in this slot (a remove or move above): start from it.
     if (!prev || (who(fresh) !== who(prev) && who(cur) !== who(fresh))) {
+      resets++;
       sent = null;
       local = fresh;
       return;
@@ -141,15 +156,20 @@
     return { ops, typing: cue && ops.length === 1 };
   }
 
-  /** Queue the copy's changes on `run`; the ops are worked out when their turn comes. */
+  /**
+   * Queue the copy's changes on `run`. The copy is taken now and the ops are worked out when its
+   * turn comes (the row as stored then, against this copy), so two quick edits are two versions
+   * and two Undo steps, never one.
+   */
   async function commit(run: DraftRowContext["run"]) {
     out++;
     let tried: DraftEditOp[] = [];
+    const at = $state.snapshot(local) as ProgramExerciseDto;
+    const r = resets;
     const saved = await run(() => {
-      // When its turn comes: the row as stored now, against the copy as it is now.
-      const cur = $state.snapshot(local) as ProgramExerciseDto;
-      tried = diff(toLocal(), cur).ops;
-      sent = cur;
+      if (r !== resets) return (tried = []);
+      tried = diff(toLocal(), at).ops;
+      sent = at;
       return tried;
     });
     out--;
@@ -190,6 +210,20 @@
     const max = Math.min(100, Math.max(1, Math.round(r.max)));
     return { ...s, reps: max, repsMin: r.min != null ? Math.round(r.min) : undefined };
   }
+  /** Rest in the row (seconds, every set): blank clears it; a bad figure stays in the cell, unsaved. */
+  let badRest = $state<string | null>(null);
+  /** One rest for every set (the cell sets them all); sets resting apart are edited in Details. */
+  const restSame = $derived(sets.every((s) => (s.restSeconds ?? null) === (sets[0].restSeconds ?? null)));
+  function rest(raw: string) {
+    const t = raw.trim().replace(/\s*s(ec)?$/i, "");
+    const sec = t === "" ? null : Number(t);
+    if (sec !== null && (!Number.isFinite(sec) || restIssue(sec))) {
+      badRest = raw;
+      return;
+    }
+    badRest = null;
+    setAll((s) => ({ ...s, restSeconds: sec ?? undefined }));
+  }
   let badRpe = $state<string | null>(null);
   function rpe(raw: string) {
     if (rpeIssue(raw)) {
@@ -210,6 +244,9 @@
     }))
   );
   const rxWords = $derived(lines.map((l) => [l.vol, l.load, l.effort, l.rest].filter(Boolean).join(" ")).join(", "));
+  /** The plain words for each line; a tap on the frame shows them in place of the notation. */
+  const words = $derived(groupSets(ex.prescribedSets).map(describeGroup));
+  let wordsOpen = $state(false);
 
   const pattern = $derived.by(() => {
     const p = primaryPattern({ movementPatterns });
@@ -266,10 +303,18 @@
         </button>
       </span>
     {:else}
-      <span class="rx" aria-label={rxWords}>
-        {#each lines as l, i (i)}
-          <span class="rxl" aria-hidden="true"><b>{l.vol}</b><span>{l.load}</span><span>{l.effort}</span><span class="rest">{l.rest}</span></span>
-        {/each}
+<!-- Not a tab stop (a week holds dozens): the words are read out from the hidden line;
+           a tap shows them in place of the notation, as the session card's chips do. -->
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <span class="rx tap" class:open={wordsOpen} title={wordsOpen ? "Show notation" : words.join("; ")} onclick={() => (wordsOpen = !wordsOpen)}>
+        <span class="sr">{words.join("; ")}</span>
+        {#if wordsOpen}
+          {#each words as w, i (i)}<span class="words" aria-hidden="true">{w}</span>{/each}
+        {:else}
+          {#each lines as l, i (i)}
+            <span class="rxl" aria-hidden="true"><b>{l.vol}</b><span>{l.load}</span><span>{l.effort}</span><span class="rest">{l.rest}</span></span>
+          {/each}
+        {/if}
       </span>
     {/if}
   </div>
@@ -302,8 +347,15 @@
         <span class="w">{uniform ? "timed sets" : "sets, each set separately"} · {rxWords}</span>
         <button type="button" class="link" onclick={() => (open = true)}>Edit sets</button>
       {/if}
+      {#if restSame}
+        <span class="cu">
+          <InputCell figure label="Rest, {label}: seconds" placeholder="—" invalid={badRest != null} value={badRest ?? String(sets[0].restSeconds ?? "")} oncommit={rest} />
+          <span class="w">s rest</span>
+        </span>
+      {/if}
     </div>
     {#if badRpe}<p class="issue" role="alert">{rpeIssue(badRpe)}</p>{/if}
+    {#if badRest}<p class="issue" role="alert">Rest is whole seconds, 0–600</p>{/if}
     {#if open}
       <div class="details">
         <ExerciseEditor
@@ -405,6 +457,28 @@
   }
   /* The read prescription: one framed cell, its figures lined up in columns. It may shrink; a
      narrow card puts it under the name (below). */
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .rx.tap {
+    cursor: pointer;
+  }
+  .rx.open {
+    outline: 2px solid var(--blue);
+    outline-offset: 1px;
+  }
+  .words {
+    display: block;
+    max-width: 46ch;
+    font: 400 12px/1.4 var(--font-ui);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .rx {
     flex: 0 1 auto;
     display: grid;

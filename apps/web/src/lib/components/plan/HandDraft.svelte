@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
+  import { page } from "$app/state";
   import {
     SCHEME_PRESETS,
     addExercise,
@@ -247,6 +248,38 @@
     { value: "custom", label: "Custom: set each week", group: "Other" },
     { value: "none", label: "None: no week directives", group: "Other" },
   ]);
+  /** A saved archived program (Save history) opens in the program panel beside the chat, not on its page. */
+  function programInPanel(pid: string): string {
+    const url = new URL(page.url);
+    url.searchParams.delete("hand");
+    url.searchParams.set("program", pid);
+    return url.pathname + url.search;
+  }
+
+  // "Save scheme": a custom week plan becomes one of the trainer's schemes (as the program builder's
+  // Save scheme does), and the draft moves onto it.
+  let schemeName = $state("");
+  let savingScheme = $state(false);
+  let schemeError = $state<string | null>(null);
+  async function saveScheme() {
+    if (!h || !schemeName.trim() || planWeeks.length < 2 || savingScheme) return;
+    savingScheme = true;
+    schemeError = null;
+    try {
+      const created = await api.createScheme({ name: schemeName.trim(), weeks: planWeeks });
+      schemes = [...schemes.filter((x) => x.id !== created.id), created];
+      if (h) h = pickHandScheme(h, created.id, schemes);
+      schemeName = "";
+      // The form goes with the custom plan: focus the scheme picker, which now names the new scheme.
+      await tick();
+      document.getElementById("hp-per")?.closest("section")?.querySelector<HTMLElement>('[role="combobox"]')?.focus();
+    } catch (err) {
+      schemeError = (err as Error).message || "Could not save the scheme.";
+    } finally {
+      savingScheme = false;
+    }
+  }
+
   function onScheme(value: string) {
     if (h) h = pickHandScheme(h, value, schemes);
   }
@@ -479,6 +512,7 @@
           base={() => toDraftForm($state.snapshot(h) as HandDraft)}
           oncreate={addToLibrary}
           onuse={useImport}
+          programHref={programInPanel}
         />
       </div>
     </div>
@@ -572,6 +606,17 @@
               </div>
               {#if h.schemeMode === "custom"}
                 <WeekPlanRows bind:rows={h.customWeeks} newRow={() => ({ directive: "+volume", metric: "overall_volume", deltaPercent: 5 })} />
+                <form
+                  class="savesch"
+                  aria-label="Save this week plan as a scheme"
+                  onsubmit={(e) => {
+                    e.preventDefault();
+                    void saveScheme();
+                  }}
+                >
+                  <div class="fld grow2"><InputField label="Save as my scheme" placeholder="Scheme name, e.g. 5-week peak" maxlength={80} bind:value={schemeName} hint={planWeeks.length < 2 ? "A scheme needs at least 2 weeks." : null} error={schemeError} /></div>
+                  <Button small type="submit" disabled={savingScheme || !schemeName.trim() || planWeeks.length < 2}>{savingScheme ? "Saving…" : "Save scheme"}</Button>
+                </form>
               {:else if planWeeks.length}
                 <div class="chips">
                   {#each planWeeks as w (w.week)}<DirChip directive={w.directive}>{weekPlanLabel(w)}</DirChip>{/each}
@@ -694,7 +739,7 @@
 
     <div class="foot" {@attach liftFeedback}>
       {#if error}<p class="why bad" role="alert">{error}</p>{/if}
-      <p class="why" id="hand-blocker" class:ready={!blocker}>
+      <p class="why" id="hand-blocker" class:ready={!blocker} title={blocker ?? undefined}>
         {#if blocker}{blocker}{:else}Ready to save: {h.weekB ? `Week A and Week B go into ${h.plannedWeeks} weeks` : `this week goes into all ${h.plannedWeeks} weeks`}.{/if}
       </p>
       <div class="acts">
@@ -708,7 +753,7 @@
           aria-describedby="hand-blocker"
         >
           {#snippet icon()}<Icon name="sparkle" />{/snippet}
-          {saving === "fill" ? "Saving…" : "Save & fill with AI"}
+          {#if saving === "fill"}Saving…{:else}<span class="lg">Save & fill with AI</span><span class="sm">Fill with AI</span>{/if}
         </Button>
         <Button small variant="primary" onclick={() => save(false)} disabled={!!saving || !!blocker} aria-describedby="hand-blocker">{saving === "draft" ? "Saving…" : "Save as draft"}</Button>
       </div>
@@ -763,6 +808,16 @@
   }
   .grow {
     flex: 1;
+  }
+  .savesch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  .savesch .fld {
+    flex: 1 1 14em;
+    min-width: 0;
   }
   .schemebtn:focus-visible,
   .lnk:focus-visible {
@@ -1082,6 +1137,9 @@
   .why.bad {
     color: var(--bad);
   }
+  .sm {
+    display: none;
+  }
   .acts {
     display: flex;
     flex-wrap: wrap;
@@ -1125,11 +1183,43 @@
     .addsess {
       grid-template-columns: 1fr;
     }
+    /* One compact foot, as the mock: the status in up to two lines (the whole of it in the
+       title and to screen readers), then Discard · Fill with AI · Save as draft in one row. */
     .foot {
-      padding: 10px 12px;
+      gap: 6px;
+      padding: 8px 12px;
     }
-    .acts > :global(.btn:not(.ghost)) {
-      flex: 1 1 auto;
+    .why {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      overflow: hidden;
+    }
+    .acts {
+      flex-wrap: nowrap;
+      gap: 6px;
+    }
+    .acts > :global(.btn) {
+      flex: 0 1 auto;
+      min-width: 0;
+      padding-inline: 10px;
+      white-space: nowrap;
+    }
+    .lg {
+      display: none;
+    }
+    .sm {
+      display: inline;
+    }
+  }
+  /* The narrowest phones: the three buttons keep one row without the sparkle. */
+  @media (max-width: 360px) {
+    .acts > :global(.btn) {
+      padding-inline: 8px;
+    }
+    .acts > :global(.btn svg) {
+      display: none;
     }
   }
 </style>

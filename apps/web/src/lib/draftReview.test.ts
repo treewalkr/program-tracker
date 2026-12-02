@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
   ago,
+  basisCompare,
   defaultPlan,
+  firstOpenWeek,
+  newExerciseNames,
   historyEntries,
   normalizePlan,
   planChanges,
@@ -324,6 +327,11 @@ describe("the review at a glance", () => {
     expect(draftCheckSummary({ weeks: [{ week: 1, sessions: balanced }] }, 2, catalog)).toEqual({ warn: 0, firstWeek: null });
   });
 
+  test("draftCheckSummary: a fill's locked weeks (already logged, kept as written) aren't checked", () => {
+    const draft = { weeks: [{ week: 1, locked: true, sessions: pushy }, { week: 2, sessions: balanced }, { week: 3, sessions: pushy }] };
+    expect(draftCheckSummary(draft, 2, catalog)).toEqual({ warn: 1, firstWeek: 3 });
+  });
+
   test("draftCheckSummary: a block plan with no deload week is one more check, unless the draft follows the program's plan", () => {
     const draft = { weeks: [{ week: 1, sessions: balanced }], phasing: { weeks: [{ week: 1, directive: "base" as const }] } };
     expect(draftCheckSummary(draft, 2, catalog).warn).toBe(1);
@@ -346,5 +354,48 @@ describe("the review at a glance", () => {
     const quad = reviewQuad({ weeks: [{ week: 1, sessions: [balanced[0]] }] }, 1);
     expect(quad.map((q) => `${q.value} ${q.label}`)).toEqual([expect.stringMatching(/^\d+ Exercises?$/), "1 Session", "1 Week", "1 Check to look at"]);
     expect(reviewQuad({ weeks: [{ week: 1, sessions: balanced }] }, 0).at(-1)).toEqual({ label: "Checks to look at", value: 0, tone: "" });
+  });
+});
+
+describe("the review against the block it builds on", () => {
+  const set = (n: number, kg = 100) => ({ setNumber: n, type: "working" as const, reps: 5, amrap: false, targetWeightKg: kg });
+  const sets = (n: number, kg = 100) => Array.from({ length: n }, (_, i) => set(i + 1, kg));
+  const pex = (id: string, i: number, kg = 100) => ({ id: `e${i}`, exerciseId: id, order: i, prescribedSets: sets(3, kg) });
+  const pweek = (week: number, kg: number) => ({
+    week,
+    sessions: [{ id: `s${week}`, name: "Lower", seq: 1, order: 0, kind: "exercises" as const, exercises: [pex("sq", 0, kg), pex("rdl", 1), pex("curl", 2)] }],
+  });
+  const basis = { weeks: [pweek(1, 90), pweek(2, 100)] } as never;
+  const names = new Map([["sq", "Squat"], ["rdl", "Romanian Deadlift"], ["curl", "Curl"]]);
+  const dex = (id: string | null, name: string, kg = 100) => ({ ...(id ? { exerciseId: id } : {}), exerciseName: name, prescribedSets: sets(3, kg) });
+
+  test("a new block's week 1 against the basis program's last week: kept, added, removed, changed", () => {
+    const draft = { weeks: [{ week: 1, sessions: [{ name: "Lower", exercises: [dex("sq", "Squat", 105), dex("rdl", "Romanian Deadlift"), dex(null, "Nordic Curl")] }] }] };
+    const c = basisCompare(draft, basis, false, (id) => names.get(id))!;
+    expect([c.week, c.against, c.lastWeek]).toEqual([1, 2, true]);
+    expect(c.quad.map((q) => [q.label, q.value])).toEqual([["Kept", 1], ["Added", 0], ["Removed", 0], ["Changed", 2]]);
+    expect(c.changes.map((x) => x.kind).sort()).toEqual(["rx", "swap"]);
+    expect(c.changes.find((x) => x.kind === "swap")).toMatchObject({ from: "Curl", to: "Nordic Curl" });
+  });
+
+  test("a week or fill draft against the week before its first open week; nothing to compare is null", () => {
+    const fill = { weeks: [{ week: 2, locked: true, sessions: [] }, { week: 3, sessions: [{ name: "Lower", exercises: [dex("sq", "Squat"), dex("rdl", "Romanian Deadlift"), dex("curl", "Curl")] }] }] };
+    expect(firstOpenWeek(fill)).toBe(3);
+    const c = basisCompare(fill, { weeks: [pweek(1, 90), pweek(2, 100), pweek(3, 100)] } as never, true)!;
+    expect([c.week, c.against, c.lastWeek, c.changes.length]).toEqual([3, 2, false, 0]);
+    expect(c.quad[0]).toEqual({ label: "Kept", value: 3, tone: "" });
+    expect(basisCompare(fill, null, true)).toBeNull();
+    expect(basisCompare({ weeks: [{ week: 1, sessions: [] }] }, basis, true)).toBeNull();
+  });
+
+  test("newExerciseNames: named exercises in neither the catalog's ids nor its names, once each; cardio left out", () => {
+    const catalog = new Map([["sq", { name: "Squat" }]]);
+    const draft = {
+      weeks: [
+        { week: 1, sessions: [{ name: "A", exercises: [dex("sq", "Squat"), dex(null, "squat"), dex(null, "Nordic Curl"), dex("gone", "Copenhagen Plank")] }] },
+        { week: 2, sessions: [{ name: "A", exercises: [dex(null, "Nordic Curl")] }, { name: "Ride", kind: "cardio" as const, exercises: [dex(null, "Bike")] }] },
+      ],
+    };
+    expect(newExerciseNames(draft as never, catalog)).toEqual(["Nordic Curl", "Copenhagen Plank"]);
   });
 });

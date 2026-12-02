@@ -1,6 +1,7 @@
 import {
   applyForward,
   applyPlacementToAllWeeks,
+  cloneProgramWeeks,
   copyWeekTo,
   deloadBasisWeek,
   forwardWeeks,
@@ -213,4 +214,61 @@ export interface ExampleMark {
 /** Put a program in the example library (days a week defaults to its exercise sessions per week). */
 export function markExample(api: Pick<TrainerApi, "createExample">, programId: string, mark: ExampleMark): Promise<ProgramExampleDto> {
   return api.createExample({ programId, goal: mark.goal.trim(), level: mark.level, note: mark.note.trim() || undefined });
+}
+
+// ---- add and remove program weeks (the program panel) ----
+
+/** Most weeks a program holds (`ProgramWeeksDocument`). */
+export const MAX_PROGRAM_WEEKS = 26;
+type WeeksAndPlan = { weeks: ProgramWeek[]; phasing: ProgramDto["phasing"] | null };
+
+/**
+ * Add a week at the end, copied from the last week that isn't a deload (fresh ids, so nothing
+ * logged comes with it); with A/B weeks, the last of its own letter. The block plan gets the
+ * copied week's line too. Null at the limit.
+ */
+export function addProgramWeek(doc: WeeksAndPlan, isDeload: (week: number) => boolean): (WeeksAndPlan & { from: number }) | null {
+  const n = doc.weeks.length;
+  if (n === 0 || n >= MAX_PROGRAM_WEEKS) return null;
+  const letter = doc.weeks.some((w) => w.rotation) ? ((n + 1) % 2 ? "A" : "B") : null;
+  const pool = doc.weeks.filter((w) => !letter || w.rotation === letter);
+  const src = [...pool].reverse().find((w) => !isDeload(w.week)) ?? pool.at(-1) ?? doc.weeks[n - 1];
+  const [copy] = cloneProgramWeeks([src]);
+  const week = { ...copy, week: n + 1, ...(letter ? { rotation: letter } : {}) } as ProgramWeek;
+  const ph = doc.phasing;
+  const line = ph?.weeks?.find((w) => w.week === src.week);
+  const phasing = ph
+    ? {
+        ...ph,
+        ...(ph.plannedWeeks != null ? { plannedWeeks: n + 1 } : {}),
+        ...(ph.weeks ? { weeks: [...ph.weeks.filter((w) => w.week <= n), ...(line ? [{ ...line, week: n + 1 }] : [])] } : {}),
+      }
+    : null;
+  return { weeks: [...doc.weeks, week], phasing, from: src.week };
+}
+
+/**
+ * Why week `week` can't be removed, or null when it can: a program keeps at least one week, and a
+ * logged week (or any week up to the last logged one) stays, so the weeks after it can move up
+ * without moving a log.
+ */
+export function removeWeekRefusal(weeks: readonly ProgramWeek[], week: number, hasLogs: (week: number) => boolean): string | null {
+  if (weeks.length <= 1) return "A program needs at least one week.";
+  const lastLogged = Math.max(0, ...weeks.filter((w) => hasLogs(w.week)).map((w) => w.week));
+  if (week <= lastLogged) return lastLogged === 1 ? "Week 1 has logs, so it stays." : `Weeks 1–${lastLogged} have logs, so they stay.`;
+  return null;
+}
+
+/** Remove week `week`: the weeks after it move up, with their block-plan lines. Check `removeWeekRefusal` first. */
+export function removeProgramWeek(doc: WeeksAndPlan, week: number): WeeksAndPlan {
+  const weeks = doc.weeks.filter((w) => w.week !== week).map((w, i) => ({ ...w, week: i + 1 }));
+  const ph = doc.phasing;
+  const phasing = ph
+    ? {
+        ...ph,
+        ...(ph.plannedWeeks != null ? { plannedWeeks: weeks.length } : {}),
+        ...(ph.weeks ? { weeks: ph.weeks.filter((w) => w.week !== week).map((w) => (w.week > week ? { ...w, week: w.week - 1 } : w)) } : {}),
+      }
+    : null;
+  return { weeks, phasing };
 }

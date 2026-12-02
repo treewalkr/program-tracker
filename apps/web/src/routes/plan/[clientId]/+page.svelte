@@ -85,7 +85,7 @@
   import ChatProposal from "$lib/components/ChatProposal.svelte";
   import VersionStamp from "$lib/components/VersionStamp.svelte";
   import DraftBanner from "$lib/components/DraftBanner.svelte";
-  import ModelMenu from "$lib/components/plan/ModelMenu.svelte";
+  import ModelMenu, { modelName, strongerModel } from "$lib/components/plan/ModelMenu.svelte";
   import PlanPin from "$lib/components/plan/PlanPin.svelte";
   import ProgramsPicker from "$lib/components/plan/ProgramsPicker.svelte";
   import PlanLanding from "$lib/components/plan/PlanLanding.svelte";
@@ -660,9 +660,9 @@
     return () => (shell.canvasOpen = false);
   });
 
-  // The canvas reads movement patterns from the catalogue, loaded the first time it opens.
+  // The canvas and the review card read the catalogue (movement patterns, names), loaded the first time either shows.
   $effect(() => {
-    if (!canvasOpen || catalogLoaded) return;
+    if (!(canvasOpen || turns.some((t) => t.type === "review")) || catalogLoaded) return;
     catalogLoaded = true;
     loadPlanCanvas(api)
       .then((list) => (catalogById = new Map(list.map((e) => [e.id, e]))))
@@ -1199,6 +1199,13 @@
     }
   }
 
+  /** Not this: the proposal stays unbuilt (for this visit; nothing is stored) and the composer takes focus for what to do instead. */
+  let dismissed = $state<Record<string, true>>({});
+  function dismiss(m: ChatMessageDto) {
+    dismissed[m.id] = true;
+    void tick().then(() => textarea?.focus());
+  }
+
   /** Adjust: put the request that produced this proposal back in the composer. */
   function adjust(m: ChatMessageDto) {
     void api.recordLlmSignal({ subjectKind: "chat_message", subjectId: m.id, signal: "proposal_adjusted" }).catch(() => {});
@@ -1237,15 +1244,19 @@
   let rejecting = $state(false);
   /** The approved program the start dialog is open for. */
   let startFor = $state<ProgramDto | null>(null);
+  /** A review card is on screen (the "waiting for your review" pin folds away, giving a phone's review room). */
+  let reviewsOnScreen = $state<Record<string, boolean>>({});
+  const reviewOnScreen = $derived(Object.values(reviewsOnScreen).some(Boolean));
+  /** The canvas, for the review card's Compare. */
+  let canvasEl = $state<ReturnType<typeof PlanCanvas> | null>(null);
   /** The dialog stays mounted after it closes (it hands focus back as it closes). */
   let dialogProgram = $state<ProgramDto | null>(null);
   $effect(() => {
     if (startFor) dialogProgram = startFor;
   });
   let activating = $state(false);
-  /** Per draft chain (its first version's id): the review card's "Plans to start", and Save as draft pressed. */
+  /** Per draft chain (its first version's id): the review card's "Plans to start". */
   let plannedStart = $state<Record<string, string>>({});
-  let savedDraft = $state<Record<string, boolean>>({});
   /** The canvas's Plan tab or week (the review card's links switch it). */
   let canvasTab = $state<"week" | "plan">("week");
 
@@ -1344,7 +1355,8 @@
     if (!keepFrom[clientId] || from < keepFrom[clientId]) keepFrom[clientId] = from;
   }
 
-  async function approve(g: GenerationDto | null = tip) {
+  /** Approve; with `startsOn` (a block's "Plans to start") it goes live on that date too. Without, it stays a draft program. */
+  async function approve(g: GenerationDto | null = tip, startsOn: string | null = null) {
     if (!g || approving || rejecting) return;
     const clientId = id;
     approving = true;
@@ -1358,6 +1370,10 @@
       // A week or fill was written into the live program: it is the new version of it.
       if (g.kind !== "block" && current?.id === p.id) current = p;
       void shell.refresh(clientId);
+      if (g.kind === "block" && startsOn && p.status === "draft") {
+        approving = false;
+        return void activate(startsOn, p);
+      }
       void focusNext(rootOf(g.id), g.kind === "block" ? "activate" : "open");
     } catch (err) {
       decideError = { id: g.id, message: (err as Error).message || "Could not apply this draft" };
@@ -1412,8 +1428,7 @@
   });
 
   /** Make the approved program live from `startsOn`; the program live until now moves to the archive. */
-  async function activate(startsOn: string) {
-    const p0 = startFor;
+  async function activate(startsOn: string, p0: ProgramDto | null = startFor) {
     if (!p0) return;
     const clientId = id;
     activating = true;
@@ -1567,8 +1582,10 @@
       busy: !empty,
     });
   });
-  /** "Is live" has nothing to say while the panel shows that program. */
-  const shownPin = $derived(pin && !(pin.key === "live" && pin.program?.id === programParam) ? pin : null);
+  /** "Is live" has nothing to say while the panel shows that program; "ready · Review" folds away while a review card is on screen. */
+  const shownPin = $derived(
+    pin && !(pin.key === "live" && pin.program?.id === programParam) && !(pin.key === "ready" && reviewOnScreen) ? pin : null,
+  );
   /** The pin's Cancel: the build, else the draft being written. */
   function cancelPinned() {
     if (building) void cancelBuild();
@@ -1793,7 +1810,7 @@
       <div class="ai-body">
         <div class="text md" data-quote="m:{m.id}">{@html renderMarkdown(m.content)}</div>
         {#if m.kind === "proposal" && m.proposal}
-          {@const st = states.get(m.id) ?? "superseded"}
+          {@const st = dismissed[m.id] ? "dismissed" : (states.get(m.id) ?? "superseded")}
           <ChatProposal
             proposal={m.proposal}
             tags={tagsFor(m.proposal.parentGenerationId)}
@@ -1802,6 +1819,7 @@
             elapsed={building?.messageId === m.id ? fmtElapsed(now - building.startedAt) : null}
             onbuild={() => build(m)}
             onadjust={() => adjust(m)}
+            ondismiss={() => dismiss(m)}
           />
         {/if}
         <div class="ai-foot">
@@ -1906,6 +1924,7 @@
 
 {#snippet draftItem(g: GenerationDto)}
   {@const tipOf = chainTip(gens, g.id) ?? g}
+  {@const up = g.status === "failed_provider" ? strongerModel(g.model, providers.find((p) => p.id === g.providerId)?.models ?? []) : null}
   <div class="m ai" data-gen={g.id}>
     {@render aiMark()}
     <div class="ai-body">
@@ -1927,6 +1946,13 @@
         oncancel={() => cancelDraft(g)}
         onretry={writing ? undefined : () => retry(g)}
         onbrief={() => changeBrief(g)}
+        stronger={up ? modelName(up) : null}
+        onstronger={() => {
+          if (!up) return;
+          providerId = g.providerId;
+          model = up;
+          retry(g);
+        }}
       />
       {@render replyNote(`g:${g.id}`)}
       {@render followRow(`draft-${g.id}`)}
@@ -1959,16 +1985,22 @@
           {activating}
           error={decideError?.id === g.id ? decideError.message : null}
           hold={building && rootOf(building.parentGenerationId) === t.rootId ? `Building v${nextVersion(building.parentGenerationId)}…` : editor.busy && tip?.id === g.id ? "Saving your edit…" : null}
-          saved={savedDraft[t.rootId] ?? false}
           bind:startsOn={plannedStart[t.rootId]}
-          onapprove={() => approve(g)}
+          onapprove={() => approve(g, g.kind === "block" ? plannedStart[t.rootId] : null)}
           onreject={(reason) => reject(g, reason)}
-          onsave={() => (savedDraft[t.rootId] = true)}
+          onsave={() => approve(g)}
           onactivate={() => askStart(prog)}
           onagain={() => draftAgain(g)}
           onweek={(n) => canvasAt(g, n)}
           onplan={() => canvasAt(g, null, true)}
           onchanges={(w) => canvasAt(g, w)}
+          onscreen={(on) => (reviewsOnScreen[t.rootId] = on)}
+          oncompare={async (a, b) => {
+            canvasAt(g, null);
+            await openDraft(g.id);
+            await tick();
+            canvasEl?.openCompare(a, b);
+          }}
           onopenprogram={(pid) => showProgram(pid)}
         />
       </div>
@@ -2099,10 +2131,23 @@
     {/key}
   {:else if programParam}
     {#key programParam}
-      <ProgramPanel clientId={id} programId={programParam} member={firstName} onclose={closeProgram} onchange={programChanged} onfill={fillFromProgram} />
+      <ProgramPanel
+        clientId={id}
+        programId={programParam}
+        member={firstName}
+        onclose={closeProgram}
+        onchange={programChanged}
+        onfill={fillFromProgram}
+        ondeleted={(gone) => {
+          programs = programs.filter((x) => x.id !== gone);
+          closeProgram();
+          void shell.refresh(id);
+        }}
+      />
     {/key}
   {:else if vview}
     <PlanCanvas
+      bind:this={canvasEl}
       view={vview}
       previous={chain[shown - 2]?.draft ?? null}
       {latest}
@@ -2115,6 +2160,15 @@
       {decision}
       member={firstName}
       planFoot={client ? deloadCard : undefined}
+      {chain}
+      program={tipProgram}
+      {client}
+      {catalogById}
+      onprogram={(p, gone) => {
+        if (p) return programChanged(p);
+        programs = programs.filter((x) => x.id !== gone);
+        void shell.refresh(id);
+      }}
       onreview={() => openReview()}
       onactivate={() => askStart()}
       onagain={() => draftAgain()}
@@ -2132,7 +2186,7 @@
   <StartDateDialog
     mode={startFor ? "activate" : null}
     program={dialogProgram as SignalProgram}
-    onconfirm={activate}
+    onconfirm={(d) => activate(d)}
     onclose={() => (startFor = null)}
     replacing={current?.status === "active" && current.id !== dialogProgram.id ? current.name : null}
     member={firstName}

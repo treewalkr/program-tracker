@@ -14,16 +14,19 @@
     /** Track labels of the draft the proposal targets ("Session 1", "Cardio 1"…),
      *  indexed by draft position; `change.day` is that 1-based position. */
     tags?: string[];
-    status: "open" | "building" | "built" | "superseded";
+    /** "dismissed": Not this was pressed (in this visit). */
+    status: "open" | "building" | "built" | "superseded" | "dismissed";
     /** mm:ss while building. */
     elapsed?: string | null;
     onbuild?: () => void;
     onadjust?: () => void;
+    /** Not this: leave the proposal unbuilt (absent: no button). */
+    ondismiss?: () => void;
     /** The Build button's words, e.g. "Build · makes v3" (default "Build"). */
     buildLabel?: string;
   }
 
-  let { proposal, tags = [], status, elapsed = null, onbuild, onadjust, buildLabel = "Build" }: Props = $props();
+  let { proposal, tags = [], status, elapsed = null, onbuild, onadjust, ondismiss, buildLabel = "Build" }: Props = $props();
 
   const n = $derived(proposal.changes.length);
 </script>
@@ -58,6 +61,7 @@
     {#if status === "open"}
       <Button variant="primary" small onclick={() => onbuild?.()}>{buildLabel}</Button>
       <Button small onclick={() => onadjust?.()}>Adjust</Button>
+      {#if ondismiss}<Button small variant="ghost" onclick={ondismiss}>Not this</Button>{/if}
       <span class="hint"><Icon name="lock" />2–4 min · the current version stays until the new one lands</span>
     {:else if status === "building"}
       <span class="spinner" aria-hidden="true"></span>
@@ -65,6 +69,8 @@
       {#if elapsed}<span class="elapsed" aria-hidden="true">{elapsed}</span>{/if}
     {:else if status === "built"}
       <span class="muted">Built</span>
+    {:else if status === "dismissed"}
+      <span class="muted">Not this · not built</span>
     {:else}
       <span class="muted">Not built</span>
     {/if}

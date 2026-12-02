@@ -117,3 +117,30 @@ export function draftExercise(ex: Pick<ExerciseDto, "id" | "name">, block: "prep
 export function nextSessionName(sessions: readonly { kind?: string | null }[], kind: "exercises" | "cardio"): string {
   return draftSessionLabels([...sessions, { kind }]).at(-1)!;
 }
+
+type GroupWeek = { sessions: readonly { exercises?: readonly { exerciseId?: string | null; exerciseName?: string | null; group?: string | null }[] }[] };
+
+/**
+ * Supersets made or broken between two versions of a week (the slot diff reads exercises, not
+ * their grouping, so "0 changes" would follow a superset): one line per group that is new
+ * ("superset in Session 1: Squat + Row") or gone ("ungrouped in Session 1: Squat + Row").
+ */
+export function groupChanges(prev: GroupWeek | null | undefined, cur: GroupWeek | null | undefined, tags: readonly string[] = []): string[] {
+  if (!prev || !cur) return [];
+  const name = (e: { exerciseId?: string | null; exerciseName?: string | null }) => e.exerciseName || e.exerciseId || "Exercise";
+  const groupsOf = (s: GroupWeek["sessions"][number] | undefined) => {
+    const by = new Map<string, string[]>();
+    for (const e of s?.exercises ?? []) if (e.group) by.set(e.group, [...(by.get(e.group) ?? []), name(e)]);
+    return [...by.values()].filter((m) => m.length > 1).map((m) => [...m].sort().join(" + "));
+  };
+  const out: string[] = [];
+  const n = Math.max(prev.sessions.length, cur.sessions.length);
+  for (let d = 0; d < n; d++) {
+    const was = new Set(groupsOf(prev.sessions[d]));
+    const now = new Set(groupsOf(cur.sessions[d]));
+    const where = tags[d] ?? `Session ${d + 1}`;
+    for (const g of now) if (!was.has(g)) out.push(`superset in ${where}: ${g}`);
+    for (const g of was) if (!now.has(g)) out.push(`ungrouped in ${where}: ${g}`);
+  }
+  return out;
+}

@@ -411,6 +411,12 @@ describe("versionView weeks", () => {
     expect(w2.changes.map((c) => c.week)).toEqual([2]);
     expect(versionView([v1, v2], v2.id, 2, catalogById, undefined, 1)!.changes).toEqual([]);
   });
+
+  test("with no week picked, a fill opens on its first open week, not a locked one", () => {
+    const ex = (n: string) => ({ exerciseName: n, prescribedSets: [set(5)] });
+    const fill = gen({ kind: "fill", draft: { weeks: [{ week: 1, locked: true, sessions: [{ name: "Lower", exercises: [ex("Squat")] }] }, { week: 2, sessions: [{ name: "Lower", exercises: [ex("RDL")] }] }] } });
+    expect(versionView([fill], fill.id, 1, catalogById)!.week).toBe(2);
+  });
 });
 
 describe("renderMarkdown", () => {
