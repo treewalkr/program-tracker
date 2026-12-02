@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
+  import { page } from "$app/state";
   import {
     SCHEME_PRESETS,
     addExercise,
@@ -247,6 +248,14 @@
     { value: "custom", label: "Custom: set each week", group: "Other" },
     { value: "none", label: "None: no week directives", group: "Other" },
   ]);
+  /** A saved archived program (Save history) opens in the program panel beside the chat, not on its page. */
+  function programInPanel(pid: string): string {
+    const url = new URL(page.url);
+    url.searchParams.delete("hand");
+    url.searchParams.set("program", pid);
+    return url.pathname + url.search;
+  }
+
   // "Save scheme": a custom week plan becomes one of the trainer's schemes (as the program builder's
   // Save scheme does), and the draft moves onto it.
   let schemeName = $state("");
@@ -503,6 +512,7 @@
           base={() => toDraftForm($state.snapshot(h) as HandDraft)}
           oncreate={addToLibrary}
           onuse={useImport}
+          programHref={programInPanel}
         />
       </div>
     </div>
