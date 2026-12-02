@@ -605,6 +605,8 @@
       {/if}
       <div class="foot">
         <span class="fnote">{footLine}</span>
+        <!-- Delete, the full log history and the rest live on the program page. -->
+        <a class="lnk more" href="/programs/{program.id}">More on the program page</a>
         {#if program.status === "draft"}
           <Button small variant="primary" disabled={panel.activating || panel.dirty} title={panel.dirty ? "Save or discard your edits first" : undefined} onclick={() => (startDialog = "activate")}>{panel.activating ? "Activating…" : "Activate"}</Button>
         {/if}
@@ -1129,6 +1131,14 @@
   .fnote {
     flex: 1 1 auto;
     min-width: 0;
+  }
+  a.more {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+  }
+  a.more:hover {
+    text-decoration: underline;
   }
 
   @media (pointer: coarse) {
