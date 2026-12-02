@@ -148,6 +148,31 @@
     if (sid) selectSession(sid);
   }
 
+  // —— focus after the dock's actions: its buttons go away, so focus would drop to <body> ——————
+  const focusLost = () => !document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected;
+  /** Back to Edit / Done, else the program's name. */
+  function focusHead() {
+    (el?.querySelector<HTMLElement>('.top [data-act="edit"]') ?? el?.querySelector<HTMLElement>(".top h2"))?.focus({ preventScroll: true });
+  }
+  async function save() {
+    const ok = await panel.save();
+    await tick();
+    if (!focusLost()) return;
+    // A 409: Reload latest is the only way on.
+    if (!ok && panel.stale) el?.querySelector<HTMLElement>(".dock .dk-a .btn")?.focus();
+    else focusHead();
+  }
+  async function discard() {
+    panel.discard();
+    await tick();
+    if (focusLost()) focusHead();
+  }
+  async function reloadLatest() {
+    await panel.reloadLatest();
+    await tick();
+    if (focusLost()) focusHead();
+  }
+
   /** "Week 1 starts on": activating an approved program, or moving a live one. */
   let startDialog = $state<"activate" | "change" | null>(null);
 
@@ -461,10 +486,10 @@
           </div>
           <div class="dk-a">
             {#if panel.stale}
-              <ConfirmButton label="Reload latest" confirmLabel="Drop my edits and reload?" variant="primary" armedVariant="danger" small onconfirm={() => panel.reloadLatest()} />
+              <ConfirmButton label="Reload latest" confirmLabel="Drop my edits and reload?" variant="primary" armedVariant="danger" small onconfirm={reloadLatest} />
             {:else}
-              <ConfirmButton label="Discard" confirmLabel="Discard all edits?" variant="ghost" armedVariant="danger" small disabled={panel.saving} onconfirm={() => panel.discard()} />
-              <Button small variant="primary" disabled={panel.saving || !panel.validation.ok} onclick={() => panel.save()}>{panel.saving ? "Saving…" : "Save changes"}</Button>
+              <ConfirmButton label="Discard" confirmLabel="Discard all edits?" variant="ghost" armedVariant="danger" small disabled={panel.saving} onconfirm={discard} />
+              <Button small variant="primary" disabled={panel.saving || !panel.validation.ok} onclick={save}>{panel.saving ? "Saving…" : "Save changes"}</Button>
             {/if}
           </div>
         </div>

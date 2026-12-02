@@ -348,7 +348,7 @@
     await tick();
     focusCanvasHead(document.getElementById("program-panel"));
   }
-  /** Close it (the panel asks first when it holds unsaved edits); focus goes back to its opener. */
+  /** Close it (the panel asks first when it holds unsaved edits); focus goes back to its opener, else (opened from the URL) to the composer. */
   async function closeProgram() {
     const url = new URL(page.url);
     url.searchParams.delete("program");
@@ -358,6 +358,7 @@
     programOpener = null;
     await tick();
     if (back?.isConnected && back.getClientRects().length) back.focus();
+    else textarea?.focus();
   }
   /** Saved, re-dated or activated in the panel: the banners and the thread list follow. */
   function programChanged(p: ProgramDto) {
