@@ -42,9 +42,12 @@ export type HandStart = "blank" | "copy" | "example" | "paste" | "scheme";
 
 /**
  * "Compare periodization schemes": every scheme to start a block from, as a card in the chat. The
- * landing sends it as a question (it starts no draft), so the page checks for it before Q&A.
+ * landing sends it as a question (it starts no draft), so the page checks for it before Q&A. Only a
+ * request for the list counts ("Compare periodization schemes", "Show me all the schemes"), not a
+ * question that names a scheme ("Show me how Jonas is progressing on this scheme").
  */
-export const schemeAsk = (text: string) => /\b(compare|show|list)\b.*\bschemes?\b/i.test(text);
+export const schemeAsk = (text: string) =>
+  /^(please\s+)?((show|list)\s+(me\s+)?(the\s+|all\s+|my\s+|every\s+)?(\w+\s+)?(periodi[sz]ation\s+|progression\s+)?schemes\b|compare\b.*\bschemes\b)/i.test(text.trim());
 
 /**
  * What a "plan this" message asks for: an AI brief (and its mode), or a hand-built start. A week

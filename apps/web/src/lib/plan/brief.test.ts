@@ -210,5 +210,13 @@ describe("briefAsk", () => {
     expect(briefAsk("Compare periodization schemes", null)).toEqual({ kind: "hand", start: "scheme" });
     expect(schemeAsk("Why did the squat stall?")).toBe(false);
     expect(schemeAsk("Draft the next block on a linear scheme")).toBe(false);
+    expect(schemeAsk("Show me the periodization schemes")).toBe(true);
+    expect(schemeAsk("list all schemes")).toBe(true);
+    expect(schemeAsk("Please compare the linear and wave schemes")).toBe(true);
+    // Questions that only name a scheme are Q&A.
+    expect(schemeAsk("Show me how Jonas is progressing on this scheme")).toBe(false);
+    expect(schemeAsk("List the exercises in his current scheme week")).toBe(false);
+    expect(schemeAsk("Which schemes has Jonas run? Show me")).toBe(false);
+    expect(briefAsk("Show me how Jonas is progressing on this scheme", null)).toMatchObject({ kind: "brief" });
   });
 });
