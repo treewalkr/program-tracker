@@ -187,7 +187,7 @@
 
 <section class="brief" class:locked aria-label={title}>
   <header class="head">
-    <h3>{title}</h3>
+    <h3 tabindex="-1">{title}</h3>
     <span class="grow"></span>
     {#if status === "sent"}
       <Pill tone="good"><Icon name="check" />Sent</Pill>
@@ -449,6 +449,10 @@
   .head h3 {
     margin: 0;
     font: 600 14px/1.3 var(--font-ui);
+  }
+  /* Focused by the page when the brief opens: a starting point, not a control. */
+  .head h3:focus {
+    outline: none;
   }
   .head :global(.pill svg) {
     width: 12px;

@@ -848,6 +848,8 @@
     };
     turns = [...turns, turn];
     if (prompt && text.trim() === prompt.trim()) text = "";
+    // P9 item 24: focus lands on the new brief's heading (the composer gave it up), so a keyboard or screen reader starts there.
+    void tick().then(() => document.querySelector<HTMLElement>(`[data-brief="${turn.id}"] h3`)?.focus({ preventScroll: true }));
     await ensureBriefInputs(clientId);
     // The inputs landed: Weeks and the hinted rule start from them, unless the trainer already changed them.
     const live = turns.find((t) => t.id === turn.id);
@@ -1790,7 +1792,7 @@
 {#snippet briefTurn(t: BriefTurn)}
   {@const check = checkOf(t)}
   {#if t.prompt}<div class="m you"><div class="bubble">{t.prompt}</div></div>{/if}
-  <div class="m ai">
+  <div class="m ai" data-brief={t.id}>
     {@render aiMark()}
     <div class="ai-body">
       <div class="text">
