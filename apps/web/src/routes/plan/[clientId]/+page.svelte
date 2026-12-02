@@ -1941,6 +1941,15 @@
       {decision}
       member={firstName}
       planFoot={client ? deloadCard : undefined}
+      {chain}
+      program={tipProgram}
+      {client}
+      {catalogById}
+      onprogram={(p, gone) => {
+        if (p) return programChanged(p);
+        programs = programs.filter((x) => x.id !== gone);
+        void shell.refresh(id);
+      }}
       onreview={() => openReview()}
       onactivate={() => askStart()}
       onagain={() => draftAgain()}
