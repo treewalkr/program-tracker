@@ -1,8 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf';
   import Composer from './Composer.svelte';
-  import Icon from './Icon.svelte';
-  import Button from './Button.svelte';
 
   const { Story } = defineMeta({
     title: 'UI/Composer',
@@ -11,7 +9,7 @@
       docs: {
         description: {
           component:
-            'Chat composer (the plan chat): a framed box, message on top, tools row under it, round ink Send. Return adds a line; ⌘/Ctrl+Return or Send sends. Grows with the text up to `maxHeight`. 16px type and a 40px Send on phones and touch screens.',
+            'Chat composer (the plan chat): a framed box, message on top, tools row under it (a round framed + when `onattach` is set, then the tools), round ink Send. Return adds a line; ⌘/Ctrl+Return or Send sends. Grows with the text up to `maxHeight`. 16px type, a 40px Send and a 40px + (`--field-h`) on phones and touch screens.',
         },
       },
     },
@@ -40,14 +38,14 @@
     <Composer
       bind:value={text}
       placeholder="Type, then ⌘ Return"
+      attachLabel="Paste notes"
+      attachTitle="Paste notes: turn a plan you wrote into a draft"
+      onattach={() => {}}
       onsend={(t) => {
         sent = [...sent, t];
         text = '';
       }}
     >
-      {#snippet attach()}
-        <Button small variant="ghost" aria-label="Attach">{#snippet icon()}<Icon name="plus" />{/snippet}</Button>
-      {/snippet}
       {#snippet tools()}
         <span style="font-size: 13px; color: var(--muted); padding: 0 8px;">deepseek-flash · High</span>
       {/snippet}

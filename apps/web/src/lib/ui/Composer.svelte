@@ -5,7 +5,8 @@
 
   /**
    * A chat composer, as Claude and ChatGPT draw theirs: a framed box with the message on top and a
-   * row of tools under it (an optional attach button, a model menu or other `tools`, then Send).
+   * row of tools under it (an optional round + attach button, a model menu or other `tools`, then
+   * Send). The + is a control height across (`--field-h`: 32px, 40px on touch screens and phones).
    * Return adds a line (on an iPad keyboard it's the only way to, and a stray send costs an AI call);
    * ⌘/Ctrl+Return sends, as does the Send button. The box grows with the text up to `maxHeight`.
    * 16px type on phones and touch screens, so iOS doesn't zoom on focus.
@@ -24,8 +25,12 @@
     /** The landing's larger shadow. */
     raised?: boolean;
     onsend: (text: string) => void;
-    /** Left of the tools row: an attach (+) button. */
-    attach?: Snippet;
+    /** Left of the tools row: a round + button (attach, paste notes) runs this. */
+    onattach?: () => void;
+    /** The + button's accessible name. */
+    attachLabel?: string;
+    /** The + button's tooltip. */
+    attachTitle?: string;
     /** The tools row after attach: a model menu, chips. */
     tools?: Snippet;
     /** The textarea, for focusing from outside. */
@@ -42,7 +47,9 @@
     maxHeight = 220,
     raised = false,
     onsend,
-    attach,
+    onattach,
+    attachLabel = "Attach",
+    attachTitle,
     tools,
     textarea = $bindable(null),
   }: Props = $props();
@@ -89,7 +96,9 @@
     aria-label={label}
   ></textarea>
   <div class="row">
-    {@render attach?.()}
+    {#if onattach}
+      <button type="button" class="attach" aria-label={attachLabel} title={attachTitle} {disabled} onclick={onattach}><Icon name="plus" /></button>
+    {/if}
     {@render tools?.()}
     <span class="grow"></span>
     <span class="kbd" aria-hidden="true">{modKey} ⏎</span>
@@ -144,6 +153,35 @@
   .grow {
     flex: 1;
   }
+  .attach {
+    appearance: none;
+    flex: none;
+    width: var(--field-h, 32px);
+    height: var(--field-h, 32px);
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    display: grid;
+    place-items: center;
+    background: var(--bg);
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .attach :global(svg) {
+    width: 15px;
+    height: 15px;
+  }
+  .attach:hover:not(:disabled) {
+    background: var(--well);
+    color: var(--ink);
+  }
+  .attach:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--focus);
+  }
+  .attach:disabled {
+    color: var(--faint);
+    cursor: default;
+  }
   .kbd {
     margin-right: 6px;
     font: 500 11px/1 var(--font-mono);
@@ -181,7 +219,7 @@
     color: var(--faint);
     cursor: default;
   }
-  /* Touch: a 40px Send, and no keyboard hint where there's rarely a keyboard. */
+  /* Touch: a 40px Send (the + follows --field-h), and no keyboard hint where there's rarely a keyboard. */
   @media (max-width: 720px), (pointer: coarse) {
     .send {
       width: 40px;

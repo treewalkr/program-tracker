@@ -1391,10 +1391,18 @@
 </script>
 
 {#snippet chatComposer(raised: boolean)}
-  <Composer bind:value={text} bind:textarea {placeholder} label={`Message about ${firstName}`} busy={sending} {raised} onsend={(t) => send(t)}>
-    {#snippet attach()}
-      <Button small variant="ghost" class="attach" aria-label="Paste notes" title="Paste notes: turn a plan you wrote into a draft" onclick={() => openHand("paste")}>{#snippet icon()}<Icon name="plus" />{/snippet}</Button>
-    {/snippet}
+  <Composer
+    bind:value={text}
+    bind:textarea
+    {placeholder}
+    label={`Message about ${firstName}`}
+    busy={sending}
+    {raised}
+    onsend={(t) => send(t)}
+    attachLabel="Paste notes"
+    attachTitle="Paste notes: turn a plan you wrote into a draft"
+    onattach={() => openHand("paste")}
+  >
     {#snippet tools()}
       {#if providers.length}<ModelMenu {providers} bind:providerId bind:model bind:effort up={!raised} />{/if}
     {/snippet}
@@ -1884,17 +1892,6 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-  }
-  /* The composer's + (Paste notes): a round framed button, as the mock draws it. */
-  .work :global(.btn.attach) {
-    width: 32px;
-    min-width: 32px;
-    height: 32px;
-    min-height: 32px;
-    padding: 0;
-    justify-content: center;
-    border: 1px solid var(--line);
-    border-radius: 999px;
   }
   /* On a phone the member's name keeps the header: Hide draft drops to its icon, the Draft toggle to its version ("v1"). */
   @media (max-width: 520px) {
