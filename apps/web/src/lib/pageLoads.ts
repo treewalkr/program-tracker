@@ -91,18 +91,26 @@ export async function loadPlanBrief(api: TrainerApi, id: string) {
   return { logs, templates, preferences, examples, weeksChoice };
 }
 
+/** The catalogue the canvas loaded, kept for its first Edit (taken once, so a later Edit reads it fresh). */
+const canvasCatalog = new WeakMap<TrainerApi, ReturnType<TrainerApi["exercises"]>>();
+
 /** The draft canvas: the exercise catalogue its rows read movement patterns from, once. */
 export function loadPlanCanvas(api: TrainerApi) {
-  return api.exercises();
+  const list = api.exercises();
+  canvasCatalog.set(api, list);
+  return list;
 }
 
 /**
- * Editing a draft on the canvas, the first time Edit is pressed: the catalogue for swaps and adds,
- * the trainer's session types, and the cardio modalities and templates — one call each.
+ * Editing a draft on the canvas, the first time Edit is pressed: the catalogue for swaps and adds
+ * (the one the canvas already loaded, when it has), the trainer's session types, and the cardio
+ * modalities and templates — one call each.
  */
 export async function loadDraftEditing(api: TrainerApi) {
+  const kept = canvasCatalog.get(api);
+  canvasCatalog.delete(api);
   const [exercises, sessionTypes, modalities, cardioTemplates] = await Promise.all([
-    api.exercises(),
+    kept?.catch(() => api.exercises()) ?? api.exercises(),
     api.sessionTypes(),
     api.modalities(),
     api.cardioTemplates(),

@@ -76,6 +76,16 @@ async function countsFor(page: Page, id: string): Promise<{ counts: Counts; memb
   return { counts, members };
 }
 
+test("Edit on the draft canvas reuses the catalogue the canvas loaded", async () => {
+  const { api, counts } = counting();
+  await loadPlanCanvas(api);
+  await loadDraftEditing(api);
+  expect(counts.exercises).toBe(1);
+  // A later Edit (the canvas opened again) reads it fresh.
+  await loadDraftEditing(api);
+  expect(counts.exercises).toBe(2);
+});
+
 describe("a page's API calls don't grow with the number of members", () => {
   let restore = () => {};
   const small = new Map<string, Counts>();
