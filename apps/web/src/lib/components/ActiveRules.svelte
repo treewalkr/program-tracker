@@ -157,8 +157,9 @@
               {#if onchange}
                 <span class="acts">
                   <Button small variant="ghost" data-rule-edit={r.id} disabled={busy === r.id} onclick={() => startEdit(r)}>Edit<span class="sr-only">: {r.text}</span></Button>
-                  <Button small variant="ghost" data-rule-retire={r.id} disabled={busy === r.id} onclick={() => retire(r)}>Retire<span class="sr-only">: {r.text}</span></Button>
-                  <ConfirmButton small variant="ghost" class="danger" label="Delete" confirmLabel="Really delete?" subject={r.text} disabled={busy === r.id} onconfirm={() => remove(r)} />
+                  <!-- aria-disabled, not disabled: a running Retire or Delete keeps focus on its button until it lands. -->
+                  <Button small variant="ghost" class={busy === r.id ? "rule-busy" : undefined} data-rule-retire={r.id} aria-disabled={busy === r.id || undefined} onclick={() => busy !== r.id && retire(r)}>Retire<span class="sr-only">: {r.text}</span></Button>
+                  <ConfirmButton small variant="ghost" class="danger" label="Delete" confirmLabel="Really delete?" subject={r.text} busy={busy === r.id} onconfirm={() => remove(r)} />
                 </span>
               {/if}
             {/if}
@@ -266,6 +267,10 @@
   }
   .rule > .acts {
     margin-left: auto;
+  }
+  .acts :global(.btn.rule-busy) {
+    opacity: 0.55;
+    cursor: progress;
   }
   .edit,
   .new {
