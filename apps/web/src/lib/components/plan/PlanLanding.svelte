@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FeedbackDock from "$lib/feedback/FeedbackDock.svelte";
   import type { Snippet } from "svelte";
   import type { PlanChip, PlanIntent } from "@pt/shared";
   import SuggestChips from "$lib/ui/SuggestChips.svelte";
@@ -58,7 +59,7 @@
       {/each}
     </div>
   </div>
-  <p class="fine" {@attach liftFeedback}><Icon name="lock" />Nothing reaches {firstName} until you approve a draft.</p>
+  <p class="fine" {@attach liftFeedback}><span class="fine-t"><Icon name="lock" />Nothing reaches {firstName} until you approve a draft.</span><FeedbackDock /></p>
 </div>
 
 <style>
@@ -119,10 +120,16 @@
     display: flex;
     justify-content: center;
     align-items: center;
-    gap: 6px;
+    flex-wrap: wrap;
+    gap: 2px 14px;
     font-size: 12px;
     color: var(--faint);
     text-align: center;
+  }
+  .fine-t {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
   .fine :global(svg) {
     flex: none;

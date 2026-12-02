@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FeedbackDock from "$lib/feedback/FeedbackDock.svelte";
   import { tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { goto } from "$app/navigation";
@@ -2117,7 +2118,7 @@
         <div class="dock-in">
           {@render errorNote()}
           {@render chatComposer(false)}
-          <p class="fine"><Icon name="lock" />Nothing reaches {firstName} until you approve a draft.</p>
+          <p class="fine"><span class="fine-t"><Icon name="lock" />Nothing reaches {firstName} until you approve a draft.</span><FeedbackDock /></p>
         </div>
       </div>
     {/if}
@@ -2510,11 +2511,17 @@
     display: flex;
     justify-content: center;
     align-items: center;
-    gap: 6px;
+    flex-wrap: wrap;
+    gap: 2px 14px;
     margin: 8px 0 0;
     font-size: 12px;
     color: var(--faint);
     text-align: center;
+  }
+  .fine-t {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
   .fine :global(svg) {
     flex: none;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FeedbackDock from "$lib/feedback/FeedbackDock.svelte";
   import { goto } from "$app/navigation";
   import { planThreadState } from "@pt/shared";
   import { planShell } from "$lib/plan/shell.svelte";
@@ -33,7 +34,7 @@
       <SuggestChips {chips} label="Members" onpick={(c) => goto(`/plan/${c.key}`)} />
     {/if}
   </div>
-  <p class="fine" {@attach liftFeedback}><Icon name="lock" />Nothing reaches a member until you approve a draft.</p>
+  <p class="fine" {@attach liftFeedback}><span class="fine-t"><Icon name="lock" />Nothing reaches a member until you approve a draft.</span><FeedbackDock /></p>
 </div>
 
 <style>
@@ -78,9 +79,15 @@
     display: flex;
     justify-content: center;
     align-items: center;
-    gap: 6px;
+    flex-wrap: wrap;
+    gap: 2px 14px;
     font-size: 12px;
     color: var(--faint);
+  }
+  .fine-t {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
   .fine :global(svg) {
     width: 12px;
