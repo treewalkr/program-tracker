@@ -1,6 +1,9 @@
 <script lang="ts">
-  import { planThreadState, type PlanThreadKind } from "@pt/shared";
-  import type { PlanThreadDto } from "$lib/api/types";
+  import { localDateOf, planThreadState, type PlanThreadKind } from "@pt/shared";
+  import type { PlanThreadDto, ProgramDto } from "$lib/api/types";
+  import { archivedLine, sortPrograms } from "$lib/plan/programs";
+  import { units, unitsLabel } from "$lib/units.svelte";
+  import InputSearch from "$lib/ui/InputSearch.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
@@ -27,12 +30,34 @@
     onclose?: () => void;
     /** A row was picked (the drawer closes). */
     onpick?: () => void;
+    /** The open member's programs: their archived ones list under their row. */
+    programs?: { clientId: string; list: ProgramDto[] } | null;
+    /** Open one of the open member's programs in the panel; absent = the row's link navigates. */
+    onprogram?: (programId: string) => void;
+    /** The open member's conversation text, so Search finds their thread by what was said. */
+    said?: { clientId: string; text: string } | null;
     now?: number;
   }
 
-  let { threads, error = null, onretry, activeId = null, onnew, canClear = false, onclose, onpick, now = Date.now() }: Props = $props();
+  let { threads, error = null, onretry, activeId = null, onnew, canClear = false, onclose, onpick, programs = null, onprogram, said = null, now = Date.now() }: Props = $props();
 
-  const rows = $derived((threads ?? []).map((t) => ({ t, s: planThreadState(t, now) })));
+  let query = $state("");
+  const q = $derived(query.trim().toLowerCase());
+  const today = $derived(localDateOf(now));
+  /** The open member's archived programs, newest first. */
+  const archived = $derived(programs ? sortPrograms(programs.list.filter((p) => p.status === "archived")).map((p) => ({ p, line: archivedLine(p, today) })) : []);
+  const hit = (...texts: (string | null | undefined)[]) => !q || texts.some((t) => t?.toLowerCase().includes(q));
+  const all = $derived((threads ?? []).map((t) => ({ t, s: planThreadState(t, now) })));
+  /** Search: a member by name, status line, program name, or (the open member) what was said or an archived program's name. */
+  const rows = $derived(
+    all.filter(
+      (r) =>
+        hit(r.t.client.name, r.s.detail, r.t.program?.name) ||
+        (said?.clientId === r.t.client.id && hit(said.text)) ||
+        (programs?.clientId === r.t.client.id && archived.some((a) => hit(a.p.name))),
+    ),
+  );
+  const shownArchived = $derived(archived.filter((a) => hit(a.p.name, a.line) || all.some((r) => r.t.client.id === programs?.clientId && hit(r.t.client.name))));
   const needs = $derived(rows.filter((r) => r.s.needsPlan));
   const live = $derived(rows.filter((r) => !r.s.needsPlan));
   const initials = (name: string) =>
@@ -62,6 +87,29 @@
   </a>
 {/snippet}
 
+{#snippet archivedRows(clientId: string, name: string)}
+  {#if programs?.clientId === clientId}
+    {#each shownArchived as a (a.p.id)}
+      <a
+        class="thread-row prog-row"
+        href={`/plan/${clientId}?program=${a.p.id}`}
+        title="Archived program"
+        onclick={(e) => {
+          if (!onprogram) return onpick?.();
+          e.preventDefault();
+          onpick?.();
+          onprogram(a.p.id);
+        }}
+      >
+        <span class="av" aria-hidden="true"><Icon name="layers" /></span>
+        <span class="who">{name.split(/\s+/)[0]} · {a.p.name}</span>
+        <span class="st"></span>
+        <span class="what">{a.line}</span>
+      </a>
+    {/each}
+  {/if}
+{/snippet}
+
 <aside class="side" aria-label="Plan chats">
   <div class="side-top">
     <b>Plan</b>
@@ -76,6 +124,12 @@
     </ConfirmButton>
   </div>
 
+  {#if threads?.length}
+    <div class="search">
+      <InputSearch label="Search chats" bind:value={query} count={q ? `${rows.length} of ${all.length}` : undefined} />
+    </div>
+  {/if}
+
   <nav class="side-list" aria-label="Members">
     {#if error}
       <div class="err" role="alert">
@@ -87,16 +141,18 @@
       {#each [0, 1, 2, 3] as i (i)}
         <div class="sk-row" aria-hidden="true"><Skeleton h="28px" w="28px" /><Skeleton shape="line" h="12px" w="70%" /></div>
       {/each}
-    {:else if rows.length === 0}
+    {:else if all.length === 0}
       <p class="empty">No members yet. <a href="/clients/new">Add a member</a> to plan for them.</p>
+    {:else if rows.length === 0}
+      <p class="empty" role="status">No chats match “{query.trim()}”.</p>
     {:else}
       {#if needs.length}
         <div class="side-label">Needs a plan</div>
-        {#each needs as r (r.t.client.id)}{@render row(r)}{/each}
+        {#each needs as r (r.t.client.id)}{@render row(r)}{@render archivedRows(r.t.client.id, r.t.client.name)}{/each}
       {/if}
       {#if live.length}
         <div class="side-label">On a live block</div>
-        {#each live as r (r.t.client.id)}{@render row(r)}{/each}
+        {#each live as r (r.t.client.id)}{@render row(r)}{@render archivedRows(r.t.client.id, r.t.client.name)}{/each}
       {/if}
     {/if}
   </nav>
@@ -104,9 +160,9 @@
   <div class="side-foot">
     {#if threads}
       <span class="dot live" aria-hidden="true"></span>
-      <span>{threads.length} {threads.length === 1 ? "member" : "members"} · {needs.length} need a plan</span>
+      <span>{threads.length} {threads.length === 1 ? "member" : "members"} · {all.filter((r) => r.s.needsPlan).length} need a plan</span>
     {/if}
-    <a class="units" href="/settings/units">Units</a>
+    <a class="units" href="/settings/units" aria-label={`Units: ${unitsLabel(units)}. Change in Settings`}>Units <span class="u-now">{unitsLabel(units)}</span></a>
   </div>
 </aside>
 
@@ -151,6 +207,20 @@
   .new {
     padding: 0 10px 8px;
     display: grid;
+  }
+  .search {
+    padding: 0 10px 4px;
+  }
+  .prog-row .av {
+    background: none;
+    border: 1px solid var(--line);
+  }
+  .prog-row .av :global(svg) {
+    width: 13px;
+    height: 13px;
+  }
+  .prog-row .who {
+    font-weight: 500;
   }
   /* As the mock: a full-width button with a pencil, framed on the page colour; disabled, the whole button fades. */
   .new :global(.btn) {
@@ -295,7 +365,12 @@
   }
   .units {
     margin-left: auto;
+    flex: none;
     color: var(--muted);
+  }
+  .u-now {
+    color: var(--faint);
+    font-variant-numeric: tabular-nums;
   }
   .units:hover {
     color: var(--blue);

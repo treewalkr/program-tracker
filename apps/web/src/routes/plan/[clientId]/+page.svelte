@@ -82,6 +82,7 @@
   import DraftBanner from "$lib/components/DraftBanner.svelte";
   import ModelMenu from "$lib/components/plan/ModelMenu.svelte";
   import PlanPin from "$lib/components/plan/PlanPin.svelte";
+  import ProgramsPicker from "$lib/components/plan/ProgramsPicker.svelte";
   import PlanLanding from "$lib/components/plan/PlanLanding.svelte";
   import PlanMemberSwitcher from "$lib/components/plan/PlanMemberSwitcher.svelte";
   import PlanSignals from "$lib/components/plan/PlanSignals.svelte";
@@ -413,6 +414,8 @@
 
   /** From 921px the canvas sits beside the chat; below, it is a sheet over it. */
   const wide = new MediaQuery("min-width: 921px");
+  /** The header has room for the Programs picker's word, not only its count. */
+  const roomy = new MediaQuery("min-width: 521px");
   let catalogById = $state(new Map<string, ExerciseDto>());
   let catalogLoaded = false;
   /** Version shown in the canvas; null = the one in the URL (else the latest). */
@@ -1331,6 +1334,18 @@
 
   /* ---------------- New chat, signals, the landing ---------------- */
 
+  // The sidebar lists this member's archived programs (opening them here) and searches what was said.
+  $effect(() => {
+    shell.programs = loading ? null : { clientId: id, list: programs };
+    shell.openProgram = (pid: string) => void showProgram(pid);
+    shell.said = loading ? null : { clientId: id, text: messages.map((m) => m.content).join("\n") };
+    return () => {
+      shell.programs = null;
+      shell.openProgram = null;
+      shell.said = null;
+    };
+  });
+
   // The sidebar's New chat clears this member's conversation.
   $effect(() => {
     shell.clear = clearChat;
@@ -1835,6 +1850,7 @@
     <header class="plan-head">
       {@render shell.lead()}
       <PlanMemberSwitcher threads={shell.threads ?? []} activeId={id} detail={headerDetail} />
+      {#if !loading && !loadError}<ProgramsPicker {programs} {firstName} openId={programParam} compact={!roomy.current} onopen={(pid) => showProgram(pid)} />{/if}
       <span class="grow"></span>
       {#if canvasOpen}
         <Button small class="draft-toggle" aria-label="Hide draft" onclick={() => closeCanvas()}>{#snippet icon()}<Icon name="sidebar" />{/snippet}<span class="label">Hide draft</span></Button>

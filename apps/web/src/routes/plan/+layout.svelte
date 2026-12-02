@@ -90,7 +90,8 @@
 
 <svelte:window
   onkeydown={(e) => {
-    if (e.key === "Escape" && shell.drawerOpen) closeDrawer();
+    // A search box's own Esc (it clears the text) leaves the drawer open.
+    if (e.key === "Escape" && shell.drawerOpen && !e.defaultPrevented) closeDrawer();
     else if (e.key === "Tab" && shell.drawerOpen) trapTab(e);
   }}
 />
@@ -121,6 +122,9 @@
         canClear={shell.canClear}
         onclose={shell.drawerOpen ? () => closeDrawer() : undefined}
         onpick={() => closeDrawer(false)}
+        programs={shell.programs}
+        onprogram={shell.openProgram ?? undefined}
+        said={shell.said}
       />
     </div>
     {#if shell.drawerOpen}

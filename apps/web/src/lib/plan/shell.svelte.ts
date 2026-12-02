@@ -1,5 +1,5 @@
 import { getContext, setContext, type Snippet } from "svelte";
-import type { PlanThreadDto, TrainerApi } from "$lib/api/types";
+import type { PlanThreadDto, ProgramDto, TrainerApi } from "$lib/api/types";
 import { loadPlanThreads } from "$lib/pageLoads";
 
 /**
@@ -18,6 +18,12 @@ export class PlanShell {
   /** The open member page's Clear; null on `/plan` itself. */
   clear = $state<(() => void) | null>(null);
   canClear = $state(false);
+  /** The open member's programs (the sidebar lists their archived ones under their row). */
+  programs = $state<{ clientId: string; list: ProgramDto[] } | null>(null);
+  /** Open one of the open member's programs in the panel; null on `/plan` itself. */
+  openProgram = $state<((programId: string) => void) | null>(null);
+  /** The open member's conversation text, for Search chats. */
+  said = $state<{ clientId: string; text: string } | null>(null);
 
   private api: TrainerApi;
   /** The header's lead: app menu toggle, then the thread drawer button. */
