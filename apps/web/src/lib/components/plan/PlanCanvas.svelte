@@ -539,8 +539,8 @@
     deleteError = null;
     try {
       await api.deleteProgram(program.id);
-      deleteAsk = false;
       onprogram?.(null, program.id);
+      await closeDelete();
     } catch (e) {
       deleteError = (e as Error).message || "Couldn't delete it";
     } finally {
@@ -596,6 +596,14 @@
     scroller?.scrollTo({ top: 0 });
     await tick();
     el?.querySelector<HTMLInputElement>(".exform input")?.focus({ preventScroll: true });
+  }
+  /** The ask closes (kept, or deleted): focus goes back to the ⋯ it came from, else the heading. */
+  async function closeDelete() {
+    deleteAsk = false;
+    await tick();
+    const more = el?.querySelector<HTMLElement>('button[aria-label="Draft options"]');
+    if (more) more.focus();
+    else focusCanvasHead(el);
   }
   async function askDelete() {
     deleteAsk = true;
@@ -728,7 +736,7 @@
         <span>Delete “{program.name}”? The approved program goes; this draft's versions stay in the chat. {member}'s live program doesn't change.</span>
         {#if deleteError}<span class="vnote" role="alert">{deleteError}</span>{/if}
         <span class="acts">
-          <Button small variant="ghost" onclick={() => (deleteAsk = false)}>Keep it</Button>
+          <Button small variant="ghost" onclick={closeDelete}>Keep it</Button>
           <ConfirmButton small label="Delete" confirmLabel="Really delete?" variant="danger" disabled={deleting} onconfirm={deleteProgram} />
         </span>
       </div>
