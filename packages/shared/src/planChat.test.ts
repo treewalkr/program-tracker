@@ -150,6 +150,7 @@ describe("landing", () => {
   test("greeting per stage", () => {
     expect(landingGreeting(ctx())).toBe("What's next for Ada?");
     expect(landingGreeting(ctx({ firstName: "Mali", stage: "first", programName: null, week: null }))).toBe("Let's plan Mali's first block");
+    expect(landingGreeting(ctx({ firstName: "Priya", stage: "first", programName: "Foundations", week: null, draft: true }))).toBe("Priya's Foundations is a draft, not live yet");
     expect(landingGreeting(ctx({ firstName: "Boon", stage: "mid", programName: "Strength II", week: 3 }))).toBe("Boon is in week 3 of Strength II");
     expect(landingGreeting(ctx({ firstName: "Boon", stage: "mid", programName: "Strength II", week: 1, startsOn: "2026-12-08" }))).toBe("Boon's Strength II starts Tue 8 Dec");
   });

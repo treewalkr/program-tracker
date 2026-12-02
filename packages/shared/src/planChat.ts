@@ -203,6 +203,8 @@ export interface PlanLandingContext {
   sessionsPerWeek: number | null;
   /** A live block's first day while it is still ahead (`planStartsLater`); null or absent once started. */
   startsOn?: string | null;
+  /** The program is a draft, not live yet (`programName` names it). */
+  draft?: boolean;
 }
 
 /** One example prompt under a chip. `prompt` is what is sent; `intent` says what it starts. */
@@ -228,6 +230,7 @@ export interface PlanChip {
 
 /** The landing's greeting, by stage. */
 export function landingGreeting(c: PlanLandingContext): string {
+  if (c.stage === "first" && c.draft && c.programName) return `${c.firstName}'s ${c.programName} is a draft, not live yet`;
   if (c.stage === "first") return `Let's plan ${c.firstName}'s first block`;
   if (c.startsOn && c.programName) return `${c.firstName}'s ${c.programName} starts ${shortDay(c.startsOn)}`;
   if (c.stage === "mid" && c.week != null && c.programName) return `${c.firstName} is in week ${c.week} of ${c.programName}`;
