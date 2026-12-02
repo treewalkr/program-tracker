@@ -134,7 +134,10 @@
   const setsLine = $derived(
     cardio ? cardioLine(session.cardio ?? null) : mainWork(list).length ? formatPatternBalance(sessionsPatternBalance([session], patternOf)) : "",
   );
-  const eyebrow = $derived([dayName, tag, ...(session.typeName ? [session.typeName] : [])].join(" · "));
+  /** The session type, by name, or looked up by id when the stored session carries only the id. */
+  const typeName = $derived(session.typeName ?? (session.typeId ? types.find((t) => t.id === session.typeId)?.name : null) ?? null);
+  /** "Mon · Session 1 · Loaded strength". */
+  const eyebrow = $derived([dayName, tag, ...(typeName ? [typeName] : [])].join(" · "));
   const fitTypes = $derived(types.filter((t) => kindForType(t.format, session.kind) === session.kind));
   const logTag = $derived(logs.length ? sessionLogTag(logs) : null);
   const byMember = $derived(logs.some((l) => l.loggedBy === "client"));
