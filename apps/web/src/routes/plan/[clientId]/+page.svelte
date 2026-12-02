@@ -327,9 +327,26 @@
     ({ rules, here: rulesHere } = ruleDecided(rules, rulesHere, clientId, rule));
   }
 
+  /**
+   * One short line for screen readers. The thread's live region skips rule cards and note editors
+   * (they would read out as whole forms), so what became of them is said here instead.
+   */
+  let said = $state("");
+  function say(line: string) {
+    said = "";
+    void tick().then(() => (said = line));
+  }
+
+  /** Kept or dismissed in the thread: the card stays, and the change is said. */
+  function ruleChanged(clientId: string, rule: CoachingRuleDto) {
+    keepHere(clientId, rule);
+    say(rule.status === "retired" ? "Rule dismissed." : rule.status === "active" ? `Rule kept for ${rule.clientId ? firstName : "all members"}.` : "Rule saved.");
+  }
+
   /** A rule the AI just proposed: its card joins the thread, scrolled into view. */
   function ruleLearned(clientId: string, rule: CoachingRuleDto) {
     keepHere(clientId, rule);
+    say("Rule suggested. Keep it for this member or all members, or dismiss it.");
     void tick().then(() => document.querySelector<HTMLElement>(`[data-rule="${rule.id}"]`)?.scrollIntoView({ block: "nearest" }));
   }
 
@@ -1556,7 +1573,7 @@
   {#if noteOn?.host === host}
     {@const n = noteOn}
     {#key n.anchor}
-      <div class="reply-note">
+      <div class="reply-note" aria-live="off">
         <NoteEditor
           subjectKind={n.subjectKind}
           subjectId={n.subjectId}
@@ -1573,12 +1590,12 @@
 {/snippet}
 
 {#snippet ruleItem(rule: CoachingRuleDto)}
-  <div class="m ai" data-rule={rule.id}>
+  <div class="m ai" data-rule={rule.id} aria-live="off">
     {@render aiMark()}
     <div class="ai-body">
       <div class="text">{ruleLead(rule, firstName)}</div>
       <div class="rule-card">
-        <LearnedRule {rule} clientId={id} clientName={firstName} activeRules={memberRules} onchange={(r) => keepHere(id, r)} />
+        <LearnedRule {rule} clientId={id} clientName={firstName} activeRules={memberRules} onchange={(r) => ruleChanged(id, r)} />
       </div>
     </div>
   </div>
@@ -1904,6 +1921,7 @@
             </div>
           {/if}
         </div>
+        <p class="sr-only" role="status">{said}</p>
       </div>
       <div class="dock" {@attach canvasOpen || programParam || handParam ? undefined : (el) => liftFeedback(el, () => document.querySelectorAll("[data-review] .decide"))}>
         <div class="dock-in">
