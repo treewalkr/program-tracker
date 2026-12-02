@@ -542,10 +542,10 @@
         {#if decision}
           <span class="fnote" id="cv-foot">{decidedLine}</span>
           {#if decision.status === "rejected"}
-            {#if onagain}<button type="button" class="btn primary small" onclick={onagain}>Draft again</button>{/if}
+            {#if onagain}<button type="button" class="btn primary small" data-act="again" onclick={onagain}>Draft again</button>{/if}
           {:else}
-            {#if decision.programHref}<a class="btn small" href={decision.programHref}>Open program</a>{/if}
-            {#if decision.status === "approved" && onactivate}<button type="button" class="btn primary small" onclick={onactivate}>Activate</button>{/if}
+            {#if decision.programHref}<a class="btn small" href={decision.programHref} data-act="open">Open program</a>{/if}
+            {#if decision.status === "approved" && onactivate}<button type="button" class="btn primary small" data-act="activate" onclick={onactivate}>Activate</button>{/if}
           {/if}
         {:else}
           <span class="fnote" id="cv-foot">

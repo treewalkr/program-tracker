@@ -963,6 +963,23 @@
     void showDraft(g.id, plan ? "#ptab" : week !== null ? `#wtab-${week}` : null);
   }
 
+  /**
+   * After a decision the button pressed is gone (Approve, Reject draft, Activate): focus goes to the
+   * next step, `act`, in that chain's review card, else the canvas foot, else the banner. Only when
+   * focus was lost or is still on the decision, never when the trainer has moved on.
+   */
+  async function focusNext(rootId: string, act: "activate" | "open" | "again") {
+    await tick();
+    const at = document.activeElement;
+    const card = document.querySelector<HTMLElement>(`[data-review="${rootId}"]`);
+    if (at && at !== document.body && at.isConnected && !card?.contains(at) && !at.closest("#plan-canvas, .pin")) return;
+    const el =
+      card?.querySelector<HTMLElement>(`[data-act="${act}"]`) ??
+      document.querySelector<HTMLElement>(`#plan-canvas [data-act="${act}"]`) ??
+      document.querySelector<HTMLElement>(`.pin [data-act="${act}"]`);
+    el?.focus();
+  }
+
   /** A draft decided here keeps its chain in the thread, even with no message before it. */
   function keepChain(clientId: string, g: GenerationDto) {
     const root = revisionChain(gens, g.id)[0] ?? g;
@@ -984,6 +1001,7 @@
       // A week or fill was written into the live program: it is the new version of it.
       if (g.kind !== "block" && current?.id === p.id) current = p;
       void shell.refresh(clientId);
+      void focusNext(rootOf(g.id), g.kind === "block" ? "activate" : "open");
     } catch (err) {
       decideError = { id: g.id, message: (err as Error).message || "Could not apply this draft" };
     } finally {
@@ -1002,6 +1020,7 @@
       keepChain(clientId, g);
       gens = gens.map((x) => (x.id === row.id ? row : x));
       void shell.refresh(clientId);
+      void focusNext(rootOf(g.id), "again");
     } catch (err) {
       decideError = { id: g.id, message: (err as Error).message || "Could not reject this draft" };
     } finally {
@@ -1015,6 +1034,15 @@
     const root = revisionChain(gens, g.id)[0] ?? g;
     if (tip && rootOf(tip.id) === root.id) closeCanvas(false);
     changeBrief(root);
+    // The reopened brief: focus its heading, in view.
+    void tick().then(() => {
+      const brief = [...document.querySelectorAll<HTMLElement>(".thread section.brief:not(.locked)")].at(-1);
+      const head = brief?.querySelector<HTMLElement>("h3");
+      if (!brief || !head) return;
+      if (scrollEl) scrollEl.scrollTop += brief.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top - 8;
+      head.tabIndex = -1;
+      head.focus({ preventScroll: true });
+    });
   }
 
   /** Activate asks when Week 1 starts first (StartDateDialog), on the date the review card planned. */
@@ -1039,6 +1067,9 @@
       programs = programs.map((x) => (x.id === p.id ? p : x.status === "active" ? { ...x, status: "archived" as const } : x));
       current = p;
       void shell.refresh(clientId);
+      const g = gens.find((x) => x.approvedProgramId === p.id);
+      // After the dialog has handed focus back (to a button that is gone now).
+      void tick().then(() => focusNext(g ? rootOf(g.id) : "", "open"));
     } finally {
       activating = false;
     }
@@ -1508,9 +1539,9 @@
               {#if pin.act === "review"}
                 <Button small variant="primary" onclick={() => target && openReview(target.id)}>Review</Button>
               {:else if pin.act === "activate" || pin.act === "open"}
-                <Button small href={`/programs/${pin.program.id}`}>Open program</Button>
+                <Button small href={`/programs/${pin.program.id}`} data-act="open">Open program</Button>
                 {#if pin.act === "activate"}
-                  <Button small variant="primary" disabled={activating} onclick={() => (startFor = pin.program)}>{activating ? "Activating…" : "Activate"}</Button>
+                  <Button small variant="primary" data-act="activate" aria-disabled={activating || undefined} onclick={() => !activating && (startFor = pin.program)}>{activating ? "Activating…" : "Activate"}</Button>
                 {/if}
               {:else}
                 <Button small onclick={watchProgress}>Watch progress</Button>

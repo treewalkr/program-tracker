@@ -339,7 +339,7 @@
       />
       <div class="acts">
         <Button small variant="ghost" onclick={() => (rejectOpen = false)}>Keep it</Button>
-        <Button small variant="danger" disabled={rejecting || !!hold} onclick={() => onreject(reason.trim())}>{rejecting ? "Rejecting…" : "Reject draft"}</Button>
+        <Button small variant="danger" disabled={!!hold} aria-disabled={rejecting || undefined} onclick={() => !rejecting && onreject(reason.trim())}>{rejecting ? "Rejecting…" : "Reject draft"}</Button>
       </div>
     </div>
   {/if}
@@ -348,7 +348,7 @@
     <div class="decide done bad">
       <Icon name="x" />
       <span>Rejected · {first}'s program didn't change.{#if gen.rejectReason} Reason: {gen.rejectReason}{/if}</span>
-      <span class="acts"><Button small variant="primary" onclick={onagain}>Draft again</Button></span>
+      <span class="acts"><Button small variant="primary" data-act="again" onclick={onagain}>Draft again</Button></span>
     </div>
   {:else if approved && !program}
     <div class="decide done"><Icon name="check" /><span>Approved. The program it made is no longer here.</span></div>
@@ -358,21 +358,21 @@
       <span>
         {isFill ? `${weekRangeLabel(fillWrites)} written into “${program.name}”. Weeks logged in the meantime were left as they were.` : `Week ${gen.targetWeek ?? ""} written into “${program.name}” · ${first} sees it now.`}
       </span>
-      <span class="acts"><Button small href={`/programs/${program.id}`}>Open program</Button></span>
+      <span class="acts"><Button small href={`/programs/${program.id}`} data-act="open">Open program</Button></span>
     </div>
   {:else if live && program}
     <div class="decide done">
       <Icon name="check" />
       <span><b>Live.</b> {liveLine}</span>
-      <span class="acts"><Button small href={`/programs/${program.id}`}>Open program</Button></span>
+      <span class="acts"><Button small href={`/programs/${program.id}`} data-act="open">Open program</Button></span>
     </div>
   {:else if approved && program}
     <div class="decide done">
       <Icon name="check" />
       <span><b>Approved, not live yet.</b> {approvedLine}</span>
       <span class="acts">
-        <Button small href={`/programs/${program.id}`}>Open program</Button>
-        <Button small variant="primary" disabled={activating} onclick={onactivate}>{activating ? "Activating…" : "Activate now"}</Button>
+        <Button small href={`/programs/${program.id}`} data-act="open">Open program</Button>
+        <Button small variant="primary" data-act="activate" aria-disabled={activating || undefined} onclick={() => !activating && onactivate()}>{activating ? "Activating…" : "Activate now"}</Button>
       </span>
     </div>
   {:else}
@@ -386,7 +386,7 @@
         {#if hold}<span class="paused" role="status">{hold}</span>{:else if saved}<span class="paused" role="status">Saved as a draft. It waits here until you approve it.</span>{/if}
         <Button small variant="ghost" class="danger" disabled={!!hold || approving} aria-expanded={rejectOpen} onclick={startReject}>Reject</Button>
         {#if isBlock}<Button small variant="ghost" disabled={!!hold || approving || saved} onclick={onsave}>Save as draft</Button>{/if}
-        <Button small variant="primary" disabled={!!hold || approving || rejecting} onclick={onapprove}>{approveLabel}</Button>
+        <Button small variant="primary" disabled={!!hold || rejecting} aria-disabled={approving || undefined} onclick={() => !approving && onapprove()}>{approveLabel}</Button>
       </span>
       {#if error}<p class="err" role="alert">{error}</p>{/if}
     </div>
@@ -709,8 +709,9 @@
     color: var(--muted);
     text-align: right;
   }
-  .foot :global(.btn.ghost.danger) {
-    color: var(--bad);
+  .card :global(.btn[aria-disabled="true"]) {
+    opacity: 0.55;
+    cursor: progress;
   }
   .err {
     flex-basis: 100%;
