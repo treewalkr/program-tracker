@@ -21,6 +21,7 @@ import {
   sameDraft,
   supersetSelected,
   supersetWith,
+  replaceWeeksOps,
 } from "./draftEdit";
 import { groupIssues } from "./groups";
 
@@ -492,7 +493,9 @@ describe("content edits", () => {
     expect(res.inverse.op).toBe("revert");
     const back = applyDraftEdit(res.draft, [res.inverse], undefined, keep);
     expect(sameDraft(back.draft, canonicalDraft(d, undefined, keep))).toBe(true);
-    expect(back.changes).toEqual(["undid the last hand edit"]);
+    // Undo says what it put back, read from the weeks (a whole-week replacement isn't always an Undo).
+    expect(back.changes.length).toBeGreaterThan(0);
+    expect(back.changes.join(" ")).not.toContain("undid");
     return res;
   }
 
@@ -751,5 +754,36 @@ describe("content edits", () => {
     ]);
     expect(names(res.draft)).toBe("Row·Squat");
     expect(res.changes).toEqual(["moved Row up in Session 1", "Row: 2×6 @RPE 8 · 100 kg"]);
+  });
+});
+
+describe("replaceWeeksOps: whole weeks set by hand", () => {
+  const keep = { keepOrder: true };
+  const threeWeeks = (): AiProgramDraft => {
+    const d = draft([aux("Squat"), aux("Row")]);
+    const heavier = structuredClone(d.weeks[0].sessions);
+    heavier[0].exercises[0].prescribedSets = Array.from({ length: 5 }, (_, i) => set(i + 1));
+    return { ...d, weeks: [{ week: 1, sessions: heavier }, { week: 2, sessions: structuredClone(d.weeks[0].sessions) }, { week: 3, sessions: structuredClone(d.weeks[0].sessions) }] };
+  };
+
+  test("copying week 1 onto 2 and 3 sends one revert and names what changed in each week", () => {
+    const d = threeWeeks();
+    const ops = replaceWeeksOps(d, [2, 3].map((week) => ({ week, sessions: structuredClone(d.weeks[0].sessions) })), undefined, keep)!;
+    expect(ops).toHaveLength(1);
+    const res = applyDraftEdit(d, ops, undefined, keep);
+    expect(res.draft.weeks[2].sessions[0].exercises[0].prescribedSets).toHaveLength(5);
+    expect(res.changes).toEqual(["W2: Squat: 5×8", "W3: Squat: 5×8"]);
+    // Its Undo puts both weeks back, and isn't worded as an Undo of something else.
+    const back = applyDraftEdit(res.draft, [res.inverse], undefined, keep);
+    expect(sameDraft(back.draft, canonicalDraft(d, undefined, keep))).toBe(true);
+  });
+
+  test("weeks already like that, locked weeks and missing weeks are left out; nothing to send is null", () => {
+    const d = threeWeeks();
+    const locked: AiProgramDraft = { ...d, weeks: [d.weeks[0], { ...d.weeks[1], locked: true }, d.weeks[2]] };
+    const same = { week: 3, sessions: structuredClone(d.weeks[2].sessions) };
+    expect(replaceWeeksOps(locked, [{ week: 2, sessions: structuredClone(d.weeks[0].sessions) }, same, { week: 9, sessions: [] }], undefined, keep)).toBeNull();
+    const ops = replaceWeeksOps(locked, [{ week: 3, sessions: structuredClone(d.weeks[0].sessions) }], undefined, keep)!;
+    expect((ops[0] as Extract<DraftEditOp, { op: "revert" }>).weeks.map((w) => w.week)).toEqual([3]);
   });
 });

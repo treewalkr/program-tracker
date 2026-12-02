@@ -400,7 +400,9 @@ describe.skipIf(!dbUp)("draft content edits (sets, exercises, sessions, cardio)"
     expect(res.body.undo[0].op).toBe("revert");
     const back = await edit(res.body.generation.id, res.body.undo);
     expect(back.status).toBe(200);
-    expect(back.body.changes).toEqual(["undid the last hand edit"]);
+    // The undo says what it put back, read from the weeks.
+    expect(back.body.changes).toHaveLength(1);
+    expect(back.body.changes[0]).toStartWith(`W1: ${name}: `);
     expect(back.body.generation.revisionMessage).toBe("Edited by you: changes undone");
   });
 
