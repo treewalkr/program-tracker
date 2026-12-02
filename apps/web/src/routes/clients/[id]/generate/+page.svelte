@@ -282,7 +282,12 @@
         instructions: request.instructions || undefined,
       });
       // Leave the page mid-draft and the app still says when it's done.
-      const row = await generationWatch.watch(draftRequest, { clientId: id, clientName: client?.name ?? "" });
+      const row = await generationWatch.watch(draftRequest, {
+        clientId: id,
+        clientName: client?.name ?? "",
+        // its own page, not the plan chat fallback: in plan chat only this page runs only for an archived member
+        href: `/clients/${id}/generate`,
+      });
       allGens = [row, ...allGens.filter((g) => g.id !== row.id)];
       if (row.status === "cancelled") {
         onGenerationCancelled(row);
