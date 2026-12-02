@@ -24,14 +24,19 @@
 		footer?: string;
 		/** Set the value in mono tabular figures (week numbers). */
 		mono?: boolean;
+		/** Shown on the button in place of the chosen option's label: a count ("Programs 3"). */
+		display?: string;
+		/** Narrow headers: the key is read out, not shown. */
+		compact?: boolean;
 		disabled?: boolean;
 		open?: boolean;
 	}
 
-	let { options, value = $bindable(), onchange, label, title, note, footer, mono = false, disabled = false, open = $bindable(false) }: Props = $props();
+	let { options, value = $bindable(), onchange, label, title, note, footer, mono = false, display, compact = false, disabled = false, open = $bindable(false) }: Props = $props();
 
 	const uid = $props.id();
 	const chosen = $derived(options.find((o) => o.value === value));
+	const shown = $derived(display ?? chosen?.label ?? '');
 
 	const lb = new Listbox<T>({
 		items: () => options,
@@ -57,15 +62,15 @@
 			aria-haspopup="listbox"
 			aria-expanded={open}
 			aria-controls="{uid}-list"
-			aria-label="{label}: {chosen?.label ?? ''}"
+			aria-label="{label}: {shown}"
 			aria-activedescendant={open ? `${uid}-list-${lb.active}` : undefined}
 			{disabled}
 			onclick={lb.toggle}
 			onkeydown={lb.onkeydown}
 		>
-			{#if chosen?.avatar}<span class="av" aria-hidden="true">{chosen.avatar}</span>{/if}
-			<span class="k">{label}</span>
-			<span class:mono>{chosen?.label ?? ''}</span>
+			{#if chosen?.avatar && display === undefined}<span class="av" aria-hidden="true">{chosen.avatar}</span>{/if}
+			{#if !compact}<span class="k">{label}</span>{/if}
+			<span class:mono>{shown}</span>
 			<Icon name="chevron" />
 		</button>
 	{/snippet}

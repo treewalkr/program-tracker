@@ -44,3 +44,26 @@
     <SelectButtonPanel label="Client" title="Switch client" options={clients} bind:value={client} />
   </div>
 </Story>
+
+<Story name="A count in place of the value (Programs 3)" asChild>
+  <div style="min-height: 280px">
+    <SelectButtonPanel
+      label="Programs"
+      display="3"
+      mono
+      title="Maya's programs"
+      footer="Opens in the program panel beside the chat."
+      options={[
+        { value: 'p3', label: 'Strength Base B', description: 'no start date yet', group: 'Draft' },
+        { value: 'p2', label: 'Strength Base A', description: 'Mon 3 Nov – Sun 14 Dec · 6 weeks', group: 'Live' },
+        { value: 'p1', label: 'Foundations', description: 'Mon 22 Sep – Sun 2 Nov · 6 weeks', group: 'Archived' },
+      ]}
+    />
+  </div>
+</Story>
+
+<Story name="Compact (a phone header)" asChild>
+  <div style="min-height: 60px">
+    <SelectButtonPanel label="Programs" display="3" mono compact title="Maya's programs" options={[{ value: 'p1', label: 'Foundations' }]} />
+  </div>
+</Story>
