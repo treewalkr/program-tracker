@@ -7,6 +7,8 @@
   import LeaveGuard from "$lib/ui/LeaveGuard.svelte";
   import { appPath } from "$lib/portal/lang";
   import { page } from "$app/state";
+  import { planChatModeOf } from "$lib/api/auth";
+  import { programHref } from "$lib/planRoutes";
   import { api } from "$lib/api";
   import type {
     ChatMessageDto,
@@ -825,6 +827,8 @@
       templates: checkOf(t).rules,
       learned,
       matchedExamples: matched,
+      // plan chat only: the program opens here, never on the old program page
+      programLink: (p) => programHref(planChatModeOf(page.data.session), p),
     });
   }
 

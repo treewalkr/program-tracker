@@ -146,6 +146,12 @@ describe("ledgerRows", () => {
     });
   });
 
+  test("the plan chat points Open program at its own program panel", () => {
+    const pending = mkProgram({ id: "p1", name: "Strength Base B", version: 1 });
+    const rows = ledgerRows({ ...ledgerBase, pending, programLink: (p) => `/plan/c1?program=${p.id}` });
+    expect(rows.find((r) => r.key === "Program")?.link).toEqual({ href: "/plan/c1?program=p1", label: "Open program" });
+  });
+
   test("ledger lists every input in order", () => {
     const rows = ledgerRows(ledgerBase);
     expect(rows.map((r) => r.key)).toEqual([
