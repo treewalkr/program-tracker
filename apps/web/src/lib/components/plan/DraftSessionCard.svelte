@@ -31,6 +31,7 @@
   import InputNote from "$lib/ui/InputNote.svelte";
   import SelectCell from "$lib/ui/SelectCell.svelte";
   import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
+  import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
 
   /**
@@ -240,7 +241,7 @@
     {#if adding === block && ctx}
       <div class="picker">
         <ExercisePicker value="" catalog={ctx.catalog} label={block === "prep" ? "Movement prep to add" : "Exercise to add"} onpick={(ex) => add(ex, block)} oncreate={createNamed} />
-        <button type="button" class="btn ghost small" onclick={() => (adding = null)}>Cancel</button>
+        <Button variant="ghost" small onclick={() => (adding = null)}>Cancel</Button>
       </div>
     {:else}
       <button
@@ -272,7 +273,7 @@
         />
         <SelectCell label="Day for {tag}" options={DAY_OPTIONS} value={String(session.weekday ?? 0)} onchange={(v) => run(inWeek({ op: "session", day, weekday: Number(v) || null }))} />
         {#if !noteOpen && !session.notes}
-          <button type="button" class="btn small" onclick={() => (noteOpen = true)}><Icon name="plus" />Note</button>
+          <Button small onclick={() => (noteOpen = true)}>{#snippet icon()}<Icon name="plus" />{/snippet}Note</Button>
         {/if}
         <span class="grow"></span>
         <ConfirmButton
@@ -310,13 +311,13 @@
 
   {#if cardio}
     {#if ctx && !rxOpen}
-      <div class="add"><button type="button" class="btn small" onclick={() => (rxOpen = true)}><Icon name="pencil" />Edit cardio</button></div>
+      <div class="add"><Button small onclick={() => (rxOpen = true)}>{#snippet icon()}<Icon name="pencil" />{/snippet}Edit cardio</Button></div>
     {:else if ctx}
       <div class="cardio-edit">
         <CardioPrescriptionEditor bind:cardio={rx} {modalities} templates={cardioTemplates} />
         <div class="cardio-foot">
-          <button type="button" class="btn small ghost" onclick={() => { rx = JSON.parse(rxBase) ?? { modality: "" }; rxOpen = false; }}>{rxDirty ? "Cancel" : "Close"}</button>
-          <button type="button" class="btn small primary" disabled={!rxDirty || ctx.busy || !rx.modality} onclick={() => run(inWeek({ op: "cardio", day, cardio: $state.snapshot(rx) as never }))}>Save cardio</button>
+          <Button small variant="ghost" onclick={() => { rx = JSON.parse(rxBase) ?? { modality: "" }; rxOpen = false; }}>{rxDirty ? "Cancel" : "Close"}</Button>
+          <Button small variant="primary" disabled={!rxDirty || ctx.busy || !rx.modality} onclick={() => run(inWeek({ op: "cardio", day, cardio: $state.snapshot(rx) as never }))}>Save cardio</Button>
         </div>
       </div>
     {/if}
