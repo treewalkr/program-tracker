@@ -244,18 +244,19 @@
       <span class="pill {pill.tone}">{pill.text}</span>
       <span class="grow"></span>
       {#if panel.editing && panel.canUndo}
-        <Button small class="hbtn" title="Undo the last change" onclick={() => panel.undo()}><Icon name="undo" />Undo</Button>
+        <Button small class="hbtn" aria-label="Undo" title="Undo the last change" onclick={() => panel.undo()}><Icon name="undo" /><span class="bl">Undo</span></Button>
       {/if}
       {#if panel.editable}
         <Button
           small
           class="hbtn edit"
           data-act="edit"
+          aria-label={panel.editing ? "Done" : "Edit"}
           aria-pressed={panel.editing}
           title={panel.editing ? "Done editing" : "Change sessions, exercises and sets"}
           onclick={() => panel.setEditing(!panel.editing)}
         >
-          <Icon name={panel.editing ? "check" : "pencil"} />{panel.editing ? "Done" : "Edit"}
+          <Icon name={panel.editing ? "check" : "pencil"} /><span class="bl">{panel.editing ? "Done" : "Edit"}</span>
         </Button>
       {/if}
       <button type="button" class="close" aria-label="Close program" onclick={onclose}><Icon name="x" /></button>
@@ -949,7 +950,8 @@
       height: 40px;
     }
   }
-  /* Phones: the head stays one row (the name shortens, as in the mock); the dock's buttons share the width. */
+  /* Phones: the head stays one row and its buttons go icon-only (named by aria-label), as in the
+     mock's 390 head, so the name keeps its room; the dock's buttons share the width. */
   @media (max-width: 480px) {
     .top {
       flex-wrap: nowrap;
@@ -958,6 +960,15 @@
     }
     .top h2 {
       flex: 0 1 auto;
+    }
+    .top :global(.hbtn) {
+      width: 40px;
+      min-height: 40px;
+      padding: 0;
+      justify-content: center;
+    }
+    .top .bl {
+      display: none;
     }
     .top .pill,
     .top :global(.btn) {
