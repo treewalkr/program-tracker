@@ -64,6 +64,13 @@ test("subline never says draft", () => {
   expect(programSubline(p, null)).toBe("v1 · AI-assisted");
 });
 
+test("a copy or an example isn't AI-assisted: the subline keys off aiAssisted, not createdFromProgramId", () => {
+  const copy = { version: 1, aiAssisted: false, createdFromProgramId: "pg-old" } as unknown as ProgramDto;
+  expect(programSubline(copy, null)).toBe("v1");
+  const built = { version: 2, aiAssisted: true, createdFromProgramId: "pg-old" } as unknown as ProgramDto;
+  expect(programSubline(built, null)).toBe("v2 · AI-assisted · built on the previous block");
+});
+
 import { loadCell, restIssue, rpeCell, rpeIssue, withLoad, withRir, withRpe, withTempo } from "./programEdit";
 
 describe("prescription cells (F22)", () => {
