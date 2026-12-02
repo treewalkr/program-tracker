@@ -5,6 +5,7 @@
   import {
     deloadRulesText,
     formatPatternBalance,
+    MAX_AI_BLOCK_WEEKS,
     nextSeq,
     profileOn,
     progressionLabel,
@@ -66,9 +67,11 @@
     onclose: () => void;
     /** Saved, a new start date, or activated: the page refreshes its copy. */
     onchange?: (program: ProgramDto) => void;
+    /** "Fill remaining weeks with AI": the page opens the fill brief in the chat (it fills the live program). */
+    onfill?: () => void;
   }
 
-  let { clientId, programId, member, onclose, onchange }: Props = $props();
+  let { clientId, programId, member, onclose, onchange, onfill }: Props = $props();
 
   const guard = createLeaveGuard({
     dirty: () => panel.dirty,
@@ -133,6 +136,13 @@
     { value: "later" as const, label: `W${week?.week ?? ""} and later` },
     { value: "one" as const, label: `W${week?.week ?? ""} only` },
   ]);
+
+  /** The AI fills a live block of up to 12 weeks, from the saved program: refused while edits are unsaved. */
+  const canFill = $derived(live && !!onfill && (program?.weeks.length ?? 0) <= MAX_AI_BLOCK_WEEKS);
+  function fill() {
+    if (panel.dirty) panel.toast = { text: "Save your changes first — the AI reads the saved program.", undo: false };
+    else onfill?.();
+  }
 
   /** An approved AI draft, or a program built by hand, that isn't active yet. */
   const waiting = $derived(program?.aiAssisted ? "Approved" : "Draft");
@@ -374,6 +384,16 @@
                 { value: "ab", label: "A/B weeks", title: "Tag odd weeks A and even weeks B. Nothing in the weeks changes; edit W2, then copy it to every B week." },
               ]}
             />
+            <span class="grow"></span>
+            {#if canFill}
+              <Button
+                small
+                variant="ghost"
+                aria-disabled={panel.dirty || undefined}
+                title={panel.dirty ? "Save your changes first — the AI reads the saved program" : "The AI rewrites every week after the last logged one; logged weeks and the ones before stay"}
+                onclick={fill}>Fill remaining weeks with AI</Button
+              >
+            {/if}
             <Button small variant="ghost" aria-expanded={showPlan} onclick={() => (showPlan = !showPlan)}>Block phasing {showPlan ? "▴" : "▾"}</Button>
           </div>
           {#if showPlan}

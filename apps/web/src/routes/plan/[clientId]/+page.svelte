@@ -360,6 +360,19 @@
     if (back?.isConnected && back.getClientRects().length) back.focus();
     else textarea?.focus();
   }
+  /** "Fill remaining weeks with AI" in the panel: the fill brief opens in the chat (a phone's sheet closes first, to show it). */
+  async function fillFromProgram() {
+    if (!wide.current) await closeProgram();
+    if (!wide.current && programParam) return; // kept editing
+    void openBrief(null, { mode: "fill", targetWeek: null, note: "" });
+    await tick();
+    const brief = [...document.querySelectorAll<HTMLElement>(".thread section.brief:not(.locked)")].at(-1);
+    const head = brief?.querySelector<HTMLElement>("h3");
+    if (!brief || !head) return;
+    if (scrollEl) scrollEl.scrollTop += brief.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top - 8;
+    head.tabIndex = -1;
+    head.focus({ preventScroll: true });
+  }
   /** Saved, re-dated or activated in the panel: the banners and the thread list follow. */
   function programChanged(p: ProgramDto) {
     programs = programs.some((x) => x.id === p.id) ? programs.map((x) => (x.id === p.id ? p : x)) : [p, ...programs];
@@ -1643,7 +1656,7 @@
 
   {#if programParam}
     {#key programParam}
-      <ProgramPanel clientId={id} programId={programParam} member={firstName} onclose={closeProgram} onchange={programChanged} />
+      <ProgramPanel clientId={id} programId={programParam} member={firstName} onclose={closeProgram} onchange={programChanged} onfill={fillFromProgram} />
     {/key}
   {:else if vview}
     <PlanCanvas
