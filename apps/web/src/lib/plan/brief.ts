@@ -37,8 +37,14 @@ import { blockPulse, pulseSummary, weekOf } from "$lib/metrics";
 
 export type BriefMode = "block" | "week" | "fill";
 
-/** The hand-built ways to start a block (blank, copy, example, pasted notes): a later step, not an AI brief. */
-export type HandStart = "blank" | "copy" | "example" | "paste";
+/** The hand-built ways to start a block (blank, copy, example, pasted notes, a scheme to start from): not an AI brief. */
+export type HandStart = "blank" | "copy" | "example" | "paste" | "scheme";
+
+/**
+ * "Compare periodization schemes": every scheme to start a block from, as a card in the chat. The
+ * landing sends it as a question (it starts no draft), so the page checks for it before Q&A.
+ */
+export const schemeAsk = (text: string) => /\b(compare|show|list)\b.*\bschemes?\b/i.test(text);
 
 /**
  * What a "plan this" message asks for: an AI brief (and its mode), or a hand-built start. A week
@@ -75,11 +81,12 @@ const REQUEST_ONLY =
  * Read a "plan this" message (typed, or an example prompt): which brief it opens, and the note it
  * carries. A live program turns "week N" into a week brief and "fill" into a fill; anything else is
  * a block brief. A week brief drafts the upcoming week whatever N says (`asked` keeps N when it
- * differs). Blank, copy, example and pasted-notes starts are hand-built (a later step). The message
+ * differs). Blank, copy, example, pasted-notes and compare-schemes starts are hand-built. The message
  * becomes the brief's note unless it only asks for the draft.
  */
 export function briefAsk(text: string, live: LiveWeeks | null): BriefAsk {
   const t = text.trim();
+  if (schemeAsk(t)) return { kind: "hand", start: "scheme" };
   if (/\bblank\b/i.test(t)) return { kind: "hand", start: "blank" };
   if (/\b(paste|notes?)\b/i.test(t) && /\b(paste|turn|from|into)\b/i.test(t)) return { kind: "hand", start: "paste" };
   if (/\bexample\b/i.test(t)) return { kind: "hand", start: "example" };
