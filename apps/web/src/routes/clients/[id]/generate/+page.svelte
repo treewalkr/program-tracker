@@ -82,6 +82,7 @@
   let activateError = $state<string | null>(null);
   /** Why approve was refused (e.g. a fill drafted before the program changed) — shown for that version only. */
   let approveError = $state<{ id: string; message: string } | null>(null);
+  let rejectError = $state<{ id: string; message: string } | null>(null);
   let textareaEl = $state<HTMLTextAreaElement | null>(null);
   let weekMode = $state<number | null>(null);
   /** Block drafts: how many weeks, and same every week or A/B (the setting decides, not the note). */
@@ -356,10 +357,14 @@
   }
 
   async function reject(reason: string) {
-    if (!gen) return;
+    if (!gen || approving) return;
+    const target = gen;
     rejecting = true;
+    rejectError = null;
     try {
-      gen = await api.rejectGeneration(gen.id, reason || undefined);
+      gen = await api.rejectGeneration(target.id, reason || undefined);
+    } catch (err) {
+      rejectError = { id: target.id, message: (err as Error).message || "Could not reject this draft. Try again." };
     } finally {
       rejecting = false;
     }
@@ -918,6 +923,7 @@
     {approving}
     approveError={approveError?.id === gen.id ? approveError.message : null}
     {rejecting}
+    rejectError={rejectError?.id === gen.id ? rejectError.message : null}
     revisionCancelled={cancelledNote === "revision"}
     onapprove={approve}
     onreject={reject}
