@@ -333,7 +333,13 @@ describe("the review at a glance", () => {
       { label: "Exercises", value: 3, tone: "" },
       { label: "Sessions", value: 5, tone: "" },
       { label: "Weeks", value: 2, tone: "" },
-      { label: "Checks to look at", value: 1, tone: "warn" },
+      { label: "Check to look at", value: 1, tone: "warn" },
     ]);
+  });
+
+  test("reviewQuad: one of a thing reads singular (1 Session, 1 Check to look at)", () => {
+    const quad = reviewQuad({ weeks: [{ week: 1, sessions: [balanced[0]] }] }, 1);
+    expect(quad.map((q) => `${q.value} ${q.label}`)).toEqual([expect.stringMatching(/^\d+ Exercises?$/), "1 Session", "1 Week", "1 Check to look at"]);
+    expect(reviewQuad({ weeks: [{ week: 1, sessions: balanced }] }, 0).at(-1)).toEqual({ label: "Checks to look at", value: 0, tone: "" });
   });
 });

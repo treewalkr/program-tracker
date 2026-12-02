@@ -362,8 +362,8 @@ export function reviewQuad(draft: DraftForReview, warn: number): { label: string
   names.delete("");
   return [
     { label: names.size === 1 ? "Exercise" : "Exercises", value: names.size, tone: "" },
-    { label: "Sessions", value: sessions, tone: "" },
+    { label: sessions === 1 ? "Session" : "Sessions", value: sessions, tone: "" },
     { label: draft.weeks.length === 1 ? "Week" : "Weeks", value: draft.weeks.length, tone: "" },
-    { label: "Checks to look at", value: warn, tone: warn ? "warn" : "" },
+    { label: warn === 1 ? "Check to look at" : "Checks to look at", value: warn, tone: warn ? "warn" : "" },
   ];
 }
