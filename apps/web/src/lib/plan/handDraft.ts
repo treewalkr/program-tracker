@@ -349,16 +349,15 @@ export function fromDraftForm(f: DraftForm, o: { days: PlacementDaysInput; types
 
 /**
  * The canvas's keep-on-this-device loop: an edit waits `ms` for the next one before it is written
- * (`edited` is the edit effect's body and returns its cleanup); closing the draft writes a waiting
- * edit at once. `stop` drops a waiting write (the draft was saved or thrown away).
+ * (`edited` is the edit effect's body); closing the draft writes a waiting edit at once, so a name
+ * typed just before × is kept. `edited` returns no cleanup: a re-run reschedules anyway, and a
+ * cancel on unmount would drop the edit before `close` writes it. `stop` drops a waiting write
+ * (the draft was saved or thrown away).
  */
 export function handKeeper(write: () => void, ms = 400) {
   const p = pendingWrite(write, ms);
   return {
-    edited: () => {
-      p.schedule();
-      return () => p.cancel();
-    },
+    edited: (): void => p.schedule(),
     close: () => p.flush(),
     stop: () => p.cancel(),
   };

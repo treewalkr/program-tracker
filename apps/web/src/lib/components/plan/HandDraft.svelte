@@ -198,7 +198,7 @@
   $effect(() => {
     if (!h) return;
     JSON.stringify(h); // every field, deeply
-    return keep.edited();
+    keep.edited();
   });
   $effect(() => () => keep.close());
 

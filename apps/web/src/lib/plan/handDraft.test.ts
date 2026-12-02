@@ -280,6 +280,18 @@ describe("examples and schemes", () => {
 
 describe("kept on this device", () => {
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  test("an edit just before the draft closes is kept (edit → unmount → stored)", () => {
+    const stored: string[] = [];
+    let name = "Ploy's first block";
+    const keep = handKeeper(() => stored.push(name), 400);
+    name = "Strength base";
+    const cleanup = keep.edited() as unknown as (() => void) | undefined;
+    // Unmount within the 400 ms: the edit effect's cleanup runs, then the close effect's.
+    cleanup?.();
+    keep.close();
+    expect(stored).toEqual(["Strength base"]);
+  });
+
   test("edits close together are written once, after the pause", async () => {
     const stored: number[] = [];
     let v = 0;
