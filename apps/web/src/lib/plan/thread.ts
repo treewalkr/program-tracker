@@ -35,7 +35,7 @@ export type PlanTimelineItem =
     };
 
 /** What the thread reads of a program: when it was made (approved) and made live. */
-export type ThreadProgram = Pick<ProgramDto, "id" | "status" | "createdAt" | "activatedAt" | "startsOn">;
+export type ThreadProgram = Pick<ProgramDto, "id" | "name" | "status" | "createdAt" | "activatedAt" | "startsOn">;
 
 const NOUN: Record<GenerationDto["kind"], string> = { block: "Block", week: "Week", fill: "Fill" };
 
@@ -111,8 +111,8 @@ const ownApprovedLine = (g: GenerationDto, spoken: ReadonlySet<string>) =>
 
 /**
  * The decisions on drafts, as thread lines: "Approved v3 · not live yet" when a block draft's
- * program was made (its `createdAt`), "Live from Mon 8 Dec" when that program went live
- * (`activatedAt`), and "Rejected v3" on a rejected version nothing was built from (at the version's
+ * program was made (its `createdAt`), "Live from Mon 8 Dec · Strength Base A moved to the archive"
+ * when that program went live (`activatedAt`; the program it built on, when that one is archived), and "Rejected v3" on a rejected version nothing was built from (at the version's
  * own time, or after the newest message about its chain, whichever is later: a rejection keeps no
  * time of its own). An approved or rejected version that already
  * shows as its own line says so there; a week or fill draft writes into the live program, so its program's times
@@ -132,9 +132,12 @@ export function decisionEvents(
       const p = byId.get(g.approvedProgramId);
       if (!p) continue;
       const v = version();
-      if (!ownApprovedLine(g, spoken)) out.push({ type: "event", id: `approved-${g.id}`, at: p.createdAt, kind: "approved", label: `Approved v${v}${p.status === "draft" ? " · not live yet" : ""}`, tone: "good" });
+      // Approving never makes a block live: the line says so for good, and going live is its own line.
+      if (!ownApprovedLine(g, spoken)) out.push({ type: "event", id: `approved-${g.id}`, at: p.createdAt, kind: "approved", label: `Approved v${v} · not live yet`, tone: "good" });
       if (p.activatedAt) {
-        out.push({ type: "event", id: `live-${g.id}`, at: p.activatedAt, kind: "live", label: p.startsOn ? `Live from ${weekdayDayMonth(p.startsOn)}` : "Live", tone: "good" });
+        const basis = g.basedOnProgramId && g.basedOnProgramId !== p.id ? byId.get(g.basedOnProgramId) : undefined;
+        const label = [p.startsOn ? `Live from ${weekdayDayMonth(p.startsOn)}` : "Live", basis?.status === "archived" ? `${basis.name} moved to the archive` : null];
+        out.push({ type: "event", id: `live-${g.id}`, at: p.activatedAt, kind: "live", label: label.filter(Boolean).join(" · "), tone: "good" });
       }
     } else if (g.status === "rejected") {
       const built = gens.some((c) => c.parentGenerationId === g.id && c.status !== "failed_provider" && c.status !== "failed_validation" && c.status !== "cancelled");

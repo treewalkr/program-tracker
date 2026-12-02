@@ -174,6 +174,7 @@ describe("draftFollowUps", () => {
 describe("decisions in the thread: approved, live, rejected", () => {
   const prog = (id: string, at: string, over: Partial<ThreadProgram> = {}): ThreadProgram => ({
     id,
+    name: id,
     status: "draft",
     createdAt: `2026-12-01T${at}:00.000Z`,
     activatedAt: null,
@@ -188,12 +189,20 @@ describe("decisions in the thread: approved, live, rejected", () => {
     expect(items.at(-1)).toMatchObject({ type: "event", kind: "approved", tone: "good" });
   });
 
-  test("activating it: the approved line drops 'not live yet' and a live line names when week 1 starts", () => {
+  test("activating it: the approved line keeps 'not live yet' (it was, then) and a live line names when week 1 starts", () => {
     const gens = [gen("v1", "10:05"), gen("v2", "10:10", { parentGenerationId: "v1", status: "approved", approvedProgramId: "p1" })];
     const p = prog("p1", "10:30", { status: "active", activatedAt: "2026-12-01T10:40:00.000Z", startsOn: "2026-12-07" });
     const items = planTimeline([msg("q", "10:00", { generationId: "v2" })], gens, null, [p]);
-    expect(shape(items).slice(-2)).toEqual(["Approved v2", "Live from Mon 7 Dec"]);
+    expect(shape(items).slice(-2)).toEqual(["Approved v2 · not live yet", "Live from Mon 7 Dec"]);
     expect(items.at(-1)).toMatchObject({ type: "event", kind: "live", at: "2026-12-01T10:40:00.000Z" });
+  });
+
+  test("the live line names the program it built on when that one moved to the archive", () => {
+    const gens = [gen("v1", "10:05", { basedOnProgramId: "p0", status: "approved", approvedProgramId: "p1" })];
+    const live = prog("p1", "10:30", { status: "active", activatedAt: "2026-12-01T10:40:00.000Z", startsOn: "2026-12-07" });
+    const old = prog("p0", "08:00", { name: "Strength Base A", status: "archived" });
+    expect(decisionEvents(gens, [live, old]).map((e) => e.label)).toEqual(["Approved v1 · not live yet", "Live from Mon 7 Dec · Strength Base A moved to the archive"]);
+    expect(decisionEvents(gens, [live, { ...old, status: "active" }]).at(-1)?.label).toBe("Live from Mon 7 Dec");
   });
 
   test("an approved revision shown as its own line says 'not live yet' there, with no second approved line", () => {
