@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modelName } from "./ModelMenu.svelte";
   import { tick } from "svelte";
   import { diffDrafts, draftWeek, mergeWeekChanges, weekRangeLabel, type SlotChange, type WeeksChange } from "@pt/shared";
   import type { ClientDto, ExerciseDto, GenerationDto, ProgramDto } from "$lib/api/types";
@@ -141,10 +142,10 @@
   const planEdit = $derived(gen.manualEdit && gen.revisionMessage === "Block plan edited by you");
   const who = $derived(
     planEdit
-      ? `plan edited by you · sessions by ${gen.model}`
+      ? `plan edited by you · sessions by ${modelName(gen.model)}`
       : gen.manualEdit
-        ? `edited by you · drafted by ${gen.model}`
-        : `drafted by ${gen.model}${gen.effort ? ` (${effortSummary(gen.effort)})` : ""}`,
+        ? `edited by you · drafted by ${modelName(gen.model)}`
+        : `drafted by ${modelName(gen.model)}${gen.effort ? ` (${effortSummary(gen.effort)})` : ""}`,
   );
   const from = $derived(basis ? `built on “${basis.name}” + 8 weeks of logs` : "cold start");
 
