@@ -192,6 +192,8 @@
   const firstChanged = $derived(slotChanges.map((c) => c.week).find((w): w is number => w != null) ?? null);
   const weeksLabel = (c: { weeks: number[] }) => (c.weeks.length && c.weeks.length < draft.weeks.length ? `W${c.weeks.join(", W")} · ` : "");
   const where = (c: WeeksChange) => `${weeksLabel(c)}${tags[c.day - 1] ?? `Session ${c.day}`}`;
+  /** A session whose only change is its name ("Session 1 renamed: Lower — squat → Lower"). */
+  const renamed = (c: SlotChange) => c.kind === "session" && c.from != null && c.to === c.exercise;
   const sign = (c: SlotChange) => (c.kind === "added" ? "add" : c.kind === "removed" ? "del" : "chg");
   const SHOW = 5;
 
@@ -321,6 +323,7 @@
                   <span class="sr">{c.kind === "added" ? "Added: " : c.kind === "removed" ? "Removed: " : "Changed: "}</span>
                   {#if c.kind === "swap"}<s>{c.from}</s> → <b>{c.to}</b>
                   {:else if c.kind === "rx"}<b>{c.exercise}</b> · <span class="rx"><s>{c.from}</s> → {c.to}</span>
+                  {:else if renamed(c)}<b>{basisTags[c.day - 1] ?? `Session ${c.day}`} renamed:</b> <span class="rx"><s>{c.from}</s> → {c.to}</span>
                   {:else if c.kind === "session" || c.kind === "cardio"}<b>{c.kind === "cardio" ? `${c.exercise} cardio` : c.exercise}</b> · <span class="rx">{#if c.from}<s>{c.from}</s> → {/if}{c.to}</span>
                   {:else if c.kind === "added"}<b>{c.exercise}</b> · new <span class="rx">{c.to}</span>
                   {:else}<b>{c.exercise}</b> · removed <span class="rx">{c.from}</span>{/if}
@@ -354,6 +357,7 @@
               <span>
                 {#if c.kind === "swap"}<s>{c.from}</s> → <b>{c.to}</b>
                 {:else if c.kind === "rx"}<b>{c.exercise}</b> · <span class="rx"><s>{c.from}</s> → {c.to}</span>
+                {:else if renamed(c)}<b>{tags[c.day - 1] ?? `Session ${c.day}`} renamed:</b> <span class="rx"><s>{c.from}</s> → {c.to}</span>
                 {:else if c.kind === "session" || c.kind === "cardio"}<b>{c.kind === "cardio" ? `${c.exercise} cardio` : c.exercise}</b> · <span class="rx">{#if c.from}<s>{c.from}</s> → {/if}{c.to}</span>
                 {:else if c.kind === "added"}<b>{c.exercise}</b> · new <span class="rx">{c.to}</span>
                 {:else}<b>{c.exercise}</b> · removed <span class="rx">{c.from}</span>{/if}
