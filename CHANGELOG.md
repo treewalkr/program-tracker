@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.1.60 — 2026-12-02
+
 ### New
 - **Plan chat, off until an admin turns it on.** A new *Plan* page in the sidebar plans a member's next block by chatting. Ask about the member or fill in a short brief, and the AI writes a draft you can change right there before you approve it; every hand edit can be undone. An admin turns it on in Settings › Features › Plan chat, and then every trainer sees it. Approve makes the draft live at once, so press Save as draft when you're planning ahead.
   - th: **Plan chat วางแผนบล็อกถัดไปด้วยการแชท (ปิดอยู่จนกว่าแอดมินจะเปิด)** หน้า **Plan** ใหม่ในแถบด้านข้างใช้วางบล็อกถัดไปของเมมเบอร์ด้วยการแชท จะถามเรื่องเมมเบอร์หรือกรอกบรีฟสั้นๆ ก็ได้ แล้ว AI จะเขียนร่างให้ แก้ตรงนั้นได้เลยก่อนกด Approve ส่วนที่แก้เองก็กด Undo ย้อนได้ แอดมินเปิดได้ที่ Settings › Features › Plan chat พอเปิดแล้วเทรนเนอร์ทุกคนก็จะเห็น กด Approve แล้วร่างจะใช้งานทันที ถ้ายังไม่ถึงเวลาเริ่ม ให้กด Save as draft ไว้ก่อน
