@@ -1,8 +1,8 @@
 <script lang="ts">
   import { MOVEMENT_PATTERN_INFO, primaryPattern, type MovementPattern } from "@pt/shared";
   import type { ExerciseDto, ExerciseInput, PrescribedSetDto, ProgramExerciseDto } from "$lib/api/types";
-  import { groupSets } from "$lib/setChips";
-  import { isUniform, loadCell, parseRange, patchAll, repsLabel, rpeCell, rpeIssue, setMode, withLoad, withRpe, withSetCount } from "$lib/programEdit";
+  import { describeGroup, groupSets } from "$lib/setChips";
+  import { isUniform, loadCell, parseRange, patchAll, repsLabel, restIssue, rpeCell, rpeIssue, setMode, withLoad, withRpe, withSetCount } from "$lib/programEdit";
   import { weightUnit } from "$lib/units.svelte";
   import { patternTitle } from "$lib/exerciseLibrary";
   import ExerciseEditor from "$lib/components/ExerciseEditor.svelte";
@@ -90,11 +90,28 @@
       return;
     }
     badRpe = null;
-    oninvalid?.(null);
+    oninvalid?.(badRest ? REST_ISSUE : null);
     setAll((s) => withRpe(s, raw, mode));
   }
+  /** Rest in the row (seconds, every set): blank clears it; a bad figure stays in the cell and holds Save. */
+  const REST_ISSUE = "Rest is whole seconds, 0–600";
+  let badRest = $state<string | null>(null);
+  /** One rest for every set (the cell sets them all); sets resting apart are edited in Details. */
+  const restSame = $derived(sets.every((s) => (s.restSeconds ?? null) === (sets[0].restSeconds ?? null)));
+  function rest(raw: string) {
+    const t = raw.trim().replace(/\s*s(ec)?$/i, "");
+    const sec = t === "" ? null : Number(t);
+    if (sec !== null && (!Number.isFinite(sec) || restIssue(sec))) {
+      badRest = raw;
+      oninvalid?.(REST_ISSUE);
+      return;
+    }
+    badRest = null;
+    oninvalid?.(badRpe ? rpeIssue(badRpe) : null);
+    setAll((s) => ({ ...s, restSeconds: sec ?? undefined }));
+  }
   $effect(() => () => {
-    if (badRpe) oninvalid?.(null);
+    if (badRpe || badRest) oninvalid?.(null);
   });
 
   /** The framed prescription, one line per run of sets that read the same (top set, then back-offs). */
@@ -107,6 +124,9 @@
     })),
   );
   const rxWords = $derived(lines.map((l) => [l.vol, l.load, l.effort, l.rest].filter(Boolean).join(" ")).join(", "));
+  /** The plain words for each line ("4 sets × 5 reps at 100 kg · RPE 8"); a tap on the frame shows them. */
+  const words = $derived(groupSets(sets, oneRepMaxKg).map(describeGroup));
+  let wordsOpen = $state(false);
   const pattern = $derived.by(() => {
     const p = primaryPattern({ movementPatterns });
     return p && p in MOVEMENT_PATTERN_INFO && p !== "no_pattern" ? MOVEMENT_PATTERN_INFO[p as MovementPattern].label : null;
@@ -129,11 +149,18 @@
         <button type="button" class="icon rm" aria-label="Remove {label}" title="Remove" onclick={onremove}><Icon name="x" /></button>
       </span>
     {:else}
-      <span class="rx">
-        <span class="sr">{rxWords}</span>
-        {#each lines as l, i (i)}
-          <span class="rxl" aria-hidden="true"><b>{l.vol}</b><span>{l.load}</span><span>{l.effort}</span><span class="rest">{l.rest}</span></span>
-        {/each}
+<!-- Not a tab stop (a week holds dozens): the words are read out from the hidden line;
+           a tap shows them in place of the notation, as the session card's chips do. -->
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <span class="rx tap" class:open={wordsOpen} title={wordsOpen ? "Show notation" : words.join("; ")} onclick={() => (wordsOpen = !wordsOpen)}>
+        <span class="sr">{words.join("; ")}</span>
+        {#if wordsOpen}
+          {#each words as w, i (i)}<span class="words" aria-hidden="true">{w}</span>{/each}
+        {:else}
+          {#each lines as l, i (i)}
+            <span class="rxl" aria-hidden="true"><b>{l.vol}</b><span>{l.load}</span><span>{l.effort}</span><span class="rest">{l.rest}</span></span>
+          {/each}
+        {/if}
       </span>
     {/if}
   </div>
@@ -157,8 +184,13 @@
         <span class="w">{uniform ? "timed sets" : "sets, each set separately"} · {rxWords}</span>
         <button type="button" class="link" onclick={() => (open = true)}>Edit sets</button>
       {/if}
+      {#if restSame}
+        <InputCell figure label="Rest, {label}: seconds" placeholder="—" invalid={badRest != null} value={badRest ?? String(sets[0].restSeconds ?? "")} oncommit={rest} />
+        <span class="w">s rest</span>
+      {/if}
     </div>
     {#if badRpe}<p class="issue" role="alert">{rpeIssue(badRpe)}</p>{/if}
+    {#if badRest}<p class="issue" role="alert">{REST_ISSUE}</p>{/if}
     {#if open}
       <div class="details">
         <ExerciseEditor
@@ -255,6 +287,20 @@
     border: 1px solid var(--line);
     border-radius: 4px;
     background: var(--surface);
+  }
+  .rx.tap {
+    cursor: pointer;
+  }
+  .rx.open {
+    outline: 2px solid var(--blue);
+    outline-offset: 1px;
+  }
+  .words {
+    display: block;
+    max-width: 46ch;
+    font: 400 12px/1.4 var(--font-ui);
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .sr {
     position: absolute;
