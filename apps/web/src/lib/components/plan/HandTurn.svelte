@@ -207,7 +207,11 @@
     {:else if !examples.length}
       Your example library is empty, so there's nothing to copy yet.
     {:else if fits?.fit.length}
-      {fits.fit.length === 1 ? "This one matches" : "These match"} {member} on goal, level and days. Copy one as a draft program, then change it to fit.
+      {#if fits.fit.length === 1}
+        This one matches {member} on goal, level and days. Copy it as a draft program, then change it to fit.
+      {:else}
+        These match {member} on goal, level and days. Copy one as a draft program, then change it to fit.
+      {/if}
     {:else}
       None of your examples match {member}'s goal, level and days yet, so here's the whole library. Copy one as a draft program, then change it to fit.
     {/if}
