@@ -90,6 +90,8 @@
     oninvalid: (message: string | null) => void;
     /** Focus left the card: the panel commits its edits. */
     onleave: () => void;
+    /** Beside Main work's + Exercise while editing, as the mock's blank draft says it ("or ask in the chat"). */
+    addHint?: string | null;
   }
 
   let {
@@ -119,6 +121,7 @@
     onsavetemplate,
     oninvalid,
     onleave,
+    addHint = null,
   }: Props = $props();
 
   const cardio = $derived(session.kind === "cardio");
@@ -132,7 +135,13 @@
   const mainN = $derived(list.length - prepN);
   const patternOf = (id: string) => patternsOf(id)[0] ?? null;
   const setsLine = $derived(
-    cardio ? cardioLine(session.cardio ?? null) : mainWork(list).length ? formatPatternBalance(sessionsPatternBalance([session], patternOf)) : "",
+    cardio
+      ? cardioLine(session.cardio ?? null)
+      : mainWork(list).length
+        ? formatPatternBalance(sessionsPatternBalance([session], patternOf))
+        : editing && !list.length
+          ? "no exercises"
+          : "",
   );
   /** The session type, by name, or looked up by id when the stored session carries only the id. */
   const typeName = $derived(session.typeName ?? (session.typeId ? types.find((t) => t.id === session.typeId)?.name : null) ?? null);
@@ -241,6 +250,7 @@
       >
         <Icon name="plus" />{block === "prep" ? "Movement prep" : "Exercise"}
       </button>
+      {#if block === "main" && addHint && !full}<span class="addhint">{addHint}</span>{/if}
     {/if}
   </div>
 {/snippet}
@@ -266,7 +276,7 @@
   {:else if editing}
     <div class="head edit">
       <small class="eyb">{tag}</small>
-      <InputCell label="Name of {tag}" value={session.name} maxlength={160} oncommit={(v) => v.trim() && (session.name = v.trim())} />
+      <InputCell label="Name of {tag}" value={session.name} placeholder="Untitled" maxlength={160} oncommit={(v) => v.trim() && (session.name = v.trim())} />
       <div class="ctl">
         <SessionTypePicker
           small
@@ -296,6 +306,10 @@
 
   {#if setsLine}
     <p class="setsline">{#if cardio}<Icon name="pulse" />{/if}{setsLine}{#if prepN > 0 && !cardio}<span class="pn"> · prep {prepN} not counted</span>{/if}</p>
+  {/if}
+  {#if !cardio && mainN === 0}
+    <!-- A to-do, not an error: the save blocker in the foot says the same with its weeks. -->
+    <p class="warnband"><b class="bang" aria-hidden="true">!</b>Needs one main exercise. Movement prep isn't counted.</p>
   {/if}
   {#if session.notes && !(editing && details)}
     <p class="notes">{session.notes}</p>
@@ -330,7 +344,6 @@
         <div class="colh" aria-hidden="true"><span></span><span class="cols"><span>sets×reps</span><span>load</span><span>effort</span><span>rest</span></span></div>
       {/if}
       {@render units_(mainUnits)}
-      {#if mainN === 0}<p class="none">Needs one main exercise. Movement prep isn't counted.</p>{/if}
       {#if editing}{@render adder("main")}{/if}
     </section>
   {/if}
@@ -508,14 +521,40 @@
   .grp :global(.gbody) {
     min-width: 0;
   }
-  .none {
+  /* Attention Amber, full width under the head: a session still waiting for its main exercise. */
+  .warnband {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     margin: 0;
-    padding: 4px 12px 10px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--warn-line);
+    background: var(--warn-bg);
+    color: var(--warn-ink);
     font-size: 12px;
-    color: var(--bad);
+    line-height: 1.45;
+  }
+  .bang {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border: 1.5px solid var(--warn);
+    border-radius: 99px;
+    color: var(--warn);
+    font: 700 11px/1 var(--font-ui);
   }
   .add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
     padding: 6px 12px 10px;
+  }
+  .addhint {
+    font-size: 12px;
+    color: var(--faint);
   }
   .addex {
     display: inline-flex;
@@ -540,6 +579,8 @@
     cursor: default;
   }
   .picker {
+    flex: 1 1 100%;
+    min-width: 0;
     display: flex;
     flex-wrap: wrap;
     gap: 6px;

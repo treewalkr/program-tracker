@@ -469,21 +469,25 @@
       <CloseButton label="Close draft" onclick={onclose} />
     </div>
 
+    <!-- As the mock's blank draft: the scheme and sessions a week on one row, the days under them. -->
     <div class="meta">
-      <button type="button" class="schemebtn" onclick={() => (tab = "plan")} aria-label="Scheme: {handSchemeName(h, schemes)}. Open the plan">
-        <Icon name="layers" /><span>Scheme:</span> <b>{handSchemeName(h, schemes)}</b>{#if planWeeks.length}<span class="wk">· {planWeeks.length} wk</span>{/if}<Icon name="arrow-right" />
-      </button>
-      <span class="per">
-        <SelectStepper
-          layout="count"
-          label="Sessions a week{h.weekB ? ` in Week ${letter}` : ''}"
-          values={Array.from({ length: MAX_HAND_SESSIONS - minSessions + 1 }, (_, i) => minSessions + i)}
-          value={rows.length}
-          onchange={setCount}
-          stepWords={{ up: "More sessions", down: "Fewer sessions" }}
-        />
-        <span>sessions / week</span>
-      </span>
+      <div class="mrow">
+        <span class="mico" aria-hidden="true"><Icon name="layers" /></span>
+        <button type="button" class="schemebtn" onclick={() => (tab = "plan")} aria-label="Scheme: {handSchemeName(h, schemes)}. Open the plan">
+          <span>Scheme:</span> <b>{handSchemeName(h, schemes)}</b>{#if planWeeks.length}<span class="wk">· {planWeeks.length} wk</span>{/if}<Icon name="arrow-right" />
+        </button>
+        <span class="per">
+          <SelectStepper
+            layout="count"
+            label="Sessions a week{h.weekB ? ` in Week ${letter}` : ''}"
+            values={Array.from({ length: MAX_HAND_SESSIONS - minSessions + 1 }, (_, i) => minSessions + i)}
+            value={rows.length}
+            onchange={setCount}
+            stepWords={{ up: "More sessions", down: "Fewer sessions" }}
+          />
+          <span>sessions / week</span>
+        </span>
+      </div>
       <span class="days">Days: <b>{days}</b></span>
     </div>
     <p class="sub">
@@ -652,6 +656,7 @@
               }}
               oninvalid={(m) => (issue = m && `${weekCover(h?.weekB ? letter : null, h?.plannedWeeks ?? 1)} · ${m}`)}
               onleave={() => {}}
+              addHint="or ask in the chat"
             />
           {/each}
 
@@ -746,13 +751,34 @@
   .meta {
     flex: none;
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 16px;
+    flex-direction: column;
+    gap: 8px;
     padding: 10px 18px 0;
     font-size: 13px;
     color: var(--muted);
+    min-width: 0;
   }
+  /* The scheme gives way (its name ellipsizes) so sessions a week stays beside it; phones wrap. */
+  .mrow {
+    display: flex;
+    align-items: center;
+    gap: 8px 14px;
+    min-width: 0;
+  }
+  .mrow .schemebtn {
+    flex: 0 1 auto;
+  }
+  .mico {
+    display: grid;
+    place-items: center;
+    margin-right: -6px;
+    color: var(--muted);
+  }
+  .mico :global(svg) {
+    width: 15px;
+    height: 15px;
+  }
+
   .schemebtn {
     appearance: none;
     display: inline-flex;
@@ -790,6 +816,7 @@
     color: var(--ink);
   }
   .per {
+    flex: none;
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -1048,6 +1075,12 @@
     }
     .meta {
       padding: 10px 12px 0;
+    }
+    .mrow {
+      flex-wrap: wrap;
+    }
+    .mico {
+      display: none;
     }
     /* the chat's reply and "Not saved" say it; the week gets the height */
     .sub {
