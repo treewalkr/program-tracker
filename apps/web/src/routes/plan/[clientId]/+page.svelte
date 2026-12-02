@@ -500,7 +500,11 @@
   /** Version shown in the canvas; null = the one in the URL (else the latest). */
   let view = $state<number | null>(null);
   let draftWeekShown = $state<number | null>(null);
-  let building = $state<{ messageId: string; parentGenerationId: string; startedAt: number; childId: string | null } | null>(null);
+  type Build = { messageId: string; parentGenerationId: string; startedAt: number; childId: string | null; cancelling: boolean };
+  /** Builds running, per member: a build keeps going after a switch, but its pin, Cancel and canvas row stay in its member's chat. */
+  let builds = $state<Record<string, Build>>({});
+  /** This member's running build. */
+  const building = $derived(builds[id] ?? null);
   let cancelling = $state<string | null>(null);
 
   /** The draft chat turns revise: the newest written AI draft. */
@@ -1141,12 +1145,15 @@
     sendError = null;
     const clientId = id;
     const parentGenerationId = m.proposal.parentGenerationId;
-    building = { messageId: m.id, parentGenerationId, startedAt: Date.now(), childId: null };
+    builds[clientId] = { messageId: m.id, parentGenerationId, startedAt: Date.now(), childId: null, cancelling: false };
+    /** This build, while it is still the member's (not one started after it). */
+    const mine = () => (builds[clientId]?.messageId === m.id ? builds[clientId] : null);
     void openDraft(parentGenerationId);
     const poll = setInterval(async () => {
       try {
         const child = findBuildingChild(await api.generations(clientId), parentGenerationId);
-        if (child && building) building.childId = child.id;
+        const b = mine();
+        if (child && b) b.childId = child.id;
       } catch {
         // polling is best-effort; the build request reports real failures
       }
@@ -1166,20 +1173,27 @@
       if (clientId === id) sendError = (err as Error).message || "Build failed";
     } finally {
       clearInterval(poll);
-      building = null;
+      if (mine()) delete builds[clientId];
     }
   }
 
+  /** Cancel this member's build: one request, however often it is pressed ("Cancelling…" until the build ends). */
   async function cancelBuild() {
-    if (!building) return;
-    if (!building.childId) {
+    const clientId = id;
+    const b = builds[clientId];
+    if (!b || b.cancelling) return;
+    if (!b.childId) {
       sendError = "Still starting. Try Cancel again in a few seconds.";
       return;
     }
+    const messageId = b.messageId;
+    b.cancelling = true;
     try {
-      await api.cancelGeneration(building.childId);
+      await api.cancelGeneration(b.childId);
     } catch (err) {
-      if (building) sendError = (err as Error).message;
+      const still = builds[clientId];
+      if (still?.messageId === messageId) still.cancelling = false;
+      if (clientId === id) sendError = (err as Error).message;
     }
   }
 
@@ -1663,7 +1677,7 @@
     pin={p}
     openProgramId={programParam}
     {activating}
-    cancelling={!!writing && cancelling === writing.id}
+    cancelling={building ? building.cancelling : !!writing && cancelling === writing.id}
     onwatch={watchProgress}
     oncancel={building || writing ? cancelPinned : undefined}
     onreview={() => target && openReview(target.id)}
