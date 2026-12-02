@@ -5,6 +5,7 @@
   import GeneratingState from "$lib/ui/GeneratingState.svelte";
   import Pill from "$lib/ui/Pill.svelte";
   import DraftCardFace from "./DraftCardFace.svelte";
+  import { modelName } from "./ModelMenu.svelte";
 
   /**
    * One AI draft in the plan chat: a block, a week or a fill, from its brief. A button opens it in
@@ -96,7 +97,7 @@
       <GeneratingState
         startedAt={g.createdAt}
         {providerLabel}
-        model={g.model}
+        model={modelName(g.model)}
         title={what}
         note="You can leave this chat. The draft is written on the server, every week at once, and waits here for your review."
       />
@@ -106,7 +107,7 @@
     <div class="fail">
       <div class="rows">
         <div><span>Why</span><b>{shortReason(g.error) ?? (g.status === "failed_validation" ? "The draft failed the checks" : "Provider error")}</b></div>
-        <div><span>Model</span><b>{providerLabel ? `${providerLabel} · ` : ""}{g.model}</b></div>
+        <div><span>Model</span><b>{providerLabel ? `${providerLabel} · ` : ""}{modelName(g.model)}</b></div>
         <div><span>Saved</span><b>nothing</b></div>
       </div>
       <div class="foot">
