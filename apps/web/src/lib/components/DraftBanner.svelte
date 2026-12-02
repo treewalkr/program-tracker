@@ -15,14 +15,16 @@
     actions?: Snippet;
     /** Phones: the actions fill the banner's width (one main action, as the plan chat's Review). */
     spread?: boolean;
+    /** One slim row: the title (cut short when long) and the actions beside it, as the plan chat's live pin in a busy chat. */
+    compact?: boolean;
     class?: string;
   }
 
-  let { tone = "waiting", title, text, actions, spread = false, class: cls }: Props = $props();
+  let { tone = "waiting", title, text, actions, spread = false, compact = false, class: cls }: Props = $props();
   const lamp = $derived(tone === "done" ? "green" : tone === "quiet" ? "gray" : "amber");
 </script>
 
-<div class={["draft-banner", tone, cls, { spread }]} role="status">
+<div class={["draft-banner", tone, cls, { spread, compact }]} role="status">
   <span class="lamp {lamp}" aria-hidden="true"></span>
   <div class="text">
     <strong>{title}</strong>
@@ -43,9 +45,13 @@
   .text { flex: 1; min-width: min(240px, calc(100% - 20px)); display: flex; flex-direction: column; gap: 2px; }
   .text span { color: var(--muted); font-size: 13px; }
   .act { display: flex; gap: 8px; flex-wrap: wrap; }
+  .compact { flex-wrap: nowrap; padding: 6px 8px 6px 14px; }
+  .compact .lamp { align-self: center; margin-top: 0; }
+  .compact .text { min-width: 0; }
+  .compact strong { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* Phones: actions on their own row, lined up under the text. */
   @media (max-width: 600px) {
-    .act { flex-basis: 100%; padding-left: 20px; }
+    .draft-banner:not(.compact) .act { flex-basis: 100%; padding-left: 20px; }
     .spread .act { padding-left: 0; }
     .spread .act > :global(*) { flex: 1; justify-content: center; }
   }

@@ -186,7 +186,7 @@ describe("decisions in the thread: approved, live, rejected", () => {
     const gens = [gen("v1", "10:05", { status: "approved", approvedProgramId: "p1" })];
     const items = planTimeline([msg("q", "10:00"), msg("later", "10:20")], gens, null, [prog("p1", "10:30")]);
     expect(shape(items)).toEqual(["q", "Block draft v1 approved", "later", "Approved v1 · not live yet"]);
-    expect(items.at(-1)).toMatchObject({ type: "event", kind: "approved", tone: "good" });
+    expect(items.at(-1)).toMatchObject({ type: "event", kind: "approved", tone: "good", programId: "p1" });
   });
 
   test("activating it: the approved line keeps 'not live yet' (it was, then) and a live line names when week 1 starts", () => {
@@ -194,7 +194,7 @@ describe("decisions in the thread: approved, live, rejected", () => {
     const p = prog("p1", "10:30", { status: "active", activatedAt: "2026-12-01T10:40:00.000Z", startsOn: "2026-12-07" });
     const items = planTimeline([msg("q", "10:00", { generationId: "v2" })], gens, null, [p]);
     expect(shape(items).slice(-2)).toEqual(["Approved v2 · not live yet", "Live from Mon 7 Dec"]);
-    expect(items.at(-1)).toMatchObject({ type: "event", kind: "live", at: "2026-12-01T10:40:00.000Z" });
+    expect(items.at(-1)).toMatchObject({ type: "event", kind: "live", at: "2026-12-01T10:40:00.000Z", programId: "p1" });
   });
 
   test("the live line names the program it built on when that one moved to the archive", () => {

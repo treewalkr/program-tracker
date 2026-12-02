@@ -51,7 +51,7 @@
     versionView,
     type VersionStamp as Stamp,
   } from "$lib/chatRefine";
-  import { approvedDraftVersion, defaultBlockWeeks, generateSubtitle, ledgerRows, pendingProgram, recentLogCount } from "$lib/generateForm";
+  import { defaultBlockWeeks, generateSubtitle, ledgerRows, pendingProgram, recentLogCount } from "$lib/generateForm";
   import { isLivePending, latestValidatedDraft, revisionChain } from "$lib/generation";
   import { askNotifyPermission, generationWatch } from "$lib/draftWatch";
   import { DraftEditor } from "$lib/draftEditor.svelte";
@@ -66,6 +66,7 @@
   import { textAnchor } from "$lib/notes";
   import { briefAsk, briefCheck, briefDefaults, briefPreview, briefTemplates, fillPlan, periodContextLine, schemeAsk, sendBrief, upcomingWeek, weeksPhrase, type HandStart, type PlanBrief } from "$lib/plan/brief";
   import { planShell } from "$lib/plan/shell.svelte";
+  import { planPin, type PlanPin as PlanPinState } from "$lib/plan/pin";
   import { clearDraft, readDraft, writeDraft } from "$lib/localDraft";
   import { liftFeedback } from "$lib/feedback/lift";
   import Composer from "$lib/ui/Composer.svelte";
@@ -80,6 +81,7 @@
   import VersionStamp from "$lib/components/VersionStamp.svelte";
   import DraftBanner from "$lib/components/DraftBanner.svelte";
   import ModelMenu from "$lib/components/plan/ModelMenu.svelte";
+  import PlanPin from "$lib/components/plan/PlanPin.svelte";
   import PlanLanding from "$lib/components/plan/PlanLanding.svelte";
   import PlanMemberSwitcher from "$lib/components/plan/PlanMemberSwitcher.svelte";
   import PlanSignals from "$lib/components/plan/PlanSignals.svelte";
@@ -693,6 +695,7 @@
     gens = gens.some((g) => g.id === row.id) ? gens.map((g) => (g.id === row.id ? row : g)) : [row, ...gens];
     const turn = turns.find((t): t is BriefTurn => t.type === "brief" && t.generationId === row.id);
     if (turn && row.status === "cancelled") turn.state = "open";
+    if (row.status === "cancelled" && !row.parentGenerationId) cancelledHere[row.clientId] = row.id;
     // A phone keeps the chat and the card: the header's Draft toggle opens the sheet.
     // A program open beside the chat stays: the draft waits on its card and the pin.
     if (row.status === "validated" && open && wide.current && !programParam) void openDraft(row.id);
@@ -788,6 +791,7 @@
     if (check.blocked) return;
     const clientId = turn.clientId;
     sendError = null;
+    delete cancelledHere[clientId];
     turn.state = "sending";
     const cells = turn.brief.mode === "block" ? Array.from({ length: turn.brief.weeks }, (_, i) => i + 1) : turn.brief.mode === "week" ? [turn.brief.targetWeek ?? 0] : [...fill.writes];
     askNotifyPermission();
@@ -1305,9 +1309,6 @@
   });
 
   /** Make the approved program live from `startsOn`; the program live until now moves to the archive. */
-  /** Per member: the program made live in this visit, which the "is live" pin speaks for. */
-  let liveNow = $state<Record<string, string>>({});
-
   async function activate(startsOn: string) {
     const p0 = startFor;
     if (!p0) return;
@@ -1319,7 +1320,6 @@
       if (clientId !== id) return;
       programs = programs.map((x) => (x.id === p.id ? p : x.status === "active" ? { ...x, status: "archived" as const } : x));
       current = p;
-      liveNow[clientId] = p.id;
       void shell.refresh(clientId);
       const g = gens.find((x) => x.approvedProgramId === p.id);
       // After the dialog has handed focus back (to a button that is gone now).
@@ -1398,6 +1398,7 @@
           plannedWeeks: thread.program?.plannedWeeks ?? null,
           sessionsPerWeek: thread.client.sessionsPerWeek,
           startsOn: planStartsLater(thread.program),
+          draft: thread.program?.status === "draft",
         }
       : null,
   );
@@ -1405,49 +1406,43 @@
   const greeting = $derived(ctx ? landingGreeting(ctx) : "");
   const starters = $derived(ctx ? landingStarters(ctx) : []);
   const placeholder = $derived(revising ? "Ask about the draft, or describe a change" : `Ask about ${firstName}, or say what to plan`);
-  const live = $derived(thread?.program?.status === "active" ? thread.program : null);
 
   /** The draft being written for this member (from a brief, here or in another tab). */
   const writing = $derived(gens.find((g) => isLivePending(g) && !g.parentGenerationId) ?? null);
   const DRAFT_WORDS = { block: "the next block", week: "week", fill: "the rest of the block" } as const;
 
-  /** The banner pinned above the thread: a draft being written or built, else the newest draft waiting for review. */
+  /* ---------------- the pin (above the thread, and on the landing) ---------------- */
+
+  /** Per member: a draft cancelled on this visit (its brief kept), until the next one is sent. */
+  let cancelledHere = $state<Record<string, string>>({});
+  /** The pin above the thread: a build or a draft being written, a draft to review, a draft program to activate, a cancel, else the live program. */
   const pin = $derived.by(() => {
-    if (building) return { tone: "waiting" as const, title: `Building v${nextVersion(building.parentGenerationId)}`, text: "The change is being built in the background. It keeps going even if you switch members.", act: "watch" as const };
-    if (writing) {
-      const what =
-        writing.kind === "week"
-          ? `week ${writing.targetWeek ?? ""}`.trim()
-          : writing.kind === "fill" && fill.writes.length
-            ? weeksPhrase(fill.writes).toLowerCase()
-            : DRAFT_WORDS[writing.kind ?? "block"];
-      return { tone: "waiting" as const, title: `Writing ${what}`, text: "The AI draft is written in the background. It keeps going even if you switch members.", act: "watch" as const };
-    }
-    if (target) {
-      const text =
-        target.kind === "week"
-          ? `${firstName}'s week ${target.targetWeek ?? ""} is waiting for your review.`.replace(" week  ", " week ")
-          : target.kind === "fill"
-            ? `${firstName}'s fill is waiting for your review.`
-            : `${firstName}'s next block is waiting for your review.`;
-      return { tone: "waiting" as const, title: `Draft v${targetVersion} ready`, text, act: "review" as const };
-    }
-    if (pending) {
-      const v = approvedDraftVersion(gens, pending.id);
-      return {
-        tone: "waiting" as const,
-        title: v ? `v${v} approved, not active` : "Approved, not active",
-        text: `“${pending.name}”: ${firstName} can't see it yet, and new drafts can't build on it until you activate it.`,
-        act: "activate" as const,
-        program: pending,
-      };
-    }
-    // Made live in this visit: the program, until the trainer moves on.
-    if (decision?.status === "live" && tip?.kind === "block" && tipProgram && liveNow[id] === tipProgram.id) {
-      return { tone: "done" as const, title: `“${tipProgram.name}” is live`, text: `${firstName} can see it now. New drafts build on it.`, act: "open" as const, program: tipProgram };
-    }
-    return null;
+    if (loading) return null;
+    const what = writing
+      ? writing.kind === "week"
+        ? `week ${writing.targetWeek ?? ""}`.trim()
+        : writing.kind === "fill" && fill.writes.length
+          ? weeksPhrase(fill.writes).toLowerCase()
+          : DRAFT_WORDS[writing.kind ?? "block"]
+      : null;
+    return planPin({
+      firstName,
+      building: building ? { next: nextVersion(building.parentGenerationId) } : null,
+      writing: what ? { what } : null,
+      target,
+      gens,
+      programs,
+      cancelled: !!cancelledHere[id] && !writing,
+      busy: !empty,
+    });
   });
+  /** "Is live" has nothing to say while the panel shows that program. */
+  const shownPin = $derived(pin && !(pin.key === "live" && pin.program?.id === programParam) ? pin : null);
+  /** The pin's Cancel: the build, else the draft being written. */
+  function cancelPinned() {
+    if (building) void cancelBuild();
+    else if (writing) void cancelDraft(writing);
+  }
   const targetVersion = $derived(target ? revisionChain(gens, target.id).length : 0);
 
   /** The follow-up chips sit under the thread's last row when it is the newest draft's (its card or a new version). */
@@ -1545,14 +1540,27 @@
       </DraftBanner>
     </div>
   {/if}
-  {#if live && !target && live.id !== programParam}
-    <div class="banner">
-      <DraftBanner tone="done" title={`“${live.name}” is live`} text={`${firstName} can see it now. New drafts build on it.`}>
-        {#snippet actions()}<Button small data-open={live.id} onclick={() => showProgram(live.id)}>Open program</Button>{/snippet}
-      </DraftBanner>
-    </div>
-  {/if}
+  {#if shownPin}<div class="banner">{@render pinBanner(shownPin)}</div>{/if}
   {@render errorNote()}
+{/snippet}
+
+{#snippet pinBanner(p: PlanPinState)}
+  <PlanPin
+    pin={p}
+    openProgramId={programParam}
+    {activating}
+    cancelling={!!writing && cancelling === writing.id}
+    onwatch={watchProgress}
+    oncancel={building || writing ? cancelPinned : undefined}
+    onreview={() => target && openReview(target.id)}
+    onopen={(pid) => showProgram(pid)}
+    onactivate={(prog) => (startFor = prog)}
+  />
+{/snippet}
+
+{#snippet lineOpen(programId: string | null | undefined)}
+  {@const p = programId ? programs.find((x) => x.id === programId) : null}
+  {#if p && p.id !== programParam}<span class="line-open"><LinkButton onclick={() => showProgram(p.id)} data-open={p.id}>Open program<span class="sr-only">: {p.name}</span></LinkButton></span>{/if}
 {/snippet}
 
 {#snippet landingSignals()}
@@ -1875,25 +1883,7 @@
         {#snippet composer()}{@render chatComposer(true)}{/snippet}
       </PlanLanding>
     {:else}
-      <!-- "is live · Open program" has nothing to say while the panel shows that program. -->
-      {#if pin && !(pin.act === "open" && pin.program.id === programParam)}
-        <div class="pin">
-          <DraftBanner tone={pin.tone} title={pin.title} text={pin.text} spread={pin.act === "review"}>
-            {#snippet actions()}
-              {#if pin.act === "review"}
-                <Button small variant="primary" onclick={() => target && openReview(target.id)}>Review</Button>
-              {:else if pin.act === "activate" || pin.act === "open"}
-                {#if pin.program.id !== programParam}<Button small onclick={() => showProgram(pin.program.id)} data-act="open" data-open={pin.program.id}>Open program</Button>{/if}
-                {#if pin.act === "activate"}
-                  <Button small variant="primary" data-act="activate" aria-disabled={activating || undefined} onclick={() => !activating && (startFor = pin.program)}>{activating ? "Activating…" : "Activate"}</Button>
-                {/if}
-              {:else}
-                <Button small onclick={watchProgress}>Watch progress</Button>
-              {/if}
-            {/snippet}
-          </DraftBanner>
-        </div>
-      {/if}
+      {#if shownPin}<div class="pin">{@render pinBanner(shownPin)}</div>{/if}
       <div class="scroll" bind:this={scrollEl}>
         <SelectionNote root={scrollEl} onnote={noteOnSelection} />
         <div class="thread" role="log" aria-live="polite" aria-relevant="additions" aria-label={`Conversation about ${firstName}`}>
@@ -1906,13 +1896,13 @@
               {@render ruleItem(r.item.rule)}
             {:else if r.item.type === "event"}
               <div class="m sys" class:quiet={r.item.tone === "quiet"} data-event={r.item.kind}>
-                <Icon name={r.item.kind === "rejected" ? "x" : "check"} /><span>{r.item.label}</span>
+                <Icon name={r.item.kind === "rejected" ? "x" : "check"} /><span>{r.item.label}</span>{@render lineOpen(r.item.programId)}
               </div>
             {:else if r.item.card}
               {@render draftItem(r.item.generation)}
             {:else}
               <div class="m sys" class:bad={r.item.tone === "bad"} class:busy={r.item.tone === "busy"}>
-                <Icon name={r.item.tone === "bad" ? "x" : r.item.tone === "busy" ? "timer" : "check"} /><span>{r.item.label}</span>
+                <Icon name={r.item.tone === "bad" ? "x" : r.item.tone === "busy" ? "timer" : "check"} /><span>{r.item.label}</span>{@render lineOpen(r.item.generation.status === "approved" ? r.item.generation.approvedProgramId : null)}
               </div>
             {/if}
           {/each}
@@ -2241,6 +2231,9 @@
   }
   .m.sys.busy :global(svg) {
     color: var(--blue);
+  }
+  .line-open {
+    flex: none;
   }
   .m.sys.quiet :global(svg) {
     color: var(--muted);

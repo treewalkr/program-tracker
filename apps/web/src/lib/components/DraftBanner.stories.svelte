@@ -11,7 +11,7 @@
       docs: {
         description: {
           component:
-            "Where a member's AI draft stands, on the member page, the generate form and the plan chat. `spread` makes the actions fill the banner's width on phones (the plan chat's one Review). Versions are the draft's revision number (v2 = the second draft), not the program's.",
+            "Where a member's AI draft stands, on the member page, the generate form and the plan chat. `spread` makes the actions fill the banner's width on phones (the plan chat's one Review); `compact` is one slim row, the title and its actions (the plan chat's live pin once the chat has messages). Versions are the draft's revision number (v2 = the second draft), not the program's.",
         },
       },
     },
@@ -35,6 +35,12 @@
 
 <Story name="Live" asChild>
   <DraftBanner tone="done" title="v2 is live." text="Maya can see it now. New drafts build on it." />
+</Story>
+
+<Story name="Live, compact (a busy chat)" asChild>
+  <DraftBanner tone="done" compact title="“Strength Base B” is live">
+    {#snippet actions()}<Button small>Open program</Button>{/snippet}
+  </DraftBanner>
 </Story>
 
 <Story name="Cancelled" asChild>

@@ -32,6 +32,8 @@ export type PlanTimelineItem =
       kind: "approved" | "live" | "rejected";
       label: string;
       tone: "good" | "quiet";
+      /** Approved or live: the program it made, which the line's Open program opens. */
+      programId?: string;
     }
   | {
       /** A rule the AI learned in this conversation: waiting for the trainer, kept or dismissed. */
@@ -144,11 +146,11 @@ export function decisionEvents(
       if (!p) continue;
       const v = version();
       // Approving never makes a block live: the line says so for good, and going live is its own line.
-      if (!ownApprovedLine(g, spoken)) out.push({ type: "event", id: `approved-${g.id}`, at: p.createdAt, kind: "approved", label: `Approved v${v} · not live yet`, tone: "good" });
+      if (!ownApprovedLine(g, spoken)) out.push({ type: "event", id: `approved-${g.id}`, at: p.createdAt, kind: "approved", label: `Approved v${v} · not live yet`, tone: "good", programId: p.id });
       if (p.activatedAt) {
         const basis = g.basedOnProgramId && g.basedOnProgramId !== p.id ? byId.get(g.basedOnProgramId) : undefined;
         const label = [p.startsOn ? `Live from ${weekdayDayMonth(p.startsOn)}` : "Live", basis?.status === "archived" ? `${basis.name} moved to the archive` : null];
-        out.push({ type: "event", id: `live-${g.id}`, at: p.activatedAt, kind: "live", label: label.filter(Boolean).join(" · "), tone: "good" });
+        out.push({ type: "event", id: `live-${g.id}`, at: p.activatedAt, kind: "live", label: label.filter(Boolean).join(" · "), tone: "good", programId: p.id });
       }
     } else if (g.status === "rejected") {
       const built = gens.some((c) => c.parentGenerationId === g.id && c.status !== "failed_provider" && c.status !== "failed_validation" && c.status !== "cancelled");
