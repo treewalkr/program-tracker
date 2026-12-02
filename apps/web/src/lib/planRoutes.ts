@@ -7,7 +7,7 @@ import type { ClientDto, ProgramDto, TrainerApi } from "$lib/api/types";
  *
  * | Old screen                         | Plan chat only                               |
  * |------------------------------------|----------------------------------------------|
- * | `/clients/:id/generate` (AI draft) | `/plan/:id` (`?draft=` a draft, `?program=` a fill's program) |
+ * | `/clients/:id/generate` (AI draft) | `/plan/:id`, with `?draft=` a draft, or a brief: `?brief=week&week=…`, `?brief=block` (a note or template), `?program=…&brief=fill` |
  * | `/clients/:id/chat` (Draft chat)   | `/plan/:id`                                  |
  * | `/clients/:id/programs/new`        | `/plan/:id?hand=blank`                       |
  * | `/programs/:pid`                   | `/plan/:clientId?program=:pid`               |
@@ -36,9 +36,65 @@ const withQuery = (path: string, query: Record<string, string | null | undefined
   return s ? `${path}?${s}` : path;
 };
 
-/** The member's plan chat; `draft` opens a draft in the canvas, `program` a saved program, `hand` a hand-built draft. */
-export const planChatHref = (clientId: string, open: { draft?: string | null; program?: string | null; hand?: "blank" | "paste" | null } = {}): string =>
-  withQuery(`/plan/${clientId}`, { draft: open.draft, program: open.program, hand: open.hand });
+/**
+ * A brief card the plan chat opens from its URL, filled in (`readBriefLink`): `?brief=block|week|fill`,
+ * `week=<n>` (week only), `note=<text>` and `tpl=<instruction template id>` (block and week). A fill
+ * brief fills the program in `?program=`, which opens beside it, when that is the live program.
+ */
+export type BriefLink =
+  | { mode: "block"; note: string; tpl: string | null }
+  | { mode: "week"; week: number; note: string; tpl: string | null }
+  | { mode: "fill"; note: string; tpl: null };
+
+/** The brief's own params: the plan chat strips them (replaceState) once the brief has opened. */
+export const BRIEF_PARAMS = ["brief", "week", "note", "tpl"] as const;
+
+/** The brief a plan chat URL asks for; null = none, or one it can't open (a week brief with no week number). */
+export function readBriefLink(q: URLSearchParams): BriefLink | null {
+  const note = q.get("note")?.trim() ?? "";
+  const tpl = q.get("tpl")?.trim() || null;
+  switch (q.get("brief")) {
+    case "block":
+      return { mode: "block", note, tpl };
+    case "week": {
+      const raw = q.get("week") ?? "";
+      const week = /^\d+$/.test(raw) ? Number(raw) : 0;
+      return week > 0 ? { mode: "week", week, note, tpl } : null;
+    }
+    case "fill":
+      return { mode: "fill", note, tpl: null };
+    default:
+      return null;
+  }
+}
+
+/** The member's plan chat; `draft` opens a draft in the canvas, `program` a saved program, `hand` a hand-built draft, `brief` a brief card. */
+export const planChatHref = (
+  clientId: string,
+  open: { draft?: string | null; program?: string | null; hand?: "blank" | "paste" | null; brief?: BriefLink | null } = {},
+): string => {
+  const b = open.brief;
+  return withQuery(`/plan/${clientId}`, {
+    draft: open.draft,
+    program: open.program,
+    hand: open.hand,
+    brief: b?.mode,
+    week: b?.mode === "week" ? String(b.week) : null,
+    note: b?.note,
+    tpl: b?.tpl,
+  });
+};
+
+/** The brief an old generate link stands for: a week re-draft, a fill, or a block with a note or template; null = the chat itself. */
+function briefOf(opts: GenerateOpts): BriefLink | null {
+  const note = opts.note ?? "";
+  const tpl = opts.tpl || null;
+  if (opts.fill) return { mode: "fill", note: "", tpl: null };
+  const week = opts.week == null ? 0 : Number(opts.week);
+  if (Number.isInteger(week) && week > 0) return { mode: "week", week, note, tpl };
+  if (note || tpl) return { mode: "block", note, tpl };
+  return null;
+}
 
 export interface GenerateOpts extends MemberRef {
   /** The draft to open (plan chat only; the generate page finds the newest one itself). */
@@ -49,13 +105,13 @@ export interface GenerateOpts extends MemberRef {
   week?: number | string | null;
   note?: string | null;
   tpl?: string | null;
-  /** Watch a running draft (generate page only: the plan chat shows a running build on its own). */
+  /** Watch a running draft (generate page only: the plan chat shows a running build on its own). In plan chat only, week, note and tpl open a brief card. */
   watch?: boolean;
 }
 
 /** AI Generate, or the plan chat in plan chat only. */
 export function generateHref(mode: PlanChatMode, clientId: string, opts: GenerateOpts = {}): string {
-  if (toPlanChat(mode, opts)) return planChatHref(clientId, opts.draft ? { draft: opts.draft } : { program: opts.fill });
+  if (toPlanChat(mode, opts)) return planChatHref(clientId, opts.draft ? { draft: opts.draft } : { program: opts.fill, brief: briefOf(opts) });
   return withQuery(`/clients/${clientId}/generate`, {
     tpl: opts.tpl,
     week: opts.week == null ? null : String(opts.week),
@@ -119,7 +175,7 @@ export async function oldScreenRedirect(
   if (!member || archived(member.client)) return { ...stay, member };
   const to =
     screen === "generate"
-      ? generateHref(mode, id, { draft: search.get("draft"), fill: search.get("fill") })
+      ? generateHref(mode, id, { draft: search.get("draft"), fill: search.get("fill"), week: search.get("week"), note: search.get("note"), tpl: search.get("tpl") })
       : screen === "chat"
         ? draftChatHref(mode, id)
         : newProgramHref(mode, id);
