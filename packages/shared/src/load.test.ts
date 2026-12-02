@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Client, OneRepMaxes, oneRepMaxKg, plannedVolume, resolveLoadKg, roundToPlate } from "./index";
+import { Client, OneRepMaxes, oneRepMaxKg, plannedVolume, raiseLoad, raiseLoads, resolveLoadKg, roundToPlate, type ProgramWeek } from "./index";
 
 describe("OneRepMaxes", () => {
   test("maps exercise ids to a kg and the date it was set", () => {
@@ -62,5 +62,68 @@ describe("plannedVolume", () => {
 
   test("an AMRAP counts its minimum reps", () => {
     expect(plannedVolume([session([{ reps: 5, amrap: true, targetWeightKg: 100 }])], null)).toBe(500);
+  });
+});
+
+describe("raiseLoads (copy the last block, loads up)", () => {
+  const set = (over: Record<string, unknown>) => ({ setNumber: 1, type: "working" as const, reps: 5, amrap: false, ...over });
+  const week = (): ProgramWeek =>
+    ({
+      week: 1,
+      sessions: [
+        {
+          id: "s1",
+          name: "Lower",
+          seq: 1,
+          weekday: 1,
+          order: 0,
+          kind: "exercises",
+          cardio: null,
+          exercises: [
+            { id: "p", exerciseId: "hip-airplane", order: 0, block: "prep", prescribedSets: [set({ targetWeightKg: 10 })] },
+            {
+              id: "e1",
+              exerciseId: "squat",
+              order: 1,
+              prescribedSets: [set({ targetWeightKg: 100, targetRpe: 8 }), set({ setNumber: 2, type: "backoff", targetWeightKg: 80, reps: 8, targetRpe: 7 })],
+            },
+            { id: "e2", exerciseId: "bench", order: 2, prescribedSets: [set({ percent1rm: 75, targetRpe: 8 })] },
+            { id: "e3", exerciseId: "curl", order: 3, prescribedSets: [set({ targetWeightKg: 12, reps: 10 }), set({ setNumber: 2, targetWeightKg: 0, reps: 10 })] },
+          ],
+        },
+        { id: "c1", name: "Ride", seq: 1, weekday: 3, order: 0, kind: "cardio", exercises: [], cardio: { modality: "Bike", durationMin: 30 } },
+      ],
+    }) as unknown as ProgramWeek;
+
+  test("working weights go up 2.5%, on the plate step", () => {
+    const [w] = raiseLoads([week()]);
+    const squat = w.sessions[0].exercises[1].prescribedSets;
+    expect(squat.map((s) => s.targetWeightKg)).toEqual([102.5, 82.5]); // 102.5, 82
+    expect(w.sessions[0].exercises[3].prescribedSets[0].targetWeightKg).toBe(12.5); // 12.3, 0.5 kg steps under 20
+  });
+
+  test("reps, RPE targets, %1RM, bodyweight, movement prep and cardio stay", () => {
+    const before = week();
+    const [w] = raiseLoads([before]);
+    expect(w.sessions[0].exercises[1].prescribedSets.map((s) => [s.reps, s.targetRpe, s.type])).toEqual([
+      [5, 8, "working"],
+      [8, 7, "backoff"],
+    ]);
+    expect(w.sessions[0].exercises[0]).toEqual(before.sessions[0].exercises[0]);
+    expect(w.sessions[0].exercises[2]).toEqual(before.sessions[0].exercises[2]);
+    expect(w.sessions[0].exercises[3].prescribedSets[1].targetWeightKg).toBe(0);
+    expect(w.sessions[1]).toEqual(before.sessions[1]);
+  });
+
+  test("the source weeks are left alone", () => {
+    const before = week();
+    raiseLoads([before]);
+    expect(before.sessions[0].exercises[1].prescribedSets[0].targetWeightKg).toBe(100);
+  });
+
+  test("a load never drops on rounding, and stays within 600 kg", () => {
+    expect(raiseLoad(23)).toBe(23); // 23.6 rounds to 22.5 on the plate step: kept at 23, never lower
+    expect(raiseLoad(41)).toBe(42.5); // 42.0
+    expect(raiseLoad(599)).toBe(600);
   });
 });

@@ -165,6 +165,7 @@ describe("landing", () => {
     const chips = landingChips(ctx());
     expect(chips.map((c) => c.label)).toEqual(["Plan next block", "Reuse a block", "Paste notes", "Ask about Ada"]);
     expect(chips[1].items?.[0].title).toBe("Copy Accumulation and move the loads up");
+    expect(chips[1].items?.[0].sub).toBe("Same sessions · working weights +2.5% · same RPE targets");
   });
 
   test("mid-block: draft the next week, fill the rest, ask", () => {

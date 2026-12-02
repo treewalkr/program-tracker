@@ -1,6 +1,7 @@
 import { STALE_PENDING_MS, type GenerationKind, type GenerationStatus } from "./ai";
 import { addDays } from "./importHistory";
 import { blockAnchorDate, localDateOf, weekOf } from "./metrics";
+import { COPY_LOAD_STEP_PERCENT } from "./load";
 
 /**
  * The plan chat (`/plan`): pure rules its thread list and landing read. No AI call lives here: the
@@ -288,7 +289,7 @@ export function landingChips(c: PlanLandingContext): PlanChip[] {
     label: "Reuse a block",
     icon: "swap",
     items: [
-      ...(c.programName ? [{ title: `Copy ${c.programName} and move the loads up`, sub: "Same sessions · working weights up a step", prompt: `Copy ${c.programName} and move the loads up`, intent: "plan" as const }] : []),
+      ...(c.programName ? [{ title: `Copy ${c.programName} and move the loads up`, sub: `Same sessions · working weights +${COPY_LOAD_STEP_PERCENT}% · same RPE targets`, prompt: `Copy ${c.programName} and move the loads up`, intent: "plan" as const }] : []),
       { title: "Start from an example", sub: `Examples that fit ${c.firstName}`, prompt: "Start from an example", intent: "plan" },
     ],
   };
