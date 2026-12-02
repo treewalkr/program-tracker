@@ -1580,6 +1580,7 @@
           anchor={n.anchor}
           clientId={id}
           clientName={firstName}
+          noun={n.subjectKind === "generation" ? "this draft" : "this reply"}
           onapply={noteApplies ? applyNote : undefined}
           onlearned={(r) => ruleLearned(id, r)}
           onclose={() => (noteOn = null)}

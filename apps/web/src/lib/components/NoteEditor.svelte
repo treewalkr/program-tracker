@@ -10,6 +10,7 @@
 		NoteScopeDto
 	} from '$lib/api/types';
 	import Button from '$lib/ui/Button.svelte';
+	import CloseButton from '$lib/ui/CloseButton.svelte';
 	import Icon from '$lib/ui/Icon.svelte';
 	import InputField from '$lib/ui/InputField.svelte';
 	import InputNote from '$lib/ui/InputNote.svelte';
@@ -29,6 +30,8 @@
 		anchor: NoteAnchorDto;
 		clientId?: string | null;
 		clientName?: string | null;
+		/** What quoted words were picked from, for the heading: "this reply" (the default), "this draft". */
+		noun?: string;
 		/** Offer "Apply to this draft" after saving (drafts that can still be revised). */
 		onapply?: (note: LlmNoteDto) => Promise<void>;
 		onsaved?: (note: LlmNoteDto) => void;
@@ -40,7 +43,7 @@
 		onclose: () => void;
 	}
 
-	let { subjectKind, subjectId, anchor, clientId = null, clientName = null, onapply, onsaved, onlearned, onclose }: Props = $props();
+	let { subjectKind, subjectId, anchor, clientId = null, clientName = null, noun = 'this reply', onapply, onsaved, onlearned, onclose }: Props = $props();
 
 	let comment = $state('');
 	let correction = $state('');
@@ -127,8 +130,8 @@
 <div class="note-ed" role="group" aria-labelledby="{uid}-where">
 	<div class="top">
 		<Icon name="comment" />
-		<span id="{uid}-where" class="where">{#if anchor.type === 'text'}Note on this reply{:else}Note on <strong>{where}</strong>{/if}</span>
-		<button type="button" class="x" aria-label="Close note" onclick={onclose}><Icon name="x" /></button>
+		<span id="{uid}-where" class="where">{#if anchor.type === 'text'}Note on {noun}{:else}Note on <strong>{where}</strong>{/if}</span>
+		<CloseButton small label="Close note" onclick={onclose} />
 	</div>
 	{#if anchor.type === 'text'}<blockquote class="quote">{anchor.quote}</blockquote>{/if}
 
@@ -240,6 +243,7 @@
 		flex: none;
 	}
 	.where {
+		flex: 1;
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -247,23 +251,6 @@
 	}
 	.where strong {
 		font-weight: 500;
-		color: var(--ink);
-	}
-	.x {
-		margin-left: auto;
-		display: inline-grid;
-		place-items: center;
-		width: 22px;
-		height: 22px;
-		padding: 0;
-		border: 0;
-		border-radius: 6px;
-		background: none;
-		color: var(--faint);
-		cursor: pointer;
-	}
-	.x:hover {
-		background: var(--well-2);
 		color: var(--ink);
 	}
 	.body {
