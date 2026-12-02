@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { api } from '$lib/api';
 	import type { CoachingRuleDto } from '$lib/api/types';
 	import type { ActiveRulesView } from '$lib/plan/rules';
@@ -44,6 +44,20 @@
 	const who = $derived(clientName ?? rule.clientName ?? 'this member');
 	const uid = $props.id();
 
+	let card = $state<HTMLElement | null>(null);
+
+	/** Where focus goes once the button pressed is gone: the card's heading, the wording box, or the first Keep. */
+	async function focusAfter(what: 'heading' | 'wording' | 'keep') {
+		await tick();
+		const el =
+			what === 'heading'
+				? card?.querySelector<HTMLElement>('h3')
+				: what === 'wording'
+					? document.getElementById(`${uid}-text`)
+					: card?.querySelector<HTMLElement>('.foot button');
+		el?.focus();
+	}
+
 	async function run(fn: () => Promise<CoachingRuleDto>) {
 		busy = true;
 		error = null;
@@ -51,6 +65,7 @@
 			rule = await fn();
 			editing = false;
 			onchange?.(rule);
+			void focusAfter('heading');
 		} catch (err) {
 			error = (err as Error).message || 'Not saved';
 		} finally {
@@ -70,12 +85,19 @@
 	function edit() {
 		before = text;
 		editing = true;
+		void focusAfter('wording');
+	}
+
+	function endEdit(keepWording: boolean) {
+		if (!keepWording) text = before;
+		editing = false;
+		void focusAfter('keep');
 	}
 </script>
 
-<section class="learned" aria-labelledby="{uid}-h">
+<section class="learned" aria-labelledby="{uid}-h" bind:this={card}>
 	<header class="head">
-		<h3 id="{uid}-h"><Icon name="sparkle" />Learned</h3>
+		<h3 id="{uid}-h" tabindex="-1"><Icon name="sparkle" />Learned</h3>
 		<span class="grow"></span>
 		{#if rule.status === 'proposed'}
 			<Pill tone="warn">Waiting for you</Pill>
@@ -90,27 +112,19 @@
 		<div class="edit">
 			<InputNote
 				label="Rule wording"
+				id="{uid}-text"
 				rows={2}
 				maxRows={6}
 				maxlength={RULE_MAX}
 				countFrom={0}
 				bind:value={text}
 				onkeydown={(e) => {
-					if (e.key === 'Escape') {
-						text = before;
-						editing = false;
-					}
+					if (e.key === 'Escape') endEdit(false);
 				}}
 			/>
 			<div class="acts">
-				<Button small variant="primary" disabled={text.trim().length < 3} onclick={() => (editing = false)}>Save wording</Button>
-				<Button
-					small
-					onclick={() => {
-						text = before;
-						editing = false;
-					}}>Cancel</Button
-				>
+				<Button small variant="primary" disabled={text.trim().length < 3} onclick={() => endEdit(true)}>Save wording</Button>
+				<Button small onclick={() => endEdit(false)}>Cancel</Button>
 			</div>
 		</div>
 	{:else}
@@ -169,6 +183,13 @@
 		gap: 6px;
 		margin: 0;
 		font: 600 13px/1.3 var(--font-ui);
+	}
+	.head h3:focus {
+		outline: none;
+	}
+	.head h3:focus-visible {
+		border-radius: 4px;
+		box-shadow: 0 0 0 3px var(--focus);
 	}
 	.head h3 :global(svg) {
 		width: 13px;

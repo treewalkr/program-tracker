@@ -1,6 +1,6 @@
 <script lang="ts">
   import { MAX_AI_BLOCK_WEEKS, MIN_BLOCK_WEEKS, NOTE_MAX, weekRangeLabel } from "@pt/shared";
-  import type { Snippet } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import type { CoachingRuleDto, InstructionTemplateDto } from "$lib/api/types";
   import type { LedgerRow } from "$lib/generateForm";
   import type { ActiveRulesView } from "$lib/plan/rules";
@@ -110,6 +110,9 @@
       brief.selected = [...brief.selected, tpl.id];
       brief.note = "";
       tplName = "";
+      // The save row is gone with the note: focus the new rule's chip, switched on.
+      await tick();
+      document.querySelector<HTMLElement>(`[data-tpl="${CSS.escape(tpl.id)}"]`)?.focus();
     } catch (err) {
       tplError = (err as Error).message || "Not saved";
     } finally {
@@ -255,7 +258,7 @@
       {:else}
         <div class="rules" role="group" aria-labelledby="{uid}-rules">
           {#each templates as t (t.id)}
-            <ToggleChip on={brief.selected.includes(t.id)} title={t.content} disabled={busy} onclick={() => toggle(t.id)}>
+            <ToggleChip on={brief.selected.includes(t.id)} data-tpl={t.id} title={t.content} disabled={busy} onclick={() => toggle(t.id)}>
               {#if brief.selected.includes(t.id)}<Icon name="check" />{/if}
               {t.name}
               {#if check.meter.over}<span class="sz">{fmt(t.content.length)}</span>{/if}

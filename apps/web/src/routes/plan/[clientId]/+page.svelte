@@ -341,6 +341,9 @@
       const rule = await api.extractChatRule({ generationId: m.generationId });
       remember[m.id] = { busy: false, error: null, asked: true };
       ruleLearned(clientId, rule);
+      // The link is gone: focus the new card's heading.
+      await tick();
+      document.querySelector<HTMLElement>(`[data-rule="${rule.id}"] h3`)?.focus({ preventScroll: true });
     } catch (err) {
       remember[m.id] = { busy: false, error: (err as Error).message || "Could not learn from this", asked: false };
     }

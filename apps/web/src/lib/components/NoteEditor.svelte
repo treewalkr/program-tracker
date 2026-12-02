@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { NOTE_SCOPES, NOTE_SCOPE_LABELS, anchorText } from '@pt/shared';
 	import { api } from '$lib/api';
 	import type {
@@ -93,6 +93,9 @@
 			ruleError = res.ruleError;
 			if (res.rule) onlearned?.(res.rule);
 			onsaved?.(res.note);
+			// The form is gone: focus the saved note, which says what was kept.
+			await tick();
+			document.getElementById(`${uid}-saved`)?.focus();
 		} catch (err) {
 			error = (err as Error).message || 'Not saved';
 		} finally {
@@ -111,6 +114,8 @@
 		try {
 			await onapply(saved);
 			applied = true;
+			await tick();
+			document.getElementById(`${uid}-applied`)?.focus();
 		} catch (err) {
 			error = (err as Error).message || 'Could not apply';
 		} finally {
@@ -169,13 +174,13 @@
 		</form>
 	{:else}
 		<div class="body">
-			<p class="saved">
+			<p class="saved" id="{uid}-saved" tabindex="-1">
 				<span class="said">{saved.comment ?? ''}</span>{#if saved.correction}<span class="instead">→ {saved.correction}</span>{/if}
 			</p>
 			{#if onapply || applied}
 				<div class="actions">
 					{#if applied}
-						<span class="done"><Icon name="check" />Applied — the new version is open.</span>
+						<span class="done" id="{uid}-applied" tabindex="-1"><Icon name="check" />Applied — the new version is open.</span>
 					{:else}
 						<Button small disabled={applying} onclick={apply}>{applying ? 'Revising…' : 'Apply to this draft'}</Button>
 						<span class="hint">Makes the next version with just this change.</span>
@@ -299,6 +304,15 @@
 	.saved {
 		margin: 0;
 		font-size: 13px;
+	}
+	.saved:focus,
+	.done:focus {
+		outline: none;
+	}
+	.saved:focus-visible,
+	.done:focus-visible {
+		border-radius: 4px;
+		box-shadow: 0 0 0 3px var(--focus);
 	}
 	.instead {
 		margin-left: 6px;
