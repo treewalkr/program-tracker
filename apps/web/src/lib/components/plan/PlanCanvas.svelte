@@ -450,6 +450,8 @@
               shown={shownBySlot[i] ?? new Map()}
               marks={marksByDay[i]}
               {ctx}
+              keepOrder={view.generation.trainerOrder ?? false}
+              labels={roleLabels.all}
               {sessionCount}
               types={loaded?.sessionTypes ?? []}
               modalities={loaded?.modalities ?? []}

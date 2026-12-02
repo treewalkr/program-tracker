@@ -51,6 +51,9 @@
     marks?: Map<number, SlotMark>;
     /** Editing on (null = read only). */
     ctx?: DraftRowContext | null;
+    /** Read only: the stored order is the trainer's (a hand-edited version), so it shows as stored; and the labels that rank an AI order. */
+    keepOrder?: boolean;
+    labels?: DraftRowContext["labels"];
     /** The week's session count: the last one can't be removed. */
     sessionCount?: number;
     types?: SessionTypeDto[];
@@ -63,7 +66,7 @@
     onopen?: (slot: number | null) => void;
   }
 
-  let { session, day, tag, shown, marks, ctx = null, sessionCount = 1, types = [], modalities = [], cardioTemplates = null, isSelected, ontoggle, openSlot = null, onopen }: Props = $props();
+  let { session, day, tag, shown, marks, ctx = null, keepOrder = false, labels, sessionCount = 1, types = [], modalities = [], cardioTemplates = null, isSelected, ontoggle, openSlot = null, onopen }: Props = $props();
 
   const inWeek = <T extends DraftEditOp>(op: T): T => (ctx?.week != null ? { ...op, week: ctx.week } : op);
   const fwd = <T extends DraftEditOp>(op: T): T => (ctx?.forward ? { ...op, forward: true } : op);
@@ -75,8 +78,8 @@
     orderByBlock(
       shownExerciseOrder(
         session.exercises.map((e, i) => ({ ...e, slot: i + 1 })),
-        ctx?.labels,
-        { keepOrder: ctx?.keepOrder ?? false }
+        ctx?.labels ?? labels,
+        { keepOrder: ctx?.keepOrder ?? keepOrder }
       )
     )
   );
