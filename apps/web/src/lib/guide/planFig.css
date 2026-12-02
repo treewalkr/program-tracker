@@ -1,0 +1,59 @@
+/*
+ * The plan chat guide's drawn controls, shared by its Plan*Figure components: small
+ * framed buttons, cells, − / + steppers, numbered callouts and the card frame, in the
+ * mock's look (pale --line borders, flat tints). Everything sits under `.gpf`, so it
+ * never reaches the app itself. Theme tokens only.
+ */
+.gpf { font: 400 12px/1.4 var(--font-ui); color: var(--ink); min-width: 0; }
+.gpf * { box-sizing: border-box; }
+.gpf p { margin: 0; }
+
+/* a card or panel frame */
+.gpf .pf-card, .gpf.pf-card { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); min-width: 0; }
+.gpf .pf-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 7px 10px; border-bottom: 1px solid var(--line); background: var(--well); border-radius: 8px 8px 0 0; }
+.gpf .pf-head h4 { margin: 0; font: 600 12.5px/1.3 var(--font-ui); }
+.gpf .grow { flex: 1; }
+.gpf .muted { color: var(--muted); }
+.gpf .mono { font-family: var(--font-mono); }
+
+/* a small framed button; primary is the app's green */
+.gpf .pf-btn { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border: 1px solid var(--btn-border); border-radius: 6px; background: var(--well); font: 500 11px/1 var(--font-ui); color: var(--ink); white-space: nowrap; }
+.gpf .pf-btn.primary { background: var(--green-btn); border-color: transparent; color: #fff; } /* as the app's .btn.primary */
+.gpf .pf-btn.ghost { background: transparent; border-color: transparent; }
+.gpf .pf-btn.danger { color: var(--bad); }
+.gpf .pf-btn.dark { background: var(--hover-ink); border-color: transparent; color: var(--on-ink); }
+.gpf .pf-btn svg { width: 12px; height: 12px; }
+.gpf .pf-link { color: var(--blue); font-weight: 500; white-space: nowrap; }
+
+/* a framed cell and a − / + stepper (DESIGN.md: framed in-row cells) */
+.gpf .pf-cell { display: inline-grid; place-items: center; min-width: 28px; height: 22px; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); font: 500 11.5px/1 var(--font-mono); }
+.gpf .pf-step { display: inline-flex; align-items: stretch; height: 22px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); overflow: hidden; }
+.gpf .pf-step > span { display: grid; place-items: center; min-width: 20px; font: 500 11.5px/1 var(--font-mono); }
+.gpf .pf-step > span:first-child, .gpf .pf-step > span:last-child { color: var(--muted); background: var(--well); }
+.gpf .pf-step > span + span { border-left: 1px solid var(--line); }
+.gpf .pf-step > b { display: grid; place-items: center; min-width: 22px; padding: 0 4px; border-left: 1px solid var(--line); font: 600 11.5px/1 var(--font-mono); }
+.gpf .pf-step > b + span { border-left: 1px solid var(--line); }
+
+/* a numbered callout, as the Overview figure draws them */
+.gpf .pf-badge { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--hover-ink); color: var(--on-ink); font: 600 11px/1 var(--font-mono); }
+
+/* a week cell on a draft card */
+.gpf .pf-weeks { display: flex; gap: 4px; flex-wrap: wrap; }
+.gpf .pf-wk { display: grid; justify-items: center; gap: 2px; font: 500 9.5px/1 var(--font-mono); color: var(--muted); }
+.gpf .pf-wk i { width: 16px; height: 16px; border-radius: 3px; background: var(--done-3); }
+.gpf .pf-wk.wait i { background: var(--well); border: 1px solid var(--line); }
+
+/* a chat bubble and an AI line */
+.gpf .pf-you { align-self: flex-end; max-width: 85%; padding: 6px 10px; border-radius: 12px; background: var(--well); border: 1px solid var(--line-soft); }
+.gpf .pf-ai { display: flex; gap: 6px; align-items: flex-start; }
+.gpf .pf-mark { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid var(--line); border-radius: 50%; color: var(--muted); }
+.gpf .pf-mark svg { width: 10px; height: 10px; }
+
+/* the pin above the thread: an amber or green lamp, a title and its action */
+.gpf .pf-pin { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.gpf .pf-lamp { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--lamp-amber); }
+.gpf .pf-lamp.green { background: var(--good); }
+
+/* tints: changed (blue), warning (amber), never striped */
+.gpf .tint-chg { background: color-mix(in srgb, var(--blue) 8%, transparent); }
+.gpf .tint-warn { background: var(--warn-bg); }

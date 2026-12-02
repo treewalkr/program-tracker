@@ -3,6 +3,7 @@ import { GUIDE, GUIDE_IDS } from "./clientPortal";
 import { PROGRAMS_GUIDE, type GuideSection } from "./programsWeeks";
 import { TRAINER_ACCESS_GUIDE } from "./trainerAccess";
 import { CARDIO_GUIDE } from "./cardio";
+import { PLAN_CHAT_GUIDE } from "./planChat";
 
 /**
  * Full-text search over the guides, for the ⌘K palette. Every guide is
@@ -12,7 +13,7 @@ import { CARDIO_GUIDE } from "./cardio";
  * language and the result shows in the page's.
  */
 
-export type GuideId = "programs" | "portal" | "cardio" | "access";
+export type GuideId = "programs" | "portal" | "cardio" | "plan" | "access";
 export type UnitKind = "section" | "question" | "step" | "term" | "text";
 
 export interface GuideUnit {
@@ -42,12 +43,16 @@ const PATHS: Record<GuideId, string> = {
   programs: "/guide/programs-and-weeks",
   portal: "/guide/client-portal",
   cardio: "/guide/cardio",
+  plan: "/guide/plan-chat",
   access: "/guide/trainer-access",
 };
 
-/** The guides' inline markup — **bold**, *italic*, `code`, ⟦tone|label⟧ — as plain text. */
+/** The guides' inline markup — **bold**, *italic*, `code`, ⟦tone|label⟧, [a link](/guide/…) — as plain text. */
 export const plain = (text: string): string =>
-  text.replace(/⟦\w+\|([^⟧]+)⟧/g, "$1").replace(/\*\*|\*|`/g, "");
+  text
+    .replace(/⟦\w+\|([^⟧]+)⟧/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1")
+    .replace(/\*\*|\*|`/g, "");
 
 type Draft = Omit<GuideUnit, "guide" | "guideTitle" | "sectionId" | "section" | "href" | "order" | "locate">;
 
@@ -144,6 +149,7 @@ export function guideUnits(locale: Locale, { admin = false } = {}): GuideUnit[] 
       ...unitsOf("programs", PROGRAMS_GUIDE[locale].title, blockUnits("programs", PROGRAMS_GUIDE[locale].sections)),
       ...unitsOf("portal", GUIDE[locale].title, portalUnits(locale)),
       ...unitsOf("cardio", CARDIO_GUIDE[locale].title, blockUnits("cardio", CARDIO_GUIDE[locale].sections)),
+      ...unitsOf("plan", PLAN_CHAT_GUIDE[locale].title, blockUnits("plan", PLAN_CHAT_GUIDE[locale].sections)),
       ...unitsOf("access", TRAINER_ACCESS_GUIDE[locale].title, blockUnits("access", TRAINER_ACCESS_GUIDE[locale].sections)),
     ].map((u, order) => ({ ...u, order }));
     cache.set(locale, all);
@@ -341,9 +347,9 @@ export function snippet(text: string, words: string[], locale: Locale, { before 
 
 /* ---------- empty state ---------- */
 
-/** The Q&A rows: Programs › Quick answers, then Portal › When something doesn't work. */
+/** The Q&A rows: Programs › Quick answers, then Portal › When something doesn't work (other guides' answers come up in search). */
 export const commonQuestions = (locale: Locale): GuideUnit[] =>
-  guideUnits(locale).filter((u) => u.kind === "question" && ["answers", "stuck"].includes(u.sectionId));
+  guideUnits(locale).filter((u) => u.kind === "question" && (u.guide === "programs" || u.guide === "portal") && ["answers", "stuck"].includes(u.sectionId));
 
 /** Every section, grouped per guide, in reading order. */
 export function guideSections(locale: Locale, { admin = false } = {}): { guide: GuideId; title: string; units: GuideUnit[] }[] {

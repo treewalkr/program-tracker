@@ -20,7 +20,7 @@
 {#each blocks as block, bi (bi)}
   {#if "fig" in block}
     {@const Fig = figs[block.fig]}
-    {#if Fig}<Figure caption={block.caption}><Fig /></Figure>{/if}
+    {#if Fig}<Figure caption={block.caption} key={block.key}><Fig /></Figure>{/if}
   {:else if "p" in block}
     <p>{@html rich(block.p)}</p>
   {:else if "aside" in block}

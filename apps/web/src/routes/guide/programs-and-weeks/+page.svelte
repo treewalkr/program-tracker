@@ -15,7 +15,7 @@
   import PageHead from "$lib/ui/PageHead.svelte";
 
   /** The drawn diagram for each `fig` block. */
-  const FIGS: Record<GuideFig, Component> = {
+  const FIGS: Partial<Record<GuideFig, Component>> = {
     weeks: WeekCalendarFigure,
     edit: EditSpreadFigure,
     missed: MissedFigure,
