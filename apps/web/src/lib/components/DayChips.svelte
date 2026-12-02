@@ -25,7 +25,8 @@
   <div class="dchips" role="group" aria-labelledby="{idPrefix}-label" aria-describedby={empty && !days.length ? `${idPrefix}-empty` : undefined}>
     {#each DAYS as d (d)}
       {@const on = days.includes(d)}
-      <button type="button" class="dchip" class:on aria-pressed={on} aria-label={DAY_FULL[d - 1]} onclick={() => (days = toggled(days, d))}>
+      <!-- The name heard starts with the word seen ("Mon, Monday"), so voice control finds it by its label. -->
+      <button type="button" class="dchip" class:on aria-pressed={on} aria-label="{DAY_SHORT[d - 1]}, {DAY_FULL[d - 1]}" onclick={() => (days = toggled(days, d))}>
         {DAY_SHORT[d - 1]}
       </button>
     {/each}

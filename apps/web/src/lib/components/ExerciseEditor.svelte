@@ -25,6 +25,7 @@
   import InputCell from "$lib/ui/InputCell.svelte";
   import InputNote from "$lib/ui/InputNote.svelte";
   import SelectCell from "$lib/ui/SelectCell.svelte";
+  import SelectStepper from "$lib/ui/SelectStepper.svelte";
   import type { SelectOption } from "$lib/ui/select/options";
   import { parseFigure } from "$lib/ui/input/figure";
   import ExercisePicker from "./ExercisePicker.svelte";
@@ -116,6 +117,8 @@
   const num = (raw: string) => (raw.trim() === "" ? null : Number(raw));
   /** A figure cell's text as a number field would hand it over: the number, or "" for blank or junk. */
   const fig = (raw: string) => String(parseFigure(raw) ?? "");
+  /** Sets in one row: 1–20, as + Set allows. */
+  const SET_COUNTS = Array.from({ length: 20 }, (_, i) => i + 1);
   const TYPES: SelectOption<PrescribedSetDto["type"]>[] = [
     { value: "working", label: "working" },
     { value: "backoff", label: "backoff" },
@@ -178,17 +181,17 @@
 
 {#snippet effort(s: PrescribedSetDto, key: string, apply: (fn: (s: PrescribedSetDto) => PrescribedSetDto) => void)}
   {#if mode === "timed"}
-    <td><InputCell figure width={6} step={5} min={1} max={3600} label="Seconds" value={String(s.durationSeconds ?? "")} oncommit={(v) => apply((x) => secs(x, fig(v)))} /></td>
+    <td><InputCell figure step={5} min={1} max={3600} label="Seconds" value={String(s.durationSeconds ?? "")} oncommit={(v) => apply((x) => secs(x, fig(v)))} /></td>
   {:else}
-    <td><InputCell figure width={6} label={mode === "max" ? "Minimum reps" : "Reps"} placeholder={mode === "max" ? "any" : ""} value={mode === "max" ? String(s.reps || "") : repsLabel(s)} oncommit={(v) => apply((x) => reps(x, v || "0"))} /></td>
+    <td><InputCell figure label={mode === "max" ? "Minimum reps" : "Reps"} placeholder={mode === "max" ? "any" : ""} value={mode === "max" ? String(s.reps || "") : repsLabel(s)} oncommit={(v) => apply((x) => reps(x, v || "0"))} /></td>
   {/if}
-  <td><InputCell figure width={6} placeholder="—" label="Load: {weightUnit()}, or % of 1RM like 75%" value={loadCell(s)} oncommit={(v) => apply((x) => withLoad(x, v))} /></td>
-  <td><InputCell figure width={6} placeholder="—" label={mode === "max" ? "Stop at RPE" : "RPE, or a range like 7–8"} invalid={badRpe[key] != null} value={badRpe[key] ?? rpeCell(s, mode)} oncommit={(v) => rpeInput(key, v, apply)} /></td>
+  <td><InputCell figure placeholder="—" label="Load: {weightUnit()}, or % of 1RM like 75%" value={loadCell(s)} oncommit={(v) => apply((x) => withLoad(x, v))} /></td>
+  <td><InputCell figure placeholder="—" label={mode === "max" ? "Stop at RPE" : "RPE, or a range like 7–8"} invalid={badRpe[key] != null} value={badRpe[key] ?? rpeCell(s, mode)} oncommit={(v) => rpeInput(key, v, apply)} /></td>
   {#if showMore}
-    <td><InputCell figure width={6} step={0.5} min={0} max={10} placeholder="—" label="Reps in reserve" value={String(s.targetRir ?? "")} oncommit={(v) => apply((x) => withRir(x, fig(v)))} /></td>
+    <td><InputCell figure step={0.5} min={0} max={10} placeholder="—" label="Reps in reserve" value={String(s.targetRir ?? "")} oncommit={(v) => apply((x) => withRir(x, fig(v)))} /></td>
     <td><InputCell width={8} maxlength={7} placeholder="3-1-1-0" label="Tempo: eccentric, pause, concentric, top" value={s.tempo ?? ""} oncommit={(v) => apply((x) => withTempo(x, v))} /></td>
   {/if}
-  <td><InputCell figure width={6} step={15} min={0} max={600} placeholder="—" label="Rest seconds" invalid={restIssue(s.restSeconds) != null} value={String(s.restSeconds ?? "")} oncommit={(v) => apply((x) => rest(x, fig(v)))} /></td>
+  <td><InputCell figure step={15} min={0} max={600} placeholder="—" label="Rest seconds" invalid={restIssue(s.restSeconds) != null} value={String(s.restSeconds ?? "")} oncommit={(v) => apply((x) => rest(x, fig(v)))} /></td>
 {/snippet}
 
 <div class="exedit" class:inline={!onclose}>
@@ -215,7 +218,7 @@
     <thead>
       <tr>
         <th class:l={split}>{split ? "Set" : "Sets"}</th>
-        {#if split}<th class="l inset">Type</th>{/if}
+        {#if split}<th class="l">Type</th>{/if}
         <th>{mode === "timed" ? "Seconds" : mode === "max" ? "Min reps" : "Reps"}</th>
         <th title="{weightUnit()}, or % of 1RM like 75%">Load</th>
         <th title={mode === "max" ? "End the set at this RPE" : "One value or a range like 7–8"}>{mode === "max" ? "Stop RPE" : "RPE"}</th>
@@ -243,7 +246,7 @@
           {#if grouped}
             <td><span class="fixed" title="Rounds are set on the group">{sets.length}</span></td>
           {:else}
-            <td><InputCell figure width={6} step={1} min={1} max={20} label="Number of sets" value={String(sets.length)} oncommit={(v) => (exercise.prescribedSets = withSetCount(sets, Number(fig(v))))} /></td>
+            <td><SelectStepper layout="count" values={SET_COUNTS} columns={5} label="Number of sets" value={sets.length} onchange={(n) => (exercise.prescribedSets = withSetCount(sets, n))} /></td>
           {/if}
           {@render effort(sets[0], "all", setAll)}
         </tr>
@@ -338,14 +341,12 @@
 
   .tablewrap { position: relative; overflow-x: auto; margin: 0 -4px; }
   .settable { border-collapse: collapse; width: max-content; max-width: 100%; }
-  /* right edge of a label = right edge of the digits below (cell padding 6 + border 1) */
-  .settable th { font: 500 11.5px var(--font-ui); color: var(--muted); text-align: right; padding: 0 5px 4px 4px; }
-  .settable th.l { padding-left: 4px; text-align: left; }
-  .settable th.inset { padding-left: 5px; }
-  .settable td { padding: 2px 4px; text-align: right; }
+  /* framed cells: each label is centred over its cell, a text column's starts at the frame */
+  .settable th { font: 500 11.5px var(--font-ui); color: var(--muted); text-align: center; padding: 0 4px 4px; }
+  .settable td { padding: 2px 4px; text-align: center; vertical-align: middle; }
   .settable .l { text-align: left; }
   .n { color: var(--faint); font: 12px var(--font-mono); width: 28px; }
-  .fixed { display: inline-block; box-sizing: border-box; width: 64px; padding: 4px 1px 4px 6px; text-align: right; font: 12.5px var(--font-mono); color: var(--muted); }
+  .fixed { display: inline-block; min-width: 46px; text-align: center; font: 500 12px var(--font-mono); color: var(--muted); }
   .issues { margin: -6px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--bad); }
   .setsnote.pct { margin: -6px 0 0; font-variant-numeric: tabular-nums; }
   .x { border: none; background: none; color: var(--faint); cursor: pointer; font-size: 15px; padding: 0 4px; }
@@ -370,28 +371,25 @@
     .settable.one,
     .settable.one :is(thead, tbody, tr) { display: contents; }
     .settable.one { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 4px; width: 100%; }
-    .settable.one th:nth-child(n + 4) { padding-top: 8px; }
-    .settable.one td { padding-inline: 6px; }
-    .settable.one td :global(input) { max-width: calc(100% + 12px); }
-    /* label's right edge on the digits' (the cell's padding 6 + border 1) */
-    .settable.one th { padding-right: 7px; }
-    .settable.one th:nth-child(1) { grid-area: 1 / 1; }
-    .settable.one td:nth-child(1) { grid-area: 2 / 1; }
-    .settable.one th:nth-child(2) { grid-area: 1 / 2; }
-    .settable.one td:nth-child(2) { grid-area: 2 / 2; }
-    .settable.one th:nth-child(3) { grid-area: 1 / 3; }
-    .settable.one td:nth-child(3) { grid-area: 2 / 3; }
-    .settable.one th:nth-child(4) { grid-area: 3 / 1; }
-    .settable.one td:nth-child(4) { grid-area: 4 / 1; }
-    .settable.one th:nth-child(5) { grid-area: 3 / 2; }
-    .settable.one td:nth-child(5) { grid-area: 4 / 2; }
-    .settable.one th:nth-child(6) { grid-area: 3 / 3; }
-    .settable.one td:nth-child(6) { grid-area: 4 / 3; }
-    .settable.one th:nth-child(7) { grid-area: 5 / 1; }
-    .settable.one td:nth-child(7) { grid-area: 6 / 1; }
+    .settable.one th:nth-child(n + 2) { padding-top: 8px; }
+    .settable.one td :global(input) { max-width: 100%; }
+    /* the sets stepper (− figure +, 40px buttons on touch) is wider than a third: it gets the first row to itself */
+    .settable.one th:nth-child(1) { grid-area: 1 / 1 / 2 / -1; text-align: left; }
+    .settable.one td:nth-child(1) { grid-area: 2 / 1 / 3 / -1; text-align: left; }
+    .settable.one th:nth-child(2) { grid-area: 3 / 1; }
+    .settable.one td:nth-child(2) { grid-area: 4 / 1; }
+    .settable.one th:nth-child(3) { grid-area: 3 / 2; }
+    .settable.one td:nth-child(3) { grid-area: 4 / 2; }
+    .settable.one th:nth-child(4) { grid-area: 3 / 3; }
+    .settable.one td:nth-child(4) { grid-area: 4 / 3; }
+    .settable.one th:nth-child(5) { grid-area: 5 / 1; }
+    .settable.one td:nth-child(5) { grid-area: 6 / 1; }
+    .settable.one th:nth-child(6) { grid-area: 5 / 2; }
+    .settable.one td:nth-child(6) { grid-area: 6 / 2; }
+    .settable.one th:nth-child(7) { grid-area: 5 / 3; }
+    .settable.one td:nth-child(7) { grid-area: 6 / 3; }
   }
   @media (max-width: 600px) {
-    .fixed { width: 46px; padding-left: 4px; }
     .exedit { margin: 0 -8px; padding: 10px; }
     .exedit.inline { margin: 0; padding: 0; }
   }

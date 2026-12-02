@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { toReuseInput } from "./examples";
+import { filterExamples, memberPlacement, toReuseInput } from "./examples";
 import type { ProgramExampleDto } from "./api/types";
 import type { ProgramWeek } from "@pt/shared";
 
@@ -84,5 +84,43 @@ describe("toReuseInput", () => {
       program: { ...example.program, phasing: null },
     };
     expect(toReuseInput(bare, "cl-x").phasing).toBe(null);
+  });
+});
+
+describe("toReuseInput on this member's days", () => {
+  test("the sessions move from the example member's weekdays to this member's", () => {
+    const input = toReuseInput(example, "cl-maya", { days: [3] });
+    expect(example.program.weeks[0].sessions[0].weekday).toBe(1);
+    expect(input.weeks[0].sessions[0].weekday).toBe(3);
+  });
+});
+
+describe("memberPlacement: copying an example for a member", () => {
+  const member = (trainingDays: number[] | null) => ({ trainingDays, cardioDays: null, longRunDay: null });
+
+  test("a member with no training days keeps the example's own days, never every session unscheduled", () => {
+    expect(memberPlacement(member([]))).toBeUndefined();
+    expect(memberPlacement(member(null))).toBeUndefined();
+    expect(toReuseInput(example, "cl-ploy", memberPlacement(member([]))).weeks[0].sessions[0].weekday).toBe(1);
+  });
+
+  test("a member's days place the sessions, with the catalogue's patterns for upper/lower spacing", () => {
+    const patternOf = (id: string) => (id === "ex-squat" ? "knee_dominant" : null);
+    const place = memberPlacement(member([3, 5]), patternOf);
+    expect(place?.days).toEqual({ trainingDays: [3, 5], cardioDays: null, longRunDay: null });
+    expect(place?.patternOf?.("ex-squat")).toBe("knee_dominant");
+    expect(toReuseInput(example, "cl-maya", place).weeks[0].sessions[0].weekday).toBe(3);
+  });
+});
+
+describe("filterExamples", () => {
+  test("text matches name, goal or note; level and days narrow it", () => {
+    const b = { ...example, id: "ex-2", goal: "strength", level: "beginner" as const, daysPerWeek: 3, note: "Peaks for a meet", program: { ...example.program, name: "Meet Prep" } };
+    const list = [example, b];
+    expect(filterExamples(list, { query: "gold" }).map((e) => e.id)).toEqual(["ex-1"]);
+    expect(filterExamples(list, { query: "MEET" }).map((e) => e.id)).toEqual(["ex-2"]);
+    expect(filterExamples(list, { level: "beginner" }).map((e) => e.id)).toEqual(["ex-2"]);
+    expect(filterExamples(list, { days: 4 }).map((e) => e.id)).toEqual(["ex-1"]);
+    expect(filterExamples(list, { query: "", level: "", days: "" })).toHaveLength(2);
   });
 });

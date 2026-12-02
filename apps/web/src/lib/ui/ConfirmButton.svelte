@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import Button from './Button.svelte';
 	import { CONFIRM_GUARD_MS, confirmAccepted } from './confirmGuard';
 
@@ -29,10 +30,14 @@
 		armedVariant?: 'default' | 'primary' | 'danger' | 'ghost';
 		small?: boolean;
 		disabled?: boolean;
+		/** Its action is running: presses do nothing, but the button stays focusable (focus isn't dropped to the page). */
+		busy?: boolean;
 		/** Extra classes (e.g. "ghost" for the ghost-danger combo). */
 		class?: string;
 		/** What it acts on, appended to the accessible name ("Delete FB-013") so a list's buttons differ. */
 		subject?: string;
+		/** Decorative icon before the label, as Button's. */
+		icon?: Snippet;
 	}
 
 	let {
@@ -45,8 +50,10 @@
 		armedVariant,
 		small = false,
 		disabled = false,
+		busy = false,
 		class: extra,
 		subject,
+		icon,
 	}: Props = $props();
 
 	let armed = $state(false);
@@ -58,13 +65,14 @@
 
 	const armedText = $derived(confirmLabel ?? `Confirm ${label.toLowerCase()}`);
 	const text = $derived(armed ? armedText : label);
-	const cls = $derived([armed ? 'armed cb-armed' : undefined, extra].filter(Boolean).join(' ') || undefined);
+	const cls = $derived([armed ? 'armed cb-armed' : undefined, busy ? 'cb-busy' : undefined, extra].filter(Boolean).join(' ') || undefined);
 
 	$effect(() => {
 		return () => clearTimeout(timer);
 	});
 
 	function click() {
+		if (busy) return;
 		if (armed) {
 			// Too soon after arming: a double tap, not a decision. Stay armed.
 			if (!confirmAccepted(armedAt, performance.now(), guardMs)) return;
@@ -86,8 +94,10 @@
 	{small}
 	class={cls}
 	disabled={disabled || undefined}
+	aria-disabled={busy || undefined}
 	aria-label={subject ? `${text} ${subject}` : undefined}
 	style={armed && idleWidth ? `min-width: ${idleWidth}px` : undefined}
+	{icon}
 	onclick={click}
 >
 	<span class="cb-label" bind:this={labelEl}>{text}</span>
@@ -107,6 +117,10 @@
 	}
 	/* Every armed state gets the outline, not just danger: on touch there's no
 	   hover to notice the change, and a neutral→danger swap is colour only. */
+	:global(.btn.cb-busy) {
+		opacity: 0.55;
+		cursor: progress;
+	}
 	:global(.btn.cb-armed) {
 		outline: 2px solid var(--bad);
 		outline-offset: 2px;

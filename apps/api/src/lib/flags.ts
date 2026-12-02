@@ -7,11 +7,11 @@ import { appSettings, db } from "@pt/db";
  * `flag:<name>` holding a boolean; no row means off.
  *
  * An env kill switch beats the stored value: `<NAME>=off` (e.g.
- * `IMPERSONATION=off`) turns a flag off without touching the DB, for an
- * incident. Reads are not cached: callers ask once per request at most.
+ * `IMPERSONATION=off`, `PLAN_CHAT=off`) turns a flag off without touching
+ * the DB, for an incident. Reads are not cached: callers ask once per request at most.
  */
 
-export const FLAGS = ["impersonation"] as const;
+export const FLAGS = ["impersonation", "plan_chat"] as const;
 export type FlagName = (typeof FLAGS)[number];
 
 export const isFlagName = (name: string): name is FlagName => (FLAGS as readonly string[]).includes(name);

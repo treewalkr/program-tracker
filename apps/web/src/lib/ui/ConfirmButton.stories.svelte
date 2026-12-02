@@ -1,6 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf';
   import ConfirmButton from './ConfirmButton.svelte';
+  import Icon from './Icon.svelte';
 
   const { Story } = defineMeta({
     title: 'UI/ConfirmButton',
@@ -55,8 +56,24 @@
   </div>
 </Story>
 
+<Story name="With an icon, full width (plan chat's New chat)" asChild>
+  <div style="display: grid; gap: 8px; width: 244px;">
+    <ConfirmButton label="New chat" confirmLabel="Clear this chat?" variant="default" armedVariant="danger" onconfirm={() => (deleted += 1)}>
+      {#snippet icon()}<Icon name="pencil" />{/snippet}
+    </ConfirmButton>
+    <ConfirmButton label="New chat" variant="default" disabled onconfirm={() => {}}>
+      {#snippet icon()}<Icon name="pencil" />{/snippet}
+    </ConfirmButton>
+  </div>
+</Story>
+
 <Story name="Neutral until armed (small)" asChild>
   <ConfirmButton label="Turn access off" confirmLabel="Block sign-in?" variant="default" armedVariant="danger" small subject="Dana Lee" onconfirm={() => (deleted += 1)} />
+</Story>
+
+<!-- Busy: the delete is on its way. Presses do nothing; the button keeps focus (no disabled drop to the page). -->
+<Story name="Busy" asChild>
+  <ConfirmButton label="Delete" small busy subject="Keep squats under RPE 8" onconfirm={() => (deleted += 1)} />
 </Story>
 
 <Story name="Double tap only arms" asChild>

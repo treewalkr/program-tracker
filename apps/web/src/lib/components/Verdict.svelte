@@ -26,9 +26,11 @@
 		/** The client the output is about — enables "This client" as a scope. */
 		clientId?: string | null;
 		clientName?: string | null;
+		/** Word the thumbs ("Good" / "Not good") in small framed buttons, after a question (the plan chat's review card). */
+		labelled?: boolean;
 	}
 
-	let { subjectKind, subjectId, initial, noun = 'reply', clientId = null, clientName = null }: Props = $props();
+	let { subjectKind, subjectId, initial, noun = 'reply', clientId = null, clientName = null, labelled = false }: Props = $props();
 
 	let verdict = $state<LlmVerdictDto | null>(untrack(() => initial ?? null));
 	let open = $state(false);
@@ -152,7 +154,7 @@
 	);
 </script>
 
-<div class="verdict">
+<div class="verdict" class:labelled>
 	<div class="row">
 		<button
 			type="button"
@@ -164,7 +166,7 @@
 			disabled={saving}
 			onclick={up}
 		>
-			<Icon name="thumbs-up" />
+			<Icon name="thumbs-up" />{#if labelled}<span>Good</span>{/if}
 		</button>
 		<button
 			type="button"
@@ -173,12 +175,12 @@
 			class:open
 			aria-pressed={isDown}
 			aria-expanded={open}
-			aria-label={isDown ? `Remove rating on this ${noun}` : `Bad ${noun}`}
+			aria-label={isDown ? `Remove rating on this ${noun}` : `${labelled ? "Not good" : "Bad"} ${noun}`}
 			title={isDown ? 'Remove rating' : `Bad ${noun}`}
 			disabled={saving}
 			onclick={down}
 		>
-			<Icon name="thumbs-down" />
+			<Icon name="thumbs-down" />{#if labelled}<span>Not good</span>{/if}
 		</button>
 		{#if summary}<button type="button" class="summary" title="Edit what was off" disabled={saving} onclick={edit}>{summary}</button>{/if}
 		{#if error && !open}<span class="err" role="alert">{error}</span>{/if}
@@ -351,11 +353,46 @@
 		font-weight: 500;
 		color: var(--bad);
 	}
+	/* Labelled: small framed buttons with a word beside the icon. */
+	.labelled .row {
+		gap: 6px;
+	}
+	.labelled .thumb {
+		display: inline-flex;
+		gap: 6px;
+		width: auto;
+		height: 28px;
+		padding: 0 10px;
+		border-color: var(--line);
+		background: var(--surface);
+		color: var(--ink);
+		font: 500 12px var(--font-ui);
+	}
+	.labelled .thumb:hover:not(:disabled) {
+		background: var(--well-2);
+	}
+	.labelled .thumb.up {
+		color: var(--good);
+		background: var(--good-bg);
+		border-color: var(--good-line);
+	}
+	.labelled .thumb.down,
+	.labelled .thumb.open {
+		color: var(--bad);
+		background: var(--bad-bg);
+		border-color: var(--bad-line);
+	}
 	/* A phone or a touch screen: each thumb is a 44px target (a 26px icon box is a mis-tap). */
 	@media (max-width: 720px), (pointer: coarse) {
 		.thumb {
 			width: 44px;
 			height: 44px;
+		}
+		.labelled .thumb {
+			width: auto;
+			height: 44px;
+			padding: 0 14px;
+			font-size: 14px;
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {

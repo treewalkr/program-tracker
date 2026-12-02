@@ -37,7 +37,7 @@
   import SetChips from "$lib/components/SetChips.svelte";
   import GroupTag from "$lib/components/GroupTag.svelte";
   import BlockHead from "$lib/components/BlockHead.svelte";
-  import { groupSets } from "$lib/setChips";
+  import { groupSets, rpeKey } from "$lib/setChips";
   import { cardioLine } from "$lib/cardioLine";
   import { patternTitle } from "$lib/exerciseLibrary";
   import Icon from "$lib/ui/Icon.svelte";
@@ -106,15 +106,32 @@
   });
 
   /** Notation key over the columns — only the effort forms this session uses. */
-  const legend = $derived.by(() => {
-    const rpes = exercises.flatMap((e) => groupSets(e.sets).map((g) => g.rpe ?? ""));
-    const parts: string[] = [];
-    if (rpes.some((r) => r.includes("→"))) parts.push("7→8 climbs set to set");
-    if (rpes.some((r) => r.includes("–"))) parts.push("7–8 is a range");
-    return parts.join(" · ");
-  });
+  const legend = $derived(rpeKey(exercises.map((e) => e.sets)));
 
   const cardioText = $derived(cardioLine(cardio));
+
+  /**
+   * One width for every framed prescription in the card, the widest one's, so the frames line up
+   * instead of going ragged row by row. Measured from the runs inside (an open chip, showing its
+   * words, doesn't count); 18px is the frame's 8px padding and 1px border on each side (SetChips).
+   */
+  function evenFrames(body: HTMLElement) {
+    const measure = () => {
+      let w = 0;
+      for (const chip of body.querySelectorAll<HTMLElement>(".chips.aligned > .setchip:not(.ghost):not(.open)")) w = Math.max(w, chip.getBoundingClientRect().width);
+      body.style.setProperty("--rx-w", w ? `${Math.ceil(w) + 18}px` : "auto");
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(body);
+    const mo = new MutationObserver(measure);
+    mo.observe(body, { childList: true, subtree: true, characterData: true });
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }
 </script>
 
 <div class="session">
@@ -133,7 +150,7 @@
       <span class="cond"><Icon name="pulse" />{cardioText}</span>
     </div>
   {:else}
-    <div class="session-body">
+    <div class="session-body" {@attach evenFrames}>
       {#if exercises.length > 1}
         <div class="exrow colhead" class:editable={!!editable} aria-hidden="true"><span></span><SetChips sets={[]} {cols} head />{#if editable}<span></span>{/if}</div>
       {/if}

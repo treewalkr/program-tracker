@@ -130,3 +130,8 @@ export function weightCells() {
     },
   };
 }
+
+/** The units as the plan chat's sidebar shows them beside Settings › Units: "kg · km". */
+export function unitsLabel(u: DisplayUnits = units): string {
+  return `${u.weight} · ${u.distance}`;
+}

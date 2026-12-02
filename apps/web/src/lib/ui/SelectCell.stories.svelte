@@ -3,13 +3,13 @@
   import SelectCell from './SelectCell.svelte';
 
   const { Story } = defineMeta({
-    title: 'UI/Select/04 Quiet cell',
+    title: 'UI/Select/04 Framed cell',
     component: SelectCell,
     parameters: {
       docs: {
         description: {
           component:
-            'Plain text until hover or focus, then the field appears and the chevron fades in. Keeps dense tables scannable. Use for inline edits in session and week tables. On a touch screen or a narrow window it reads app.css `--field-font`/`--field-h`: 16px type and a 40px row.',
+            'A picker inside a dense table, a week row or a session header. Always framed with its chevron showing, so it reads as a choice before any hover: Canvas White fill, 1px hairline border, 4px radius, 28px tall, 13px type. Hover deepens the border; open or focused it takes the blue border (keyboard focus adds the 3px halo); `disabled` drops the frame and the chevron. Shares a row with Input 04 (`InputCell`). On a touch screen or a narrow window it reads app.css `--field-font`/`--field-h`: 16px type and 40px tall.',
         },
       },
     },
@@ -42,8 +42,8 @@
     <tbody>
       {#each rows as r (r.name)}
         <tr>
-          <td style="padding: 5px 8px; border-bottom: 1px solid var(--line-soft)">{r.name}</td>
-          <td style="padding: 5px 8px 5px 14px; border-bottom: 1px solid var(--line-soft)">
+          <td style="padding: 4px 8px; border-bottom: 1px solid var(--line-soft)">{r.name}</td>
+          <td style="padding: 4px 8px; border-bottom: 1px solid var(--line-soft)">
             <SelectCell label="Role for {r.name}" options={roles} bind:value={r.role} />
           </td>
           <td style="padding: 5px 8px; border-bottom: 1px solid var(--line-soft); font: 500 12px var(--font-mono)">{r.rest}</td>
@@ -51,4 +51,11 @@
       {/each}
     </tbody>
   </table>
+</Story>
+
+<Story name="Disabled" asChild>
+  <div style="display: flex; gap: 12px; align-items: center">
+    <SelectCell label="Role, locked" options={roles} value="main" disabled />
+    <span style="font-size: 12px; color: var(--muted)">No frame and no chevron: shown, not picked.</span>
+  </div>
 </Story>

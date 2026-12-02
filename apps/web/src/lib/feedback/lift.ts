@@ -118,16 +118,36 @@ export function watchBottomBars(pill: HTMLElement, onlift: (px: number) => void)
 }
 
 /**
+ * The bar, grown to take in a row resting on it: a sticky row at the bottom of
+ * a scroller that ends at the bar (its bottom within `reach` px above the
+ * bar's top) counts as part of the bar.
+ */
+export function barWith(bar: Box, rows: readonly Box[], reach = 64): Box {
+  // Field by field: a DOMRect's sides are getters, which a spread would drop.
+  const out = { left: bar.left, top: bar.top, right: bar.right, bottom: bar.bottom };
+  for (const r of rows) {
+    if (r.bottom <= r.top || r.bottom > bar.top + 2 || r.bottom < bar.top - reach) continue;
+    out.top = Math.min(out.top, r.top);
+    out.left = Math.min(out.left, r.left);
+    out.right = Math.max(out.right, r.right);
+  }
+  return out;
+}
+
+/**
  * `{@attach liftFeedback}` on a bottom bar `watchBottomBars` can't see (not
  * fixed or sticky): keeps `--feedback-lift` in step with where the bar is
- * (scroll, resize, its own height) and clears it when the bar goes.
+ * (scroll, resize, its own height) and clears it when the bar goes. `resting`
+ * names rows that can rest on the bar (a sticky decision row above a chat's
+ * composer): while one does, the pill rides above it too.
  */
-export function liftFeedback(bar: HTMLElement) {
+export function liftFeedback(bar: HTMLElement, resting: () => Iterable<Element> = () => []) {
   const root = document.documentElement;
   let raf = 0;
   const update = () => {
     raf = 0;
-    const lift = feedbackLift(bar.getBoundingClientRect(), window.innerWidth, window.innerHeight);
+    const rows = [...resting()].map((e) => e.getBoundingClientRect());
+    const lift = feedbackLift(barWith(bar.getBoundingClientRect(), rows), window.innerWidth, window.innerHeight);
     root.style.setProperty("--feedback-lift", `${lift}px`);
   };
   const queue = () => (raf ||= requestAnimationFrame(update));

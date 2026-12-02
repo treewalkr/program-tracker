@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { keepInView, placePanel } from './place';
+	import { keepInView, placePanel, shiftLeft } from './place';
 
 	/**
 	 * The one open-list panel every select shares: a relative anchor, the trigger,
@@ -38,6 +38,11 @@
 		const vv = window.visualViewport;
 		const p = placePanel(root.getBoundingClientRect(), h, vv ? { height: vv.height, offsetTop: vv.offsetTop } : { height: window.innerHeight, offsetTop: 0 });
 		up = p.side === 'above';
+		// Near the screen's right edge the panel opens leftward, so it is never cut off.
+		const r = root.getBoundingClientRect();
+		const dx = shiftLeft(r.left, pop.offsetWidth, document.documentElement.clientWidth);
+		if (dx) pop.style.left = `${-dx}px`;
+		else pop.style.removeProperty('left');
 		pop.style.setProperty('--pop-max', `${Math.max(MIN_LIST, p.maxHeight - chrome)}px`);
 		// A shorter list can hide the active row: bring it back.
 		const id = trigger_()?.getAttribute('aria-activedescendant');

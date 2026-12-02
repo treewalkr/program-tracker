@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { NOTE_SCOPES, NOTE_SCOPE_LABELS, anchorText } from '@pt/shared';
 	import { api } from '$lib/api';
 	import type {
@@ -10,6 +10,7 @@
 		NoteScopeDto
 	} from '$lib/api/types';
 	import Button from '$lib/ui/Button.svelte';
+	import CloseButton from '$lib/ui/CloseButton.svelte';
 	import Icon from '$lib/ui/Icon.svelte';
 	import InputField from '$lib/ui/InputField.svelte';
 	import InputNote from '$lib/ui/InputNote.svelte';
@@ -29,19 +30,33 @@
 		anchor: NoteAnchorDto;
 		clientId?: string | null;
 		clientName?: string | null;
+		/** What quoted words were picked from, for the heading: "this reply" (the default), "this draft". */
+		noun?: string;
+		/**
+		 * The trainer's coaching rules, when the page already has them (for "Broke a rule?"); the
+		 * editor reads them itself when not given.
+		 */
+		rules?: CoachingRuleDto[] | null;
 		/** Offer "Apply to this draft" after saving (drafts that can still be revised). */
 		onapply?: (note: LlmNoteDto) => Promise<void>;
 		onsaved?: (note: LlmNoteDto) => void;
+		/**
+		 * The page shows the proposed rule itself (the plan chat's thread card): it gets the rule here,
+		 * and the editor says where to find it instead of showing a second card.
+		 */
+		onlearned?: (rule: CoachingRuleDto) => void;
 		onclose: () => void;
 	}
 
-	let { subjectKind, subjectId, anchor, clientId = null, clientName = null, onapply, onsaved, onclose }: Props = $props();
+	let { subjectKind, subjectId, anchor, clientId = null, clientName = null, noun = 'this reply', rules: given = null, onapply, onsaved, onlearned, onclose }: Props = $props();
 
 	let comment = $state('');
 	let correction = $state('');
 	let scope = $state<NoteScopeDto>('once');
 	let brokeRuleId = $state('');
-	let rules = $state<CoachingRuleDto[]>([]);
+	let fetched = $state<CoachingRuleDto[]>([]);
+	/** The active rules this member's drafts get: the ones a note can say were broken. */
+	const rules = $derived((given ?? fetched).filter((r) => r.status === 'active' && (r.clientId === null || r.clientId === clientId)));
 	let saving = $state(false);
 	let applying = $state(false);
 	let error = $state<string | null>(null);
@@ -61,13 +76,16 @@
 
 	onMount(() => {
 		document.getElementById(`${uid}-comment`)?.focus();
+		if (given) return;
 		api
 			.coachingRules()
-			.then((all) => {
-				rules = all.filter((r) => r.status === 'active' && (r.clientId === null || r.clientId === clientId));
-			})
+			.then((all) => (fetched = all))
 			.catch(() => {});
 	});
+
+	/** The scope chips say how long a note lasts, as in the mock: "Maya from now on". */
+	const scopeLabel = (s: NoteScopeDto) =>
+		s === 'client' ? `${clientName ?? 'This member'} from now on` : s === 'always' ? 'All members from now on' : NOTE_SCOPE_LABELS[s];
 
 	async function save() {
 		if (!canSave) return;
@@ -86,7 +104,11 @@
 			saved = res.note;
 			learned = res.rule;
 			ruleError = res.ruleError;
+			if (res.rule) onlearned?.(res.rule);
 			onsaved?.(res.note);
+			// The form is gone: focus the saved note, which says what was kept.
+			await tick();
+			document.getElementById(`${uid}-saved`)?.focus();
 		} catch (err) {
 			error = (err as Error).message || 'Not saved';
 		} finally {
@@ -105,6 +127,8 @@
 		try {
 			await onapply(saved);
 			applied = true;
+			await tick();
+			document.getElementById(`${uid}-applied`)?.focus();
 		} catch (err) {
 			error = (err as Error).message || 'Could not apply';
 		} finally {
@@ -116,9 +140,10 @@
 <div class="note-ed" role="group" aria-labelledby="{uid}-where">
 	<div class="top">
 		<Icon name="comment" />
-		<span id="{uid}-where" class="where">Note on <strong>{where}</strong></span>
-		<button type="button" class="x" aria-label="Close note" onclick={onclose}><Icon name="x" /></button>
+		<span id="{uid}-where" class="where">{#if anchor.type === 'text'}Note on {noun}{:else}Note on <strong>{where}</strong>{/if}</span>
+		<CloseButton small label="Close note" onclick={onclose} />
 	</div>
+	{#if anchor.type === 'text'}<blockquote class="quote">{anchor.quote}</blockquote>{/if}
 
 	{#if !saved}
 		<form
@@ -144,7 +169,7 @@
 					{#each NOTE_SCOPES as s (s)}
 						{#if s !== 'client' || clientId}
 							<ToggleChip on={scope === s} onclick={() => (scope = s)}>
-								{s === 'client' && clientName ? clientName : NOTE_SCOPE_LABELS[s]}
+								{scopeLabel(s)}
 							</ToggleChip>
 						{/if}
 					{/each}
@@ -162,20 +187,22 @@
 		</form>
 	{:else}
 		<div class="body">
-			<p class="saved">
+			<p class="saved" id="{uid}-saved" tabindex="-1">
 				<span class="said">{saved.comment ?? ''}</span>{#if saved.correction}<span class="instead">→ {saved.correction}</span>{/if}
 			</p>
-			{#if onapply}
+			{#if onapply || applied}
 				<div class="actions">
 					{#if applied}
-						<span class="done"><Icon name="check" />Applied — the new version is open.</span>
+						<span class="done" id="{uid}-applied" tabindex="-1"><Icon name="check" />Applied — the new version is open.</span>
 					{:else}
 						<Button small disabled={applying} onclick={apply}>{applying ? 'Revising…' : 'Apply to this draft'}</Button>
 						<span class="hint">Makes the next version with just this change.</span>
 					{/if}
 				</div>
 			{/if}
-			{#if learned}
+			{#if learned && onlearned}
+				<span class="hint"><Icon name="sparkle" />Rule suggested below. Keep it, change the wording or dismiss it.</span>
+			{:else if learned}
 				<LearnedRule rule={learned} {clientId} {clientName} />
 			{:else if ruleError}
 				<span class="hint">Saved. No rule this time: {ruleError}</span>
@@ -193,7 +220,24 @@
 		padding: 10px 12px 12px;
 		border: 1px solid var(--line);
 		border-radius: 6px;
-		background: var(--surface);
+		background: var(--well);
+	}
+	.note-ed :global(textarea),
+	.note-ed :global(input) {
+		background: var(--bg);
+	}
+	.quote {
+		margin: 0;
+		padding: 6px 10px;
+		border-left: 3px solid var(--line-strong);
+		background: var(--bg);
+		font-size: 12px;
+		line-height: 1.5;
+		color: var(--muted);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		max-height: 7.5em;
+		overflow: auto;
 	}
 	.top {
 		display: flex;
@@ -209,6 +253,7 @@
 		flex: none;
 	}
 	.where {
+		flex: 1;
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -216,23 +261,6 @@
 	}
 	.where strong {
 		font-weight: 500;
-		color: var(--ink);
-	}
-	.x {
-		margin-left: auto;
-		display: inline-grid;
-		place-items: center;
-		width: 22px;
-		height: 22px;
-		padding: 0;
-		border: 0;
-		border-radius: 6px;
-		background: none;
-		color: var(--faint);
-		cursor: pointer;
-	}
-	.x:hover {
-		background: var(--well-2);
 		color: var(--ink);
 	}
 	.body {
@@ -257,6 +285,13 @@
 		font-size: 12px;
 		color: var(--muted);
 	}
+	.hint :global(svg) {
+		width: 12px;
+		height: 12px;
+		margin-right: 4px;
+		vertical-align: -1px;
+		color: var(--blue);
+	}
 	.actions {
 		display: flex;
 		align-items: center;
@@ -266,6 +301,15 @@
 	.saved {
 		margin: 0;
 		font-size: 13px;
+	}
+	.saved:focus,
+	.done:focus {
+		outline: none;
+	}
+	.saved:focus-visible,
+	.done:focus-visible {
+		border-radius: 4px;
+		box-shadow: 0 0 0 3px var(--focus);
 	}
 	.instead {
 		margin-left: 6px;

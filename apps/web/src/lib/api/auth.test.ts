@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 
 // the Eden client reads SvelteKit env modules; these helpers never call it
 mock.module("./treaty", () => ({ client: {} }));
-const { safeReturnTo, toLogin } = await import("./auth");
+const { planChatOn, safeReturnTo, toLogin } = await import("./auth");
 
 const u = (s: string) => new URL(s, "https://pt.test");
 
@@ -54,5 +54,20 @@ describe("safeReturnTo", () => {
     expect(safeReturnTo("//evil.test")).toBe("/");
     expect(safeReturnTo("https://evil.test")).toBe("/");
     expect(safeReturnTo(null)).toBe("/");
+  });
+});
+
+describe("planChatOn", () => {
+  const flags = (planChat: boolean) => ({ impersonation: false, planChat });
+  const trainer = { id: "t", name: "T", email: "t@x.test", avatarUrl: null, isAdmin: false };
+  test("only while the session says the flag is on", () => {
+    expect(planChatOn({ kind: "signedIn", trainer, flags: flags(true) })).toBe(true);
+    expect(planChatOn({ kind: "signedIn", trainer, flags: flags(false) })).toBe(false);
+    expect(planChatOn({ kind: "open", flags: flags(true) })).toBe(true);
+    // an older API without flags, the portal's open session, or no session at all
+    expect(planChatOn({ kind: "signedIn", trainer })).toBe(false);
+    expect(planChatOn({ kind: "open" })).toBe(false);
+    expect(planChatOn({ kind: "signedOut" })).toBe(false);
+    expect(planChatOn(undefined)).toBe(false);
   });
 });

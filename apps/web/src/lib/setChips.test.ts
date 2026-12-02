@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PrescribedSetDto } from "./api/types";
-import { describeGroup, groupSets, restWords, rpeWords, spokenGroup } from "./setChips";
+import { describeGroup, groupSets, restWords, rpeKey, rpeWords, spokenGroup } from "./setChips";
 
 const set = (o: Partial<PrescribedSetDto>, n = 1): PrescribedSetDto =>
   ({ setNumber: n, type: "working", reps: 5, amrap: false, ...o }) as PrescribedSetDto;
@@ -97,5 +97,14 @@ describe("plain words", () => {
     const [g] = groupSets([1, 2, 3].map((n) => set({ reps: 10, repsMin: 8, targetRpe: n === 3 ? 8 : 7, tempo: "3-1-1-0", restSeconds: 90 }, n)));
     expect(describeGroup(g)).toBe("3 sets × 8 to 10 reps · RPE rising 7 to 8 · tempo 3-1-1-0 · rest 90 sec");
     expect(spokenGroup(g)).toBe("3 sets × 8 to 10 reps · RPE rising 7 to 8 · tempo 3 1 1 0 · rest 90 sec");
+  });
+});
+
+describe("rpeKey", () => {
+  test("names only the effort forms the session uses", () => {
+    const ramp = [set({ targetRpe: 7 }, 1), set({ targetRpe: 8 }, 2)];
+    const flat = [set({ targetRpe: 8 }, 1), set({ targetRpe: 8 }, 2)];
+    expect(rpeKey([flat])).toBe("");
+    expect(rpeKey([flat, ramp])).toBe("7→8 climbs set to set");
   });
 });

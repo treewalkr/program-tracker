@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
+import { blockAnchorDate } from "@pt/shared";
 import { mockApi } from "./api";
 
 describe("mockApi generation and cancellation", () => {
@@ -36,6 +37,32 @@ describe("mockApi generation and cancellation", () => {
   });
 });
 
+describe("mockApi reject", () => {
+  test("only a draft still waiting for review can be rejected (409 after approve, or twice)", async () => {
+    await expect(mockApi.rejectGeneration("non-existent")).rejects.toThrow("generation not found");
+
+    const approved = await mockApi.generate({ clientId: "cl-maya", providerId: "mock" });
+    expect(approved.status).toBe("validated");
+    await mockApi.approveGeneration(approved.id);
+    await expect(mockApi.rejectGeneration(approved.id, "too late")).rejects.toMatchObject({ status: 409, message: "This draft was already approved." });
+    expect((await mockApi.generation(approved.id)).status).toBe("approved");
+
+    const twice = await mockApi.generate({ clientId: "cl-maya", providerId: "mock" });
+    await mockApi.rejectGeneration(twice.id, "first");
+    await expect(mockApi.rejectGeneration(twice.id, "second")).rejects.toMatchObject({ status: 409, message: "generation is rejected, not validated" });
+    expect((await mockApi.generation(twice.id)).rejectReason).toBe("first");
+   }, 20_000);
+});
+
+describe("mockApi demo switches", () => {
+  test("a brief with #fail ends as a provider error with no draft", async () => {
+    const row = await mockApi.generate({ clientId: "cl-maya", plannedWeeks: 4, instructions: "Squat focus #fail" });
+    expect(row.status).toBe("failed_provider");
+    expect(row.draft).toBeNull();
+    expect(row.error).toMatch(/stopped responding/);
+  });
+});
+
 describe("mockApi pendingGenerations", () => {
   test("lists a running generation without its draft, and drops it once settled", async () => {
     const promise = mockApi.generate({ clientId: "cl-maya", instructions: "pending list" });
@@ -68,13 +95,33 @@ describe("mockApi approval places sessions like the API", () => {
   test("week approval keeps the old placement by session key; new sessions are unscheduled", async () => {
     const before = await mockApi.program("pg-maya-a");
     const oldAt = new Map(before.weeks[2].sessions.map((s) => [`${s.kind}:${s.seq}`, s.weekday ?? null]));
-    const gen = await mockApi.generate({ clientId: "cl-maya", providerId: "mock", basedOnProgramId: "pg-maya-a", targetWeek: 3 });
+    // Week 3 is the upcoming week only during Maya's week 2: draft it then.
+    const logs = await mockApi.sessionLogs("cl-maya", "pg-maya-a");
+    setSystemTime(new Date(Date.parse(`${blockAnchorDate(before, logs)}T12:00:00`) + 9 * 86_400_000));
+    let gen;
+    try {
+      gen = await mockApi.generate({ clientId: "cl-maya", providerId: "mock", basedOnProgramId: "pg-maya-a", targetWeek: 3 });
+    } finally {
+      setSystemTime();
+    }
     const after = await mockApi.approveGeneration(gen.id);
     const week3 = after.weeks.find((w) => w.week === 3)!.sessions;
     for (const s of week3) {
       const key = `${s.kind}:${s.seq}`;
       expect(s.weekday ?? null).toBe(oldAt.has(key) ? oldAt.get(key)! : null);
     }
+  });
+});
+
+describe("mock week drafts follow the API's week rule", () => {
+  test("only the live program's upcoming week can be drafted: any other is a 422", async () => {
+    // Jonas is in week 2 of 6: week 3 drafts, week 5 doesn't.
+    await expect(mockApi.generate({ clientId: "cl-jonas", providerId: "mock", basedOnProgramId: "pg-jonas-a", targetWeek: 5 })).rejects.toMatchObject({
+      status: 422,
+      message: "target week must be the upcoming week (week 2 + 1)",
+    });
+    await expect(mockApi.generate({ clientId: "cl-jonas", providerId: "mock", basedOnProgramId: "pg-jonas-a", targetWeek: 9 })).rejects.toMatchObject({ status: 422 });
+    expect((await mockApi.generations("cl-jonas")).some((g) => g.targetWeek === 5)).toBe(false);
   });
 });
 

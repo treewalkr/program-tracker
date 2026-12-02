@@ -3,7 +3,7 @@
   import { goto } from "$app/navigation";
   import { api } from "$lib/api";
   import { fmtDate } from "$lib/format";
-  import { toReuseInput } from "$lib/examples";
+  import { catalogPatternOf, filterExamples, memberPlacement, toReuseInput } from "$lib/examples";
   import { EXAMPLE_LEVELS } from "@pt/shared";
   import type { ClientDto, ProgramExampleDto } from "$lib/api/types";
   import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
@@ -57,18 +57,7 @@
   const LEVEL_OPTIONS = EXAMPLE_LEVELS.map((l) => ({ value: l, label: cap(l) }));
   const DAY_OPTIONS = [1, 2, 3, 4, 5, 6, 7].map((d) => ({ value: String(d), label: `${d} ${d === 1 ? "day" : "days"}` }));
 
-  const filtered = $derived(
-    examples.filter((e) => {
-      if (level && e.level !== level) return false;
-      if (days !== "" && e.daysPerWeek !== days) return false;
-      if (query.trim()) {
-        const q = query.trim().toLowerCase();
-        const hay = `${e.program.name} ${e.goal} ${e.note ?? ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    })
-  );
+  const filtered = $derived(filterExamples(examples, { query, level, days }));
 
   async function load() {
     examples = await api.examples();
@@ -144,7 +133,10 @@
     reusing = true;
     error = null;
     try {
-      const created = await api.createProgram(toReuseInput(e, reuseClientId));
+      // On the member's own days, as the plan chat's example copy does.
+      const member = clients.find((c) => c.id === reuseClientId) ?? null;
+      const catalog = member?.trainingDays?.length ? new Map((await api.exercises()).map((x) => [x.id, x])) : null;
+      const created = await api.createProgram(toReuseInput(e, reuseClientId, memberPlacement(member, catalog ? catalogPatternOf(catalog) : undefined)));
       await goto(`/programs/${created.id}`);
     } catch (err) {
       error = (err as Error).message;

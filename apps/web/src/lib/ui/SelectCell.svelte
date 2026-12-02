@@ -6,8 +6,10 @@
 	import type { SelectOption } from './select/options';
 
 	/**
-	 * Select 04 · Quiet cell — plain text until hover or focus, then the field
-	 * appears and the chevron fades in. Keeps dense tables scannable.
+	 * Select 04 · Framed cell — a picker inside a dense table, week row or
+	 * session header. Always framed (white fill, hairline border, 28px; 40px
+	 * with 16px type on touch) with its chevron showing, so it reads as a
+	 * choice before any hover. Disabled drops the frame and the chevron.
 	 */
 	interface Props {
 		options: SelectOption<T>[];
@@ -54,33 +56,36 @@
 			onclick={lb.toggle}
 			onkeydown={lb.onkeydown}
 		>
-			{chosen?.label ?? ''}<Icon name="chevron" />
+			<span class="t">{chosen?.label ?? ''}</span><Icon name="chevron" />
 		</button>
 	{/snippet}
 	<OptionList id="{uid}-list" {label} {options} selected={value === undefined ? [] : [value]} active={lb.active} onpick={pick} onhover={(i) => (lb.active = i)} />
 </Dropdown>
 
 <style>
+	/* DESIGN.md › In-row cells: framed at rest, chevron always visible. */
 	.sel {
+		box-sizing: border-box;
 		display: inline-flex;
 		align-items: center;
 		gap: 4px;
-		padding: 2px 6px;
-		margin: 0 -6px;
-		border: 1px solid transparent;
-		border-radius: var(--radius);
-		background: transparent;
+		max-width: 100%;
+		height: var(--field-h, 28px);
+		padding: 0 6px 0 8px;
+		border: 1px solid var(--line);
+		border-radius: 4px;
+		background: var(--bg);
 		color: var(--ink);
-		font: 400 var(--field-font, 14px) var(--font-ui);
-		min-height: var(--field-h, auto);
+		font: 400 var(--field-font, 13px) var(--font-ui);
+		white-space: nowrap;
 		cursor: pointer;
 	}
-	.sel :global(svg) { width: 14px; height: 14px; color: var(--muted); opacity: 0; transition: opacity 0.12s; }
-	.sel:hover:not(:disabled), .sel:focus-visible, .sel[aria-expanded='true'] { border-color: var(--line); background: var(--well); }
-	.sel:hover :global(svg), .sel:focus-visible :global(svg), .sel[aria-expanded='true'] :global(svg) { opacity: 1; }
+	.t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	.sel :global(svg) { flex: none; width: 14px; height: 14px; color: var(--muted); }
+	.sel:hover:not(:disabled) { border-color: var(--line-strong); }
+	.sel[aria-expanded='true'] { border-color: var(--blue); }
 	.sel:focus-visible { border-color: var(--blue); outline: none; box-shadow: 0 0 0 3px var(--focus-ring); }
-	.sel:disabled { cursor: default; }
-	@media (prefers-reduced-motion: reduce) { .sel :global(svg) { transition: none; } }
-	/* No hover on touch: show the resting frame and chevron so the cell reads as tappable. */
-	@media (hover: none) { .sel { border-color: var(--line-soft); } .sel :global(svg) { opacity: 1; } }
+	/* disabled: just the value, no frame */
+	.sel:disabled { border-color: transparent; background: none; cursor: default; }
+	.sel:disabled :global(svg) { visibility: hidden; }
 </style>

@@ -351,7 +351,7 @@
   .sheet { width: 100%; min-width: 440px; border-collapse: collapse; font-size: 13px; }
   .sheet th { text-align: left; font: 500 12px var(--font-ui); color: var(--muted); padding: 4px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
   .sheet td { padding: 3px 10px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
-  .sheet .r { text-align: right; }
+  .sheet .r { text-align: center; } /* figures sit centred in framed cells, so their headers centre over them */
   .sheet td.num { width: 11ch; }
   .sheet tr.work td:first-child { font-weight: 600; }
   .reps { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 10px; }

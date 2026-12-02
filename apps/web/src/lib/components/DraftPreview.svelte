@@ -307,7 +307,7 @@
     overscroll-behavior: contain;
     position: relative;
   }
-  /* session cards on the canvas, a gap between each */
+  /* session cards, a gap between each */
   .body {
     display: flex;
     flex-direction: column;

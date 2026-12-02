@@ -19,6 +19,8 @@
 		rows?: number;
 		maxRows?: number;
 		maxlength?: number;
+		/** Show the `n / max` count only from this many characters (near the limit); default: always. */
+		countFrom?: number;
 		disabled?: boolean;
 		readonly?: boolean;
 		name?: string;
@@ -45,6 +47,7 @@
 		rows = 3,
 		maxRows = 10,
 		maxlength,
+		countFrom = 0,
 		disabled = false,
 		readonly = false,
 		name,
@@ -100,10 +103,10 @@
 			{onkeydown}
 			onblur={() => onblur?.()}
 		></textarea>
-		{#if hint || maxlength !== undefined}
+		{#if hint || (maxlength !== undefined && value.length >= countFrom)}
 			<div class="foot">
 				{#if hint}<span id="{id}-hint">{hint}</span>{/if}
-				{#if maxlength !== undefined}<span class="cnt" class:full={value.length >= maxlength}>{value.length} / {maxlength}</span>{/if}
+				{#if maxlength !== undefined && value.length >= countFrom}<span class="cnt" class:full={value.length >= maxlength}>{value.length} / {maxlength}</span>{/if}
 			</div>
 		{/if}
 	</div>

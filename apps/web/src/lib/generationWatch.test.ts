@@ -96,9 +96,12 @@ describe("noticeTitle", () => {
     expect(shortReason("x".repeat(200))!.length).toBe(118);
   });
 
-  test("onDraftPage matches the client's generate and chat pages only", () => {
+  test("onDraftPage matches the client's generate, chat and plan chat pages only", () => {
     expect(onDraftPage("/clients/c1/generate", "c1")).toBe(true);
     expect(onDraftPage("/clients/c1/chat", "c1")).toBe(true);
+    expect(onDraftPage("/plan/c1", "c1")).toBe(true);
+    expect(onDraftPage("/plan/c2", "c1")).toBe(false);
+    expect(onDraftPage("/plan", "c1")).toBe(false);
     expect(onDraftPage("/clients/c1", "c1")).toBe(false);
     expect(onDraftPage("/clients/c2/generate", "c1")).toBe(false);
   });
@@ -158,6 +161,16 @@ describe("createGenerationWatch", () => {
     expect(env.notified.map((n) => n.id)).toEqual(["g1"]);
   });
 
+  test("no notice on that member's plan chat (/plan/<id>); another member's plan chat still gets one", async () => {
+    const { env, watch, tick } = harness({ pending: [pendingRow(), pendingRow({ id: "g2", clientId: "c2", clientName: "Boon" })], path: "/plan/c1" });
+    await watch.start();
+    env.pending = [];
+    env.rows.g1 = gen();
+    env.rows.g2 = gen({ id: "g2", clientId: "c2" });
+    await tick();
+    expect(watch.notices.map((n) => n.id)).toEqual(["g2"]);
+  });
+
   test("hidden tab polls every 30 s", async () => {
     const { env, watch } = harness({ pending: [pendingRow()], hidden: true });
     await watch.start();
@@ -197,6 +210,22 @@ describe("createGenerationWatch", () => {
     await flush();
     expect(watch.notices[0]).toMatchObject({ title: "Ada’s filled weeks are ready", href: "/x" });
     expect(env.timers).toHaveLength(0);
+  });
+
+  test("a plan chat draft's ready notice opens the draft itself (?draft=<id>), also once the poll has seen it", async () => {
+    const { env, watch, tick, flush } = harness();
+    await watch.start();
+    await watch.watch(Promise.resolve(gen()), { clientId: "c1", clientName: "Ada", href: "/plan/c1", linkDraft: true });
+    await flush();
+    expect(watch.notices[0].href).toBe("/plan/c1?draft=g1");
+
+    void watch.follow("g2", { clientId: "c1", clientName: "Ada", href: "/plan/c1", linkDraft: true });
+    env.pending = [pendingRow({ id: "g2" })];
+    await tick();
+    env.pending = [];
+    env.rows.g2 = gen({ id: "g2" });
+    await tick();
+    expect(watch.notices.find((n) => n.id === "g2")?.href).toBe("/plan/c1?draft=g2");
   });
 
   test("watch(): a failed request finds its row (failed or still pending)", async () => {

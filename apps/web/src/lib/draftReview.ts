@@ -1,10 +1,13 @@
 import {
+  basisWeek,
   DEFAULT_DELOAD,
   deloadLoadFactor,
   deloadVolumeDeltaPercent,
   type DeloadSettings,
+  diffWeekSessions,
   hardSetCount,
   mainWork,
+  programWeekToDraftWeek,
   sessionsPatternBalance,
   weekTargetLabel,
   planChanges,
@@ -13,7 +16,9 @@ import {
   type PlanChange,
   type PlacementDaysInput,
   type ProgramSession,
+  type ProgramWeek,
   type ProgressionKind,
+  type SlotChange,
 } from "@pt/shared";
 import type { AiDraftWeekDto, ClientDto, ExerciseDto, GenerationDto, ProgramPhasingDto } from "./api/types";
 
@@ -165,7 +170,7 @@ export function reviewChecks(
     );
   }
   if (maxRpe > 0) out.push({ tone: "info", text: `Highest prescribed effort: RPE ${maxRpe}` });
-  out.push({ tone: "info", text: `${total} working sets / week` });
+  out.push({ tone: "info", text: `${total} working ${total === 1 ? "set" : "sets"} / week` });
   if (sets.push + sets.pull > 0) {
     out.push(
       sets.pull >= sets.push
@@ -314,4 +319,139 @@ export function ago(iso: string, now = Date.now()): string {
   if (m < 60) return `${m} min ago`;
   if (m < 1440) return `${Math.round(m / 60)} h ago`;
   return `${Math.round(m / 1440)} d ago`;
+}
+
+// ---- the review at a glance (the plan chat's canvas) ----
+
+type DraftForReview = { weeks: readonly (Pick<AiDraftWeekDto, "week" | "sessions"> & { locked?: boolean | null })[]; phasing?: Pick<ProgramPhasingDto, "weeks"> | null };
+
+/**
+ * What the canvas foot says before review: how many checks across the whole draft are worth a
+ * look (each week's warnings from `reviewChecks`, plus a block plan with no deload week), and the
+ * first week that has one, so the review can open there. A fill's locked weeks (already logged,
+ * kept as written) aren't checked. `deloadExpected` is false for a week or fill draft, which
+ * follows the program's plan.
+ */
+export function draftCheckSummary(
+  draft: DraftForReview,
+  sessionsPerWeek: number | null,
+  catalogById: ReadonlyMap<string, Pick<ExerciseDto, "movementPatterns">>,
+  days?: PlacementDaysInput,
+  deloadExpected = true,
+): { warn: number; firstWeek: number | null } {
+  let warn = 0;
+  let firstWeek: number | null = null;
+  for (const w of draft.weeks) {
+    if (w.locked) continue;
+    const n = reviewChecks(w, sessionsPerWeek, catalogById, days).filter((c) => c.tone === "warn").length;
+    warn += n;
+    if (n && firstWeek === null) firstWeek = w.week;
+  }
+  const plan = draft.phasing?.weeks ?? null;
+  if (deloadExpected && plan && !plan.some((w) => w.directive === "deload")) warn += 1;
+  return { warn, firstWeek };
+}
+
+/**
+ * The four figures over the review (the mock's quad): distinct exercises in main work, sessions
+ * across the block, weeks, and the checks to look at. Movement prep isn't counted.
+ */
+export function reviewQuad(draft: DraftForReview, warn: number): { label: string; value: number; tone: "" | "warn" }[] {
+  const names = new Set<string>();
+  let sessions = 0;
+  for (const w of draft.weeks) {
+    for (const s of w.sessions) {
+      sessions += 1;
+      if (s.kind === "cardio") continue;
+      for (const e of mainWork(s.exercises)) names.add((e.exerciseId ?? e.exerciseName ?? "").toLowerCase());
+    }
+  }
+  names.delete("");
+  return [
+    { label: names.size === 1 ? "Exercise" : "Exercises", value: names.size, tone: "" },
+    { label: sessions === 1 ? "Session" : "Sessions", value: sessions, tone: "" },
+    { label: draft.weeks.length === 1 ? "Week" : "Weeks", value: draft.weeks.length, tone: "" },
+    { label: warn === 1 ? "Check to look at" : "Checks to look at", value: warn, tone: warn ? "warn" : "" },
+  ];
+}
+
+/** The week a draft opens on: its first week the trainer can change (a fill keeps its logged weeks locked). */
+export function firstOpenWeek(draft: { weeks: readonly { week: number; locked?: boolean | null }[] }): number {
+  return (draft.weeks.find((w) => !w.locked) ?? draft.weeks[0])?.week ?? 1;
+}
+
+export interface BasisCompare {
+  /** The draft week compared. */
+  week: number;
+  /** The basis week it is compared with. */
+  against: number;
+  /** True when that is the basis program's last week (a new block); false for the week before (a week or fill draft). */
+  lastWeek: boolean;
+  changes: SlotChange[];
+  quad: { label: "Kept" | "Added" | "Removed" | "Changed"; value: number; tone: "" | "add" | "del" | "chg" }[];
+}
+
+/**
+ * The review against the program the draft builds on (the mock's "Week 1 against Accumulation's
+ * last week"): a new block's first week against the basis program's last week; a week or fill
+ * draft (written into the program it builds on) its first open week against the week before it.
+ * Read with the shared slot diff; Kept counts the exercises the diff leaves alone. Null when there
+ * is nothing to compare with.
+ */
+export function basisCompare(
+  draft: { weeks: readonly (Pick<AiDraftWeekDto, "week" | "sessions"> & { locked?: boolean | null })[] },
+  basis: { weeks: readonly ProgramWeek[] } | null | undefined,
+  sameProgram: boolean,
+  nameOf: (exerciseId: string) => string | undefined = () => undefined,
+): BasisCompare | null {
+  if (!basis?.weeks.length) return null;
+  const week = firstOpenWeek(draft);
+  const after = draft.weeks.find((w) => w.week === week);
+  // In the same program, the week it builds on: the one before of its own letter in an A/B block.
+  const builds = sameProgram ? basisWeek(basis.weeks, week) : null;
+  const prior = sameProgram ? basis.weeks.find((w) => w.week === builds) : basis.weeks.at(-1);
+  if (!after || !prior) return null;
+  const before = programWeekToDraftWeek(prior);
+  // Program exercises carry ids; name them from the catalog, else from the draft (same id, same exercise).
+  const drafted = new Map(after.sessions.flatMap((s) => s.exercises.flatMap((e) => (e.exerciseId && e.exerciseName ? [[e.exerciseId, e.exerciseName] as const] : []))));
+  for (const s of before.sessions) for (const e of s.exercises) if (!e.exerciseName && e.exerciseId) e.exerciseName = nameOf(e.exerciseId) ?? drafted.get(e.exerciseId);
+  const changes = diffWeekSessions(before, after as never);
+  const n = (k: SlotChange["kind"]) => changes.filter((c) => c.kind === k).length;
+  // An exercise is kept when no change touches its slot (a swap or an rx change does).
+  const touched = new Set(changes.filter((c) => c.afterSlot != null).map((c) => `${c.day}:${c.afterSlot}`));
+  let kept = 0;
+  after.sessions.forEach((s, d) => s.exercises.forEach((_, i) => (kept += touched.has(`${d + 1}:${i + 1}`) ? 0 : 1)));
+  const added = n("added");
+  const removed = n("removed");
+  return {
+    week,
+    against: prior.week,
+    lastWeek: !sameProgram,
+    changes,
+    quad: [
+      { label: "Kept", value: kept, tone: "" },
+      { label: "Added", value: added, tone: "add" },
+      { label: "Removed", value: removed, tone: "del" },
+      { label: "Changed", value: changes.length - added - removed, tone: "chg" },
+    ],
+  };
+}
+
+/** Exercise names a draft would add to the trainer's library on approve: named, and neither in the catalog by id nor by name. */
+export function newExerciseNames(
+  draft: { weeks: readonly Pick<AiDraftWeekDto, "sessions">[] },
+  catalog: ReadonlyMap<string, { name: string }>,
+): string[] {
+  const names = new Set([...catalog.values()].map((e) => e.name.toLowerCase()));
+  const out: string[] = [];
+  for (const w of draft.weeks)
+    for (const s of w.sessions) {
+      if (s.kind === "cardio") continue;
+      for (const e of s.exercises) {
+        if (e.exerciseId && catalog.has(e.exerciseId)) continue;
+        const name = e.exerciseName?.trim();
+        if (name && !names.has(name.toLowerCase()) && !out.includes(name)) out.push(name);
+      }
+    }
+  return out;
 }

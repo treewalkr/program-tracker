@@ -11,7 +11,7 @@
       docs: {
         description: {
           component:
-            "Where a member's AI draft stands, on the member page and the generate form. Versions are the draft's revision number (v2 = the second draft), not the program's.",
+            "Where a member's AI draft stands, on the member page, the generate form and the plan chat. `spread` makes the actions fill the banner's width on phones (the plan chat's one Review); `compact` is one slim row, the title and its actions (the plan chat's live pin once the chat has messages). Versions are the draft's revision number (v2 = the second draft), not the program's.",
         },
       },
     },
@@ -37,8 +37,22 @@
   <DraftBanner tone="done" title="v2 is live." text="Maya can see it now. New drafts build on it." />
 </Story>
 
+<Story name="Live, compact (a busy chat)" asChild>
+  <DraftBanner tone="done" compact title="“Strength Base B” is live">
+    {#snippet actions()}<Button small>Open program</Button>{/snippet}
+  </DraftBanner>
+</Story>
+
 <Story name="Cancelled" asChild>
   <DraftBanner tone="quiet" title="Generation cancelled." text="Nothing was drafted — your brief is kept below." />
+</Story>
+
+<Story name="Phone width, one action spread" asChild parameters={{ viewport: { defaultViewport: 'mobile1' } }}>
+  <div style="max-width: 358px">
+    <DraftBanner title="Draft v1 ready" text="Maya's next block is waiting for your review." spread>
+      {#snippet actions()}<Button small variant="primary">Review</Button>{/snippet}
+    </DraftBanner>
+  </div>
 </Story>
 
 <Story name="Phone width" asChild parameters={{ viewport: { defaultViewport: 'mobile1' } }}>

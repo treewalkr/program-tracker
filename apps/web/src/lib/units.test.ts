@@ -4,7 +4,7 @@ import { fmtSet, loadParts } from "./format";
 import { loadCell, withLoad } from "./programEdit";
 import { loggedSetLabel } from "./programLogs";
 import { cardioLine } from "./cardioLine";
-import { applyUnits, fmtLoad, gridKg, fmtPace, fmtTonnage, fmtWeight, showLoad, showWeight, storeWeight, units, weightCells } from "./units.svelte";
+import { applyUnits, fmtLoad, gridKg, fmtPace, fmtTonnage, fmtWeight, showLoad, showWeight, storeWeight, units, unitsLabel, weightCells } from "./units.svelte";
 import { profileFromClient, profilePayload } from "./clientProfile";
 import { stepCell } from "./logSheet";
 import type { ClientDto } from "./api/types";
@@ -14,6 +14,12 @@ const set = (over: Partial<PrescribedSetDto> = {}) => ({ setNumber: 1, reps: 5, 
 afterEach(() => applyUnits({ weight: "kg", distance: "km" }));
 
 describe("display units", () => {
+  test("unitsLabel reads the current preference, as the plan sidebar shows it", () => {
+    expect(unitsLabel()).toBe("kg · km");
+    applyUnits({ weight: "lb", distance: "mi" });
+    expect(unitsLabel()).toBe("lb · mi");
+  });
+
   test("135 lb typed in the program editor stores kg and reads back as 135 lb", () => {
     applyUnits({ weight: "lb", distance: "km" });
     const s = withLoad(set(), "135");

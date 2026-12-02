@@ -114,6 +114,15 @@ describe("leave guard", () => {
     expect(g.open).toBe(true);
   });
 
+  test("a destination the page says keeps the work goes through; others are held", () => {
+    const g = createLeaveGuard({ dirty: () => true, keeps: (to) => to.pathname.startsWith("/plan/"), prompt: () => ({ title: "t", body: "b" }) });
+    expect(navigate("link", "/plan/cl-2")).toBe(false);
+    expect(g.open).toBe(false);
+    expect(navigate("link", "/clients")).toBe(true);
+    expect(g.open).toBe(true);
+    expect(navigate("leave")).toBe(true);
+  });
+
   test("switching language keeps the page and its work", () => {
     const g = createLeaveGuard({ dirty: () => true, prompt: () => ({ title: "t", body: "b" }) });
     let cancelled = false;

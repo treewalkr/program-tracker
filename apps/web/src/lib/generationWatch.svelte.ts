@@ -18,9 +18,9 @@ import { POLL_INTERVAL_MS } from "./generation";
  *   and the older caller never hears back (a cancelled draft's late reply).
  * - `follow(id)` (a page showing a running draft it didn't start, e.g. after a
  *   refresh) waits on the same poll instead of running its own timer.
- * - No in-app notice while the trainer is on that client's generate or chat
- *   page (it moves to review on its own); a browser notification still fires
- *   when the tab is hidden.
+ * - No in-app notice while the trainer is on that client's generate, chat or
+ *   plan chat page (it moves to review on its own); a browser notification
+ *   still fires when the tab is hidden.
  */
 
 export const HIDDEN_POLL_MS = 30_000;
@@ -44,6 +44,8 @@ export interface WatchInfo {
   clientName: string;
   /** Where Review/Open goes (default: the client's generate page). */
   href?: string;
+  /** A ready notice opens the draft itself: `href?draft=<id>` (the plan chat's canvas link). */
+  linkDraft?: boolean;
 }
 
 export interface WatchDeps {
@@ -86,9 +88,9 @@ export function shortReason(error: string | null | undefined): string | null {
   return line.length > 120 ? `${line.slice(0, 117)}…` : line;
 }
 
-/** True while the trainer is on `clientId`'s generate or chat page. */
+/** True while the trainer is on `clientId`'s generate, chat or plan chat page (`/plan/<clientId>`). */
 export function onDraftPage(path: string, clientId: string): boolean {
-  return path === `/clients/${clientId}/generate` || path === `/clients/${clientId}/chat`;
+  return path === `/clients/${clientId}/generate` || path === `/clients/${clientId}/chat` || path === `/plan/${clientId}`;
 }
 
 export function createGenerationWatch(deps: WatchDeps) {
@@ -138,6 +140,7 @@ export function createGenerationWatch(deps: WatchDeps) {
     settled.add(gen.id);
     watching.delete(gen.id);
     if (!tone) return;
+    const href = info.href ?? `/clients/${gen.clientId}/generate`;
     const notice: DraftNotice = {
       id: gen.id,
       tone,
@@ -145,7 +148,7 @@ export function createGenerationWatch(deps: WatchDeps) {
       clientName: info.clientName,
       title: noticeTitle(gen, info.clientName, tone),
       reason: tone === "failed" ? shortReason(gen.error) : null,
-      href: info.href ?? `/clients/${gen.clientId}/generate`,
+      href: tone === "ready" && info.linkDraft ? `${href}${href.includes("?") ? "&" : "?"}draft=${encodeURIComponent(gen.id)}` : href,
     };
     if (deps.hidden()) deps.notify?.(notice);
     if (onDraftPage(deps.path(), gen.clientId)) return;
@@ -176,7 +179,7 @@ export function createGenerationWatch(deps: WatchDeps) {
     for (const row of rows) {
       if (settled.has(row.id)) continue;
       const prev = watching.get(row.id);
-      watching.set(row.id, { clientId: row.clientId, clientName: row.clientName, href: prev?.href, gen: row });
+      watching.set(row.id, { clientId: row.clientId, clientName: row.clientName, href: prev?.href, linkDraft: prev?.linkDraft, gen: row });
     }
     const gone = [...watching].filter(([id]) => !live.has(id));
     await Promise.all(gone.map(([id, info]) => settle(id, info)));
@@ -245,7 +248,7 @@ export function createGenerationWatch(deps: WatchDeps) {
           inFlight--;
           if (row) {
             const known = watching.get(row.id);
-            report(row, { ...info, ...known, href: info.href ?? known?.href });
+            report(row, { ...info, ...known, href: info.href ?? known?.href, linkDraft: info.linkDraft ?? known?.linkDraft });
           }
           schedule();
         },

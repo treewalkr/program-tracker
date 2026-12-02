@@ -38,3 +38,15 @@
     model: 'deepseek-flash',
   }}
 />
+
+<Story
+  name="Plan chat wording (a week draft)"
+  {template}
+  args={{
+    startedAt: new Date(Date.now() - 40_000).toISOString(),
+    providerLabel: 'DeepSeek',
+    model: 'deepseek-flash',
+    title: 'Writing week 4…',
+    note: 'You can leave this chat. The draft is written on the server and waits here for your review.',
+  }}
+/>

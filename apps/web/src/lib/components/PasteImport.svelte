@@ -70,6 +70,7 @@
     oncreate,
     onuse,
     trainingDays = null,
+    programHref,
   }: {
     clientId: string;
     catalog: ExerciseDto[];
@@ -80,6 +81,8 @@
     /** Saves a new library exercise (and keeps the page's catalog in sync). */
     oncreate: (input: ExerciseInput) => Promise<ExerciseDto>;
     onuse: (form: DraftForm) => void;
+    /** Where a saved archived program opens (default its program page). */
+    programHref?: (id: string) => string;
   } = $props();
 
   type Phase = "write" | "reading" | "review" | "failed";
@@ -531,6 +534,7 @@
         {trainingDays}
         {catalog}
         {oncreate}
+        {programHref}
         onchange={(ids) => {
           if (row) row.historyProgramIds = ids;
         }}

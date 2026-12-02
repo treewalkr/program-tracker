@@ -10,6 +10,10 @@
     tone?: "danger";
     /** Group heading shown above the first item of a run with this section ("Move to"). */
     section?: string;
+    /** A second, muted line under the label: what the action does ("The draft stays"). */
+    description?: string;
+    /** Ask first, inside the menu: a title, what happens, and the confirming button's word. */
+    confirm?: { title: string; text: string; action: string };
     onselect: () => void;
   }
 </script>
@@ -23,6 +27,7 @@
    */
   import { tick } from "svelte";
   import Icon from "./Icon.svelte";
+  import Button from "./Button.svelte";
 
   interface Props {
     items: OverflowItem[];
@@ -45,6 +50,8 @@
   let menu = $state<HTMLDivElement>();
   let open = $state(false);
   let pos = $state({ top: 0, left: 0 });
+  /** The item asking to confirm, shown in place of the list. */
+  let asking = $state<OverflowItem | null>(null);
 
   const GAP = 4;
   const MARGIN = 8;
@@ -72,6 +79,7 @@
   async function onToggle(e: ToggleEvent) {
     open = e.newState === "open";
     if (!open) {
+      asking = null;
       // Esc or picking an item: focus goes back to the trigger. An outside tap leaves it where it landed.
       if (menu?.contains(document.activeElement) || document.activeElement === document.body) trigger?.focus();
       return;
@@ -80,9 +88,25 @@
     enabled()[0]?.focus();
   }
 
-  function pick(item: OverflowItem) {
+  async function pick(item: OverflowItem) {
+    if (item.confirm) {
+      asking = item;
+      await tick();
+      place();
+      menu?.querySelector<HTMLElement>("[data-go]")?.focus();
+      return;
+    }
     menu?.hidePopover();
     item.onselect();
+  }
+
+  /** Cancel the confirm: back to the list, on the item that asked. */
+  async function unask() {
+    const label = asking?.label;
+    asking = null;
+    await tick();
+    place();
+    enabled().find((b) => b.dataset.label === label)?.focus();
   }
 
   function onKey(e: KeyboardEvent) {
@@ -93,6 +117,14 @@
     else if (e.key === "ArrowUp") next = (at - 1 + list.length) % list.length;
     else if (e.key === "Home") next = 0;
     else if (e.key === "End") next = list.length - 1;
+    else if (e.key === "Escape") {
+      // Only the menu closes: a sheet or dialog around it (which closes on Esc too) stays open.
+      e.preventDefault();
+      e.stopPropagation();
+      menu?.hidePopover();
+      trigger?.focus();
+      return;
+    }
     else if (e.key === "Tab") {
       e.preventDefault();
       menu?.hidePopover();
@@ -132,6 +164,14 @@
   aria-label={label}
   {disabled}
   onclick={toggle}
+  onkeydown={(e) => {
+    // Esc with focus still on the trigger (a menu with nothing to pick): only the menu closes.
+    if (e.key === "Escape" && open) {
+      e.preventDefault();
+      e.stopPropagation();
+      menu?.hidePopover();
+    }
+  }}
 >
   <Icon name={icon} />
   {#if text}<span>{text}</span>{/if}
@@ -150,24 +190,52 @@
   ontoggle={onToggle}
   onkeydown={onKey}
 >
-  {#each items as item, i (item.label)}
-    {#if item.section && item.section !== items[i - 1]?.section}
-      <div class="section" role="presentation">{item.section}</div>
-    {/if}
-    <button
-      type="button"
-      class="item"
-      class:danger={item.tone === "danger"}
-      role="menuitem"
-      tabindex="-1"
-      disabled={item.disabled}
-      onclick={() => pick(item)}
-    >
-      {#if item.icon}<Icon name={item.icon} />{/if}
-      <span class="label">{item.label}</span>
-      {#if item.hint}<span class="hint">{item.hint}</span>{/if}
-    </button>
-  {/each}
+  {#if asking?.confirm}
+    {@const item = asking}
+    <div class="ask" role="group" aria-label={asking.confirm.title}>
+      <p class="ask-t">{asking.confirm.title}</p>
+      <p class="ask-x">{asking.confirm.text}</p>
+      <div class="ask-acts">
+        <Button
+          small
+          variant="danger"
+          role="menuitem"
+          tabindex={-1}
+          data-go
+          onclick={() => {
+            menu?.hidePopover();
+            item.onselect();
+          }}>{asking.confirm.action}</Button
+        >
+        <Button small role="menuitem" tabindex={-1} onclick={unask}>Cancel</Button>
+      </div>
+    </div>
+  {:else}
+    {#each items as item, i (item.label)}
+      {#if item.section && item.section !== items[i - 1]?.section}
+        <div class="section" role="presentation">{item.section}</div>
+      {/if}
+      <button
+        type="button"
+        class="item"
+        class:danger={item.tone === "danger"}
+        class:two={!!item.description}
+        role="menuitem"
+        tabindex="-1"
+        data-label={item.label}
+        disabled={item.disabled}
+        onclick={() => pick(item)}
+      >
+        {#if item.icon}<Icon name={item.icon} />{/if}
+        {#if item.description}
+          <span class="label">{item.label}<small class="desc">{item.description}</small></span>
+        {:else}
+          <span class="label">{item.label}</span>
+        {/if}
+        {#if item.hint}<span class="hint">{item.hint}</span>{/if}
+      </button>
+    {/each}
+  {/if}
 </div>
 
 <style>
@@ -200,15 +268,14 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    height: 32px;
-    padding: 0 8px;
+    min-height: 32px;
+    padding: 4px 8px;
     border: 0;
     border-radius: 4px;
     background: none;
     color: var(--ink);
-    font: 400 14px/1 var(--font-ui);
+    font: 400 14px/1.3 var(--font-ui);
     text-align: left;
-    white-space: nowrap;
     cursor: pointer;
   }
   .item :global(svg) { flex: 0 0 auto; width: 16px; height: 16px; color: var(--muted); }
@@ -229,11 +296,22 @@
     color: var(--muted);
   }
   .section:first-child { border-top: 0; margin-top: 0; }
-  .hint { margin-left: auto; padding-left: 16px; font-size: 12px; color: var(--muted); }
+  /* A long hint wraps in the menu (capped at the screen less 16px) rather than running off it. */
+  .hint { flex: 0 1 auto; min-width: 0; margin-left: auto; padding-left: 16px; font-size: 12px; color: var(--muted); text-align: right; }
+  .item.two { padding: 6px 8px; align-items: flex-start; max-width: min(300px, 100%); }
+  .item.two :global(svg) { margin-top: 1px; }
+  .label { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .item:not(.two) .label { flex: none; white-space: nowrap; }
+  .desc { font-size: 12px; line-height: 1.35; color: var(--muted); }
+  .item:disabled .desc { color: var(--faint); }
+  .ask { display: grid; gap: 4px; padding: 8px 8px 6px; max-width: 280px; }
+  .ask-t { margin: 0; font: 600 14px/1.3 var(--font-ui); }
+  .ask-x { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+  .ask-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 
   /* Touch: rows a thumb can hit. */
   @media (pointer: coarse) {
-    .item { height: 44px; font-size: 15px; }
+    .item { min-height: 44px; font-size: 15px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .menu:popover-open { animation: none; }

@@ -3,7 +3,7 @@ import { mockApi, mockState, mockUseBigRoster } from "$lib/api/mock/api";
 import { BIG_ROSTER_SIZE } from "$lib/api/mock/bigRoster";
 import type { TrainerApi } from "$lib/api/types";
 import { localIso } from "$lib/overview";
-import { loadLogPage, loadMember, loadOverview, loadWhosNext } from "./pageLoads";
+import { loadDraftEditing, loadLogPage, loadMember, loadOverview, loadPlanBrief, loadPlanCanvas, loadPlanChat, loadPlanHand, loadPlanProgram, loadPlanStarts, loadPlanThreads, loadWhosNext } from "./pageLoads";
 
 /**
  * No N+1 from the web (AGENTS.md): each page's opening reads run against the demo roster and the
@@ -51,6 +51,34 @@ const pages: Page[] = [
   { name: "Log a session", open: (api, id) => loadLogPage(api, id) },
   // After a save the page re-reads the member's logs, then finds who's next from the whole roster.
   { name: "Log a session, after a save", open: async (api, id) => { await api.sessionLogs(id); await loadWhosNext(api, id, today); } },
+  // The plan chat's thread column lists every member from one call.
+  { name: "Plan sidebar", open: (api) => loadPlanThreads(api) },
+  // A member's plan chat, then a sent question: the turn, the verdicts for its replies and that member's thread row.
+  {
+    name: "Plan chat",
+    open: async (api, id) => {
+      const { messages } = await loadPlanChat(api, id);
+      await api.llmVerdicts(messages.map((m) => m.id));
+      await api.planThreads(id);
+    },
+  },
+  // A brief opened in the plan chat, then the draft canvas beside it.
+  { name: "Plan brief", open: (api, id) => loadPlanBrief(api, id) },
+  { name: "Plan draft canvas", open: (api) => loadPlanCanvas(api) },
+  // Edit pressed on the canvas: what swaps, adds, session types and cardio read, once.
+  { name: "Plan draft editing", open: (api) => loadDraftEditing(api) },
+  // A hand-built draft opened in the plan chat (blank or pasted notes), and the hand starts' cards.
+  { name: "Plan hand draft", open: (api, id) => loadPlanHand(api, id) },
+  { name: "Plan hand starts", open: (api) => loadPlanStarts(api) },
+  // The member's live program opened in the plan chat's program panel: its logs come in one call.
+  {
+    name: "Plan chat, live program",
+    open: async (api, id) => {
+      const { currentProgram } = await api.client(id);
+      if (!currentProgram) throw new Error("the member has no live program");
+      await loadPlanProgram(api, id, currentProgram.id);
+    },
+  },
 ];
 
 async function countsFor(page: Page, id: string): Promise<{ counts: Counts; members: number }> {
@@ -59,6 +87,16 @@ async function countsFor(page: Page, id: string): Promise<{ counts: Counts; memb
   await page.open(counted, id);
   return { counts, members };
 }
+
+test("Edit on the draft canvas reuses the catalogue the canvas loaded", async () => {
+  const { api, counts } = counting();
+  await loadPlanCanvas(api);
+  await loadDraftEditing(api);
+  expect(counts.exercises).toBe(1);
+  // A later Edit (the canvas opened again) reads it fresh.
+  await loadDraftEditing(api);
+  expect(counts.exercises).toBe(2);
+});
 
 describe("a page's API calls don't grow with the number of members", () => {
   let restore = () => {};
@@ -89,4 +127,29 @@ describe("a page's API calls don't grow with the number of members", () => {
       expect(grew, `a page's requests must not grow with the roster — add or use a list endpoint instead of a call per member:\n${grew.join("\n")}`).toEqual([]);
     });
   }
+});
+
+describe("Plan chat, live program", () => {
+  test("reads the program's logs in one call, and each other read once", async () => {
+    const { api, counts } = counting();
+    const member = (await mockApi.clients()).find((c) => c.status === "active")!;
+    const { currentProgram } = await mockApi.client(member.id);
+    const res = await loadPlanProgram(api, member.id, currentProgram!.id);
+    expect(counts.sessionLogs).toBe(1);
+    expect(Object.values(counts).every((n) => n === 1)).toBe(true);
+    expect(res.logs.every((l) => l.programId === currentProgram!.id)).toBe(true);
+  });
+});
+
+describe("Plan chat, hand-built draft", () => {
+  test("reads each input once, however many programs or members there are", async () => {
+    const { api, counts } = counting();
+    const member = (await mockApi.clients())[0];
+    await loadPlanHand(api, member.id);
+    await loadPlanStarts(api);
+    expect(counts.client).toBe(1);
+    expect(counts.schemes).toBe(2);
+    expect(counts.examples).toBe(1);
+    expect(Object.entries(counts).every(([k, n]) => n === (k === "schemes" || k === "hiddenSchemePresets" ? 2 : 1))).toBe(true);
+  });
 });

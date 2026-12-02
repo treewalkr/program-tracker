@@ -29,7 +29,7 @@ import {
 import { mockWeekDraft } from "../ai/mock";
 import { stampWeekDraft } from "../lib/draft-weeks";
 import { startFill } from "../lib/fill";
-import { approveGeneration } from "../lib/approve";
+import { ALREADY_APPROVED, approveGeneration } from "../lib/approve";
 import { startBlock } from "../lib/block";
 import { buildHistory } from "../lib/history";
 import { trainerContext } from "../lib/trainer-context";
@@ -273,19 +273,24 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
   .post(
     "/generations/:id/reject",
     async ({ params, body, status, trainerId }) => {
-      const [gen] = await db.select().from(aiGenerations).where(eq(aiGenerations.id, params.id));
-      if (!gen) return status(404, { error: "generation not found" });
       const reason = body?.reason?.trim() || null;
+      // Only a draft still waiting for review: one condition on the row, so a reject that races an
+      // approve (which holds the row) loses with a 409 instead of marking an approved draft rejected.
       const [updated] = await db
         .update(aiGenerations)
         .set(reason ? { status: "rejected", rejectReason: reason } : { status: "rejected" })
-        .where(eq(aiGenerations.id, params.id))
+        .where(and(eq(aiGenerations.id, params.id), eq(aiGenerations.status, "validated")))
         .returning();
+      if (!updated) {
+        const [row] = await db.select().from(aiGenerations).where(eq(aiGenerations.id, params.id));
+        if (!row) return status(404, { error: "generation not found" });
+        return status(409, { error: row.status === "approved" ? ALREADY_APPROVED : `generation is ${row.status}, not validated` });
+      }
       await recordFeedback({
         trainerId,
-        clientId: gen.clientId,
+        clientId: updated.clientId,
         subjectKind: "generation",
-        subjectId: gen.id,
+        subjectId: updated.id,
         signal: "draft_rejected",
         comment: reason,
       });
@@ -330,8 +335,8 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
     }
   )
   /**
-   * Save a hand edit (move, superset, move to session, undo) as the next draft
-   * version (no AI call), or fold it into the target when that is already the
+   * Save a hand edit (move, superset, move to session; sets, exercises,
+   * sessions, cardio; undo) as the next draft version (no AI call), or fold it into the target when that is already the
    * latest hand-edit version (`folded`, 200). Ops replay on the stored draft
    * (@pt/shared draftEdit); `undo` is the op list that puts the previous draft back.
    */

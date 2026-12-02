@@ -1,4 +1,4 @@
-import type { GenerationDto, HrProfileDto, SignalDto, TrainerApi } from "$lib/api/types";
+import type { CardioTemplatesDto, CoachingRuleDto, GenerationDto, HrProfileDto, ModalityDto, PeriodizationSchemeDto, ProgramExampleDto, ProviderDto, SignalDto, TrainerApi } from "$lib/api/types";
 import { buildClientStrip, stripWeeks } from "$lib/overview";
 import { nextToLog } from "$lib/logRecap";
 
@@ -50,4 +50,130 @@ export async function loadWhosNext(api: TrainerApi, id: string, today: string) {
     c.id === id || c.status !== "active" ? buildClientStrip(c, null, [], weeks, today) : buildClientStrip(c, currentProgram, logs, weeks, today)
   );
   return nextToLog(strips, id, today);
+}
+
+/** Plan chat thread list (`/plan` layout): every member's row in one call. */
+export function loadPlanThreads(api: TrainerApi) {
+  return api.planThreads();
+}
+
+/**
+ * Plan chat (`/plan/[clientId]`): the member's conversation, their AI drafts (the thread's draft
+ * cards and Q&A context), the model picker, the member and their programs (the live banner, and
+ * what a week or fill brief adds to), their training signals and the coaching rules (the learned-rule
+ * cards, Read rules), in one round. The thread list
+ * beside it is the layout's (`loadPlanThreads`), so it isn't read again here. The side reads fall
+ * back to empty, so one failing never blanks the conversation.
+ */
+export async function loadPlanChat(api: TrainerApi, id: string) {
+  const [messages, generations, providers, detail, notifications, rules] = await Promise.all([
+    api.chatMessages(id),
+    api.generations(id).catch(() => [] as GenerationDto[]),
+    api.providers().catch(() => [] as ProviderDto[]),
+    api.client(id).catch(() => null),
+    api.notifications().catch(() => [] as SignalDto[]),
+    // The learned-rule cards in the thread and the rules under Read rules: the trainer's one list.
+    api.coachingRules().catch(() => [] as CoachingRuleDto[]),
+  ]);
+  return { messages, generations, providers, detail, notifications, rules };
+}
+
+/**
+ * A brief card's inputs, read when the first brief opens (not with the conversation): the member's
+ * logs (the ledger, a fill's kept weeks and the evidence figures), the rules, learned preferences,
+ * example programs, the trainer's last Weeks choice and the progression schemes. Side reads fall
+ * back to empty.
+ */
+export async function loadPlanBrief(api: TrainerApi, id: string) {
+  const [logs, templates, preferences, examples, weeksChoice, schemes, hiddenPresets] = await Promise.all([
+    api.sessionLogs(id),
+    api.instructionTemplates().catch(() => []),
+    api.preferences().catch(() => []),
+    api.examples().catch(() => []),
+    api.weeksChoice().catch(() => "same" as const),
+    // A block brief's Progression scheme: the presets the trainer hasn't hidden, then their own.
+    api.schemes().catch(() => [] as PeriodizationSchemeDto[]),
+    api.hiddenSchemePresets().catch(() => [] as string[]),
+  ]);
+  return { logs, templates, preferences, examples, weeksChoice, schemes, hiddenPresets };
+}
+
+/** The catalogue the canvas loaded, kept for its first Edit (taken once, so a later Edit reads it fresh). */
+const canvasCatalog = new WeakMap<TrainerApi, ReturnType<TrainerApi["exercises"]>>();
+
+/** The draft canvas: the exercise catalogue its rows read movement patterns from, once. */
+export function loadPlanCanvas(api: TrainerApi) {
+  const list = api.exercises();
+  canvasCatalog.set(api, list);
+  return list;
+}
+
+/**
+ * Editing a draft on the canvas, the first time Edit is pressed: the catalogue for swaps and adds
+ * (the one the canvas already loaded, when it has), the trainer's session types, and the cardio
+ * modalities and templates — one call each.
+ */
+export async function loadDraftEditing(api: TrainerApi) {
+  const kept = canvasCatalog.get(api);
+  canvasCatalog.delete(api);
+  const [exercises, sessionTypes, modalities, cardioTemplates] = await Promise.all([
+    kept?.catch(() => api.exercises()) ?? api.exercises(),
+    api.sessionTypes(),
+    api.modalities(),
+    api.cardioTemplates(),
+  ]);
+  return { exercises, sessionTypes, modalities, cardioTemplates };
+}
+
+/**
+ * The plan chat's hand-built draft (blank, or from pasted notes): the member (days, 1RMs, intake),
+ * the catalogue and session types for its sessions, the schemes and hidden presets for its plan,
+ * the cardio pickers and the HR zones — one call each. The side reads fall back to empty.
+ */
+export async function loadPlanHand(api: TrainerApi, clientId: string) {
+  const [detail, exercises, sessionTypes, schemes, hiddenPresets, modalities, cardioTemplates, hrProfiles] = await Promise.all([
+    api.client(clientId),
+    api.exercises(),
+    api.sessionTypes(),
+    api.schemes().catch(() => [] as PeriodizationSchemeDto[]),
+    api.hiddenSchemePresets().catch(() => [] as string[]),
+    api.modalities().catch(() => [] as ModalityDto[]),
+    api.cardioTemplates().catch(() => null as CardioTemplatesDto | null),
+    api.hrProfiles(clientId).catch(() => [] as HrProfileDto[]),
+  ]);
+  return { detail, exercises, sessionTypes, schemes, hiddenPresets, modalities, cardioTemplates, hrProfiles };
+}
+
+/**
+ * The plan chat's hand starts in the thread: the example library ("From an example") and the
+ * schemes with the hidden presets ("Compare schemes"), one call each, read when the card opens.
+ */
+export async function loadPlanStarts(api: TrainerApi) {
+  const [examples, schemes, hiddenPresets] = await Promise.all([
+    api.examples().catch(() => [] as ProgramExampleDto[]),
+    api.schemes().catch(() => [] as PeriodizationSchemeDto[]),
+    api.hiddenSchemePresets().catch(() => [] as string[]),
+  ]);
+  return { examples, schemes, hiddenPresets };
+}
+
+/**
+ * The plan chat's program panel (`/plan/[clientId]?program=<id>`): the program, the member (days,
+ * 1RMs, deload rule), the program's logs in one call, the catalogue and session types for edits,
+ * the cardio pickers, the HR zones and its place in the example library. The side reads fall back to empty, so one failing never
+ * blanks the program.
+ */
+export async function loadPlanProgram(api: TrainerApi, clientId: string, programId: string) {
+  const [program, detail, logs, exercises, sessionTypes, modalities, cardioTemplates, hrProfiles, examples] = await Promise.all([
+    api.program(programId),
+    api.client(clientId),
+    api.sessionLogs(clientId, programId).catch(() => []),
+    api.exercises(),
+    api.sessionTypes(),
+    api.modalities().catch(() => [] as ModalityDto[]),
+    api.cardioTemplates().catch(() => null as CardioTemplatesDto | null),
+    api.hrProfiles(clientId).catch(() => [] as HrProfileDto[]),
+    api.examples(programId).catch(() => [] as ProgramExampleDto[]),
+  ]);
+  return { program, detail, logs, exercises, sessionTypes, modalities, cardioTemplates, hrProfiles, example: examples[0] ?? null };
 }

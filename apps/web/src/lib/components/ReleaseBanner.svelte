@@ -115,6 +115,15 @@
     a::after { content: ""; position: absolute; inset: -15px -2px; }
     .close::after { content: ""; position: absolute; inset: -10px; }
   }
+  /* A page that anchors it (toastAnchor.ts: the plan chat's header): just below that, centred on
+     it, at every width; neither the header nor the composer is covered. */
+  :global(html.toast-anchored) .toast {
+    top: var(--toast-top);
+    bottom: auto;
+    left: var(--toast-x);
+    max-width: var(--toast-max);
+    animation-name: toast-down;
+  }
   @keyframes toast-down {
     from { opacity: 0; transform: translateY(-12px); }
   }

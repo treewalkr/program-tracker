@@ -535,6 +535,8 @@ export interface RoleRank {
   key: string;
   rank: number;
   archived?: boolean;
+  /** The label's name, where the list has it (a merged label list does): wording reads it. */
+  name?: string;
 }
 
 /**

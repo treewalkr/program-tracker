@@ -108,7 +108,7 @@ export interface SentEmail {
 
 /** A feature flag's state; `killed` = an env kill switch (e.g. IMPERSONATION=off) overrides the stored value. */
 export interface FeatureFlag {
-  name: "impersonation";
+  name: "impersonation" | "plan_chat";
   enabled: boolean;
   stored: boolean;
   killed: boolean;

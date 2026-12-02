@@ -57,6 +57,8 @@
     /** Why the last approve was refused; shown above the review. */
     approveError?: string | null;
     rejecting?: boolean;
+    /** Why the last reject failed; shown in the reject box. */
+    rejectError?: string | null;
     revisionCancelled?: boolean;
     onapprove: () => void;
     onreject: (reason: string) => void;
@@ -81,6 +83,7 @@
     approving = false,
     approveError = null,
     rejecting = false,
+    rejectError = null,
     revisionCancelled = false,
     onapprove,
     onreject,
@@ -460,9 +463,10 @@
       bind:value={rejectReason}
     />
     <div class="row">
-      <Button variant="danger" disabled={rejecting || !!holdReason} onclick={() => onreject(rejectReason.trim())}>{rejecting ? "Rejecting…" : "Reject draft"}</Button>
+      <Button variant="danger" disabled={rejecting || approving || !!holdReason} onclick={() => onreject(rejectReason.trim())}>{rejecting ? "Rejecting…" : "Reject draft"}</Button>
       <Button variant="ghost" onclick={() => (rejectOpen = false)}>Keep reviewing</Button>
     </div>
+    {#if rejectError}<Note tone="bad" role="alert">{rejectError}</Note>{/if}
   </div>
 {/if}
 

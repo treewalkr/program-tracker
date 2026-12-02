@@ -38,6 +38,7 @@
     catalog,
     oncreate,
     onchange,
+    programHref = (id: string) => `/programs/${id}`,
   }: {
     importId: string;
     /** ai_imports.history_program_ids — set once saved. */
@@ -50,6 +51,8 @@
     oncreate: (input: ExerciseInput) => Promise<ExerciseDto>;
     /** The saved program ids (null after undo), so a reopened import shows the right state. */
     onchange: (ids: string[] | null) => void;
+    /** Where a saved archived program opens (the plan chat opens it in its program panel). */
+    programHref?: (id: string) => string;
   } = $props();
 
   const today = localDateOf(Date.now());
@@ -176,7 +179,7 @@
       </p>
       <ul class="links">
         {#each ids as id, i (id)}
-          <li><a href="/programs/{id}">{names[id] ?? `Program ${i + 1}`}</a></li>
+          <li><a href={programHref(id)}>{names[id] ?? `Program ${i + 1}`}</a></li>
         {/each}
       </ul>
       {#if saved?.skipped.length}

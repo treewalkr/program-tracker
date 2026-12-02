@@ -89,7 +89,8 @@
 {/if}
 
 <style>
-  .words { margin-top: 16px; }
+  /* Rows lay out by the panel's own width, so it wraps in a narrow canvas as well as on a phone. */
+  .words { margin-top: 16px; container-type: inline-size; }
   .head-note { margin-left: 8px; }
   .fine { font-size: 12px; margin: 0; }
   .rows { list-style: none; margin: 0; padding: 0; }
@@ -125,8 +126,8 @@
   .err { grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--bad); }
   .foot { padding: 8px 16px; border-top: 1px solid var(--line-soft); }
 
-  @media (max-width: 640px) {
-    .row { grid-template-columns: 1fr auto; row-gap: 6px; }
+  @container (max-width: 640px) {
+    .row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
     .meaning { grid-column: 1 / -1; grid-row: 2; }
     .kind { grid-column: 1; grid-row: 3; }
     .acts { grid-column: 2; grid-row: 3; }

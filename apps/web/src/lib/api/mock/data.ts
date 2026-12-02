@@ -133,6 +133,27 @@ export const clients: ClientDto[] = [
   },
 ];
 
+/**
+ * `?mock=plan`: a new member with no program yet, beside the demo three, so the plan chat shows its
+ * three stories: Maya due a next block, Jonas mid-block, and this first block.
+ */
+export const planScenarioClient: ClientDto = {
+  id: "cl-ploy",
+  name: "Ploy Siriwan",
+  email: null,
+  status: "active",
+  goals: "Feel strong on hikes and learn to squat and hinge safely.",
+  limitations: "Stiff lower back after long desk days.",
+  sessionsPerWeek: 3,
+  trainingDays: [1, 3, 5],
+  experience: "beginner",
+  birthDate: "1998-04-12",
+  sex: "female",
+  bodyweightKg: 54,
+  heightCm: 158,
+  startedOn: new Date().toISOString().slice(0, 10),
+};
+
 const S = (setNumber: number, reps: number, extra: Partial<ProgramExerciseDto["prescribedSets"][0]> = {}) => ({
   setNumber,
   type: "working" as const,

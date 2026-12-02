@@ -618,6 +618,27 @@ describe.skipIf(!dbUp)("full trainer loop (mock provider)", () => {
     expect(rejRes2.body.rejectReason).toBeNull();
   });
 
+  test("reject only goes through on a draft still waiting for review (409 after approve, or twice)", async () => {
+    const approved = await call("POST", "/v1/ai/generate", { clientId, basedOnProgramId: programId, providerId: "mock" });
+    expect(approved.status).toBe(201);
+    expect((await call("POST", `/v1/ai/generations/${approved.body.id}/approve`, {})).status).toBe(201);
+    const late = await call("POST", `/v1/ai/generations/${approved.body.id}/reject`, { reason: "too late" });
+    expect(late.status).toBe(409);
+    expect(late.body.error).toBe("This draft was already approved.");
+    const after = await call("GET", `/v1/ai/generations/${approved.body.id}`);
+    expect(after.body.status).toBe("approved");
+    expect(after.body.rejectReason).toBeNull();
+
+    const twice = await call("POST", "/v1/ai/generate", { clientId, basedOnProgramId: programId, providerId: "mock" });
+    expect((await call("POST", `/v1/ai/generations/${twice.body.id}/reject`, { reason: "first" })).status).toBe(200);
+    const again = await call("POST", `/v1/ai/generations/${twice.body.id}/reject`, { reason: "second" });
+    expect(again.status).toBe(409);
+    expect(again.body.error).toBe("generation is rejected, not validated");
+    expect((await call("GET", `/v1/ai/generations/${twice.body.id}`)).body.rejectReason).toBe("first");
+
+    expect((await call("POST", "/v1/ai/generations/nope/reject", {})).status).toBe(404);
+  });
+
   test("approve stamps approvedProgramId on the audit row", async () => {
     const genRes = await call("POST", "/v1/ai/generate", {
       clientId,

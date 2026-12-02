@@ -1,6 +1,7 @@
 import { redirect } from "@sveltejs/kit";
 import { apiMode } from "$lib/api";
 import { authApi, safeReturnTo, toLogin, type Session } from "$lib/api/auth";
+import { mockFlags } from "$lib/api/mock/scenario";
 import { isPortalPath } from "$lib/portal/gate";
 import { prefixed, rememberLang } from "$lib/portal/i18n.svelte";
 import { splitLang, withLang } from "$lib/portal/lang";
@@ -20,7 +21,7 @@ export const load = async ({ url }): Promise<{ session: Session }> => {
 
   // the client portal has its own gate (routes/me/+layout.ts) and never needs a trainer
   if (isPortalPath(path)) return { session: { kind: "open" } };
-  if (apiMode !== "live") return { session: { kind: "open" } };
+  if (apiMode !== "live") return { session: { kind: "open", flags: mockFlags(url.searchParams) } };
 
   const session = await authApi.session();
   const onLogin = path === "/login";

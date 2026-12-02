@@ -26,6 +26,7 @@ import { notificationRoutes } from "./routes/notifications";
 import { clientMessageRoutes } from "./routes/client-messages";
 import { preferenceRoutes } from "./routes/preferences";
 import { chatRoutes } from "./routes/chat";
+import { planRoutes } from "./routes/plan";
 import { feedbackRoutes } from "./routes/feedback";
 import { agentFeedbackRoutes } from "./routes/agent-feedback";
 import { accountRoutes } from "./routes/account";
@@ -53,6 +54,7 @@ const TAGS = [
   { name: "admin", description: "Platform admin console — invite, disable and remove trainer accounts" },
   { name: "ai", description: "AI draft generation, audit trail, and approval gate" },
   { name: "chat", description: "Conversational surface — client Q&A and draft revision over chat" },
+  { name: "plan", description: "Plan chat (behind the plan_chat flag) — the thread list beside a member's conversation" },
   { name: "client-messages", description: "Client-facing weekly messages — AI-drafted, trainer-approved, copy-to-LINE" },
   { name: "prompt-templates", description: "Reusable instruction template library" },
   { name: "clients", description: "Client management" },
@@ -155,6 +157,7 @@ export const app = new Elysia({ serve: { idleTimeout: 255 } })
   .use(clientMessageRoutes)
   .use(preferenceRoutes)
   .use(chatRoutes)
+  .use(planRoutes)
   .use(clientRoutes)
   .use(hrProfileRoutes)
   .use(assessmentRoutes)

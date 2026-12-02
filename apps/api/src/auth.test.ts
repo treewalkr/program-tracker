@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
-import { clients, db, exercises, programs, trainers } from "@pt/db";
+import { appSettings, clients, db, exercises, programs, trainers } from "@pt/db";
 import type { ProgramWeek } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { claimTrainer, createSession, SESSION_COOKIE, trainerForToken, type AuthConfig, type GoogleProfile } from "./lib/auth";
+import { setFlag } from "./lib/flags";
 import { getDefaultTrainerId } from "./lib/trainer";
 import { app } from "./app";
 
@@ -250,6 +251,33 @@ describe.skipIf(!dbUp)("trainer accounts", () => {
     const kai = (await (await call("POST", "/v1/admin/trainers", admin, { name: "Kai", email: "kai@example.com" })).json()) as { id: string };
     expect((await call("DELETE", `/v1/admin/trainers/${kai.id}`, admin)).status).toBe(204);
     expect(await claimTrainer(cfg, profile({ sub: "sub-kai", email: "kai@example.com" }))).toEqual({ rejection: "not_allowed" });
+  });
+
+  test("the session carries planChat: off by default, on for every trainer once set, off again under PLAN_CHAT=off", async () => {
+    const savedKill = process.env.PLAN_CHAT;
+    delete process.env.PLAN_CHAT;
+    const admin = await adminToken();
+    const kai = (await (await call("POST", "/v1/admin/trainers", admin, { name: "Kai", email: "kai@example.com" })).json()) as { id: string };
+    await claimTrainer(cfg, profile({ sub: "sub-kai", email: "kai@example.com" }));
+    const kaiToken = (await createSession(kai.id)).token;
+    const flags = async (token: string) => ((await (await get("/v1/auth/me", token)).json()) as { flags: { planChat: boolean } }).flags;
+    try {
+      await setFlag("plan_chat", false, null);
+      expect((await flags(admin)).planChat).toBe(false);
+      expect((await flags(kaiToken)).planChat).toBe(false);
+
+      await setFlag("plan_chat", true, null);
+      expect((await flags(admin)).planChat).toBe(true);
+      // not an admin switch: every trainer gets it
+      expect(await flags(kaiToken)).toMatchObject({ planChat: true, impersonation: false });
+
+      process.env.PLAN_CHAT = "off";
+      expect((await flags(kaiToken)).planChat).toBe(false);
+    } finally {
+      if (savedKill === undefined) delete process.env.PLAN_CHAT;
+      else process.env.PLAN_CHAT = savedKill;
+      await db.delete(appSettings).where(eq(appSettings.key, "flag:plan_chat"));
+    }
   });
 
   test("no session → 401 everywhere but health and auth; forged callback state never signs in", async () => {

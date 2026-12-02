@@ -22,6 +22,7 @@
   import { createLeaveGuard } from "$lib/leaveGuard.svelte";
   import LeaveGuard from "$lib/ui/LeaveGuard.svelte";
   import { api } from "$lib/api";
+  import { saveDirection as saveProgramDirection } from "$lib/programEditing";
   import type { ChainWeekDto, ClientDto, ExerciseDto, GenerationDto, HrProfileDto, HrProfileInputDto, AssessmentDto, AssessmentInput, LogReviewInput, ModalityDto, ProgramDto, SessionLogDto, SignalDto } from "$lib/api/types";
   import { isLivePending } from "$lib/generation";
   import { draftState } from "$lib/draftState";
@@ -431,7 +432,7 @@
     savingDirection = true;
     directionSaved = false;
     try {
-      const updated = await api.saveProgramDirection(current.id, directionText.trim() || null);
+      const updated = await saveProgramDirection(api, current.id, directionText);
       current = updated;
       directionText = updated.direction ?? "";
       directionSaved = true;

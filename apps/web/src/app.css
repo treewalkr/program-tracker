@@ -587,6 +587,7 @@ code,
     --field-font: 16px; /* field text */
     --field-lh: 22px; /* multi-line field line height */
     --field-h: 40px; /* field / select control height */
+    --field-fig-w: 56px; /* framed figure cell width (Input 04) */
   }
 }
 

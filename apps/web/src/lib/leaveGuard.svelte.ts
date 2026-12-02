@@ -89,6 +89,8 @@ export interface LeaveGuardOptions {
   prompt: () => { title: string; body: string; leaveLabel?: string; danger?: boolean };
   /** Persist the work; resolve `true` when it is safe to leave. Omit to hide "Save and leave". */
   save?: () => Promise<boolean>;
+  /** A destination that keeps the work (another member in the same chat page): it goes through unasked. */
+  keeps?: (to: URL) => boolean;
 }
 
 /**
@@ -120,6 +122,7 @@ export function createLeaveGuard(opts: LeaveGuardOptions): Asker {
     if (leaving || !opts.dirty() || relinked(nav)) return;
     // switching language stays on the page, with its work
     if (nav.from && nav.to && samePage(nav.from.url, nav.to.url)) return;
+    if (nav.to && opts.keeps?.(nav.to.url)) return;
     nav.cancel(); // for a tab close or reload this raises the browser's own prompt
     if (nav.type === "leave" || !nav.to) return;
     const to = nav.to.url.pathname + nav.to.url.search + nav.to.url.hash;

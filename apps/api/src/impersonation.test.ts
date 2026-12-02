@@ -373,7 +373,10 @@ describe.skipIf(!dbUp)("view as trainer", () => {
   test("the admin's feature flags list and toggle", async () => {
     const token = await adminToken();
     const list = (await (await get("/v1/admin/flags", token)).json()) as { flags: { name: string; enabled: boolean }[] };
-    expect(list.flags).toEqual([expect.objectContaining({ name: "impersonation", enabled: true })]);
+    expect(list.flags).toEqual([
+      expect.objectContaining({ name: "impersonation", enabled: true }),
+      expect.objectContaining({ name: "plan_chat" }),
+    ]);
     const off = await call("PUT", "/v1/admin/flags/impersonation", token, { on: false });
     expect(await off.json()).toMatchObject({ name: "impersonation", enabled: false, stored: false });
     expect((await call("PUT", "/v1/admin/flags/nope", token, { on: true })).status).toBe(422);

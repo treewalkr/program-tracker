@@ -1,4 +1,4 @@
-import { carriedReview, DeloadSettings as DeloadSettingsSchema, normalizeKind, orderPatterns, primaryPattern, schemePreset, DEFAULT_PAGE_LIMIT, PAGE_LIMITS, isPageLimit, pageOf, weekOf, PENDING_GENERATIONS_LIMIT, STALE_PENDING_MS, startsOnIssue, localDateOf } from "@pt/shared";
+import { carriedReview, DeloadSettings as DeloadSettingsSchema, normalizeKind, orderPatterns, primaryPattern, schemePreset, DEFAULT_PAGE_LIMIT, PAGE_LIMITS, isPageLimit, pageOf, weekOf, PENDING_GENERATIONS_LIMIT, STALE_PENDING_MS, startsOnIssue, localDateOf, planBlockPosition } from "@pt/shared";
 import { asRelease1, withKindAlias } from "./kindAlias";
 import {
   AiProgramDraft as AiProgramDraftSchema,
@@ -167,6 +167,7 @@ import {
   schemes as seedSchemes,
   assessments as seedAssessments,
   hrProfiles as seedHrProfiles,
+  planScenarioClient,
   type StoredLog,
 } from "./data";
 import { bigRoster } from "./bigRoster";
@@ -183,6 +184,22 @@ function mockUnits(): DisplayUnits {
   }
 }
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Demo-only switches a brief can carry, for trying the slow and broken paths in the browser:
+ * `#slow` holds a draft for 20 s (time to press Cancel), `#fail` ends it as a provider error.
+ */
+function demoSwitches(instructions: string | null | undefined): { slow: boolean; fail: boolean } {
+  const s = instructions ?? "";
+  return { slow: /#slow\b/i.test(s), fail: /#fail\b/i.test(s) };
+}
+
+/** A draft that hit `#fail`: a provider error, as the real API stores one. */
+function demoFail(gen: GenerationDto): GenerationDto {
+  gen.status = "failed_provider";
+  gen.error = "The model stopped responding before the draft was finished. (demo: the brief asked to fail)";
+  return structuredClone(gen);
+}
 
 /** A stored log as the API serializes it — copies, so callers can't reach into state. */
 const logDto = (l: StoredLog): SessionLogDto => ({
@@ -306,13 +323,34 @@ const clientDto = (c: ClientDto): ClientDto => ({
 
 /** `?mock=roster`: one trainer with 25 members instead of the three demo ones (bigRoster.ts). */
 const roster = mockScenarioName() === "roster" ? bigRoster() : null;
+/** Demo exercise ids ("ex-squat") as uuids the draft-edit schema takes, and back. */
+const standIns = new Map<string, string>();
+const demoIds = new Map<string, string>();
+function toStandIn(id: string): string {
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) return id;
+  let u = standIns.get(id);
+  if (!u) {
+    u = `00000000-0000-4000-8000-${String(standIns.size + 1).padStart(12, "0")}`;
+    standIns.set(id, u);
+    demoIds.set(u, id);
+  }
+  return u;
+}
+const fromStandIn = (id: string) => demoIds.get(id) ?? id;
+/** A deep copy with every `exerciseId` string mapped. */
+function swapExerciseIds<T>(v: T, map: (id: string) => string): T {
+  return JSON.parse(JSON.stringify(v), (k, x) => (k === "exerciseId" && typeof x === "string" ? map(x) : x)) as T;
+}
+
+/** `?mock=plan`: the demo three plus a member with no program (the plan chat's first-block story). */
+const planScenario = mockScenarioName() === "plan";
 
 const state = {
   /** The trainer's deload rule; null = the default. */
   deload: null as DeloadSettings | null,
   /** The generate page's last Weeks choice (trainers.last_weeks_choice). */
   weeksChoice: "same" as WeeksChoice,
-  clients: roster ? roster.clients : [...seedClients],
+  clients: roster ? roster.clients : planScenario ? [...seedClients, planScenarioClient] : [...seedClients],
   programs: roster ? roster.programs : [...seedPrograms],
   logs: roster ? roster.logs : [...seedLogs],
   templates: [...seedTemplates],
@@ -545,6 +583,15 @@ function assertLabelNameFree(name: string, exceptKey?: string) {
 }
 
 /** Mirrors the API's checkDraftRoles: missing/unknown labels → suggestRole; 2+ Primaries → a rationale note. */
+/**
+ * A draft stored as the API stores it: read through the draft schema (session `kind` and set
+ * defaults filled in), with stand-ins for the demo's non-uuid exercise ids.
+ */
+function asStored<D>(draft: D): D {
+  const r = AiProgramDraftSchema.safeParse(swapExerciseIds(draft, toStandIn));
+  return r.success ? swapExerciseIds(r.data as D, fromStandIn) : draft;
+}
+
 function checkRoles<D extends Parameters<typeof fixDraftRoles>[0]>(draft: D): D {
   const { draft: fixed, notes } = fixDraftRoles(draft, mergedLabels(), (id) => {
     const e = exercises.find((x) => x.id === id);
@@ -553,7 +600,7 @@ function checkRoles<D extends Parameters<typeof fixDraftRoles>[0]>(draft: D): D 
       : undefined;
   });
   const note = `\n\nRole check: ${notes.join(" ")}`;
-  return notes.length && !fixed.rationale.includes(note.trim()) ? { ...fixed, rationale: fixed.rationale + note } : fixed;
+  return asStored(notes.length && !fixed.rationale.includes(note.trim()) ? { ...fixed, rationale: fixed.rationale + note } : fixed);
 }
 
 const nameOf = (exerciseId: string) =>
@@ -710,6 +757,8 @@ const rawMockApi: TrainerApi = {
       model: p.models[0],
       models: [...p.models],
       configured: true,
+      // effort levels ride along, as the API spreads the provider config
+      ...("effortLevels" in p ? { effortLevels: [...p.effortLevels], defaultEffort: p.defaultEffort } : {}),
     }));
   },
 
@@ -914,6 +963,39 @@ const rawMockApi: TrainerApi = {
             .slice(0, 200)
             .map(overviewLog),
           portalLink: portalDto(c.id).link,
+        };
+      });
+  },
+
+  async planThreads(clientId) {
+    await delay(250);
+    const now = Date.now();
+    const rank = { active: 0, draft: 1, archived: 2 } as const;
+    return state.clients
+      .filter((c) => c.status !== "archived" && (!clientId || c.id === clientId))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((c) => {
+        // As the API picks it: the active program, else the newest draft, else the newest archived.
+        const p = state.programs
+          .filter((x) => x.clientId === c.id)
+          .sort((a, b) => rank[a.status] - rank[b.status] || b.createdAt.localeCompare(a.createdAt))[0];
+        const firstLog = p ? state.logs.filter((l) => l.programId === p.id).map((l) => l.date).sort()[0] ?? null : null;
+        const plannedWeeks = p?.weeks.length ?? 0;
+        const pos = p?.status === "active"
+          ? planBlockPosition({ id: p.id, startsOn: p.startsOn ?? null, activatedAt: p.activatedAt ?? null, createdAt: p.createdAt, plannedWeeks }, p.startsOn ? null : firstLog, now)
+          : null;
+        const g = state.generations.filter((x) => x.clientId === c.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+        const last = state.messages.filter((m) => m.clientId === c.id).map((m) => m.createdAt).sort().at(-1) ?? null;
+        return {
+          client: { id: c.id, name: c.name, status: c.status, sessionsPerWeek: c.sessionsPerWeek ?? null },
+          program: p
+            ? { id: p.id, name: p.name, status: p.status, startsOn: p.startsOn ?? null, plannedWeeks, week: pos?.week ?? null, endsOn: pos?.endsOn ?? null }
+            : null,
+          generation: g
+            ? { id: g.id, kind: g.kind ?? "block", status: g.status, targetWeek: g.targetWeek ?? null, createdAt: g.createdAt, version: revisionChain(state.generations, g.id).length }
+            : null,
+          pending: g?.status === "pending" && now - Date.parse(g.createdAt) < STALE_PENDING_MS,
+          lastMessageAt: last,
         };
       });
   },
@@ -1506,6 +1588,14 @@ const rawMockApi: TrainerApi = {
       ? state.programs.find((p) => p.id === input.basedOnProgramId) ?? null
       : null;
     const isWeek = Boolean(input.targetWeek);
+    // Same rules as the API: a week draft is the live program's upcoming week, nothing else.
+    if (isWeek && basedOn) {
+      if (basedOn.status !== "active") throw validationError("weekly generation requires an active program");
+      if (input.targetWeek! > basedOn.weeks.length) throw validationError("target week is beyond the block");
+      const logs = state.logs.filter((l) => l.programId === basedOn.id).map((l) => ({ programId: l.programId, date: l.date, sets: [] }));
+      const currentWeek = weekOf(basedOn, logs);
+      if (input.targetWeek !== currentWeek + 1) throw validationError(`target week must be the upcoming week (week ${currentWeek} + 1)`);
+    }
     const gen: GenerationDto = {
       id: uuid(),
       clientId: input.clientId,
@@ -1530,11 +1620,13 @@ const rawMockApi: TrainerApi = {
     state.generations.unshift(gen);
 
     // Simulated model latency — the demo should feel like real work is happening.
-    await delay(2200);
+    const demo = demoSwitches(input.instructions);
+    await delay(demo.slow ? 20_000 : 2200);
 
     if (gen.status !== "pending") {
       return structuredClone(gen);
     }
+    if (demo.fail) return demoFail(gen);
 
     const routine = client?.id === "cl-maya" ? mayaDraft(basedOn) : genericDraft();
     let draft: AiDraftDto;
@@ -1627,8 +1719,10 @@ const rawMockApi: TrainerApi = {
       createdAt: new Date().toISOString(),
     };
     state.generations.unshift(gen);
-    await delay(2200);
+    const demo = demoSwitches(input.instructions);
+    await delay(demo.slow ? 20_000 : 2200);
     if (gen.status !== "pending") return structuredClone(gen);
+    if (demo.fail) return demoFail(gen);
     const lockedWeeks = program.weeks
       .filter((w) => locked.includes(w.week))
       .map((w) => programWeekToDraftWeek(w as never, { locked: true }) as unknown as AiDraftWeekDto);
@@ -1704,16 +1798,25 @@ const rawMockApi: TrainerApi = {
     const child = state.generations.find((g) => g.parentGenerationId === parent.id && (g.status === "pending" || g.status === "validated"));
     if (child?.status === "pending") throw new Error("a revision is already running for this generation");
     if (child) throw new Error("only the latest version can be edited");
-    const parsed = DraftEditOps.safeParse(ops);
+    // Demo exercise ids are not uuids: parse with stand-ins, then put the demo ids back.
+    const parsed = DraftEditOps.safeParse(swapExerciseIds(ops, toStandIn));
     if (!parsed.success) throw new Error("invalid edit");
+    const replay = swapExerciseIds(parsed.data, fromStandIn);
     let edit: ReturnType<typeof applyDraftEdit>;
     try {
-      edit = applyDraftEdit(parent.draft as AiProgramDraftSchema, parsed.data, mergedLabels(), { keepOrder: parent.trainerOrder });
+      edit = applyDraftEdit(parent.draft as AiProgramDraftSchema, replay, mergedLabels(), { keepOrder: parent.trainerOrder });
     } catch (err) {
       if (err instanceof DraftEditError) throw new Error(err.message);
       throw err;
     }
     if (!edit.changed) throw new Error("the draft is unchanged");
+    edit = { ...edit, draft: asStored(edit.draft) };
+    // Same as the API: an edit (an Undo's weeks included) brings in only exercises the library has.
+    const ids = (d: { weeks: { sessions: { exercises: { exerciseId?: string }[] }[] }[] }) =>
+      new Set(d.weeks.flatMap((w) => w.sessions.flatMap((s) => s.exercises.flatMap((e) => (e.exerciseId ? [e.exerciseId] : [])))));
+    const had = ids(parent.draft as AiProgramDraftSchema);
+    const unknown = [...ids(edit.draft)].filter((x) => !had.has(x) && !exercises.some((e) => e.id === x));
+    if (unknown.length) throw new Error(`not in your exercise library: ${unknown.join(", ")}`);
     // No full schema check here: demo exercise ids are not uuids. The ops keep sessions valid.
 
     const target = parent;
@@ -2252,11 +2355,14 @@ const rawMockApi: TrainerApi = {
   async rejectGeneration(id, reason) {
     await delay(300);
     const gen = state.generations.find((g) => g.id === id);
-    if (gen) {
-      gen.status = "rejected";
-      gen.rejectReason = reason ?? null;
+    if (!gen) throw Object.assign(new Error("generation not found"), { status: 404 });
+    // Mirrors the API: only a draft still waiting for review; an approve that got there first wins.
+    if (gen.status !== "validated") {
+      throw Object.assign(new Error(gen.status === "approved" ? "This draft was already approved." : `generation is ${gen.status}, not validated`), { status: 409 });
     }
-    return gen!;
+    gen.status = "rejected";
+    gen.rejectReason = reason ?? null;
+    return gen;
   },
 
   async generateClientMessage(input) {

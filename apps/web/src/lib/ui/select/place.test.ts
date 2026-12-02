@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { placePanel } from "./place";
+import { placePanel, shiftLeft } from "./place";
 
 /** A 40px-tall trigger whose top edge sits at `top`. */
 const at = (top: number) => ({ top, bottom: top + 40 });
@@ -40,5 +40,15 @@ describe("placePanel", () => {
 
   test("never returns a negative height", () => {
     expect(placePanel(at(-100), 200, phone).maxHeight).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("shiftLeft", () => {
+  test("a panel that fits stays on its trigger's left edge", () => {
+    expect(shiftLeft(20, 300, 1280)).toBe(0);
+  });
+  test("a panel past the right edge moves left to fit, never past the left margin", () => {
+    expect(shiftLeft(300, 300, 390)).toBe(300 + 300 - 382);
+    expect(shiftLeft(40, 400, 390)).toBe(32);
   });
 });
