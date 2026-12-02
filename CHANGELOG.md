@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### New
+- **Plan chat, off until an admin turns it on.** A new *Plan* page in the sidebar plans a member's next block by chatting. Ask about the member or fill in a short brief, and the AI writes a draft you can change right there before you approve it; every hand edit can be undone. An admin turns it on in Settings › Features › Plan chat, and then every trainer sees it. Approve makes the draft live at once, so press Save as draft when you're planning ahead.
+  - th: **Plan chat วางแผนบล็อกถัดไปด้วยการแชท (ปิดอยู่จนกว่าแอดมินจะเปิด)** หน้า **Plan** ใหม่ในแถบด้านข้างใช้วางบล็อกถัดไปของเมมเบอร์ด้วยการแชท จะถามเรื่องเมมเบอร์หรือกรอกบรีฟสั้นๆ ก็ได้ แล้ว AI จะเขียนร่างให้ แก้ตรงนั้นได้เลยก่อนกด Approve ส่วนที่แก้เองก็กด Undo ย้อนได้ แอดมินเปิดได้ที่ Settings › Features › Plan chat พอเปิดแล้วเทรนเนอร์ทุกคนก็จะเห็น กด Approve แล้วร่างจะใช้งานทันที ถ้ายังไม่ถึงเวลาเริ่ม ให้กด Save as draft ไว้ก่อน
+- In Plan chat you can also build a block by hand from a blank draft, copy the last block with working weights 2.5% up, or start from an example or a saved scheme. The member's programs open beside the chat.
+  - th: ใน Plan chat จะสร้างบล็อกเองจากร่างเปล่า คัดลอกบล็อกล่าสุดโดยเพิ่มน้ำหนักทำงานขึ้น 2.5% หรือเริ่มจาก Example หรือ scheme ที่เซฟไว้ก็ได้ ส่วนโปรแกรมของเมมเบอร์ก็เปิดดูข้างแชทได้เลย
+- **A new Plan chat guide**, in English and Thai, walks through planning a block in 6 steps, with pictures of each screen and what Approve does to the member's current block.
+  - th: **คู่มือ Plan chat ใหม่** มีทั้งภาษาไทยและอังกฤษ พาวางบล็อกทีละขั้นใน 6 ขั้นตอน มีภาพทุกหน้าจอ และอธิบายว่ากด Approve แล้วบล็อกปัจจุบันของเมมเบอร์จะเป็นยังไง
+
+### Improved
+- In the program editor, sets and rounds have − and + buttons, and the figures in each exercise row sit in framed boxes that line up row to row.
+  - th: ในตัวแก้โปรแกรม จำนวนเซ็ตและรอบมีปุ่ม − กับ + ให้กดแล้ว ส่วนตัวเลขในแต่ละแถวของท่าก็อยู่ในกรอบที่เรียงตรงกันทุกแถว
+- Using an example for a member now puts its sessions on the member's training days. A member with no days set gets the example's own days.
+  - th: ตอนใช้ Example กับเมมเบอร์ เซสชันจะไปลงวันซ้อมของเมมเบอร์คนนั้นแล้ว ถ้าเมมเบอร์ยังไม่ได้ตั้งวันซ้อม ก็จะใช้วันเดิมของ Example
+- Guides keep their list of sections at the top while you scroll on a phone, and their text runs in shorter lines on a wide screen.
+  - th: บนมือถือ รายการหัวข้อของคู่มือจะค้างอยู่ด้านบนตอนเลื่อนอ่าน ส่วนบนจอกว้าง ข้อความในคู่มือก็สั้นลงต่อบรรทัด อ่านง่ายขึ้น
+
+### Fixed
+- On a narrow screen, date fields show the whole date, and a list opened near the right edge stays on screen.
+  - th: บนจอแคบ ช่องวันที่โชว์วันที่ครบแล้ว และรายการที่เปิดใกล้ขอบขวาก็ไม่ล้นออกนอกจอ
+
 ## v0.1.59 — 2026-11-28
 
 ### Improved
