@@ -182,12 +182,27 @@ export function ruleLead(rule: Pick<CoachingRuleDto, "source">, first: string): 
 
 /**
  * A built version that can teach a rule ("Remember this for next time?"): one built from a chat
- * request (a revision with its request), as the rule endpoint asks.
+ * request (a revision with its request), as the rule endpoint asks, and not asked yet. A rule
+ * carries no link back to its version, so "asked" reads the thread's times: a rule learned from
+ * chat (this member's, or one kept for all members) made after this version's message and before
+ * the next version's message came from it, and its card already shows below.
  */
-export function canRemember(m: Pick<ChatMessageDto, "kind" | "generationId">, gens: readonly GenerationDto[]): boolean {
+export function canRemember(
+  m: Pick<ChatMessageDto, "id" | "kind" | "generationId" | "createdAt">,
+  gens: readonly GenerationDto[],
+  messages: readonly Pick<ChatMessageDto, "id" | "kind" | "createdAt">[] = [],
+  rules: readonly Pick<CoachingRuleDto, "source" | "clientId" | "createdAt">[] = [],
+  clientId: string | null = null,
+): boolean {
   if (m.kind !== "draft" || !m.generationId) return false;
   const g = gens.find((x) => x.id === m.generationId);
-  return !!g?.draft && !!g.parentGenerationId && !!g.revisionMessage;
+  if (!g?.draft || !g.parentGenerationId || !g.revisionMessage) return false;
+  const next = messages
+    .filter((x) => x.kind === "draft" && x.id !== m.id && x.createdAt > m.createdAt)
+    .reduce<string | null>((t, x) => (t === null || x.createdAt < t ? x.createdAt : t), null);
+  return !rules.some(
+    (r) => r.source === "chat" && (r.clientId === null || r.clientId === clientId) && r.createdAt >= m.createdAt && (next === null || r.createdAt < next),
+  );
 }
 
 export type ProposalState = "open" | "building" | "built" | "superseded";

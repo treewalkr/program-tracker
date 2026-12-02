@@ -10,7 +10,7 @@
       docs: {
         description: {
           component:
-            "The coaching rules every draft for a member gets, read-only: all members' first, then the member's own, with kind, use count and origin. Shown under Read rules on a brief and in a kept learned rule's card; managing stays on Coaching rules.",
+            "The coaching rules every draft for a member gets, read-only, in the prompt's order: the member's own first, then all members', with kind, use count and origin. Shown under Read rules on a brief and in a kept learned rule's card; managing stays on Coaching rules.",
         },
       },
     },

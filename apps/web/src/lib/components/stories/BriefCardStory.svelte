@@ -41,7 +41,7 @@
     createdAt: "2026-12-02T10:00:00.000Z",
     updatedAt: "2026-12-02T10:00:00.000Z",
   };
-  const coaching = { all: [], member: [kept1], count: 1 };
+  const coaching = { all: [], member: [kept1], count: 1, left: 0 };
   async function saveTemplate(input: { name: string; content: string }) {
     const tpl = { id: `t-${own.length}`, name: input.name, content: input.content, updatedAt: "" };
     own = [...own, tpl];

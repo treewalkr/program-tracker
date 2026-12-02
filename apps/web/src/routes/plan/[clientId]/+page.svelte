@@ -62,7 +62,7 @@
   import { loadPlanBrief, loadPlanCanvas, loadPlanChat } from "$lib/pageLoads";
   import { handDraftKey } from "$lib/plan/handDraft";
   import { canRemember, chainTip, draftFollowUps, planTimeline, proposalStates, ruleLead, threadRules } from "$lib/plan/thread";
-  import { activeRulesFor, upsertRule } from "$lib/plan/rules";
+  import { activeRulesFor, ruleDecided } from "$lib/plan/rules";
   import { textAnchor } from "$lib/notes";
   import { briefAsk, briefCheck, briefDefaults, briefPreview, briefTemplates, fillPlan, periodContextLine, schemeAsk, sendBrief, upcomingWeek, weeksPhrase, type HandStart, type PlanBrief } from "$lib/plan/brief";
   import { planShell } from "$lib/plan/shell.svelte";
@@ -322,10 +322,31 @@
   /** "Remember this for next time?" per built version's message. */
   let remember = $state<Record<string, { busy: boolean; error: string | null; asked: boolean }>>({});
 
+  /** A rule learned or decided on this visit: its card stays in the thread whatever became of it. */
+  function keepHere(clientId: string, rule: CoachingRuleDto) {
+    ({ rules, here: rulesHere } = ruleDecided(rules, rulesHere, clientId, rule));
+  }
+
+  /**
+   * One short line for screen readers. The thread's live region skips rule cards and note editors
+   * (they would read out as whole forms), so what became of them is said here instead.
+   */
+  let said = $state("");
+  function say(line: string) {
+    said = "";
+    void tick().then(() => (said = line));
+  }
+
+  /** Kept or dismissed in the thread: the card stays, and the change is said. */
+  function ruleChanged(clientId: string, rule: CoachingRuleDto) {
+    keepHere(clientId, rule);
+    say(rule.status === "retired" ? "Rule dismissed." : rule.status === "active" ? `Rule kept for ${rule.clientId ? firstName : "all members"}.` : "Rule saved.");
+  }
+
   /** A rule the AI just proposed: its card joins the thread, scrolled into view. */
   function ruleLearned(clientId: string, rule: CoachingRuleDto) {
-    rules = upsertRule(rules, rule);
-    rulesHere[clientId] = [...(rulesHere[clientId] ?? []), rule.id];
+    keepHere(clientId, rule);
+    say("Rule suggested. Keep it for this member or all members, or dismiss it.");
     void tick().then(() => document.querySelector<HTMLElement>(`[data-rule="${rule.id}"]`)?.scrollIntoView({ block: "nearest" }));
   }
 
@@ -337,6 +358,9 @@
       const rule = await api.extractChatRule({ generationId: m.generationId });
       remember[m.id] = { busy: false, error: null, asked: true };
       ruleLearned(clientId, rule);
+      // The link is gone: focus the new card's heading.
+      await tick();
+      document.querySelector<HTMLElement>(`[data-rule="${rule.id}"] h3`)?.focus({ preventScroll: true });
     } catch (err) {
       remember[m.id] = { busy: false, error: (err as Error).message || "Could not learn from this", asked: false };
     }
@@ -1549,13 +1573,15 @@
   {#if noteOn?.host === host}
     {@const n = noteOn}
     {#key n.anchor}
-      <div class="reply-note">
+      <div class="reply-note" aria-live="off">
         <NoteEditor
           subjectKind={n.subjectKind}
           subjectId={n.subjectId}
           anchor={n.anchor}
           clientId={id}
           clientName={firstName}
+          noun={n.subjectKind === "generation" ? "this draft" : "this reply"}
+          {rules}
           onapply={noteApplies ? applyNote : undefined}
           onlearned={(r) => ruleLearned(id, r)}
           onclose={() => (noteOn = null)}
@@ -1566,12 +1592,12 @@
 {/snippet}
 
 {#snippet ruleItem(rule: CoachingRuleDto)}
-  <div class="m ai" data-rule={rule.id}>
+  <div class="m ai" data-rule={rule.id} aria-live="off">
     {@render aiMark()}
     <div class="ai-body">
       <div class="text">{ruleLead(rule, firstName)}</div>
       <div class="rule-card">
-        <LearnedRule {rule} clientId={id} clientName={firstName} activeRules={memberRules} onchange={(r) => (rules = upsertRule(rules, r))} />
+        <LearnedRule {rule} clientId={id} clientName={firstName} activeRules={memberRules} onchange={(r) => ruleChanged(id, r)} />
       </div>
     </div>
   </div>
@@ -1591,6 +1617,7 @@
   {:else if m.kind === "draft"}
     {@const body = stripDraftNotice(m.content)}
     {@const stamp = stamps.get(m.id)}
+    {@const r = remember[m.id]}
     <div class="m ai">
       {@render aiMark()}
       <div class="ai-body">
@@ -1601,8 +1628,7 @@
             <Button small onclick={() => showDraft(stamp.generationId)}>{#snippet icon()}<Icon name="layers" />{/snippet}Open v{stamp.version}</Button>
           </div>
         {/if}
-        {#if canRemember(m, gens)}
-          {@const r = remember[m.id]}
+        {#if r?.asked || canRemember(m, gens, messages, rules, id)}
           <p class="remember">
             {#if r?.asked}
               <span class="muted"><Icon name="sparkle" />Rule suggested below. Keep it, change the wording or dismiss it.</span>
@@ -1897,6 +1923,7 @@
             </div>
           {/if}
         </div>
+        <p class="sr-only" role="status">{said}</p>
       </div>
       <div class="dock" {@attach canvasOpen || programParam || handParam ? undefined : (el) => liftFeedback(el, () => document.querySelectorAll("[data-review] .decide"))}>
         <div class="dock-in">

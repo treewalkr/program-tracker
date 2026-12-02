@@ -1,23 +1,26 @@
 <script lang="ts">
-  import { COACHING_RULE_CATEGORY_LABELS } from "@pt/shared";
+  import { COACHING_RULE_CATEGORY_LABELS, COACHING_RULES_PROMPT_LIMIT } from "@pt/shared";
   import type { CoachingRuleDto } from "$lib/api/types";
   import { ruleOrigin } from "$lib/plan/rules";
   import Pill from "$lib/ui/Pill.svelte";
 
   /**
-   * The coaching rules every draft for this member gets, read-only: all members' first, then the
-   * member's own, each with its kind, how often it was used and where it came from. Only active
-   * rules reach a prompt; editing, retiring and deleting stay on the Coaching rules page.
+   * The coaching rules every draft for this member gets, read-only, in the prompt's order: the
+   * member's own first, then all members', each with its kind, how often it was used and where it
+   * came from. Only active rules reach a prompt, up to 30; editing, retiring and deleting stay on
+   * the Coaching rules page.
    */
   interface Props {
-    /** Active rules for every member, then the member's own (`activeRulesFor`). */
+    /** The member's own active rules and every member's, as a draft gets them (`activeRulesFor`). */
     all: CoachingRuleDto[];
     member: CoachingRuleDto[];
+    /** Active rules past the prompt's limit, which no draft gets. */
+    left?: number;
     /** The member's first name, for their group. */
     name: string;
   }
 
-  let { all, member, name }: Props = $props();
+  let { all, member, left = 0, name }: Props = $props();
   const count = $derived(all.length + member.length);
 </script>
 
@@ -26,7 +29,7 @@
   {#if count === 0}
     <p class="none">None yet. A rule you keep from the chat, or write on the Coaching rules page, shows here.</p>
   {/if}
-  {#each [{ h: "All members", list: all }, { h: `${name} only`, list: member }] as g (g.h)}
+  {#each [{ h: `${name} only`, list: member }, { h: "All members", list: all }] as g (g.h)}
     {#if g.list.length}
       <h6>{g.h} <span class="cnt">{g.list.length}</span></h6>
       <ul>
@@ -41,6 +44,9 @@
       </ul>
     {/if}
   {/each}
+  {#if left}
+    <p class="none">A draft gets up to {COACHING_RULES_PROMPT_LIMIT} rules, {name}'s own first. {left} more {left === 1 ? "isn't" : "aren't"} sent.</p>
+  {/if}
   <a class="manage" href="/rules">Edit or retire them on Coaching rules →</a>
 </div>
 

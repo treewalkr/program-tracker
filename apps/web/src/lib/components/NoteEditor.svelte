@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { NOTE_SCOPES, NOTE_SCOPE_LABELS, anchorText } from '@pt/shared';
 	import { api } from '$lib/api';
 	import type {
@@ -10,6 +10,7 @@
 		NoteScopeDto
 	} from '$lib/api/types';
 	import Button from '$lib/ui/Button.svelte';
+	import CloseButton from '$lib/ui/CloseButton.svelte';
 	import Icon from '$lib/ui/Icon.svelte';
 	import InputField from '$lib/ui/InputField.svelte';
 	import InputNote from '$lib/ui/InputNote.svelte';
@@ -29,6 +30,13 @@
 		anchor: NoteAnchorDto;
 		clientId?: string | null;
 		clientName?: string | null;
+		/** What quoted words were picked from, for the heading: "this reply" (the default), "this draft". */
+		noun?: string;
+		/**
+		 * The trainer's coaching rules, when the page already has them (for "Broke a rule?"); the
+		 * editor reads them itself when not given.
+		 */
+		rules?: CoachingRuleDto[] | null;
 		/** Offer "Apply to this draft" after saving (drafts that can still be revised). */
 		onapply?: (note: LlmNoteDto) => Promise<void>;
 		onsaved?: (note: LlmNoteDto) => void;
@@ -40,13 +48,15 @@
 		onclose: () => void;
 	}
 
-	let { subjectKind, subjectId, anchor, clientId = null, clientName = null, onapply, onsaved, onlearned, onclose }: Props = $props();
+	let { subjectKind, subjectId, anchor, clientId = null, clientName = null, noun = 'this reply', rules: given = null, onapply, onsaved, onlearned, onclose }: Props = $props();
 
 	let comment = $state('');
 	let correction = $state('');
 	let scope = $state<NoteScopeDto>('once');
 	let brokeRuleId = $state('');
-	let rules = $state<CoachingRuleDto[]>([]);
+	let fetched = $state<CoachingRuleDto[]>([]);
+	/** The active rules this member's drafts get: the ones a note can say were broken. */
+	const rules = $derived((given ?? fetched).filter((r) => r.status === 'active' && (r.clientId === null || r.clientId === clientId)));
 	let saving = $state(false);
 	let applying = $state(false);
 	let error = $state<string | null>(null);
@@ -66,13 +76,16 @@
 
 	onMount(() => {
 		document.getElementById(`${uid}-comment`)?.focus();
+		if (given) return;
 		api
 			.coachingRules()
-			.then((all) => {
-				rules = all.filter((r) => r.status === 'active' && (r.clientId === null || r.clientId === clientId));
-			})
+			.then((all) => (fetched = all))
 			.catch(() => {});
 	});
+
+	/** The scope chips say how long a note lasts, as in the mock: "Maya from now on". */
+	const scopeLabel = (s: NoteScopeDto) =>
+		s === 'client' ? `${clientName ?? 'This member'} from now on` : s === 'always' ? 'All members from now on' : NOTE_SCOPE_LABELS[s];
 
 	async function save() {
 		if (!canSave) return;
@@ -93,6 +106,9 @@
 			ruleError = res.ruleError;
 			if (res.rule) onlearned?.(res.rule);
 			onsaved?.(res.note);
+			// The form is gone: focus the saved note, which says what was kept.
+			await tick();
+			document.getElementById(`${uid}-saved`)?.focus();
 		} catch (err) {
 			error = (err as Error).message || 'Not saved';
 		} finally {
@@ -111,6 +127,8 @@
 		try {
 			await onapply(saved);
 			applied = true;
+			await tick();
+			document.getElementById(`${uid}-applied`)?.focus();
 		} catch (err) {
 			error = (err as Error).message || 'Could not apply';
 		} finally {
@@ -122,8 +140,8 @@
 <div class="note-ed" role="group" aria-labelledby="{uid}-where">
 	<div class="top">
 		<Icon name="comment" />
-		<span id="{uid}-where" class="where">{#if anchor.type === 'text'}Note on this reply{:else}Note on <strong>{where}</strong>{/if}</span>
-		<button type="button" class="x" aria-label="Close note" onclick={onclose}><Icon name="x" /></button>
+		<span id="{uid}-where" class="where">{#if anchor.type === 'text'}Note on {noun}{:else}Note on <strong>{where}</strong>{/if}</span>
+		<CloseButton small label="Close note" onclick={onclose} />
 	</div>
 	{#if anchor.type === 'text'}<blockquote class="quote">{anchor.quote}</blockquote>{/if}
 
@@ -151,7 +169,7 @@
 					{#each NOTE_SCOPES as s (s)}
 						{#if s !== 'client' || clientId}
 							<ToggleChip on={scope === s} onclick={() => (scope = s)}>
-								{s === 'client' && clientName ? clientName : NOTE_SCOPE_LABELS[s]}
+								{scopeLabel(s)}
 							</ToggleChip>
 						{/if}
 					{/each}
@@ -169,13 +187,13 @@
 		</form>
 	{:else}
 		<div class="body">
-			<p class="saved">
+			<p class="saved" id="{uid}-saved" tabindex="-1">
 				<span class="said">{saved.comment ?? ''}</span>{#if saved.correction}<span class="instead">→ {saved.correction}</span>{/if}
 			</p>
 			{#if onapply || applied}
 				<div class="actions">
 					{#if applied}
-						<span class="done"><Icon name="check" />Applied — the new version is open.</span>
+						<span class="done" id="{uid}-applied" tabindex="-1"><Icon name="check" />Applied — the new version is open.</span>
 					{:else}
 						<Button small disabled={applying} onclick={apply}>{applying ? 'Revising…' : 'Apply to this draft'}</Button>
 						<span class="hint">Makes the next version with just this change.</span>
@@ -235,6 +253,7 @@
 		flex: none;
 	}
 	.where {
+		flex: 1;
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -242,23 +261,6 @@
 	}
 	.where strong {
 		font-weight: 500;
-		color: var(--ink);
-	}
-	.x {
-		margin-left: auto;
-		display: inline-grid;
-		place-items: center;
-		width: 22px;
-		height: 22px;
-		padding: 0;
-		border: 0;
-		border-radius: 6px;
-		background: none;
-		color: var(--faint);
-		cursor: pointer;
-	}
-	.x:hover {
-		background: var(--well-2);
 		color: var(--ink);
 	}
 	.body {
@@ -299,6 +301,15 @@
 	.saved {
 		margin: 0;
 		font-size: 13px;
+	}
+	.saved:focus,
+	.done:focus {
+		outline: none;
+	}
+	.saved:focus-visible,
+	.done:focus-visible {
+		border-radius: 4px;
+		box-shadow: 0 0 0 3px var(--focus);
 	}
 	.instead {
 		margin-left: 6px;

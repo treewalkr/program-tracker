@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { api } from '$lib/api';
 	import type { CoachingRuleDto } from '$lib/api/types';
+	import type { ActiveRulesView } from '$lib/plan/rules';
 	import ActiveRules from './ActiveRules.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import Icon from '$lib/ui/Icon.svelte';
@@ -23,11 +24,16 @@
 		 * The member's active rules (`activeRulesFor`): a kept rule then opens them in the card
 		 * ("Coaching rules · N"); without them it links to the Coaching rules page.
 		 */
-		activeRules?: { all: CoachingRuleDto[]; member: CoachingRuleDto[]; count: number } | null;
+		activeRules?: ActiveRulesView | null;
+		/**
+		 * Inside a panel that already says the rule waits (Coaching rules' "Waiting for you"): no
+		 * frame or heading row of its own, so it isn't a card in a card saying it twice.
+		 */
+		plain?: boolean;
 		onchange?: (rule: CoachingRuleDto) => void;
 	}
 
-	let { rule: initial, clientId = null, clientName = null, activeRules = null, onchange }: Props = $props();
+	let { rule: initial, clientId = null, clientName = null, activeRules = null, plain = false, onchange }: Props = $props();
 
 	const RULE_MAX = 400;
 	let rule = $state(untrack(() => initial));
@@ -43,6 +49,20 @@
 	const who = $derived(clientName ?? rule.clientName ?? 'this member');
 	const uid = $props.id();
 
+	let card = $state<HTMLElement | null>(null);
+
+	/** Where focus goes once the button pressed is gone: the card's heading, the wording box, or the first Keep. */
+	async function focusAfter(what: 'heading' | 'wording' | 'keep') {
+		await tick();
+		const el =
+			what === 'heading'
+				? card?.querySelector<HTMLElement>('h3')
+				: what === 'wording'
+					? document.getElementById(`${uid}-text`)
+					: card?.querySelector<HTMLElement>('.foot button');
+		el?.focus();
+	}
+
 	async function run(fn: () => Promise<CoachingRuleDto>) {
 		busy = true;
 		error = null;
@@ -50,6 +70,7 @@
 			rule = await fn();
 			editing = false;
 			onchange?.(rule);
+			void focusAfter('heading');
 		} catch (err) {
 			error = (err as Error).message || 'Not saved';
 		} finally {
@@ -69,47 +90,50 @@
 	function edit() {
 		before = text;
 		editing = true;
+		void focusAfter('wording');
+	}
+
+	function endEdit(keepWording: boolean) {
+		if (!keepWording) text = before;
+		editing = false;
+		void focusAfter('keep');
 	}
 </script>
 
-<section class="learned" aria-labelledby="{uid}-h">
-	<header class="head">
-		<h3 id="{uid}-h"><Icon name="sparkle" />Learned</h3>
-		<span class="grow"></span>
-		{#if rule.status === 'proposed'}
-			<Pill tone="warn">Waiting for you</Pill>
-		{:else if rule.status === 'active'}
-			<Pill tone="good"><Icon name="check" />Kept for {!rule.clientId ? 'all members' : rule.clientId === clientId ? who : (rule.clientName ?? who)}</Pill>
-		{:else}
-			<Pill>Dismissed</Pill>
-		{/if}
-	</header>
+<section class="learned" class:plain aria-labelledby="{uid}-h" bind:this={card}>
+	{#if plain}
+		<h3 id="{uid}-h" class="sr-only" tabindex="-1">Learned rule</h3>
+	{:else}
+		<header class="head">
+			<h3 id="{uid}-h" tabindex="-1"><Icon name="sparkle" />Learned</h3>
+			<span class="grow"></span>
+			{#if rule.status === 'proposed'}
+				<Pill tone="warn">Waiting for you</Pill>
+			{:else if rule.status === 'active'}
+				<Pill tone="good"><Icon name="check" />Kept for {!rule.clientId ? 'all members' : rule.clientId === clientId ? who : (rule.clientName ?? who)}</Pill>
+			{:else}
+				<Pill>Dismissed</Pill>
+			{/if}
+		</header>
+	{/if}
 
 	{#if rule.status === 'proposed' && editing}
 		<div class="edit">
 			<InputNote
 				label="Rule wording"
+				id="{uid}-text"
 				rows={2}
 				maxRows={6}
 				maxlength={RULE_MAX}
 				countFrom={0}
 				bind:value={text}
 				onkeydown={(e) => {
-					if (e.key === 'Escape') {
-						text = before;
-						editing = false;
-					}
+					if (e.key === 'Escape') endEdit(false);
 				}}
 			/>
 			<div class="acts">
-				<Button small variant="primary" disabled={text.trim().length < 3} onclick={() => (editing = false)}>Save wording</Button>
-				<Button
-					small
-					onclick={() => {
-						text = before;
-						editing = false;
-					}}>Cancel</Button
-				>
+				<Button small variant="primary" disabled={text.trim().length < 3} onclick={() => endEdit(true)}>Save wording</Button>
+				<Button small onclick={() => endEdit(false)}>Cancel</Button>
 			</div>
 		</div>
 	{:else}
@@ -117,7 +141,7 @@
 	{/if}
 
 	{#if rule.status === 'proposed' && !editing}
-		<div class="foot">
+		<div class="foot decide">
 			{#if forClient}
 				<Button small disabled={busy || text.trim().length < 3} onclick={() => keep('client')}>Keep for {who}</Button>
 			{/if}
@@ -136,7 +160,7 @@
 			{/if}
 		</div>
 		{#if rulesOpen && activeRules}
-			<div class="list"><ActiveRules all={activeRules.all} member={activeRules.member} name={who} /></div>
+			<div class="list"><ActiveRules all={activeRules.all} member={activeRules.member} left={activeRules.left} name={who} /></div>
 		{/if}
 	{:else if rule.status === 'retired'}
 		<p class="fine">Later drafts won't use it.</p>
@@ -153,6 +177,30 @@
 		font-size: 13px;
 		min-width: 0;
 	}
+	.plain {
+		max-width: none;
+		border: 0;
+		border-radius: 0;
+		background: none;
+		overflow: visible;
+	}
+	.plain .body,
+	.plain .edit,
+	.plain .foot,
+	.plain .fine,
+	.plain .list {
+		padding-inline: 0;
+	}
+	.plain .body {
+		padding-top: 0;
+	}
+	.plain .foot {
+		padding-bottom: 6px;
+		border-top: 0;
+	}
+	.plain .fine {
+		padding-bottom: 0;
+	}
 	.head {
 		display: flex;
 		align-items: center;
@@ -168,6 +216,13 @@
 		gap: 6px;
 		margin: 0;
 		font: 600 13px/1.3 var(--font-ui);
+	}
+	.head h3:focus {
+		outline: none;
+	}
+	.head h3:focus-visible {
+		border-radius: 4px;
+		box-shadow: 0 0 0 3px var(--focus);
 	}
 	.head h3 :global(svg) {
 		width: 13px;
@@ -208,6 +263,18 @@
 	.foot {
 		padding: 10px 14px;
 		border-top: 1px solid var(--line-soft);
+	}
+	/* The four actions fit one line in the plan chat's column beside the canvas (~445px), as in the
+	   mock: its 10px small-button sides, a tighter gap, and less side room on the boxless Edit
+	   wording / Dismiss. */
+	.foot.decide {
+		gap: 6px;
+	}
+	.foot.decide :global(.btn) {
+		padding-inline: 10px;
+	}
+	.foot.decide :global(.btn.ghost) {
+		padding-inline: 6px;
 	}
 	.fine {
 		margin: 0;

@@ -321,4 +321,23 @@ describe("rule cards in the thread", () => {
     expect(canRemember({ ...built("g2"), kind: "chat" }, gens)).toBe(false);
     expect(canRemember(built(null), gens)).toBe(false);
   });
+
+  test("Remember this: gone after a reload once a rule was learned from that version", () => {
+    const draft = { name: "B", weeks: [] } as unknown as GenerationDto["draft"];
+    const gens = [gen("g1", "09:00", { draft }), gen("g2", "10:00", { draft, parentGenerationId: "g1", revisionMessage: "Swap the squat" }), gen("g4", "11:00", { draft, parentGenerationId: "g2", revisionMessage: "Shorter" })];
+    const v2 = msg("m2", "10:00", { role: "assistant", kind: "draft", generationId: "g2" });
+    const v3 = msg("m3", "11:00", { role: "assistant", kind: "draft", generationId: "g4" });
+    const messages = [v2, msg("ask", "10:30", { role: "trainer", kind: "chat" }), v3];
+    const learned = rule("r", "10:05", { source: "chat" });
+    // Asked on v2: v2's link goes, v3's stays (the rule came before v3).
+    expect(canRemember(v2, gens, messages, [learned], "c1")).toBe(false);
+    expect(canRemember(v3, gens, messages, [learned], "c1")).toBe(true);
+    // Kept for all members (no member) or dismissed: still asked.
+    expect(canRemember(v2, gens, messages, [{ ...learned, clientId: null }], "c1")).toBe(false);
+    expect(canRemember(v2, gens, messages, [{ ...learned, status: "retired" }], "c1")).toBe(false);
+    // A rule from a note, another member's, or one from before the version doesn't count.
+    expect(canRemember(v2, gens, messages, [{ ...learned, source: "note" }], "c1")).toBe(true);
+    expect(canRemember(v2, gens, messages, [{ ...learned, clientId: "c2" }], "c1")).toBe(true);
+    expect(canRemember(v2, gens, messages, [rule("old", "09:30", { source: "chat" })], "c1")).toBe(true);
+  });
 });
