@@ -57,8 +57,9 @@
   import { roleLabels } from "$lib/roleLabelStore.svelte";
   import { nextMonday } from "$lib/startDate";
   import { loadPlanBrief, loadPlanCanvas, loadPlanChat } from "$lib/pageLoads";
+  import { handDraftKey } from "$lib/plan/handDraft";
   import { chainTip, draftFollowUps, planTimeline, proposalStates } from "$lib/plan/thread";
-  import { briefAsk, briefCheck, briefDefaults, briefPreview, briefTemplates, fillPlan, periodContextLine, sendBrief, upcomingWeek, weeksPhrase, type HandStart, type PlanBrief } from "$lib/plan/brief";
+  import { briefAsk, briefCheck, briefDefaults, briefPreview, briefTemplates, fillPlan, periodContextLine, schemeAsk, sendBrief, upcomingWeek, weeksPhrase, type HandStart, type PlanBrief } from "$lib/plan/brief";
   import { planShell } from "$lib/plan/shell.svelte";
   import { clearDraft, readDraft, writeDraft } from "$lib/localDraft";
   import { liftFeedback } from "$lib/feedback/lift";
@@ -82,6 +83,8 @@
   import PlanCanvas, { focusCanvasHead } from "$lib/components/plan/PlanCanvas.svelte";
   import ReviewCard from "$lib/components/plan/ReviewCard.svelte";
   import ProgramPanel from "$lib/components/plan/ProgramPanel.svelte";
+  import HandDraft from "$lib/components/plan/HandDraft.svelte";
+  import HandTurn from "$lib/components/plan/HandTurn.svelte";
   import StartDateDialog from "$lib/components/StartDateDialog.svelte";
 
   /**
@@ -366,8 +369,65 @@
     void shell.refresh(id);
   }
 
+  /* ---------------- the hand-built draft (`?hand=blank|paste`) ---------------- */
+
+  /** A draft built by hand in the canvas, kept on this device until it is saved; reload-safe. */
+  const handParam = $derived(loading ? null : (page.url.searchParams.get("hand") as "blank" | "paste" | null));
+  let handScheme = $state<string | null>(null);
+  let handOpener: HTMLElement | null = null;
+  /** A blank draft kept on this device from an earlier visit, offered on the landing. */
+  let handKept = $state(false);
   $effect(() => {
-    shell.canvasOpen = canvasOpen || !!programParam;
+    handKept = !!id && !handParam && !!readDraft(handDraftKey(id));
+  });
+  /** Open the hand draft in the canvas (a draft or program there closes); `scheme` starts a new blank one on it. */
+  async function openHand(start: "blank" | "paste", scheme: string | null = null) {
+    const at = document.activeElement;
+    if (!(at instanceof HTMLElement && at.closest("#hand-draft"))) handOpener = at instanceof HTMLElement && at !== document.body ? at : null;
+    handScheme = scheme;
+    const url = new URL(page.url);
+    url.searchParams.delete("draft");
+    url.searchParams.delete("program");
+    url.searchParams.set("hand", start);
+    view = null;
+    await goto(url, { replaceState: true, noScroll: true, keepFocus: true });
+  }
+  async function closeHand(to: string | null = null) {
+    const url = new URL(page.url);
+    url.searchParams.delete("hand");
+    handScheme = null;
+    if (to) url.searchParams.set("program", to);
+    await goto(url, { replaceState: true, noScroll: true, keepFocus: true });
+    const back = handOpener;
+    handOpener = null;
+    await tick();
+    if (to) focusCanvasHead(document.getElementById("program-panel"));
+    else if (back?.isConnected && back.getClientRects().length) back.focus();
+  }
+  /** Saved: as a draft it opens in the program panel; with fill the AI writes the rest, its card in the chat. */
+  function handSaved(p: ProgramDto, fill: number[] | null) {
+    programs = [p, ...programs.filter((x) => x.id !== p.id)];
+    void shell.refresh(id);
+    if (!fill || !providerId) {
+      if (fill) sendError = "No AI model is set up, so the draft is saved without the fill.";
+      return void closeHand(p.id);
+    }
+    const weeks = fill;
+    void closeHand();
+    const clientId = id;
+    sendError = null;
+    askNotifyPermission();
+    void launch(clientId, api.fillProgram({ clientId, programId: p.id, providerId, model: model || undefined, effort: effort || undefined }), weeks, {
+      waiting: () => true,
+      onrow: () => {},
+      onfail: (message) => {
+        if (clientId === id) sendError = message;
+      },
+    });
+  }
+
+  $effect(() => {
+    shell.canvasOpen = canvasOpen || !!programParam || !!handParam;
     return () => (shell.canvasOpen = false);
   });
 
@@ -743,7 +803,7 @@
     const message = input.trim();
     if (!message || sending) return;
     if (revising) void ask(message, target);
-    else if (intent === "ask") void ask(message);
+    else if (intent === "ask" && !schemeAsk(message)) void ask(message);
     else plan(message);
   }
 
@@ -762,6 +822,8 @@
     if (a.kind === "hand") {
       turns = [...turns, { type: "hand", id: `hand-${Date.now()}`, clientId: id, at: new Date().toISOString(), prompt: message, start: a.start }];
       if (text.trim() === message) text = "";
+      // Beside the chat it opens at once; on a phone the reply's card opens it, as the mock does.
+      if ((a.start === "blank" || a.start === "paste") && !matchMedia("(max-width: 920px)").matches) void openHand(a.start);
       return;
     }
     void openBrief(message, a);
@@ -1290,16 +1352,21 @@
   const rows = $derived<Row[]>(
     [...timeline.map((item) => ({ type: "item" as const, at: item.at, item })), ...mine.map((turn) => ({ type: "local" as const, at: turn.at, turn }))].sort((a, b) => a.at.localeCompare(b.at)),
   );
-  const HAND_WORDS: Record<HandStart, string> = {
-    blank: "a blank draft",
-    copy: "a copy of a past block",
-    example: "an example program",
-    paste: "your pasted notes",
+  /** What a start offered from another start's card says in the thread. */
+  const HAND_PROMPTS: Record<HandStart, string> = {
+    blank: "Start a blank draft",
+    copy: "Copy the last block",
+    example: "Start from an example",
+    paste: "Paste notes",
+    scheme: "Compare periodization schemes",
   };
 </script>
 
 {#snippet chatComposer(raised: boolean)}
   <Composer bind:value={text} bind:textarea {placeholder} label={`Message about ${firstName}`} busy={sending} {raised} onsend={(t) => send(t)}>
+    {#snippet attach()}
+      <Button small variant="ghost" class="attach" aria-label="Paste notes" title="Paste notes: turn a plan you wrote into a draft" onclick={() => openHand("paste")}>{#snippet icon()}<Icon name="plus" />{/snippet}</Button>
+    {/snippet}
     {#snippet tools()}
       {#if providers.length}<ModelMenu {providers} bind:providerId bind:model bind:effort up={!raised} />{/if}
     {/snippet}
@@ -1317,6 +1384,13 @@
 {/snippet}
 
 {#snippet landingNotice()}
+  {#if handKept}
+    <div class="banner">
+      <DraftBanner tone="waiting" title="A draft you started by hand" text={`It's kept on this device, not saved for ${firstName} yet.`}>
+        {#snippet actions()}<Button small variant="primary" onclick={() => openHand("blank")}>Open it</Button>{/snippet}
+      </DraftBanner>
+    </div>
+  {/if}
   {#if live && !target}
     <div class="banner">
       <DraftBanner tone="done" title={`“${live.name}” is live`} text={`${firstName} can see it now. New drafts build on it.`}>
@@ -1446,10 +1520,20 @@
   <div class="m ai">
     {@render aiMark()}
     <div class="ai-body">
-      <div class="text">
-        Starting from {HAND_WORDS[t.start]} is built by hand, and that comes to this chat in a later step. For now, use
-        <a href={`/clients/${id}/programs/new`}>New program</a>, or ask me to draft the block with AI.
-      </div>
+      <HandTurn
+        start={t.start}
+        clientId={id}
+        member={firstName}
+        {client}
+        {programs}
+        open={!!handParam}
+        onopen={(start, scheme) => openHand(start, scheme ?? null)}
+        onstart={(start) => plan(HAND_PROMPTS[start])}
+        onprogram={(p) => {
+          programChanged(p);
+          void showProgram(p.id);
+        }}
+      />
       {@render justAskButton(t.id)}
     </div>
   </div>
@@ -1525,7 +1609,7 @@
   {/if}
 {/snippet}
 
-<div class="work" class:split={canvasOpen || !!programParam}>
+<div class="work" class:split={canvasOpen || !!programParam || !!handParam}>
   <div class="talk">
     <header class="plan-head">
       {@render shell.lead()}
@@ -1623,7 +1707,7 @@
           {/if}
         </div>
       </div>
-      <div class="dock" {@attach canvasOpen || programParam ? undefined : (el) => liftFeedback(el, () => document.querySelectorAll("[data-review] .decide"))}>
+      <div class="dock" {@attach canvasOpen || programParam || handParam ? undefined : (el) => liftFeedback(el, () => document.querySelectorAll("[data-review] .decide"))}>
         <div class="dock-in">
           {@render errorNote()}
           {@render chatComposer(false)}
@@ -1633,7 +1717,20 @@
     {/if}
   </div>
 
-  {#if programParam}
+  {#if handParam}
+    {#key `${id}:${handScheme}`}
+      <HandDraft
+        clientId={id}
+        member={firstName}
+        first={!programs.length}
+        start={handParam}
+        scheme={handScheme}
+        onclose={() => closeHand()}
+        onstart={(start) => openHand(start)}
+        onsaved={handSaved}
+      />
+    {/key}
+  {:else if programParam}
     {#key programParam}
       <ProgramPanel clientId={id} programId={programParam} member={firstName} onclose={closeProgram} onchange={programChanged} />
     {/key}
@@ -1757,6 +1854,17 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+  /* The composer's + (Paste notes): a round framed button, as the mock draws it. */
+  .work :global(.btn.attach) {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0;
+    justify-content: center;
+    border: 1px solid var(--line);
+    border-radius: 999px;
   }
   /* On a phone the member's name keeps the header: Hide draft drops to its icon, the Draft toggle to its version ("v1"). */
   @media (max-width: 520px) {

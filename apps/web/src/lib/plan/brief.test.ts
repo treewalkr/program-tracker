@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { INSTRUCTIONS_MAX } from "@pt/shared";
 import type { GenerationDto, InstructionTemplateDto, ProgramDto } from "$lib/api/types";
-import { briefAsk, briefCheck, briefDefaults, briefHeading, briefTemplates, fillPlan, ledgerFold, sendBrief, upcomingWeek, weekNotice, type PlanBrief } from "./brief";
+import { briefAsk, briefCheck, briefDefaults, briefHeading, briefTemplates, fillPlan, ledgerFold, schemeAsk, sendBrief, upcomingWeek, weekNotice, type PlanBrief } from "./brief";
 
 const week = (n: number, rotation?: "A" | "B") => ({ week: n, ...(rotation ? { rotation } : {}), sessions: [] });
 
@@ -204,5 +204,11 @@ describe("briefAsk", () => {
     expect(briefAsk("Copy Strength Base A and move the loads up", null)).toEqual({ kind: "hand", start: "copy" });
     expect(briefAsk("Start from an example", null)).toEqual({ kind: "hand", start: "example" });
     expect(briefAsk("Turn my notes into a block", null)).toEqual({ kind: "hand", start: "paste" });
+  });
+  test("comparing schemes is a hand-built start, though the landing sends it as a question", () => {
+    expect(schemeAsk("Compare periodization schemes")).toBe(true);
+    expect(briefAsk("Compare periodization schemes", null)).toEqual({ kind: "hand", start: "scheme" });
+    expect(schemeAsk("Why did the squat stall?")).toBe(false);
+    expect(schemeAsk("Draft the next block on a linear scheme")).toBe(false);
   });
 });

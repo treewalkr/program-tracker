@@ -1,4 +1,4 @@
-import type { CardioTemplatesDto, GenerationDto, HrProfileDto, ModalityDto, ProviderDto, SignalDto, TrainerApi } from "$lib/api/types";
+import type { CardioTemplatesDto, GenerationDto, HrProfileDto, ModalityDto, PeriodizationSchemeDto, ProgramExampleDto, ProviderDto, SignalDto, TrainerApi } from "$lib/api/types";
 import { buildClientStrip, stripWeeks } from "$lib/overview";
 import { nextToLog } from "$lib/logRecap";
 
@@ -116,6 +116,38 @@ export async function loadDraftEditing(api: TrainerApi) {
     api.cardioTemplates(),
   ]);
   return { exercises, sessionTypes, modalities, cardioTemplates };
+}
+
+/**
+ * The plan chat's hand-built draft (blank, or from pasted notes): the member (days, 1RMs, intake),
+ * the catalogue and session types for its sessions, the schemes and hidden presets for its plan,
+ * the cardio pickers and the HR zones — one call each. The side reads fall back to empty.
+ */
+export async function loadPlanHand(api: TrainerApi, clientId: string) {
+  const [detail, exercises, sessionTypes, schemes, hiddenPresets, modalities, cardioTemplates, hrProfiles] = await Promise.all([
+    api.client(clientId),
+    api.exercises(),
+    api.sessionTypes(),
+    api.schemes().catch(() => [] as PeriodizationSchemeDto[]),
+    api.hiddenSchemePresets().catch(() => [] as string[]),
+    api.modalities().catch(() => [] as ModalityDto[]),
+    api.cardioTemplates().catch(() => null as CardioTemplatesDto | null),
+    api.hrProfiles(clientId).catch(() => [] as HrProfileDto[]),
+  ]);
+  return { detail, exercises, sessionTypes, schemes, hiddenPresets, modalities, cardioTemplates, hrProfiles };
+}
+
+/**
+ * The plan chat's hand starts in the thread: the example library ("From an example") and the
+ * schemes with the hidden presets ("Compare schemes"), one call each, read when the card opens.
+ */
+export async function loadPlanStarts(api: TrainerApi) {
+  const [examples, schemes, hiddenPresets] = await Promise.all([
+    api.examples().catch(() => [] as ProgramExampleDto[]),
+    api.schemes().catch(() => [] as PeriodizationSchemeDto[]),
+    api.hiddenSchemePresets().catch(() => [] as string[]),
+  ]);
+  return { examples, schemes, hiddenPresets };
 }
 
 /**

@@ -3,7 +3,7 @@ import { mockApi, mockState, mockUseBigRoster } from "$lib/api/mock/api";
 import { BIG_ROSTER_SIZE } from "$lib/api/mock/bigRoster";
 import type { TrainerApi } from "$lib/api/types";
 import { localIso } from "$lib/overview";
-import { loadDraftEditing, loadLogPage, loadMember, loadOverview, loadPlanBrief, loadPlanCanvas, loadPlanChat, loadPlanProgram, loadPlanThreads, loadWhosNext } from "./pageLoads";
+import { loadDraftEditing, loadLogPage, loadMember, loadOverview, loadPlanBrief, loadPlanCanvas, loadPlanChat, loadPlanHand, loadPlanProgram, loadPlanStarts, loadPlanThreads, loadWhosNext } from "./pageLoads";
 
 /**
  * No N+1 from the web (AGENTS.md): each page's opening reads run against the demo roster and the
@@ -67,6 +67,9 @@ const pages: Page[] = [
   { name: "Plan draft canvas", open: (api) => loadPlanCanvas(api) },
   // Edit pressed on the canvas: what swaps, adds, session types and cardio read, once.
   { name: "Plan draft editing", open: (api) => loadDraftEditing(api) },
+  // A hand-built draft opened in the plan chat (blank or pasted notes), and the hand starts' cards.
+  { name: "Plan hand draft", open: (api, id) => loadPlanHand(api, id) },
+  { name: "Plan hand starts", open: (api) => loadPlanStarts(api) },
   // The member's live program opened in the plan chat's program panel: its logs come in one call.
   {
     name: "Plan chat, live program",
@@ -135,5 +138,18 @@ describe("Plan chat, live program", () => {
     expect(counts.sessionLogs).toBe(1);
     expect(Object.values(counts).every((n) => n === 1)).toBe(true);
     expect(res.logs.every((l) => l.programId === currentProgram!.id)).toBe(true);
+  });
+});
+
+describe("Plan chat, hand-built draft", () => {
+  test("reads each input once, however many programs or members there are", async () => {
+    const { api, counts } = counting();
+    const member = (await mockApi.clients())[0];
+    await loadPlanHand(api, member.id);
+    await loadPlanStarts(api);
+    expect(counts.client).toBe(1);
+    expect(counts.schemes).toBe(2);
+    expect(counts.examples).toBe(1);
+    expect(Object.entries(counts).every(([k, n]) => n === (k === "schemes" || k === "hiddenSchemePresets" ? 2 : 1))).toBe(true);
   });
 });
