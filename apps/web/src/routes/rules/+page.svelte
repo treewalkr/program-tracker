@@ -172,7 +172,7 @@
           {#each proposed as r (r.id)}
             <div class="item">
               {@render origin(r)}
-              <LearnedRule rule={r} clientId={r.clientId} clientName={r.clientName} onchange={() => void load()} />
+              <LearnedRule plain rule={r} clientId={r.clientId} clientName={r.clientName} onchange={() => void load()} />
             </div>
           {/each}
         </div>

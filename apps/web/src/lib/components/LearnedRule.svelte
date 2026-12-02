@@ -25,10 +25,15 @@
 		 * ("Coaching rules · N"); without them it links to the Coaching rules page.
 		 */
 		activeRules?: ActiveRulesView | null;
+		/**
+		 * Inside a panel that already says the rule waits (Coaching rules' "Waiting for you"): no
+		 * frame or heading row of its own, so it isn't a card in a card saying it twice.
+		 */
+		plain?: boolean;
 		onchange?: (rule: CoachingRuleDto) => void;
 	}
 
-	let { rule: initial, clientId = null, clientName = null, activeRules = null, onchange }: Props = $props();
+	let { rule: initial, clientId = null, clientName = null, activeRules = null, plain = false, onchange }: Props = $props();
 
 	const RULE_MAX = 400;
 	let rule = $state(untrack(() => initial));
@@ -95,18 +100,22 @@
 	}
 </script>
 
-<section class="learned" aria-labelledby="{uid}-h" bind:this={card}>
-	<header class="head">
-		<h3 id="{uid}-h" tabindex="-1"><Icon name="sparkle" />Learned</h3>
-		<span class="grow"></span>
-		{#if rule.status === 'proposed'}
-			<Pill tone="warn">Waiting for you</Pill>
-		{:else if rule.status === 'active'}
-			<Pill tone="good"><Icon name="check" />Kept for {!rule.clientId ? 'all members' : rule.clientId === clientId ? who : (rule.clientName ?? who)}</Pill>
-		{:else}
-			<Pill>Dismissed</Pill>
-		{/if}
-	</header>
+<section class="learned" class:plain aria-labelledby="{uid}-h" bind:this={card}>
+	{#if plain}
+		<h3 id="{uid}-h" class="sr-only" tabindex="-1">Learned rule</h3>
+	{:else}
+		<header class="head">
+			<h3 id="{uid}-h" tabindex="-1"><Icon name="sparkle" />Learned</h3>
+			<span class="grow"></span>
+			{#if rule.status === 'proposed'}
+				<Pill tone="warn">Waiting for you</Pill>
+			{:else if rule.status === 'active'}
+				<Pill tone="good"><Icon name="check" />Kept for {!rule.clientId ? 'all members' : rule.clientId === clientId ? who : (rule.clientName ?? who)}</Pill>
+			{:else}
+				<Pill>Dismissed</Pill>
+			{/if}
+		</header>
+	{/if}
 
 	{#if rule.status === 'proposed' && editing}
 		<div class="edit">
@@ -132,7 +141,7 @@
 	{/if}
 
 	{#if rule.status === 'proposed' && !editing}
-		<div class="foot">
+		<div class="foot decide">
 			{#if forClient}
 				<Button small disabled={busy || text.trim().length < 3} onclick={() => keep('client')}>Keep for {who}</Button>
 			{/if}
@@ -167,6 +176,30 @@
 		overflow: hidden;
 		font-size: 13px;
 		min-width: 0;
+	}
+	.plain {
+		max-width: none;
+		border: 0;
+		border-radius: 0;
+		background: none;
+		overflow: visible;
+	}
+	.plain .body,
+	.plain .edit,
+	.plain .foot,
+	.plain .fine,
+	.plain .list {
+		padding-inline: 0;
+	}
+	.plain .body {
+		padding-top: 0;
+	}
+	.plain .foot {
+		padding-bottom: 6px;
+		border-top: 0;
+	}
+	.plain .fine {
+		padding-bottom: 0;
 	}
 	.head {
 		display: flex;
@@ -230,6 +263,18 @@
 	.foot {
 		padding: 10px 14px;
 		border-top: 1px solid var(--line-soft);
+	}
+	/* The four actions fit one line in the plan chat's column beside the canvas (~445px), as in the
+	   mock: its 10px small-button sides, a tighter gap, and less side room on the boxless Edit
+	   wording / Dismiss. */
+	.foot.decide {
+		gap: 6px;
+	}
+	.foot.decide :global(.btn) {
+		padding-inline: 10px;
+	}
+	.foot.decide :global(.btn.ghost) {
+		padding-inline: 6px;
 	}
 	.fine {
 		margin: 0;
