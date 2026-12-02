@@ -88,7 +88,19 @@
     ...(ex.block ? { block: ex.block } : {}),
   });
 
-  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  /** Key order and undefined keys don't count: a cell's copy ("repsMin: undefined") and the stored row compare equal. */
+  const stable = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(stable)
+      : v && typeof v === "object"
+        ? Object.fromEntries(
+            Object.keys(v as object)
+              .filter((k) => (v as Record<string, unknown>)[k] !== undefined)
+              .sort()
+              .map((k) => [k, stable((v as Record<string, unknown>)[k])])
+          )
+        : v;
+  const same = (a: unknown, b: unknown) => JSON.stringify(stable(a ?? null)) === JSON.stringify(stable(b ?? null));
   /** The fields an edit can change, by the op that sends them. */
   const FIELDS = ["exerciseId", "exerciseName", "role", "prescribedSets", "notes"] as const;
   const OP_FIELDS: Record<string, readonly (typeof FIELDS)[number][]> = { swap: ["exerciseId", "exerciseName"], role: ["role"], sets: ["prescribedSets"], cue: ["notes"] };
@@ -108,6 +120,8 @@
   /** The copy as last sent (what the store holds once the queue lands); null when nothing is out. */
   let sent: ProgramExerciseDto | null = null;
   let out = 0;
+  /** Bumped when another exercise takes this slot: an edit queued before then is dropped. */
+  let resets = 0;
   $effect.pre(() => {
     const fresh = toLocal();
     const k = JSON.stringify(fresh);
@@ -118,6 +132,7 @@
     const prev = old ? (JSON.parse(old) as ProgramExerciseDto) : null;
     // Another exercise now sits in this slot (a remove or move above): start from it.
     if (!prev || (who(fresh) !== who(prev) && who(cur) !== who(fresh))) {
+      resets++;
       sent = null;
       local = fresh;
       return;
@@ -141,15 +156,20 @@
     return { ops, typing: cue && ops.length === 1 };
   }
 
-  /** Queue the copy's changes on `run`; the ops are worked out when their turn comes. */
+  /**
+   * Queue the copy's changes on `run`. The copy is taken now and the ops are worked out when its
+   * turn comes (the row as stored then, against this copy), so two quick edits are two versions
+   * and two Undo steps, never one.
+   */
   async function commit(run: DraftRowContext["run"]) {
     out++;
     let tried: DraftEditOp[] = [];
+    const at = $state.snapshot(local) as ProgramExerciseDto;
+    const r = resets;
     const saved = await run(() => {
-      // When its turn comes: the row as stored now, against the copy as it is now.
-      const cur = $state.snapshot(local) as ProgramExerciseDto;
-      tried = diff(toLocal(), cur).ops;
-      sent = cur;
+      if (r !== resets) return (tried = []);
+      tried = diff(toLocal(), at).ops;
+      sent = at;
       return tried;
     });
     out--;
