@@ -268,15 +268,14 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    height: 32px;
-    padding: 0 8px;
+    min-height: 32px;
+    padding: 4px 8px;
     border: 0;
     border-radius: 4px;
     background: none;
     color: var(--ink);
-    font: 400 14px/1 var(--font-ui);
+    font: 400 14px/1.3 var(--font-ui);
     text-align: left;
-    white-space: nowrap;
     cursor: pointer;
   }
   .item :global(svg) { flex: 0 0 auto; width: 16px; height: 16px; color: var(--muted); }
@@ -297,10 +296,12 @@
     color: var(--muted);
   }
   .section:first-child { border-top: 0; margin-top: 0; }
-  .hint { margin-left: auto; padding-left: 16px; font-size: 12px; color: var(--muted); }
-  .item.two { height: auto; min-height: 32px; padding: 6px 8px; align-items: flex-start; white-space: normal; max-width: 300px; }
+  /* A long hint wraps in the menu (capped at the screen less 16px) rather than running off it. */
+  .hint { flex: 0 1 auto; min-width: 0; margin-left: auto; padding-left: 16px; font-size: 12px; color: var(--muted); text-align: right; }
+  .item.two { padding: 6px 8px; align-items: flex-start; max-width: min(300px, 100%); }
   .item.two :global(svg) { margin-top: 1px; }
-  .label { display: flex; flex-direction: column; gap: 3px; }
+  .label { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .item:not(.two) .label { flex: none; white-space: nowrap; }
   .desc { font-size: 12px; line-height: 1.35; color: var(--muted); }
   .item:disabled .desc { color: var(--faint); }
   .ask { display: grid; gap: 4px; padding: 8px 8px 6px; max-width: 280px; }
@@ -310,7 +311,7 @@
 
   /* Touch: rows a thumb can hit. */
   @media (pointer: coarse) {
-    .item { height: 44px; font-size: 15px; }
+    .item { min-height: 44px; font-size: 15px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .menu:popover-open { animation: none; }
