@@ -1255,7 +1255,7 @@
     {:else}
       {#if pin}
         <div class="pin">
-          <DraftBanner tone={pin.tone} title={pin.title} text={pin.text}>
+          <DraftBanner tone={pin.tone} title={pin.title} text={pin.text} spread={pin.act === "review"}>
             {#snippet actions()}
               {#if pin.act === "review"}
                 <Button small variant="primary" onclick={() => target && showDraft(target.id)}>Review</Button>

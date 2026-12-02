@@ -13,14 +13,16 @@
     title: string;
     text?: string;
     actions?: Snippet;
+    /** Phones: the actions fill the banner's width (one main action, as the plan chat's Review). */
+    spread?: boolean;
     class?: string;
   }
 
-  let { tone = "waiting", title, text, actions, class: cls }: Props = $props();
+  let { tone = "waiting", title, text, actions, spread = false, class: cls }: Props = $props();
   const lamp = $derived(tone === "done" ? "green" : tone === "quiet" ? "gray" : "amber");
 </script>
 
-<div class={["draft-banner", tone, cls]} role="status">
+<div class={["draft-banner", tone, cls, { spread }]} role="status">
   <span class="lamp {lamp}" aria-hidden="true"></span>
   <div class="text">
     <strong>{title}</strong>
@@ -44,5 +46,7 @@
   /* Phones: actions on their own row, lined up under the text. */
   @media (max-width: 600px) {
     .act { flex-basis: 100%; padding-left: 20px; }
+    .spread .act { padding-left: 0; }
+    .spread .act > :global(*) { flex: 1; justify-content: center; }
   }
 </style>
