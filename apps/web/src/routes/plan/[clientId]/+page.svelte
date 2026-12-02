@@ -1977,6 +1977,7 @@
           {basis}
           program={prog}
           liveName={current?.status === "active" && current.id !== prog?.id ? current.name : null}
+          liveProgram={current?.status === "active" && current.id !== prog?.id ? current : null}
           archived={prog?.status === "active" && basis && basis.id !== prog.id && basis.status === "archived" ? basis.name : null}
           {catalogById}
           week={tip?.id === g.id && vview ? vview.week : null}

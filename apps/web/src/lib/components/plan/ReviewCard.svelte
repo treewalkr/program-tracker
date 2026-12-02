@@ -7,7 +7,8 @@
   import { ago, basisCompare, draftCheckSummary, draftSessionTags, historyEntries, newExerciseNames, planChanges, rationaleByDay, reviewChecks, reviewQuad } from "$lib/draftReview";
   import { effortSummary } from "$lib/effort";
   import { revisionChain } from "$lib/generation";
-  import { goLiveHint as reviewGoLiveHint } from "$lib/plan/review";
+  import { cutShortWarning, goLiveHint as reviewGoLiveHint, liveDaysLeft, pastStartWarning } from "$lib/plan/review";
+  import { localDateOf } from "@pt/shared";
   import { weekdayDayMonth } from "$lib/programEdit";
   import Verdict from "$lib/components/Verdict.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -49,6 +50,8 @@
     program?: ProgramDto | null;
     /** The member's live program now, when it isn't `program` (it stays live until this is activated). */
     liveName?: string | null;
+    /** That live program: Approve cuts it short when it still has days left. */
+    liveProgram?: ProgramDto | null;
     /** The program the approved one replaced when it went live (moved to the archive). */
     archived?: string | null;
     catalogById: ReadonlyMap<string, Pick<ExerciseDto, "movementPatterns" | "name">>;
@@ -91,6 +94,7 @@
     basis = null,
     program = null,
     liveName = null,
+    liveProgram = null,
     archived = null,
     catalogById,
     week = null,
@@ -225,7 +229,12 @@
   const addedLine = $derived(
     addedNames?.length ? `${plural(addedNames.length, "new exercise")} added to your library: ${addedNames.join(", ")}.` : null,
   );
+  // Approve makes a block live at once (Week 1 on "Plans to start"): the hint says so, and warns when
+  // that cuts the live block short or the planned date (pre-filled from the brief) has passed.
+  const today = localDateOf(Date.now());
   const goLiveHint = $derived(isBlock ? reviewGoLiveHint(startsOn, liveName) : null);
+  const cutShort = $derived(isBlock ? cutShortWarning(liveName, liveDaysLeft(liveProgram, today), startsOn, today, first) : null);
+  const pastStart = $derived(isBlock ? pastStartWarning(startsOn, today) : null);
   const fillWrites = $derived(isFill ? draft.weeks.filter((w) => !w.locked).map((w) => w.week) : []);
   const approveLabel = $derived(
     approving
@@ -516,7 +525,11 @@
   {:else}
     <div class="decide foot" id="{uid}-foot">
       {#if isBlock}
-        <div class="when"><InputDate label="Plans to start" bind:value={startsOn} mondayOnly hint={goLiveHint} /></div>
+        <div class="when">
+          <InputDate label="Plans to start" bind:value={startsOn} mondayOnly {today} min={today} hint={goLiveHint} />
+          {#if pastStart}<p class="warnline">{pastStart}</p>{/if}
+          {#if cutShort}<p class="warnline" id="{uid}-cut">{cutShort}</p>{/if}
+        </div>
       {:else if lockLine}
         <span class="lock"><Icon name="lock" />{lockLine}</span>
       {/if}
@@ -524,7 +537,7 @@
         {#if hold}<span class="paused" role="status">{hold}</span>{/if}
         {#if !rejectOpen}<Button small variant="ghost" class="danger" disabled={!!hold || approving} aria-expanded={false} data-act="reject" onclick={startReject}>Reject</Button>{/if}
         {#if isBlock}<Button small variant="ghost" disabled={!!hold || rejecting} aria-disabled={approving || undefined} onclick={() => !approving && decide(true)}>Save as draft</Button>{/if}
-        <Button small variant="primary" disabled={!!hold || rejecting} aria-disabled={approving || undefined} onclick={() => !approving && decide(false)}>{approveLabel}</Button>
+        <Button small variant="primary" disabled={!!hold || rejecting} aria-disabled={approving || undefined} aria-describedby={cutShort ? `${uid}-cut` : undefined} onclick={() => !approving && decide(false)}>{approveLabel}</Button>
       </span>
       {#if error}<p class="err" role="alert">{error}</p>{/if}
     </div>
@@ -879,6 +892,11 @@
     flex: 1 1 100%;
     max-width: 340px;
     min-width: 0;
+  }
+  .warnline {
+    margin: 6px 0 0;
+    font: 500 12px/1.45 var(--font-ui);
+    color: var(--warn);
   }
   .lock {
     display: inline-flex;
