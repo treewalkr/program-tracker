@@ -129,7 +129,8 @@
         <button type="button" class="icon rm" aria-label="Remove {label}" title="Remove" onclick={onremove}><Icon name="x" /></button>
       </span>
     {:else}
-      <span class="rx" aria-label={rxWords}>
+      <span class="rx">
+        <span class="sr">{rxWords}</span>
         {#each lines as l, i (i)}
           <span class="rxl" aria-hidden="true"><b>{l.vol}</b><span>{l.load}</span><span>{l.effort}</span><span class="rest">{l.rest}</span></span>
         {/each}
@@ -254,6 +255,14 @@
     border: 1px solid var(--line);
     border-radius: 4px;
     background: var(--surface);
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .rxl {
     display: grid;
@@ -395,6 +404,17 @@
     .details {
       margin-left: 0;
       padding: 10px;
+    }
+  }
+  /* A small phone: the prescription takes the row's full width, its columns closer. */
+  @media (max-width: 400px) {
+    .rx {
+      margin-left: 0;
+      max-width: 100%;
+    }
+    .rxl {
+      grid-template-columns: repeat(4, auto);
+      column-gap: 6px;
     }
   }
 </style>

@@ -181,7 +181,8 @@
 {/if}
 
 <style>
-  .cal { display: flex; flex-direction: column; gap: 8px; margin: 0 0 18px; }
+  /* A container: the week stacks into day rows wherever it is narrow (a phone, or the plan chat's side panel). */
+  .cal { display: flex; flex-direction: column; gap: 8px; margin: 0 0 18px; container: weekcal / inline-size; }
   .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
   .col {
     display: flex;
@@ -232,6 +233,15 @@
   .slot { height: 3px; border-radius: 99px; background: var(--focus); }
 
   @media (max-width: 760px) {
+    .week { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    .col:not(.tray) { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; gap: 4px 8px; min-height: 0; padding: 6px 8px; }
+    .col:not(.tray) .dayname { grid-column: 1; grid-row: 1 / span 4; align-self: start; padding-top: 4px; }
+    .col:not(.tray) > :not(.dayname) { grid-column: 2; }
+    .col.tray .card, .col.tray :global(.card-skel) { width: 100%; }
+    .rest { margin-top: 0; }
+  }
+  /* Seven day columns need about 90px each: narrower than that, the day rows. */
+  @container weekcal (max-width: 640px) {
     .week { grid-template-columns: minmax(0, 1fr); gap: 4px; }
     .col:not(.tray) { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; gap: 4px 8px; min-height: 0; padding: 6px 8px; }
     .col:not(.tray) .dayname { grid-column: 1; grid-row: 1 / span 4; align-self: start; padding-top: 4px; }
