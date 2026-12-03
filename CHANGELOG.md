@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### New
+- **Plan chat can now replace the old program builder.** In Settings › Features, an admin picks how every trainer builds programs: *Old builder*, *Both* (Plan next to the old screens), or *Plan chat only*. With Plan chat only, Generate, Draft chat, Write program and the program page all take you to Plan chat, open on the same draft or program.
+  - th: **Plan chat ใช้แทนตัวสร้างโปรแกรมแบบเดิมได้แล้ว** แอดมินเลือกได้ที่ Settings › Features ว่าเทรนเนอร์ทุกคนจะสร้างโปรแกรมแบบไหน มี *Old builder*, *Both* (มี Plan อยู่ข้างหน้าจอเดิม) และ *Plan chat only* ถ้าเลือก Plan chat only ปุ่ม Generate, Draft chat, Write program และหน้าโปรแกรมก็จะพาไปที่ Plan chat ทั้งหมด โดยเปิดร่างหรือโปรแกรมตัวเดียวกันไว้ให้เลย
+- Saved links and "draft ready" notices still work: they open in Plan chat instead. Generate week opens that week's brief with the note already filled in. Template programs and archived members' programs still open in the old builder.
+  - th: ลิงก์ที่เซฟไว้กับแจ้งเตือนว่าร่างเสร็จแล้วก็ยังใช้ได้ แค่จะไปเปิดใน Plan chat แทน กด Generate week ก็จะได้บรีฟของสัปดาห์นั้นพร้อมโน้ตที่กรอกไว้ให้แล้ว ส่วนโปรแกรมเทมเพลตกับโปรแกรมของเมมเบอร์ที่ archive ไปแล้ว ยังเปิดใน Old builder อยู่
+
 ## v0.1.60 — 2026-12-02
 
 ### New
