@@ -61,10 +61,15 @@
   import Sparkline from "$lib/components/Sparkline.svelte";
   import LiftChart from "$lib/components/LiftChart.svelte";
   import { SvelteSet } from "svelte/reactivity";
+  import { planChatModeOf } from "$lib/api/auth";
+  import { draftChatHref, generateHref, newProgramHref, programHref } from "$lib/planRoutes";
 
   const id = $derived(page.params.id ?? "");
 
   let client = $state<ClientDto | null>(null);
+  /** Plan chat only sends the program-building links to the plan chat (not for an archived member: see planRoutes). */
+  const planMode = $derived(planChatModeOf(page.data.session));
+  const member = $derived({ archived: client?.status === "archived" });
   /** HR profile versions, oldest first; null while loading. */
   let hrVersions = $state<HrProfileDto[] | null>(null);
   /** First load failed before the client arrived (e.g. 404): show that, not an endless skeleton. */
@@ -475,8 +480,9 @@
       </div>
       <div class="head-actions">
         <Button href={`/clients/${id}/log`}>Log session</Button>
-        <Button href={`/clients/${id}/chat`}>Ask AI</Button>
-        <Button href={`/clients/${id}/programs/new`}>Write program</Button>
+        <!-- Not known yet whether the member is archived: the old screens, whose load sends a live member on to the plan chat. -->
+        <Button href={draftChatHref("off", id)}>Ask AI</Button>
+        <Button href={newProgramHref("off", id)}>Write program</Button>
         <Skeleton h="26px" w="188px" />
       </div>
     </div>
@@ -531,9 +537,9 @@
     </div>
     <div class="head-actions">
       <Button href={`/clients/${id}/log`}>Log session</Button>
-      <Button href={`/clients/${id}/chat`}>Ask AI</Button>
-      <Button href={`/clients/${id}/programs/new`}>Write program</Button>
-      <Button variant="primary" href={`/clients/${id}/generate`}>
+      <Button href={draftChatHref(planMode, id, member)}>Ask AI</Button>
+      <Button href={newProgramHref(planMode, id, member)}>Write program</Button>
+      <Button variant="primary" href={generateHref(planMode, id, { ...member, draft: drafts.ready?.gen.id })}>
         {#snippet icon()}<Icon name="sparkle" />{/snippet}
         {drafts.ready ? "Review draft" : current ? "Generate next block" : "Generate first program"}
       </Button>
@@ -543,7 +549,7 @@
   {#if isLivePending(latestGen)}
     <Note tone="warn" role="status" class="gen-banner">
       <span>AI draft is generating in the background — it keeps going even with this page closed.</span>
-      <Button variant="ghost" href={`/clients/${id}/generate?watch=1`}>Watch progress</Button>
+      <Button variant="ghost" href={generateHref(planMode, id, { ...member, watch: true })}>Watch progress</Button>
     </Note>
   {/if}
   {#if drafts.ready}
@@ -553,7 +559,7 @@
       title={`Draft v${r.version} ready`}
       text={r.gen.kind === "week" && r.gen.targetWeek ? `Week ${r.gen.targetWeek} re-draft for ${firstName} is waiting for your review.` : `${firstName}'s ${r.gen.kind === "fill" ? "fill" : "next block"} is waiting for your review.`}
     >
-      {#snippet actions()}<Button small href={`/clients/${id}/generate`}>Review</Button>{/snippet}
+      {#snippet actions()}<Button small href={generateHref(planMode, id, { ...member, draft: r.gen.id })}>Review</Button>{/snippet}
     </DraftBanner>
   {/if}
   {#if drafts.approved}
@@ -564,7 +570,7 @@
       text={`“${a.program.name}” — ${firstName} can't see it yet, and new drafts can't build on it until you activate it.`}
     >
       {#snippet actions()}
-        <Button small href={`/programs/${a.program.id}`}>Open</Button>
+        <Button small href={programHref(planMode, a.program, member)}>Open</Button>
         <Button small type="button" onclick={() => (activateOpen = true)}>Activate</Button>
       {/snippet}
     </DraftBanner>
@@ -585,7 +591,7 @@
               <Button
                 variant="primary"
                 small
-                href={`/clients/${id}/generate?week=${signal.targetWeek}${signal.prefillNote ? `&note=${encodeURIComponent(signal.prefillNote)}` : ""}`}
+                href={generateHref(planMode, id, { ...member, week: signal.targetWeek, note: signal.prefillNote })}
               >
                 {#snippet icon()}<Icon name="sparkle" />{/snippet}
                 Generate week {signal.targetWeek}
@@ -594,7 +600,7 @@
               <Button
                 variant="primary"
                 small
-                href={`/clients/${id}/generate?tpl=${signal.templateHint ?? ""}&note=${encodeURIComponent(signal.prefillNote)}`}
+                href={generateHref(planMode, id, { ...member, tpl: signal.templateHint ?? "", note: signal.prefillNote })}
               >
                 {#snippet icon()}<Icon name="sparkle" />{/snippet}
                 Draft next block
@@ -634,9 +640,9 @@
           >
             {#snippet act()}
               {#if prog.status === "active" && prog.phasing && pulseWeek < Math.min(prog.phasing.plannedWeeks, prog.weeks.length)}
-                <Button small href={`/clients/${id}/generate?week=${pulseWeek + 1}`}>Generate week {pulseWeek + 1}</Button>
+                <Button small href={generateHref(planMode, id, { ...member, week: pulseWeek + 1 })}>Generate week {pulseWeek + 1}</Button>
               {/if}
-              <a class="act" href={`/programs/${prog.id}`}>Open program →</a>
+              <a class="act" href={programHref(planMode, prog, member)}>Open program →</a>
             {/snippet}
             <div class="week-chips x-scroll" role="group" aria-label="Program week">
               {#each weekOptions(prog.weeks, pulseWeek) as opt (opt.week)}
@@ -688,11 +694,11 @@
             <EmptyState>
               No active program. Generate one with AI or build it manually.
               {#snippet actions()}
-                <Button variant="primary" href={`/clients/${id}/generate`}>
+                <Button variant="primary" href={generateHref(planMode, id, member)}>
                   {#snippet icon()}<Icon name="sparkle" />{/snippet}
                   Generate first program
                 </Button>
-                <Button href={`/clients/${id}/programs/new`}>Write program</Button>
+                <Button href={newProgramHref(planMode, id, member)}>Write program</Button>
               {/snippet}
             </EmptyState>
           </section>
@@ -724,7 +730,7 @@
           <div class="panel prog-box">
             {#each programs ?? [] as p, i (p.id)}
               <div class="prog-row">
-                <a class="lift" class:dim={p.status !== "active"} href={`/programs/${p.id}`}>{p.name}</a>
+                <a class="lift" class:dim={p.status !== "active"} href={programHref(planMode, p, member)}>{p.name}</a>
                 <span class="prog-meta"><span class="num">v{p.version}</span><StatusPill status={p.status} /></span>
               </div>
             {/each}
@@ -964,7 +970,7 @@
                     {/if}
                     <span class="sess-count subtle">{s.kind === "cardio" ? "cardio" : `${s.setCount} ${s.setCount === 1 ? "set" : "sets"}${s.prep ? ` · ${s.prep}` : ""}`}{#if s.duration}<span class="tnum" title="First entry to Save, timed in the portal"> · {s.duration}</span>{/if}</span>
                   </button>
-                  <a class="sess-prog" href="/programs/{s.programId}" title="Open {s.programName}">{s.programName}</a>
+                  <a class="sess-prog" href={programHref(planMode, { id: s.programId, clientId: id }, member)} title="Open {s.programName}">{s.programName}</a>
                 </div>
                 {#if open}
                   <div class="sess-body" id="sess-{s.id}">

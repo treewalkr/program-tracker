@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { invalidateAll } from "$app/navigation";
   import { apiMode } from "$lib/api";
-  import { adminApi, type FeatureFlag } from "$lib/api/admin";
+  import { adminApi, flagValueOf, type FeatureFlag, type FeatureFlagValues } from "$lib/api/admin";
   import { fmtDateTime } from "$lib/format";
   import Panel from "$lib/ui/Panel.svelte";
   import Note from "$lib/ui/Note.svelte";
@@ -11,23 +11,41 @@
 
   const live = apiMode === "live";
 
-  /** What each switch does, in the admin's words. */
-  const INFO: Record<FeatureFlag["name"], { label: string; help: string; env: string }> = {
+  type Choice<N extends FeatureFlag["name"]> = { value: FeatureFlagValues[N]; label: string };
+  /** What each switch does, in the admin's words, and its choices (off first). */
+  const INFO: { [N in FeatureFlag["name"]]: { label: string; help: { term?: string; text: string }[]; env: string; items: Choice<N>[] } } = {
     impersonation: {
       label: "View as trainer",
-      help: "Open the app as a trainer to see what they reported — from a ticket or the Trainers list. Read-only for 30 minutes unless you allow edits; every view lands in that trainer's access log, and a view from a ticket leaves one line in its thread.",
+      help: [
+        {
+          text: "Open the app as a trainer to see what they reported — from a ticket or the Trainers list. Read-only for 30 minutes unless you allow edits; every view lands in that trainer's access log, and a view from a ticket leaves one line in its thread.",
+        },
+      ],
       env: "IMPERSONATION=off",
+      items: [
+        { value: "off", label: "Off" },
+        { value: "on", label: "On" },
+      ],
     },
     plan_chat: {
       label: "Plan chat",
-      help: "A chat-first place to plan a member's training, under Plan in the sidebar. Every trainer sees it while it's on; the current program builder stays as it is.",
+      help: [
+        { text: "How every trainer builds programs. Each choice applies to everyone." },
+        { term: "Old builder", text: "No Plan in the sidebar. AI Generate, Draft chat, Write program and the program page work as they always have." },
+        { term: "Both", text: "Plan sits under Members in the sidebar, next to the old screens, which stay as they are." },
+        {
+          term: "Plan chat only",
+          text: "Plan replaces the old screens: their buttons open the plan chat, and old links (bookmarks, draft-ready notices) open it on the same draft or program. A program with no member, such as a template, or an archived member's, still opens in the old builder.",
+        },
+      ],
       env: "PLAN_CHAT=off",
+      items: [
+        { value: "off", label: "Old builder" },
+        { value: "both", label: "Both" },
+        { value: "only", label: "Plan chat only" },
+      ],
     },
   };
-  const ONOFF = [
-    { value: "off", label: "Off" },
-    { value: "on", label: "On" },
-  ] as const;
 
   /** undefined = loading, null = the API didn't answer. */
   let flags = $state<FeatureFlag[] | null | undefined>(undefined);
@@ -35,14 +53,17 @@
   let error = $state<string | null>(null);
 
   /** Optimistic: show the pick now, keep the server's answer, revert on error. */
-  async function save(flag: FeatureFlag, on: boolean) {
+  async function save<N extends FeatureFlag["name"]>(name: N, value: FeatureFlagValues[N]) {
     if (!flags) return;
     const prev = flags;
-    flags = flags.map((f) => (f.name === flag.name ? { ...f, stored: on, enabled: on && !f.killed } : f));
-    saving = flag.name;
+    // no `value` on the list: an older API (a rollback), which takes the on/off body
+    const legacy = flags.find((f) => f.name === name)?.value === undefined;
+    const on = value !== "off";
+    flags = flags.map((f) => (f.name === name ? ({ ...f, value, stored: on, enabled: on && !f.killed } as FeatureFlag) : f));
+    saving = name;
     error = null;
     try {
-      const next = await adminApi.setFlag(flag.name, on);
+      const next = await adminApi.setFlag(name, value, legacy);
       flags = flags.map((f) => (f.name === next.name ? next : f));
       // the session carries the switches the rest of the app reads (the View as buttons)
       await invalidateAll();
@@ -77,7 +98,7 @@
         <li>
           <div class="what">
             <strong id="flag-{flag.name}">{info.label}</strong>
-            <p class="muted">{info.help}</p>
+            {#each info.help as line, i (i)}<p class="muted">{#if line.term}<b>{line.term}:</b>{" "}{/if}{line.text}</p>{/each}
             {#if flag.killed}
               <p class="killed">
                 Forced off on the server by <code>{info.env}</code> — your choice here applies once that's removed.
@@ -87,11 +108,11 @@
             {/if}
           </div>
           <Segmented
-            items={[...ONOFF]}
-            value={flag.stored ? "on" : "off"}
+            items={info.items as Choice<FeatureFlag["name"]>[]}
+            value={flagValueOf(flag)}
             label={info.label}
             disabled={saving === flag.name}
-            onchange={(v) => save(flag, v === "on")}
+            onchange={(v) => save(flag.name, v)}
           />
         </li>
       {/each}
@@ -131,6 +152,10 @@
     color: var(--muted);
     line-height: 1.5;
     max-width: 64ch;
+  }
+  .muted b {
+    font-weight: 600;
+    color: var(--ink);
   }
   .when {
     font-size: 12px;

@@ -55,6 +55,11 @@ export interface WatchDeps {
   hidden: () => boolean;
   /** Browser notification for a settled draft (tab hidden). */
   notify?: (notice: DraftNotice) => void;
+  /**
+   * Where a draft with no page of its own goes (a generate request, or one found after a refresh),
+   * in place of the member's generate page: plan chat only opens the plan chat on it. null = the generate page.
+   */
+  draftHref?: (clientId: string) => Pick<WatchInfo, "href" | "linkDraft"> | null;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
   now?: () => number;
@@ -140,7 +145,9 @@ export function createGenerationWatch(deps: WatchDeps) {
     settled.add(gen.id);
     watching.delete(gen.id);
     if (!tone) return;
-    const href = info.href ?? `/clients/${gen.clientId}/generate`;
+    const fallback = info.href ? null : (deps.draftHref?.(gen.clientId) ?? null);
+    const href = info.href ?? fallback?.href ?? `/clients/${gen.clientId}/generate`;
+    const linkDraft = info.href ? info.linkDraft : fallback?.linkDraft;
     const notice: DraftNotice = {
       id: gen.id,
       tone,
@@ -148,7 +155,7 @@ export function createGenerationWatch(deps: WatchDeps) {
       clientName: info.clientName,
       title: noticeTitle(gen, info.clientName, tone),
       reason: tone === "failed" ? shortReason(gen.error) : null,
-      href: tone === "ready" && info.linkDraft ? `${href}${href.includes("?") ? "&" : "?"}draft=${encodeURIComponent(gen.id)}` : href,
+      href: tone === "ready" && linkDraft ? `${href}${href.includes("?") ? "&" : "?"}draft=${encodeURIComponent(gen.id)}` : href,
     };
     if (deps.hidden()) deps.notify?.(notice);
     if (onDraftPage(deps.path(), gen.clientId)) return;

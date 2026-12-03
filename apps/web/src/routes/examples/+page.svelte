@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
+  import { page } from "$app/state";
+  import { planChatModeOf } from "$lib/api/auth";
+  import { programHref } from "$lib/planRoutes";
   import { api } from "$lib/api";
   import { fmtDate } from "$lib/format";
   import { catalogPatternOf, filterExamples, memberPlacement, toReuseInput } from "$lib/examples";
@@ -26,6 +29,12 @@
 
   let examples = $state<ProgramExampleDto[]>([]);
   let clients = $state<ClientDto[]>([]);
+  /** Plan chat only opens a member's program in their plan chat; an archived member's, or one before the list loads, keeps its page (which redirects when it can). */
+  const planMode = $derived(planChatModeOf(page.data.session));
+  const memberRef = (clientId: string | null) => {
+    const c = clients.find((x) => x.id === clientId);
+    return { archived: !c || c.status === "archived" };
+  };
   let loaded = $state(false);
 
   let query = $state("");
@@ -137,7 +146,7 @@
       const member = clients.find((c) => c.id === reuseClientId) ?? null;
       const catalog = member?.trainingDays?.length ? new Map((await api.exercises()).map((x) => [x.id, x])) : null;
       const created = await api.createProgram(toReuseInput(e, reuseClientId, memberPlacement(member, catalog ? catalogPatternOf(catalog) : undefined)));
-      await goto(`/programs/${created.id}`);
+      await goto(programHref(planMode, created, memberRef(created.clientId)));
     } catch (err) {
       error = (err as Error).message;
     } finally {
@@ -242,7 +251,7 @@
               </form>
             {:else}
               <div class="item-head">
-                <h3><a class="prog-link" href={`/programs/${e.programId}`}>{e.program.name}</a></h3>
+                <h3><a class="prog-link" href={programHref(planMode, e.program, memberRef(e.program.clientId))}>{e.program.name}</a></h3>
                 <span class="subtle">Added {fmtDate(e.createdAt)}</span>
               </div>
               <div class="facts">

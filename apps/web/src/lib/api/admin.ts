@@ -106,14 +106,31 @@ export interface SentEmail {
   feedbackNumber: number | null;
 }
 
-/** A feature flag's state; `killed` = an env kill switch (e.g. IMPERSONATION=off) overrides the stored value. */
-export interface FeatureFlag {
-  name: "impersonation" | "plan_chat";
-  enabled: boolean;
-  stored: boolean;
-  killed: boolean;
-  updatedAt: string | null;
+/** What each flag can be set to: impersonation is on/off, the plan chat a three-way mode. */
+export interface FeatureFlagValues {
+  impersonation: "off" | "on";
+  plan_chat: "off" | "both" | "only";
 }
+
+/**
+ * A feature flag's state: `value` is the stored choice, `enabled` = stored as anything but off and
+ * not killed; `killed` = an env kill switch (e.g. IMPERSONATION=off) overrides the stored value.
+ */
+export type FeatureFlag = {
+  [N in keyof FeatureFlagValues]: {
+    name: N;
+    /** Missing from an API older than the plan chat mode (a rollback): `flagValueOf` reads `stored` instead. */
+    value?: FeatureFlagValues[N];
+    enabled: boolean;
+    stored: boolean;
+    killed: boolean;
+    updatedAt: string | null;
+  };
+}[keyof FeatureFlagValues];
+
+/** A flag's stored choice; an older API sends only `stored`: on is "both" for the plan chat, "on" for the rest. */
+export const flagValueOf = (f: FeatureFlag): FeatureFlagValues[FeatureFlag["name"]] =>
+  f.value ?? (!f.stored ? "off" : f.name === "plan_chat" ? "both" : "on");
 
 /** One admin view of a trainer's account. */
 export interface AccessLogEntry {
@@ -203,8 +220,9 @@ export const adminApi = {
     if (error) throw new Error(message(error));
     return data.flags;
   },
-  async setFlag(name: FeatureFlag["name"], on: boolean): Promise<FeatureFlag> {
-    const { data, error } = await client.v1.admin.flags({ name }).put({ on });
+  /** `legacy`: the API is older than the plan chat mode (its flags had no `value`), so it takes `{ on }`. */
+  async setFlag<N extends FeatureFlag["name"]>(name: N, value: FeatureFlagValues[N], legacy = false): Promise<FeatureFlag> {
+    const { data, error } = await client.v1.admin.flags({ name }).put(legacy ? { on: value !== "off" } : { value });
     if (error) throw new Error(message(error));
     return data;
   },

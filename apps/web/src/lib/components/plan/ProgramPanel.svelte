@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { page } from "$app/state";
+  import { planChatOnly } from "$lib/api/auth";
   import {
     deloadRulesText,
     formatPatternBalance,
@@ -692,8 +693,8 @@
       {/if}
       <div class="foot">
         <span class="fnote">{footLine}</span>
-        <!-- The full log history and the rest live on the program page (Delete is in the ⋯ menu). -->
-        <a class="lnk more" href="/programs/{program.id}">More on the program page</a>
+        <!-- The full log history and the rest live on the program page (Delete is in the ⋯ menu). Plan chat only has no program page. -->
+        {#if !planChatOnly(page.data.session)}<a class="lnk more" href="/programs/{program.id}">More on the program page</a>{/if}
         {#if program.status === "draft"}
           <Button small variant="primary" disabled={panel.activating || panel.dirty} title={panel.dirty ? "Save or discard your edits first" : undefined} onclick={() => (startDialog = "activate")}>{panel.activating ? "Activating…" : "Activate"}</Button>
         {/if}

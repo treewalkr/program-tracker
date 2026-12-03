@@ -27,12 +27,17 @@ export interface Impersonator {
   ended: ViewEnded | null;
 }
 
+/** The plan chat's mode (Settings › Features): old builder only, both side by side, or plan chat only. */
+export type PlanChatMode = "off" | "both" | "only";
+
 /** Feature switches the web reads off the session. */
 export interface SessionFlags {
   /** Admin-only: View as trainer. */
   impersonation: boolean;
-  /** The /plan chat (Settings › Features), for every trainer while it's on. */
+  /** The /plan chat (Settings › Features), for every trainer while it's on (both or only). */
   planChat: boolean;
+  /** Which mode; missing from an older API, where `planChat` alone means both. */
+  planChatMode?: PlanChatMode;
 }
 
 /** `signedOut` = the API answered 401; `open` = auth is off server-side (AUTH_DISABLED). */
@@ -44,6 +49,13 @@ export type Session =
 /** Whether the /plan chat is switched on for this session. */
 export const planChatOn = (session: Session | undefined): boolean =>
   session?.kind !== "signedOut" && session?.flags?.planChat === true;
+
+/** The plan chat's mode for this session: off unless it's on; on without a mode (an older API) is both. */
+export const planChatModeOf = (session: Session | undefined): PlanChatMode =>
+  !planChatOn(session) ? "off" : session?.kind !== "signedOut" && session?.flags?.planChatMode === "only" ? "only" : "both";
+
+/** Plan chat only: the old program-building screens give way to the plan chat. */
+export const planChatOnly = (session: Session | undefined): boolean => planChatModeOf(session) === "only";
 
 /** The error text an Eden error carries (`{ error }` bodies), else a status line. */
 function errorText(error: { value: unknown; status?: unknown }): string {

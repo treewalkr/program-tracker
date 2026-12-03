@@ -15,7 +15,7 @@ import {
   secureCookies,
   sha256,
 } from "../lib/auth";
-import { flagEnabled } from "../lib/flags";
+import { flagEnabled, flagValue } from "../lib/flags";
 import { allowEdits, impersonatorOf, lockEdits, stopView } from "../lib/impersonation";
 import { ImpersonationModel } from "../models/impersonation";
 import { CLIENT_COOKIE, claimClient, clientCookieSecure, createClientSession } from "../lib/client-auth";
@@ -49,11 +49,14 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
   .get(
     "/me",
     async ({ cookie, status }) => {
-      if (authDisabled())
-        return { trainer: null, authDisabled: true, impersonator: null, flags: { impersonation: false, planChat: await flagEnabled("plan_chat") } };
+      if (authDisabled()) {
+        const planChatMode = await flagValue("plan_chat");
+        return { trainer: null, authDisabled: true, impersonator: null, flags: { impersonation: false, planChat: planChatMode !== "off", planChatMode } };
+      }
       const session = await resolveSession(cookie[SESSION_COOKIE].value as string | undefined);
       if (!session) return status(401, { error: "signed out" });
       const live = session.view && !session.ended ? session.view : null;
+      const planChatMode = await flagValue("plan_chat");
       return {
         // the trainer whose app this is: the viewed one during a live view
         trainer: live ? { ...live.trainer, isAdmin: false } : session.actor,
@@ -63,8 +66,10 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
         /** Feature switches the web needs to show or hide whole features. */
         flags: {
           impersonation: session.actor.isAdmin && (await flagEnabled("impersonation")),
-          /** The /plan chat, for every trainer while it's on. */
-          planChat: await flagEnabled("plan_chat"),
+          /** The /plan chat, for every trainer while it's on (both or only). Kept for older web builds. */
+          planChat: planChatMode !== "off",
+          /** off = old builder only; both = plan chat beside it; only = plan chat replaces the old builder screens. */
+          planChatMode,
         },
       };
     },

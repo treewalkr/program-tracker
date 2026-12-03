@@ -7,6 +7,8 @@
   import LeaveGuard from "$lib/ui/LeaveGuard.svelte";
   import { appPath } from "$lib/portal/lang";
   import { page } from "$app/state";
+  import { planChatModeOf } from "$lib/api/auth";
+  import { BRIEF_PARAMS, programHref, readBriefLink, type BriefLink } from "$lib/planRoutes";
   import { api } from "$lib/api";
   import type {
     ChatMessageDto,
@@ -825,6 +827,8 @@
       templates: checkOf(t).rules,
       learned,
       matchedExamples: matched,
+      // plan chat only: the program opens here, never on the old program page
+      programLink: (p) => programHref(planChatModeOf(page.data.session), p),
     });
   }
 
@@ -1531,6 +1535,40 @@
   function signalGo(s: SignalDto) {
     if (s.targetWeek) void openBrief(`Generate week ${s.targetWeek}`, { mode: "week", targetWeek: s.targetWeek, note: s.prefillNote ?? "" });
     else void openBrief("Draft next block", { mode: "block", targetWeek: null, note: s.prefillNote ?? "", templateHint: s.templateHint ?? null });
+  }
+
+  /* ---------------- a brief opened from a link (`?brief=…`, lib/planRoutes.ts) ---------------- */
+
+  /** Plan chat only sends the old generate links here (Generate week 5, a fill, a block with a note or template). */
+  const briefLink = $derived(readBriefLink(page.url.searchParams));
+  /** The URL whose brief already opened: the effects below can run again before replaceState lands. */
+  let briefLinkOpened: string | null = null;
+  // Its inputs load first (templates for the template chip, the logs a fill keeps), then it opens once.
+  $effect(() => {
+    if (briefLink && !loading && thread) void ensureBriefInputs(id);
+  });
+  $effect(() => {
+    const link = briefLink;
+    if (!link || loading || !thread || !client || briefFor !== id) return;
+    const href = page.url.href;
+    if (briefLinkOpened === href) return;
+    briefLinkOpened = href;
+    untrack(() => void openBriefLink(link));
+  });
+  async function openBriefLink(link: BriefLink) {
+    const url = new URL(page.url);
+    for (const k of BRIEF_PARAMS) url.searchParams.delete(k);
+    // A fill fills the live program: the one in ?program= (open beside it), or the live one when none is named.
+    const fillable = link.mode !== "fill" || (!!liveProgram && (url.searchParams.get("program") ?? liveProgram.id) === liveProgram.id);
+    // On a phone the program panel would cover the brief: the brief wins.
+    if (link.mode === "fill" && fillable && !wide.current) url.searchParams.delete("program");
+    if (fillable) {
+      if (link.mode === "week") void openBrief(`Generate week ${link.week}`, { mode: "week", targetWeek: link.week, note: link.note, templateHint: link.tpl });
+      else if (link.mode === "block") void openBrief("Draft next block", { mode: "block", targetWeek: null, note: link.note, templateHint: link.tpl });
+      else void openBrief(null, { mode: "fill", targetWeek: null, note: "" });
+    }
+    // Opened: a reload mustn't open a second one.
+    await goto(url, { replaceState: true, noScroll: true, keepFocus: true });
   }
 
   const timeline = $derived(planTimeline(messages, gens, since, programs, threadRules(rules, id, hereSet), hereSet));

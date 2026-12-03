@@ -4,6 +4,8 @@ import { page } from "$app/state";
 import { api } from "$lib/api";
 import { createGenerationWatch, type DraftNotice } from "$lib/generationWatch.svelte";
 import { appPath } from "$lib/portal/lang";
+import { planChatOnly } from "$lib/api/auth";
+import { planChatHref } from "$lib/planRoutes";
 
 const ASKED_KEY = "pt:notify-asked";
 
@@ -47,4 +49,6 @@ export const generationWatch = createGenerationWatch({
   path: () => appPath(page.url),
   hidden: () => browser && document.visibilityState === "hidden",
   notify: browserNotify,
+  // plan chat only: a draft-ready notice opens the draft in the plan chat, not the old generate page
+  draftHref: (clientId) => (planChatOnly(page.data.session) ? { href: planChatHref(clientId), linkDraft: true } : null),
 });

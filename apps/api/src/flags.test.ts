@@ -2,7 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { like } from "drizzle-orm";
 import { appSettings, db } from "@pt/db";
 import { assertTestDatabaseUrl } from "./testing/test-db";
-import { flagEnabled, flagKilled, isFlagName, listFlags, setFlag } from "./lib/flags";
+import { decodeFlag, encodeFlag, flagEnabled, flagKilled, flagValue, isFlagName, isFlagValue, listFlags, setFlag } from "./lib/flags";
 
 assertTestDatabaseUrl(process.env.DATABASE_URL);
 
@@ -25,6 +25,27 @@ test("flag names and the env kill switch", () => {
   expect(flagKilled("plan_chat", { PLAN_CHAT: "off" })).toBe(true);
   expect(flagKilled("plan_chat", { IMPERSONATION: "off" })).toBe(false);
   expect(flagKilled("impersonation", { PLAN_CHAT: "off" })).toBe(false);
+});
+
+test("stored values: legacy true/false keep their meaning, plan_chat's only is a string", () => {
+  expect(decodeFlag("plan_chat", true)).toBe("both");
+  expect(decodeFlag("plan_chat", false)).toBe("off");
+  expect(decodeFlag("plan_chat", undefined)).toBe("off");
+  expect(decodeFlag("plan_chat", "only")).toBe("only");
+  expect(decodeFlag("plan_chat", "both")).toBe("both");
+  expect(decodeFlag("plan_chat", "nonsense")).toBe("off");
+  expect(decodeFlag("impersonation", true)).toBe("on");
+  // a value from another flag is not this flag's
+  expect(decodeFlag("impersonation", "only")).toBe("off");
+
+  expect(encodeFlag("plan_chat", "off")).toBe(false);
+  expect(encodeFlag("plan_chat", "both")).toBe(true);
+  expect(encodeFlag("plan_chat", "only")).toBe("only");
+  expect(encodeFlag("impersonation", "on")).toBe(true);
+
+  expect(isFlagValue("plan_chat", "only")).toBe(true);
+  expect(isFlagValue("impersonation", "only")).toBe(false);
+  expect(isFlagValue("impersonation", "on")).toBe(true);
 });
 
 describe.skipIf(!dbUp)("flags over app_settings", () => {
@@ -71,6 +92,39 @@ describe.skipIf(!dbUp)("flags over app_settings", () => {
     expect(await flagEnabled("plan_chat")).toBe(true);
     // one flag never switches another
     expect(await flagEnabled("impersonation")).toBe(false);
+  });
+
+  test("plan_chat's three modes: a legacy true is both, only keeps the API on, and each reads back", async () => {
+    delete process.env.PLAN_CHAT;
+    // a row written before the mode existed
+    await db.insert(appSettings).values({ key: "flag:plan_chat", value: true }).onConflictDoUpdate({ target: appSettings.key, set: { value: true } });
+    expect(await flagValue("plan_chat")).toBe("both");
+    expect(await flagEnabled("plan_chat")).toBe(true);
+    expect((await listFlags())[1]).toMatchObject({ name: "plan_chat", value: "both", enabled: true, stored: true });
+
+    expect(await setFlag("plan_chat", "only", null)).toMatchObject({ value: "only", enabled: true, stored: true, killed: false });
+    expect(await flagValue("plan_chat")).toBe("only");
+    expect(await flagEnabled("plan_chat")).toBe(true);
+    const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(like(appSettings.key, "flag:plan_chat"));
+    expect(row?.value).toBe("only");
+
+    expect(await setFlag("plan_chat", "both", null)).toMatchObject({ value: "both", enabled: true });
+    const [both] = await db.select({ value: appSettings.value }).from(appSettings).where(like(appSettings.key, "flag:plan_chat"));
+    expect(both?.value).toBe(true);
+
+    expect(await setFlag("plan_chat", "off", null)).toMatchObject({ value: "off", enabled: false, stored: false });
+    expect(await flagValue("plan_chat")).toBe("off");
+    // a plain boolean still sets on/off
+    expect(await setFlag("plan_chat", true, null)).toMatchObject({ value: "both" });
+    expect((await listFlags())[0]).toMatchObject({ name: "impersonation", value: "off" });
+  });
+
+  test("PLAN_CHAT=off forces only off too, keeping the stored choice", async () => {
+    await setFlag("plan_chat", "only", null);
+    process.env.PLAN_CHAT = "off";
+    expect(await flagValue("plan_chat")).toBe("off");
+    expect(await flagEnabled("plan_chat")).toBe(false);
+    expect((await listFlags())[1]).toMatchObject({ value: "only", enabled: false, stored: true, killed: true });
   });
 
   test("PLAN_CHAT=off beats the stored value", async () => {

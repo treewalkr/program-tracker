@@ -2,6 +2,8 @@
   import { onMount, tick } from "svelte";
   import { page } from "$app/state";
   import { afterNavigate, goto } from "$app/navigation";
+  import { planChatModeOf } from "$lib/api/auth";
+  import { generateHref } from "$lib/planRoutes";
   import { api, apiMode } from "$lib/api";
   import { memberCount } from "$lib/memberCount.svelte";
   import type { ExerciseDto } from "$lib/api/types";
@@ -127,7 +129,7 @@
       clearTimeout(saveTimer);
       clearNewClientDraft(draftKey);
       void memberCount.refresh(() => api.clients());
-      goto(then === "generate" ? `/clients/${created.id}/generate` : `/clients/${created.id}`);
+      goto(then === "generate" ? generateHref(planChatModeOf(page.data.session), created.id) : `/clients/${created.id}`);
     } catch (err) {
       createError = (err as Error).message;
     } finally {

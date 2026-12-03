@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { OldScreenData } from "$lib/oldScreenLoad";
   import { keepFocusOnMouse } from "$lib/ui/pointer";
   import { roleLabels } from "$lib/roleLabelStore.svelte";
   import { onMount, tick } from "svelte";
@@ -51,6 +52,8 @@
   import { DraftEditor } from "$lib/draftEditor.svelte";
   import { liftFeedback } from "$lib/feedback/lift";
 
+  /** What the route's load read in plan chat only, when it kept this page (an archived member, a template). */
+  let { data }: { data: OldScreenData } = $props();
   const id = $derived(page.params.id ?? "");
 
   let client = $state<ClientDto | null>(null);
@@ -322,7 +325,7 @@
   onMount(async () => {
     try {
       const [detail, gens, msgs, exList, providerList] = await Promise.all([
-        api.client(id),
+        data.member ?? api.client(id),
         api.generations(id),
         api.chatMessages(id),
         api.exercises(),

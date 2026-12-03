@@ -260,19 +260,24 @@ describe.skipIf(!dbUp)("trainer accounts", () => {
     const kai = (await (await call("POST", "/v1/admin/trainers", admin, { name: "Kai", email: "kai@example.com" })).json()) as { id: string };
     await claimTrainer(cfg, profile({ sub: "sub-kai", email: "kai@example.com" }));
     const kaiToken = (await createSession(kai.id)).token;
-    const flags = async (token: string) => ((await (await get("/v1/auth/me", token)).json()) as { flags: { planChat: boolean } }).flags;
+    const flags = async (token: string) =>
+      ((await (await get("/v1/auth/me", token)).json()) as { flags: { planChat: boolean; planChatMode: string } }).flags;
     try {
       await setFlag("plan_chat", false, null);
       expect((await flags(admin)).planChat).toBe(false);
-      expect((await flags(kaiToken)).planChat).toBe(false);
+      expect(await flags(kaiToken)).toMatchObject({ planChat: false, planChatMode: "off" });
 
       await setFlag("plan_chat", true, null);
       expect((await flags(admin)).planChat).toBe(true);
       // not an admin switch: every trainer gets it
-      expect(await flags(kaiToken)).toMatchObject({ planChat: true, impersonation: false });
+      expect(await flags(kaiToken)).toMatchObject({ planChat: true, planChatMode: "both", impersonation: false });
+
+      // plan chat only: the API stays on, and the session says which mode
+      await setFlag("plan_chat", "only", null);
+      expect(await flags(kaiToken)).toMatchObject({ planChat: true, planChatMode: "only" });
 
       process.env.PLAN_CHAT = "off";
-      expect((await flags(kaiToken)).planChat).toBe(false);
+      expect(await flags(kaiToken)).toMatchObject({ planChat: false, planChatMode: "off" });
     } finally {
       if (savedKill === undefined) delete process.env.PLAN_CHAT;
       else process.env.PLAN_CHAT = savedKill;

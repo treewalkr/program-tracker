@@ -1,7 +1,10 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { goto } from "$app/navigation";
+  import { page } from "$app/state";
   import { api } from "$lib/api";
+  import { planChatModeOf } from "$lib/api/auth";
+  import { newProgramHref } from "$lib/planRoutes";
   import { reasonText } from "$lib/api/errors";
   import type { RosterPageDto, RosterQuery, RosterRowDto } from "$lib/api/types";
   import { listUrlState } from "$lib/list/urlState.svelte";
@@ -21,6 +24,8 @@
   import Tooltip from "$lib/ui/Tooltip.svelte";
   import { ROSTER_SORTS, ROSTER_STATUSES, cardioUnitLabel, type RosterStatus } from "@pt/shared";
 
+  /** Plan chat only: "Write one" opens a blank hand-built draft in the plan chat. */
+  const planMode = $derived(planChatModeOf(page.data.session));
   const DAY = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const STATUS_LABEL: Record<RosterStatus, string> = { all: "All", active: "Active", paused: "Paused", archived: "Archived" };
   const SORT_LABEL = { name: "Name", last: "Last trained", recent: "Recently added" } as const;
@@ -278,7 +283,7 @@
                     {/if}
                   {:else}
                     <span class="faint">No program</span>
-                    {#if c.status === "active"}<a class="write" href={`/clients/${c.id}/programs/new`}>Write one</a>{/if}
+                    {#if c.status === "active"}<a class="write" href={newProgramHref(planMode, c.id)}>Write one</a>{/if}
                   {/if}
                 </td>
                 <td class="last {last.tone}"><span class="m-label">Last trained</span><span title={last.title}>{last.text}</span></td>

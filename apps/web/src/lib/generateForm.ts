@@ -180,6 +180,8 @@ export function ledgerRows(i: {
   learned: string | null;
   /** Names of the example programs the AI will see. */
   matchedExamples: string[];
+  /** Where "Open program" goes (default: the program page; the plan chat passes planRoutes' programHref). */
+  programLink?: (p: ProgramDto) => string;
 }): LedgerRow[] {
   const { client, current, pending, recentLogs: n } = i;
   const m = i.matchedExamples.length;
@@ -210,7 +212,7 @@ export function ledgerRows(i: {
       // the program row's own version (v1) isn't the draft version the trainer approved: name it instead
       value: `None active — “${pending.name}” is approved but not active`,
       lamp: "amber",
-      link: { href: `/programs/${pending.id}`, label: "Open program" },
+      link: { href: i.programLink ? i.programLink(pending) : `/programs/${pending.id}`, label: "Open program" },
     });
   } else {
     rows.push({ key: "Program", value: "None — cold start", lamp: "gray" });
