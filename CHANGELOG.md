@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.1.61 — 2026-12-03
+
 ### New
 - **Plan chat can now replace the old program builder.** In Settings › Features, an admin picks how every trainer builds programs: *Old builder*, *Both* (Plan next to the old screens), or *Plan chat only*. With Plan chat only, Generate, Draft chat, Write program and the program page all take you to Plan chat, open on the same draft or program.
   - th: **Plan chat ใช้แทนตัวสร้างโปรแกรมแบบเดิมได้แล้ว** แอดมินเลือกได้ที่ Settings › Features ว่าเทรนเนอร์ทุกคนจะสร้างโปรแกรมแบบไหน มี *Old builder*, *Both* (มี Plan อยู่ข้างหน้าจอเดิม) และ *Plan chat only* ถ้าเลือก Plan chat only ปุ่ม Generate, Draft chat, Write program และหน้าโปรแกรมก็จะพาไปที่ Plan chat ทั้งหมด โดยเปิดร่างหรือโปรแกรมตัวเดียวกันไว้ให้เลย
