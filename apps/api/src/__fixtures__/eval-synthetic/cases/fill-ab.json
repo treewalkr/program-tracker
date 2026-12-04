@@ -1,6 +1,7 @@
 {
   "id": "fill-ab",
   "kind": "fill",
+  "owner": "trainer-1",
   "about": "Synthetic A/B fill of a 6-week program (W1+W2 the trainer's), 2 sessions/week",
   "frozenFrom": "synthetic: invented by hand for tests, no real person",
   "block": {

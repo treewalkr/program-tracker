@@ -1,6 +1,7 @@
 {
   "id": "b12-ab",
   "kind": "block",
+  "owner": "trainer-1",
   "about": "Synthetic 12-week A/B block, 2 sessions/week",
   "frozenFrom": "synthetic: invented by hand for tests, no real person",
   "block": {

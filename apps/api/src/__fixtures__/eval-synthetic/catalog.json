@@ -132,6 +132,30 @@
       ],
       "functionalMovement": "pull",
       "note": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000013",
+      "name": "Sled Push Intervals",
+      "primaryMuscleGroup": "quads",
+      "equipment": "other",
+      "movementPatterns": [
+        "knee_dominant"
+      ],
+      "functionalMovement": "squat",
+      "note": null,
+      "owner": "trainer-1"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000014",
+      "name": "Prowler March",
+      "primaryMuscleGroup": "glutes",
+      "equipment": "other",
+      "movementPatterns": [
+        "knee_dominant"
+      ],
+      "functionalMovement": "squat",
+      "note": null,
+      "owner": "trainer-2"
     }
   ]
 }

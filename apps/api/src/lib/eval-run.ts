@@ -5,7 +5,7 @@ import { completionParams } from "../ai/provider";
 import { providerRuntime, resolveEffort } from "../ai/runtime";
 import { API_BUILD } from "./build";
 import { scoreDraft, type DraftScore } from "./eval-blocks";
-import { draftRulesOf, lockedDraftWeeks, messagesFor, type EvalFixture, type EvalSuite } from "./eval-fixture";
+import { catalogFor, draftRulesOf, lockedDraftWeeks, messagesFor, type EvalFixture, type EvalSuite } from "./eval-fixture";
 import { SpendCap, callCostUsd, estimateTokens, priceOf, worstCallUsd, type ModelPrice } from "./eval-price";
 import { completeFill } from "./fill";
 import { roleHintsFrom } from "./role-labels";
@@ -106,7 +106,6 @@ export async function runEval(opts: EvalRunOptions): Promise<EvalResult> {
   const mock = isMockRuntime(rt);
   const maxOut = completionParams(rt, { long: true }).maxTokens;
   const cap = new SpendCap(opts.capUsd);
-  const hints = roleHintsFrom(opts.suite.catalog);
 
   const fixtures = opts.suite.fixtures.filter((f) => !opts.only?.length || opts.only.includes(f.id));
   const unknown = opts.only?.filter((id) => !opts.suite.fixtures.some((f) => f.id === id)) ?? [];
@@ -117,6 +116,7 @@ export async function runEval(opts: EvalRunOptions): Promise<EvalResult> {
 
   const runOne = async ({ f, run }: { f: EvalFixture; run: number }): Promise<EvalRun> => {
     const m = messagesFor(f, opts.suite.catalog);
+    const catalog = catalogFor(f, opts.suite.catalog);
     const worst = MAX_ATTEMPTS * worstCallUsd(price, estimateTokens(m.system + m.user), maxOut);
     const empty = { run, ok: false, firstTry: false, attempts: 0, tokensIn: 0, tokensOut: 0, tokensReasoning: 0, latencyMs: 0, finish: "—", costUsd: 0, score: null, calls: [], draft: null };
     if (!(await cap.acquire(worst))) {
@@ -159,7 +159,7 @@ export async function runEval(opts: EvalRunOptions): Promise<EvalResult> {
       if (out.ok) {
         const whole = f.fill ? completeFill(out.data, { name: f.fill.programName, phasing: f.fill.plan }, locked) : out.data;
         merged = whole;
-        draft = roleCheckedDraft(whole, (f.context.roleLabels as RoleLabel[] | undefined) ?? BUILTIN_ROLE_LABELS, hints);
+        draft = roleCheckedDraft(whole, (f.context.roleLabels as RoleLabel[] | undefined) ?? BUILTIN_ROLE_LABELS, roleHintsFrom(catalog));
       }
       const failure = out.ok ? null : out.kind === "provider" ? `provider: ${out.error.message}` : out.kind === "validation" ? `validation: ${out.error}` : "aborted";
       log(`■ ${f.id}#${run} ${out.ok ? "ok" : "FAIL"} in ${Math.round((performance.now() - started) / 1000)} s${failure ? ` — ${failure.slice(0, 200)}` : ""}`);
@@ -176,7 +176,7 @@ export async function runEval(opts: EvalRunOptions): Promise<EvalResult> {
         latencyMs: out.calls.reduce((n, c) => n + (c.latencyMs ?? 0), 0),
         finish: out.calls.map((c) => c.finishReason ?? c.status).join(",") || "—",
         costUsd: cost,
-        score: draft ? scoreDraft(draft, f, opts.suite.catalog, { lockedFrom: merged ?? undefined }) : null,
+        score: draft ? scoreDraft(draft, f, catalog, { lockedFrom: merged ?? undefined }) : null,
         calls: out.calls,
         draft,
       };

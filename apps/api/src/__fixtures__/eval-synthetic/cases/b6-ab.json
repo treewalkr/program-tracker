@@ -1,6 +1,7 @@
 {
   "id": "b6-ab",
   "kind": "block",
+  "owner": "trainer-1",
   "about": "Synthetic 6-week A/B block, 2 sessions/week, cold start",
   "frozenFrom": "synthetic: invented by hand for tests, no real person",
   "block": {

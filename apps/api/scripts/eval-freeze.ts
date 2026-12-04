@@ -104,14 +104,17 @@ const people = [
 const names = nameReplacements(people);
 const ids = new IdMap();
 
-// --- catalog: library exercises only (trainer-made ones dropped) ------------
-const library = (await db.select().from(exercises))
-  .filter((e) => e.trainerId === null && e.archivedAt === null)
+// --- catalog: the library plus the case trainers' own exercises, as loadContext offers them ---
+// Trainer-made exercises keep the fields the prompt reads, never their notes; each case sees its own trainer's.
+const ownerKey = new Map([...new Set(caseClients.map((c) => c.trainerId))].map((id, i) => [id, `trainer-${i + 1}`] as const));
+const allExercises = await db.select().from(exercises);
+const offered = allExercises
+  .filter((e) => e.archivedAt === null && (e.trainerId === null || ownerKey.has(e.trainerId)))
   .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 const catalogPlan = { ids, names, dayShift: 0 };
 const catalog = EvalCatalog.parse({
-  frozenFrom: `local db, library exercises, ${today}, scrubbed`,
-  exercises: library.map((e) =>
+  frozenFrom: `local db, library + the case trainers' exercises, ${today}, scrubbed`,
+  exercises: offered.map((e) =>
     scrubDeep(
       {
         id: e.id,
@@ -120,7 +123,9 @@ const catalog = EvalCatalog.parse({
         equipment: e.equipment,
         movementPatterns: e.movementPatterns ?? [],
         functionalMovement: e.functionalMovement ?? null,
-        note: e.note ?? null,
+        note: e.trainerId === null ? e.note ?? null : null,
+        secondaryMuscleGroups: e.secondaryMuscleGroups ?? [],
+        ...(e.trainerId ? { owner: ownerKey.get(e.trainerId)! } : {}),
       },
       catalogPlan,
     ),
@@ -149,6 +154,7 @@ for (const s of shapes) {
   const raw = {
     id: s.id,
     kind: s.kind,
+    owner: ownerKey.get(s.client.trainerId)!,
     about:
       s.kind === "fill"
         ? `A/B fill of a ${weeks!.length}-week program (W${locked!.join("+W")} the trainer's), ${ctx.client.sessionsPerWeek ?? "?"} sessions/week, ${s.client.logs} logs`
@@ -188,7 +194,8 @@ const line = (label: string, v: unknown) => {
 };
 console.log(`\n=== READ ALL OF THIS before committing ${values.out} (the repository is public) ===`);
 console.log(`\nName replacements applied (real names not shown): ${names.length} patterns · ids faked: ${ids.size}`);
-console.log(`\n--- catalog.json: ${catalog.exercises.length} library exercises (${(await db.select({ id: exercises.id }).from(exercises)).length - library.length} trainer-made or archived dropped) ---`);
+console.log(`\n--- catalog.json: ${catalog.exercises.length} exercises (${catalog.exercises.filter((e) => e.owner).length} trainer-made, notes dropped; ${allExercises.length - offered.length} archived or other trainers' left out) ---`);
+for (const e of catalog.exercises) if (e.owner) line(`trainer-made (${e.owner})`, e.name);
 for (const e of catalog.exercises) if (e.note) line(`note on ${e.name}`, e.note);
 for (const f of fixtures) {
   const c = f.context;

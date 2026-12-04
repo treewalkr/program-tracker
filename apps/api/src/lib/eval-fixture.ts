@@ -52,7 +52,12 @@ const CatalogEntrySchema = z.object({
   movementPatterns: z.array(z.string()),
   functionalMovement: z.string().nullable(),
   note: z.string().nullable().optional(),
+  /** Chain counts read these too (recomputed logs in overrides). */
+  secondaryMuscleGroups: z.array(z.string()).optional(),
+  /** A trainer-made exercise: the trainer key ("trainer-1") whose cases see it. Absent = library. */
+  owner: z.string().optional(),
 });
+export type EvalCatalogEntry = z.infer<typeof CatalogEntrySchema>;
 
 export const EvalCatalog = z.object({
   frozenFrom: z.string().min(1),
@@ -100,6 +105,8 @@ export const EvalFixture = z
     /** Case name, also the key in results ("b6-ab"). */
     id: z.string().regex(/^[a-z0-9-]+$/),
     kind: z.enum(["block", "fill"]),
+    /** The case's trainer key: its catalog is the library plus that trainer's own exercises, as in loadContext. */
+    owner: z.string().optional(),
     about: z.string().min(1),
     frozenFrom: z.string().min(1),
     block: z.object({
@@ -126,9 +133,14 @@ export type EvalFixture = z.infer<typeof EvalFixture>;
 
 export interface EvalSuite {
   dir: string;
-  catalog: CatalogEntry[];
+  /** Every frozen exercise; a case sees `catalogFor(case, catalog)`. */
+  catalog: EvalCatalogEntry[];
   fixtures: EvalFixture[];
 }
+
+/** The catalog a case's trainer sees: the library plus their own exercises (loadContext's catalogByTrainer). */
+export const catalogFor = (f: EvalFixture, catalog: readonly EvalCatalogEntry[]): EvalCatalogEntry[] =>
+  catalog.filter((e) => !e.owner || e.owner === f.owner);
 
 const readJson = (file: string): unknown => {
   try {
@@ -194,11 +206,11 @@ export interface EvalMessages {
   user: string;
 }
 
-/** The exact system and user text the real builders render for this case (same as startBlock / startFill). */
-export function messagesFor(f: EvalFixture, catalog: CatalogEntry[]): EvalMessages {
+/** The exact system and user text the real builders render for this case (same as startBlock / startFill). `catalog`: the whole frozen one. */
+export function messagesFor(f: EvalFixture, catalog: readonly EvalCatalogEntry[]): EvalMessages {
   const ctx = {
     ...(f.context as unknown as Omit<GenerationContext, "catalog">),
-    catalog,
+    catalog: catalogFor(f, catalog) as CatalogEntry[],
     block: blockShapeOf(f),
     direction: f.context.direction ?? null,
     trainerInstructions: f.context.trainerInstructions,

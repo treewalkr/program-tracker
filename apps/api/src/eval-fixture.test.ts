@@ -65,6 +65,17 @@ for (const dir of suites) {
   });
 }
 
+describe("eval catalog per trainer", () => {
+  test("a case sees the library and its own trainer's exercises, never another trainer's", () => {
+    const suite = loadFixtures(SYNTHETIC_DIR);
+    for (const f of suite.fixtures) {
+      const { user } = messagesFor(f, suite.catalog);
+      expect(user).toContain("| Sled Push Intervals (");
+      expect(user).not.toContain("Prowler March");
+    }
+  });
+});
+
 describe("eval scrub", () => {
   const plan = () => ({
     ids: new IdMap(),
