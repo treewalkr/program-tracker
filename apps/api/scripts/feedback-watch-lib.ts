@@ -107,11 +107,37 @@ export function insideAgentDir(raw: string, dir = AGENT_DIR, real: (p: string) =
 export const transcriptName = (startedAt: number) => `run-${new Date(startedAt).toISOString().replace(/[:.]/g, "-")}.jsonl`;
 
 /**
+ * Read rules that keep the agent off every `.env*` file: the repo root's
+ * (`./`), any depth below it (`**`) and any absolute path (`//**`, e.g. the
+ * main checkout's when the agent runs in a worktree). Read rules also cover
+ * Grep and Glob. Ticket text is untrusted, so the agent must not be able to
+ * see a secret it could then quote in a reply.
+ */
+export const AGENT_DENIED_TOOLS = ["Read(./.env*)", "Read(**/.env*)", "Read(//**/.env*)"];
+
+/**
+ * Exactly the commands the `answer-feedback` skill runs. No `git fetch:*`
+ * (`--upload-pack=<cmd>` runs a command); `git log`/`git show` flags that
+ * write files or run commands are refused by the guard hook
+ * (scripts/guards/claude.ts) for this run.
+ */
+export const AGENT_ALLOWED_TOOLS = [
+  "Read",
+  "Grep",
+  "Glob",
+  "Edit(//tmp/pt-fb-agent/**)",
+  "Bash(git fetch origin main --quiet)",
+  "Bash(git log --oneline:*)",
+  "Bash(git show:*)",
+  "Bash(bun run feedback:agent:*)",
+];
+
+/**
  * The agent the watcher starts: headless Claude Code running the skill on
- * Opus at medium effort (pinned, not the global default model), with the same
- * narrow tool allowlist the T3 schedule uses, writing its run as stream-json
- * (which `-p` only allows with `--verbose`) so the watcher can save the
- * transcript. FEEDBACK_WATCH_CMD replaces it (run through `sh -c`).
+ * Opus at medium effort (pinned, not the global default model), with a
+ * narrow tool allowlist and the `.env*` deny list above, writing its run as
+ * stream-json (which `-p` only allows with `--verbose`) so the watcher can
+ * save the transcript. FEEDBACK_WATCH_CMD replaces it (run through `sh -c`).
  */
 export const DEFAULT_AGENT_CMD = [
   "claude",
@@ -125,15 +151,7 @@ export const DEFAULT_AGENT_CMD = [
   "stream-json",
   "--verbose",
   "--allowedTools",
-  [
-    "Read",
-    "Grep",
-    "Glob",
-    "Edit(//tmp/pt-fb-agent/**)",
-    "Bash(git fetch:*)",
-    "Bash(git log:*)",
-    "Bash(git show:*)",
-    "Bash(bun run feedback:agent:*)",
-    "mcp__codebase-memory-mcp__*",
-  ].join(","),
+  AGENT_ALLOWED_TOOLS.join(","),
+  "--disallowedTools",
+  AGENT_DENIED_TOOLS.join(","),
 ];

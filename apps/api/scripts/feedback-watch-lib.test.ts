@@ -51,6 +51,21 @@ describe("DEFAULT_AGENT_CMD", () => {
     expect(allowed).toContain("Edit(//tmp/pt-fb-agent/**)");
     expect(allowed).not.toMatch(/Bash\(\*\)|git push|Edit\((?!\/\/tmp\/pt-fb-agent\/)/);
   });
+  test("denies every .env* read: repo root, any depth, any absolute path", () => {
+    const denied = DEFAULT_AGENT_CMD[DEFAULT_AGENT_CMD.indexOf("--disallowedTools") + 1].split(",");
+    expect(denied).toEqual(expect.arrayContaining(["Read(./.env*)", "Read(**/.env*)", "Read(//**/.env*)"]));
+  });
+  test("Bash is exact commands and narrow prefixes: no open git fetch, no MCP wildcard", () => {
+    const allowed = DEFAULT_AGENT_CMD[DEFAULT_AGENT_CMD.indexOf("--allowedTools") + 1].split(",");
+    expect(allowed.filter((t) => t.startsWith("Bash("))).toEqual([
+      "Bash(git fetch origin main --quiet)",
+      "Bash(git log --oneline:*)",
+      "Bash(git show:*)",
+      "Bash(bun run feedback:agent:*)",
+    ]);
+    expect(allowed.some((t) => /^Bash\(git fetch[^)]*:\*\)$/.test(t))).toBe(false);
+    expect(allowed.some((t) => t.startsWith("mcp__"))).toBe(false);
+  });
   test("writes its run as stream-json, which -p only allows with --verbose", () => {
     const i = DEFAULT_AGENT_CMD.indexOf("--output-format");
     expect(DEFAULT_AGENT_CMD[i + 1]).toBe("stream-json");
