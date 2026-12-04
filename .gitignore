@@ -28,8 +28,11 @@ test-results/
 playwright-report/
 .pi-subagents/
 
-# local editor/agent files
-.agents/
+# local editor/agent files (the answer-feedback skill is tracked: the feedback agent runs it)
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/answer-feedback/
 .claude/
 .pi/
 .zcode/
