@@ -1,8 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import { db, aiGenerations, type AiGenerationRow } from "@pt/db";
-import { fixDraftRoles, type AiProgramDraft, type GenerationStatus, type SlotChange } from "@pt/shared";
+import { fixDraftRoles, type AiProgramDraft, type GenerationStatus, type RoleLabel, type SlotChange } from "@pt/shared";
 import type { LlmOutcome } from "../ai/llm";
-import { loadRoleLabels, roleHintsFor } from "./role-labels";
+import { loadRoleLabels, roleHintsFor, type RoleHints } from "./role-labels";
 
 const RATIONALE_MAX = 4000;
 
@@ -14,6 +14,11 @@ const RATIONALE_MAX = 4000;
 export async function checkDraftRoles(trainerId: string, draft: AiProgramDraft): Promise<AiProgramDraft> {
   const ids = [...new Set(draft.weeks.flatMap((w) => w.sessions.flatMap((s) => (s.exercises ?? []).map((e) => e.exerciseId).filter((id): id is string => !!id))))];
   const [labels, hints] = await Promise.all([loadRoleLabels(trainerId), roleHintsFor(ids)]);
+  return roleCheckedDraft(draft, labels, hints);
+}
+
+/** checkDraftRoles with the labels and catalog hints already in hand (no database) — eval:block runs it on the frozen catalog. */
+export function roleCheckedDraft(draft: AiProgramDraft, labels: readonly RoleLabel[], hints: RoleHints): AiProgramDraft {
   const { draft: fixed, notes } = fixDraftRoles(draft, labels, hints);
   if (!notes.length) return fixed;
   const note = `\n\nRole check: ${notes.join(" ")}`;

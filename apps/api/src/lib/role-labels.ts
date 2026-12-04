@@ -1,6 +1,6 @@
 import { asc, eq, inArray, isNull, or } from "drizzle-orm";
 import { db, exercises, roleLabels, type RoleLabelRow } from "@pt/db";
-import { mergeRoleLabels, primaryPattern, type Equipment, type MuscleGroup, type RoleLabel } from "@pt/shared";
+import { mergeRoleLabels, primaryPattern, type Equipment, type MovementPattern, type MuscleGroup, type RoleLabel } from "@pt/shared";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -19,8 +19,27 @@ export async function loadRoleLabels(trainerId: string, q: typeof db | Tx = db):
   return mergeRoleLabels(await roleLabelRows(trainerId, q));
 }
 
+/** The catalog fields suggestRole reads, per exercise. */
+export interface RoleHintRow {
+  id: string;
+  movementPatterns: readonly string[] | null;
+  primaryMuscleGroup: string;
+  equipment: string;
+}
+
+export type RoleHints = (id: string | undefined) => { movementPattern: MovementPattern | null; primaryMuscleGroup: MuscleGroup; equipment: Equipment } | undefined;
+
+/** exerciseId → the fields suggestRole reads, from catalog rows already in hand (no database). */
+export function roleHintsFrom(rows: readonly RoleHintRow[]): RoleHints {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return (id) => {
+    const r = id ? byId.get(id) : undefined;
+    return r ? { movementPattern: primaryPattern(r) as MovementPattern | null, primaryMuscleGroup: r.primaryMuscleGroup as MuscleGroup, equipment: r.equipment as Equipment } : undefined;
+  };
+}
+
 /** exerciseId → the catalog fields suggestRole reads, for the ids a draft names. */
-export async function roleHintsFor(ids: string[]) {
+export async function roleHintsFor(ids: string[]): Promise<RoleHints> {
   const uuids = [...new Set(ids)].filter((id) => /^[0-9a-f-]{36}$/i.test(id));
   const rows = uuids.length
     ? await db
@@ -33,9 +52,5 @@ export async function roleHintsFor(ids: string[]) {
         .from(exercises)
         .where(inArray(exercises.id, uuids))
     : [];
-  const byId = new Map(rows.map((r) => [r.id, r]));
-  return (id: string | undefined) => {
-    const r = id ? byId.get(id) : undefined;
-    return r ? { movementPattern: primaryPattern(r), primaryMuscleGroup: r.primaryMuscleGroup as MuscleGroup, equipment: r.equipment as Equipment } : undefined;
-  };
+  return roleHintsFrom(rows);
 }
