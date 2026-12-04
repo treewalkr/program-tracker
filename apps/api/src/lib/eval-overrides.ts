@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import type { SessionLogRow, SetLogRow } from "@pt/db";
 import { KINETIC_CHAIN_DEFAULTS, chainBalanceText, chainSetCounts, type SessionFlag, type SkipReason } from "@pt/shared";
-import { catalogFor, EvalFixture, fakeId, type EvalCatalogEntry } from "./eval-fixture";
+import { catalogFor, EvalFixture, fakeId, type EvalCatalogEntry, type EvalChain } from "./eval-fixture";
 import { buildHistory, renderTrainingLog } from "./history";
 
 /**
@@ -9,7 +10,8 @@ import { buildHistory, renderTrainingLog } from "./history";
  * gives the same files. Per invented client: replacement client text, text
  * rewrites over the whole case, and an invented training log that replaces
  * the frozen one — rendered by the same code loadContext uses
- * (renderTrainingLog, buildHistory, chain counts on the default chains).
+ * (renderTrainingLog, buildHistory, chain counts on the case trainer's chains
+ * from catalog.json, else the defaults).
  */
 
 /** One logged set: [exercise name, kg (null = bodyweight), reps, RPE (null = none)]. */
@@ -25,12 +27,24 @@ export interface RawLogSession {
 }
 
 export interface ClientOverride {
+  /**
+   * Pins the override to its real client: the first 12 hex of sha256(real client id) — not reversible, and
+   * eval:freeze refuses to apply it to anyone else (invented names follow log-count order, which can change).
+   */
+  source: string;
   /** Client fields set as given (goals, limitations, …). */
   client?: Record<string, string | number | null>;
   /** Rewrites over every string of the case; a match starting upper case gets `to` capitalised. */
   replace?: { pattern: string; flags?: string; to: string }[];
   /** Replaces the frozen log: trainingLog, history and chainBalance are recomputed from it. */
   log?: RawLogSession[];
+  /** Exercises of `log` whose reps are seconds (timed holds), as the program prescribes them. Required with `log`. */
+  timed?: string[];
+  /**
+   * The periodization line to show with `log` (null = none). The frozen one was derived from the real log, so it
+   * must be set to match the invented one. Required with `log`.
+   */
+  periodization?: string | null;
 }
 
 export interface EvalOverrides {
@@ -51,8 +65,29 @@ function rewrite<T>(value: T, rules: NonNullable<ClientOverride["replace"]>): T 
   return walk(value) as T;
 }
 
+/** A `source` not filled in yet: eval:freeze refuses and prints the value to set. */
+export const UNPINNED = "unpinned";
+
+/** sha256(real client id), first 12 hex: what `ClientOverride.source` holds. */
+export const sourcePin = (realClientId: string) => createHash("sha256").update(realClientId.toLowerCase()).digest("hex").slice(0, 12);
+
+/** Each case client with an override, checked against its pin: an error line per mismatch (empty = fine). */
+export function overridePinErrors(overrides: EvalOverrides, cases: { invented: string; realId: string }[]): string[] {
+  return cases.flatMap(({ invented, realId }) => {
+    const o = overrides.byClient[invented];
+    const want = sourcePin(realId);
+    if (!o || o.source === want) return [];
+    if (o.source === UNPINNED) return [`overrides for "${invented}" are not pinned yet: set source: "${want}" in overrides.ts`];
+    return [`overrides for "${invented}" are pinned to source ${o.source}, but this freeze gives that name to source ${want} — the clients swapped places; fix the pins (or the overrides) before freezing`];
+  });
+}
+
 /** An invented log as loadContext would render it: the dated log, the per-exercise history and the chain counts. */
-export function renderRawLog(log: RawLogSession[], catalog: readonly EvalCatalogEntry[]) {
+export function renderRawLog(
+  log: RawLogSession[],
+  catalog: readonly EvalCatalogEntry[],
+  opts: { chains?: readonly EvalChain[]; timed?: readonly string[] } = {},
+) {
   const byName = new Map(catalog.map((e) => [e.name.toLowerCase(), e]));
   const idOf = (name: string) => {
     const e = byName.get(name.toLowerCase());
@@ -79,7 +114,8 @@ export function renderRawLog(log: RawLogSession[], catalog: readonly EvalCatalog
   }) as unknown as SetLogRow[];
   const names = catalog.map((e) => ({ id: e.id, name: e.name }));
   const sessionLabels = new Map(log.map((s) => [s.session, s.session]));
-  const chains = KINETIC_CHAIN_DEFAULTS.map((c) => ({ id: c.name, name: c.name, muscleGroups: [...c.muscleGroups] }));
+  const chains = (opts.chains ?? KINETIC_CHAIN_DEFAULTS).map((c) => ({ id: c.name, name: c.name, muscleGroups: [...c.muscleGroups] }));
+  const timedExerciseIds = new Set((opts.timed ?? []).map(idOf));
   const since = [...log.map((s) => s.date)].sort()[0] ?? "";
   const counts = chainSetCounts(
     chains,
@@ -88,20 +124,27 @@ export function renderRawLog(log: RawLogSession[], catalog: readonly EvalCatalog
     since,
   );
   return {
-    trainingLog: renderTrainingLog({ logs, sets, catalog: names, sessionLabels }),
-    history: buildHistory({ logs, sets, catalog: names }),
+    trainingLog: renderTrainingLog({ logs, sets, catalog: names, sessionLabels, timedExerciseIds }),
+    history: buildHistory({ logs, sets, catalog: names, timedExerciseIds }),
     chainBalance: sets.length ? chainBalanceText(chains, counts) : null,
   };
 }
 
-/** The case with its client's overrides applied (none = unchanged). Idempotent. */
-export function applyOverrides(f: EvalFixture, catalog: readonly EvalCatalogEntry[], overrides: EvalOverrides): EvalFixture {
+/** The case with its client's overrides applied (none = unchanged). Idempotent. `chains`: catalog.json's, by trainer key. */
+export function applyOverrides(
+  f: EvalFixture,
+  catalog: readonly EvalCatalogEntry[],
+  overrides: EvalOverrides,
+  chains?: Record<string, readonly EvalChain[]>,
+): EvalFixture {
   const o = overrides.byClient[f.context.client.name];
   if (!o) return f;
   let out: EvalFixture = structuredClone(f);
   if (o.client) out.context.client = { ...out.context.client, ...o.client } as EvalFixture["context"]["client"];
   if (o.log) {
-    out.context = { ...out.context, ...renderRawLog(o.log, catalogFor(f, catalog)) } as EvalFixture["context"];
+    if (o.timed === undefined || o.periodization === undefined) throw new Error(`override log for "${f.context.client.name}": set timed and periodization too`);
+    const rendered = renderRawLog(o.log, catalogFor(f, catalog), { chains: f.owner ? chains?.[f.owner] : undefined, timed: o.timed });
+    out.context = { ...out.context, ...rendered, periodization: o.periodization } as EvalFixture["context"];
     out.about = out.about.replace(/\d+ logs( \(invented\))?/, `${o.log.length} logs (invented)`);
   }
   if (o.replace?.length) out = rewrite(out, o.replace);

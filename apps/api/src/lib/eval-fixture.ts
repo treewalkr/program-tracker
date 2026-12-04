@@ -59,9 +59,15 @@ const CatalogEntrySchema = z.object({
 });
 export type EvalCatalogEntry = z.infer<typeof CatalogEntrySchema>;
 
+/** A trainer's kinetic chain as chain counts read it. */
+export const EvalChain = z.object({ name: z.string().min(1), muscleGroups: z.array(z.string()) });
+export type EvalChain = z.infer<typeof EvalChain>;
+
 export const EvalCatalog = z.object({
   frozenFrom: z.string().min(1),
   exercises: z.array(CatalogEntrySchema).min(1),
+  /** Each case trainer's kinetic chains ("trainer-1" → chains), for logs recomputed by overrides. Absent = the defaults. */
+  chains: z.record(z.string(), z.array(EvalChain)).optional(),
 });
 export type EvalCatalog = z.infer<typeof EvalCatalog>;
 
@@ -135,6 +141,8 @@ export interface EvalSuite {
   dir: string;
   /** Every frozen exercise; a case sees `catalogFor(case, catalog)`. */
   catalog: EvalCatalogEntry[];
+  /** catalog.json's chains per trainer key, when frozen. */
+  chains?: Record<string, EvalChain[]>;
   fixtures: EvalFixture[];
 }
 
@@ -159,14 +167,14 @@ const parseOrThrow = <S extends z.ZodType>(schema: S, value: unknown, file: stri
 /** `<dir>/catalog.json` + every `<dir>/cases/*.json`, sorted by file name. Throws naming the file that doesn't parse. */
 export function loadFixtures(dir: string): EvalSuite {
   const catalogFile = join(dir, "catalog.json");
-  const catalog = parseOrThrow(EvalCatalog, readJson(catalogFile), catalogFile).exercises;
+  const { exercises: catalog, chains } = parseOrThrow(EvalCatalog, readJson(catalogFile), catalogFile);
   const casesDir = join(dir, "cases");
   const files = existsSync(casesDir) ? readdirSync(casesDir).filter((f) => f.endsWith(".json")).sort() : [];
   const fixtures = files.map((f) => parseOrThrow(EvalFixture, readJson(join(casesDir, f)), join(casesDir, f)));
   const ids = fixtures.map((f) => f.id);
   const dup = ids.find((id, i) => ids.indexOf(id) !== i);
   if (dup) throw new Error(`${casesDir}: case id "${dup}" appears twice`);
-  return { dir, catalog, fixtures };
+  return { dir, catalog, ...(chains ? { chains } : {}), fixtures };
 }
 
 /** The trainer's weeks of a fill case, as the draft carries them (locked). */

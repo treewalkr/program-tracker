@@ -29,7 +29,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { EVAL_OVERRIDES } from "../evals/block/overrides";
 import { EvalCatalog, EvalFixture, INVENTED_NAMES, INVENTED_OTHER, INVENTED_TRAINER, loadFixtures, messagesFor, type EvalCatalogEntry } from "../src/lib/eval-fixture";
-import { applyOverrides } from "../src/lib/eval-overrides";
+import { applyOverrides, overridePinErrors } from "../src/lib/eval-overrides";
 import { reviewReport } from "../src/lib/eval-review";
 import { IdMap, TRAINING_WORDS, dayShiftFor, earliestDate, nameClashes, nameReplacements, nameUnresolvedExercises, type NameRule, roundTo, scrubDeep, wordsOf } from "../src/lib/eval-scrub";
 
@@ -69,6 +69,7 @@ async function freezeFromDb(): Promise<Frozen> {
   const { ProgramWeeksDocument, fillLockedWeeks, setAlternating } = await import("@pt/shared");
   type ProgramWeek = import("@pt/shared").ProgramWeek;
   const { loadContext } = await import("../src/lib/context");
+  const { ensureSeededChains } = await import("../src/lib/chains");
 
   const FIXTURE_NAME = "[eval] A/B fill fixture";
   const today = new Date().toISOString().slice(0, 10);
@@ -123,6 +124,12 @@ async function freezeFromDb(): Promise<Frozen> {
     ...everyTrainer.map((t) => ({ real: t.name, invented: INVENTED_TRAINER, partwise: false })),
     ...everyClient.filter((c) => !inventedFor.has(c.id)).map((c) => ({ real: c.name, invented: INVENTED_OTHER, partwise: false })),
   ];
+  // Overrides belong to a real person, not to a log-count rank: refuse if the invented names landed elsewhere.
+  const pinErrors = overridePinErrors(EVAL_OVERRIDES, caseClients.map((c) => ({ invented: inventedFor.get(c.id)!, realId: c.id })));
+  if (pinErrors.length) {
+    for (const e of pinErrors) console.error(`eval:freeze: ${e}`);
+    process.exit(1);
+  }
   const ids = new IdMap();
 
   // --- catalog: the library plus the case trainers' own exercises, as loadContext offers them ---
@@ -138,7 +145,14 @@ async function freezeFromDb(): Promise<Frozen> {
   const names = nameReplacements(people, vocabulary);
   const catalogPlan = { ids, names: [] as NameRule[], dayShift: 0 };
   const loose: string[] = [];
+  // Each case trainer's kinetic chains, as loadContext counts them (read only: no seeding here; unseeded = the defaults).
+  const chains: Record<string, { name: string; muscleGroups: string[] }[]> = {};
+  for (const [trainerId, key] of ownerKey) {
+    const rows = await ensureSeededChains(trainerId, { write: false });
+    chains[key] = rows.map((c) => scrubDeep({ name: c.name, muscleGroups: [...c.muscleGroups] }, { ids, names, dayShift: 0, loose }));
+  }
   const catalog = EvalCatalog.parse({
+    chains,
     frozenFrom: `local db, library + the case trainers' exercises, ${today}, scrubbed`,
     exercises: offered.map((e) =>
       scrubDeep(
@@ -231,7 +245,7 @@ function fromFiles(): Frozen {
 
 const frozen = values.reapply ? fromFiles() : await freezeFromDb();
 const catalogEntries: EvalCatalogEntry[] = frozen.catalog.exercises;
-const fixtures = frozen.fixtures.map((f) => applyOverrides(f, catalogEntries, EVAL_OVERRIDES));
+const fixtures = frozen.fixtures.map((f) => applyOverrides(f, catalogEntries, EVAL_OVERRIDES, frozen.catalog.chains));
 for (const f of fixtures) messagesFor(f, catalogEntries); // renders, or throws here rather than in the eval
 
 // --- write ----------------------------------------------------------------------

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EVAL_OVERRIDES } from "../evals/block/overrides";
 import { loadFixtures } from "./lib/eval-fixture";
-import { applyOverrides, type EvalOverrides } from "./lib/eval-overrides";
+import { UNPINNED, applyOverrides, overridePinErrors, sourcePin, type EvalOverrides } from "./lib/eval-overrides";
 
 const synthetic = loadFixtures(join(import.meta.dir, "__fixtures__", "eval-synthetic"));
 const COMMITTED_DIR = join(import.meta.dir, "..", "evals", "block");
@@ -13,6 +13,9 @@ describe("eval fixture overrides", () => {
   const overrides: EvalOverrides = {
     byClient: {
       "Mara Quillon": {
+        source: sourcePin("11111111-2222-4333-8444-555555555555"),
+        timed: ["Hip CARs"],
+        periodization: "week 6 of 6 · accumulation",
         client: { goals: "Invented goal.", age: 40 },
         replace: [{ pattern: "\\bleft(?=[\\s-]+knee)", flags: "gi", to: "right" }],
         log: [
@@ -34,9 +37,29 @@ describe("eval fixture overrides", () => {
     expect(out.context.client).toMatchObject({ goals: "Invented goal.", age: 40, name: "Mara Quillon" });
     expect(out.context.client.limitations).toStartWith("Right knee gets sore");
     expect(out.context.trainingLog).toContain("2026-01-08 Session 2 (Upper): Bench Press 40×8@8 | skipped (time) Seated Cable Row “Ran out of time.”");
-    expect(out.context.trainingLog).toContain("2026-01-05 Session 1 (Lower): Back Squat 60×5@7, 60×5@7.5; Hip CARs bw×8 | energy 7/10");
+    expect(out.context.trainingLog).toContain("2026-01-05 Session 1 (Lower): Back Squat 60×5@7, 60×5@7.5; Hip CARs 8s | energy 7/10");
+    expect(out.context.periodization).toBe("week 6 of 6 · accumulation");
     expect(out.context.history.map((h) => h.exerciseName)).toEqual(["Back Squat", "Hip CARs", "Bench Press"]);
     expect(out.context.chainBalance).toStartWith("sets touching each chain: Intrinsic ");
+  });
+
+  test("the case trainer's own chains count the invented log, when catalog.json has them", () => {
+    const own = { "trainer-1": [{ name: "Legs Only", muscleGroups: ["quads", "glutes", "hamstrings"] }] };
+    expect(applyOverrides(mara, synthetic.catalog, overrides, own).context.chainBalance).toBe("sets touching each chain: Legs Only 3");
+  });
+
+  test("an invented log needs timed and periodization set", () => {
+    const { timed: _t, ...noTimed } = overrides.byClient["Mara Quillon"];
+    expect(() => applyOverrides(mara, synthetic.catalog, { byClient: { "Mara Quillon": noTimed } })).toThrow("set timed and periodization too");
+  });
+
+  test("an override lands only on the client it is pinned to", () => {
+    const real = "11111111-2222-4333-8444-555555555555";
+    expect(overridePinErrors(overrides, [{ invented: "Mara Quillon", realId: real }])).toEqual([]);
+    expect(overridePinErrors(overrides, [{ invented: "Mara Quillon", realId: "99999999-2222-4333-8444-555555555555" }])[0]).toMatch(/swapped places/);
+    const unpinned: EvalOverrides = { byClient: { "Mara Quillon": { source: UNPINNED } } };
+    expect(overridePinErrors(unpinned, [{ invented: "Mara Quillon", realId: real }])).toEqual([`overrides for "Mara Quillon" are not pinned yet: set source: "${sourcePin(real)}" in overrides.ts`]);
+    expect(sourcePin(real)).toMatch(/^[0-9a-f]{12}$/);
   });
 
   test("applying twice changes nothing; other clients are untouched; an unknown exercise is refused", () => {
@@ -44,7 +67,7 @@ describe("eval fixture overrides", () => {
     expect(applyOverrides(once, synthetic.catalog, overrides)).toEqual(once);
     const tobin = synthetic.fixtures.find((f) => f.context.client.name === "Tobin Arkwright")!;
     expect(applyOverrides(tobin, synthetic.catalog, overrides)).toBe(tobin);
-    const bad: EvalOverrides = { byClient: { "Mara Quillon": { log: [{ date: "2026-01-05", session: "Session 1", sets: [["Not An Exercise", 10, 5, 7]] }] } } };
+    const bad: EvalOverrides = { byClient: { "Mara Quillon": { source: UNPINNED, timed: [], periodization: null, log: [{ date: "2026-01-05", session: "Session 1", sets: [["Not An Exercise", 10, 5, 7]] }] } } };
     expect(() => applyOverrides(mara, synthetic.catalog, bad)).toThrow('"Not An Exercise" is not in this case\'s catalog');
   });
 
@@ -61,7 +84,7 @@ describe.skipIf(!existsSync(join(COMMITTED_DIR, "cases")))("the committed frozen
   const suite = existsSync(join(COMMITTED_DIR, "cases")) ? loadFixtures(COMMITTED_DIR) : synthetic;
 
   test("every case is already as overrides.ts makes it", () => {
-    for (const f of suite.fixtures) expect({ id: f.id, f: applyOverrides(f, suite.catalog, EVAL_OVERRIDES) }).toEqual({ id: f.id, f });
+    for (const f of suite.fixtures) expect({ id: f.id, f: applyOverrides(f, suite.catalog, EVAL_OVERRIDES, suite.chains) }).toEqual({ id: f.id, f });
   });
 
   test("Tobin's text is the invented one: no old weight figures, one knee side", () => {

@@ -1,4 +1,4 @@
-import type { EvalOverrides, RawLogSession, RawSet } from "../../src/lib/eval-overrides";
+import { UNPINNED, type EvalOverrides, type RawLogSession, type RawSet } from "../../src/lib/eval-overrides";
 
 /**
  * Hand-written changes to the frozen block cases (owner's read, 2026-12-05),
@@ -10,7 +10,12 @@ import type { EvalOverrides, RawLogSession, RawSet } from "../../src/lib/eval-ov
  * - Mara Quillon (b6-same, b12-ab): the frozen log was test data (34 copies
  *   of one session on 2 dates). Replaced with ~8 weeks of her 3-day full-body
  *   program: loads in kg creeping up, RPEs moving, week 4 missed, two skipped
- *   exercises with short notes.
+ *   exercises with short notes. No timed holds in it. Periodization set to
+ *   match: the log runs to the end of her 6-week block.
+ *
+ * Each entry is pinned (`source`) to its real client by a hash prefix of the
+ * client id, so a re-freeze that hands the invented names out differently
+ * stops instead of putting Mara's log on Tobin.
  */
 
 // --- Mara's log: per exercise, sets × reps and its load / RPE in each logged week (7 weeks; week 4 missed) ---
@@ -104,6 +109,7 @@ const MARA_LOG: RawLogSession[] = WEEKS.flatMap((dates, w) =>
 export const EVAL_OVERRIDES: EvalOverrides = {
   byClient: {
     "Tobin Arkwright": {
+      source: UNPINNED,
       client: {
         goals: "Lose about 10 kg over the next few months.",
         limitations: "Left knee discomfort on deep bending.",
@@ -112,7 +118,10 @@ export const EVAL_OVERRIDES: EvalOverrides = {
       replace: [{ pattern: "\\bright(?=[\\s-]+knee)", flags: "gi", to: "left" }],
     },
     "Mara Quillon": {
+      source: UNPINNED,
       log: MARA_LOG,
+      timed: [],
+      periodization: "week 6 of 6 · accumulation",
     },
   },
 };
