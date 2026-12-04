@@ -5,6 +5,7 @@ import {
   FAKE_ID,
   FIXTURE_EPOCH,
   INVENTED_NAMES,
+  INVENTED_OTHER,
   expectedLockedWeeks,
   loadFixtures,
   lockedDraftWeeks,
@@ -77,21 +78,45 @@ describe("eval catalog per trainer", () => {
 });
 
 describe("eval scrub", () => {
+  const people = [
+    { real: "Jane Realperson", invented: "Mara Quillon" },
+    { real: "Max Power", invented: "another client", partwise: false },
+    { real: "สมชาย ใจดี", invented: "Tobin Arkwright" },
+    { real: "Li Wei", invented: "Ilse Varga" },
+    { real: "Arnold Smith", invented: INVENTED_OTHER, partwise: false },
+  ];
   const plan = () => ({
     ids: new IdMap(),
-    names: nameReplacements([
-      { real: "Jane Realperson", invented: "Mara Quillon" },
-      { real: "Max Power", invented: "another client", partwise: false },
-      { real: "สมชาย ใจดี", invented: "Tobin Arkwright" },
-    ]),
+    names: nameReplacements(people),
     dayShift: dayShiftFor("2025-10-01"),
+    protect: ["Arnold Press"],
   });
 
-  test("names: full names any case, name parts whole-word and exact case, Thai too", () => {
+  test("names: full names and name parts in any case, whole words, Thai too", () => {
     const p = plan();
     expect(scrubText("JANE REALPERSON said Jane's knee hurts", p)).toBe("Mara Quillon said Mara's knee hurts");
-    expect(scrubText("Max likes max HR work", p)).toBe("another client likes max HR work");
+    expect(scrubText("jane and realperson, lower case", p)).toBe("Mara and Quillon, lower case");
     expect(scrubText("ฝากบอกสมชายด้วย", p)).toBe("ฝากบอกTobinด้วย");
+    expect(scrubText("Max Power booked; power to the people", p)).toBe("another client booked; another client to the people");
+  });
+
+  test("two-letter name parts go as whole words in their own case; ordinary words stay", () => {
+    expect(scrubText("Li came early, LI signed, then wei left; an apple", plan())).toBe("Ilse came early, Ilse signed, then Varga left; an apple");
+  });
+
+  test("a part that is also a training word is left alone (the human read catches it)", () => {
+    expect(scrubText("Max likes max HR work", plan())).toBe("Max likes max HR work");
+  });
+
+  test("exercise names are never renamed", () => {
+    expect(scrubText("Arnold Press 3×10, then Arnold went home", plan())).toBe(`Arnold Press 3×10, then ${INVENTED_OTHER} went home`);
+  });
+
+  test("timestamps shift with their date; handles and LINE ids are masked", () => {
+    const p = plan();
+    expect(scrubText("logged 2025-10-01T10:00Z", p)).toBe("logged 2026-01-05T10:00Z");
+    expect(scrubText("ig @jane_doe99, LINE: jdoe_77, line id janed, ไลน์ jd1234", p)).toBe("ig @[handle], LINE [handle], LINE [handle], LINE [handle]");
+    expect(scrubText("mail jd@example.com", p)).toBe("mail [email]");
   });
 
   test("ids become stable fakes; dates shift so the first log is 2026-01-05, never before 2026-01-01", () => {

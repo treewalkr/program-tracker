@@ -10,7 +10,8 @@ import { FAKE_ID, FIRST_LOG_DATE, FIXTURE_EPOCH, fakeId } from "./eval-fixture";
  */
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
-const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
+/** An ISO date, alone or leading a timestamp ("2025-03-12T10:00Z" shifts its date part). */
+const ISO_DATE = /(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/g;
 const DAY_MS = 86_400_000;
 
 /** Real id → fake id, numbered in the order ids are first met (so the same input always gives the same fakes). */
@@ -37,32 +38,55 @@ export interface ScrubPlan {
   names: [string, string][];
   /** Days added to every ISO date. */
   dayShift: number;
+  /** Text never renamed (catalog exercise names: "Arnold Press" stays, whoever is called Arnold). */
+  protect?: readonly string[];
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const isAscii = (s: string) => /^[\x20-\x7e]+$/.test(s);
 
+/** Words a name part may share with training text ("Cardio", "Max"): renaming them would wreck the prompt. */
+export const TRAINING_WORDS = [
+  "cardio", "session", "sessions", "week", "weeks", "rest", "max", "set", "sets", "rep", "reps", "zone", "easy", "hard",
+  "long", "run", "bike", "walk", "upper", "lower", "full", "body", "push", "pull", "legs", "core", "day", "block", "test",
+];
+
 /**
- * Name replacements for the people in the database: each full name (any case)
- * and each name part of 3+ letters (exact case, whole word for Latin script,
- * so "Max" never turns "max HR" into a name) — part for part, or the whole
- * stand-in when `partwise` is false. Longest first.
+ * Name replacements for the people in the database: each full name and each
+ * name part of 2+ letters — part for part, or the whole stand-in when
+ * `partwise` is false. Longest first. A part that is also a training word
+ * (`vocabulary`: TRAINING_WORDS plus the words of exercise names) is left
+ * out; `nameClashes` lists those for the human read.
  */
-export function nameReplacements(people: { real: string; invented: string; partwise?: boolean }[]): [string, string][] {
+export function nameReplacements(
+  people: { real: string; invented: string; partwise?: boolean }[],
+  vocabulary: Iterable<string> = TRAINING_WORDS,
+): [string, string][] {
+  const vocab = new Set([...vocabulary].map((w) => w.toLowerCase()));
   const out = new Map<string, string>();
   for (const { real, invented, partwise = true } of people) {
     const name = real.trim();
     if (!name) continue;
-    out.set(name, invented);
     const parts = name.split(/\s+/);
+    if (parts.length === 1 && vocab.has(name.toLowerCase())) continue;
+    out.set(name, invented);
     const fakeParts = invented.split(/\s+/);
     if (parts.length > 1)
       parts.forEach((p, i) => {
-        if (p.length >= 3 && !out.has(p)) out.set(p, partwise ? fakeParts[Math.min(i, fakeParts.length - 1)] : invented);
+        if (p.length >= 2 && !vocab.has(p.toLowerCase()) && !out.has(p)) out.set(p, partwise ? fakeParts[Math.min(i, fakeParts.length - 1)] : invented);
       });
   }
   return [...out].sort((a, b) => b[0].length - a[0].length);
 }
+
+/** Name parts nameReplacements leaves alone because they are also training words (printed as WARN lines). */
+export function nameClashes(people: { real: string }[], vocabulary: Iterable<string> = TRAINING_WORDS): string[] {
+  const vocab = new Set([...vocabulary].map((w) => w.toLowerCase()));
+  return [...new Set(people.flatMap((p) => p.real.trim().split(/\s+/)).filter((p) => p && vocab.has(p.toLowerCase())))];
+}
+
+/** The words of exercise names, for nameReplacements' vocabulary. */
+export const wordsOf = (names: Iterable<string>) => [...names].flatMap((n) => n.toLowerCase().split(/[^\p{L}\p{N}]+/u)).filter((w) => w.length >= 2);
 
 /** Days to add so `firstLog` lands on 2026-01-05. */
 export function dayShiftFor(firstLog: string, target = FIRST_LOG_DATE): number {
@@ -83,17 +107,36 @@ export function shiftDate(date: string, days: number): string {
   return out < FIXTURE_EPOCH ? FIXTURE_EPOCH : out;
 }
 
+const LINE_IDS: RegExp[] = [
+  /\bLINE\b(?:\s*(?:ID|id|Id))?\s*[:：]?\s*@?[A-Za-z0-9._-]{3,}/g,
+  /\bline\s*id\s*[:：]?\s*@?[A-Za-z0-9._-]{3,}/gi,
+  /\bline\s*[:：]\s*@?[A-Za-z0-9._-]{3,}/gi,
+  /(?:ไอดีไลน์|ไลน์)\s*[:：]?\s*@?[A-Za-z0-9._-]{3,}/g,
+];
+const HANDLE = /(?<![\p{L}\p{N}._@])@[A-Za-z0-9._]{2,}/gu;
+
 export function scrubText(s: string, plan: ScrubPlan): string {
   let out = s.replace(UUID, (id) => plan.ids.get(id));
   out = out.replace(ISO_DATE, (d) => shiftDate(d, plan.dayShift));
+  // Exercise names are set aside first, so a name rule never rewrites "Arnold Press".
+  const kept: string[] = [];
+  for (const name of [...(plan.protect ?? [])].sort((a, b) => b.length - a.length)) {
+    if (!name || !out.includes(name)) continue;
+    out = out.split(name).join(`\u0000${kept.length}\u0000`);
+    kept.push(name);
+  }
   for (const [real, invented] of plan.names) {
-    const full = real.includes(" ");
-    const re = isAscii(real)
-      ? new RegExp(`(?<![\\p{L}\\p{N}])${escape(real)}(?![\\p{L}\\p{N}])`, full ? "giu" : "gu")
-      : new RegExp(escape(real), full ? "giu" : "gu");
+    // Any case; whole words for Latin script. Two-letter parts keep their own case ("Li", "LI"), so "an"/"to" survive.
+    const two = isAscii(real) && real.length <= 2;
+    const flags = two ? "gu" : "giu";
+    const body = two ? `(?:${escape(real)}|${escape(real.toUpperCase())})` : escape(real);
+    const re = isAscii(real) ? new RegExp(`(?<![\\p{L}\\p{N}])${body}(?![\\p{L}\\p{N}])`, flags) : new RegExp(body, flags);
     out = out.replace(re, invented);
   }
-  return redactText(out);
+  out = out.replace(/\u0000(\d+)\u0000/g, (_m, i) => kept[Number(i)]);
+  out = redactText(out);
+  for (const re of LINE_IDS) out = out.replace(re, "LINE [handle]");
+  return out.replace(HANDLE, "@[handle]");
 }
 
 /** Every string (object keys too) through scrubText; a new value. */

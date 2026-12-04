@@ -46,7 +46,7 @@ const { ProgramWeeksDocument, fillLockedWeeks, setAlternating } = await import("
 type ProgramWeek = import("@pt/shared").ProgramWeek;
 const { loadContext } = await import("../src/lib/context");
 const { EvalCatalog, EvalFixture, INVENTED_NAMES, INVENTED_OTHER, INVENTED_TRAINER, messagesFor } = await import("../src/lib/eval-fixture");
-const { IdMap, dayShiftFor, earliestDate, nameReplacements, roundTo, scrubDeep } = await import("../src/lib/eval-scrub");
+const { IdMap, TRAINING_WORDS, dayShiftFor, earliestDate, nameReplacements, roundTo, scrubDeep, wordsOf } = await import("../src/lib/eval-scrub");
 
 const FIXTURE_NAME = "[eval] A/B fill fixture";
 const today = new Date().toISOString().slice(0, 10);
@@ -101,7 +101,6 @@ const people = [
   ...everyTrainer.map((t) => ({ real: t.name, invented: INVENTED_TRAINER, partwise: false })),
   ...everyClient.filter((c) => !inventedFor.has(c.id)).map((c) => ({ real: c.name, invented: INVENTED_OTHER, partwise: false })),
 ];
-const names = nameReplacements(people);
 const ids = new IdMap();
 
 // --- catalog: the library plus the case trainers' own exercises, as loadContext offers them ---
@@ -111,7 +110,10 @@ const allExercises = await db.select().from(exercises);
 const offered = allExercises
   .filter((e) => e.archivedAt === null && (e.trainerId === null || ownerKey.has(e.trainerId)))
   .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-const catalogPlan = { ids, names, dayShift: 0 };
+// Exercise names are never renamed (a "Arnold Press" stays), and a name part that is also a training word is left alone.
+const exerciseNames = offered.map((e) => e.name);
+const names = nameReplacements(people, [...TRAINING_WORDS, ...wordsOf(exerciseNames)]);
+const catalogPlan = { ids, names: [] as [string, string][], dayShift: 0 };
 const catalog = EvalCatalog.parse({
   frozenFrom: `local db, library + the case trainers' exercises, ${today}, scrubbed`,
   exercises: offered.map((e) =>
@@ -150,7 +152,7 @@ for (const s of shapes) {
   const weeks = src ? await fillWeeks(src) : null;
   const locked = weeks ? fillLockedWeeks(weeks, []) : undefined;
   const first = earliestDate(ctx.trainingLog);
-  const plan = { ids, names, dayShift: first ? dayShiftFor(first) : 0 };
+  const plan = { ids, names, dayShift: first ? dayShiftFor(first) : 0, protect: exerciseNames };
   const raw = {
     id: s.id,
     kind: s.kind,
@@ -175,7 +177,8 @@ for (const s of shapes) {
     },
     fill: src ? { programName: FIXTURE_NAME, plan: src.phasing ?? null, program: { sessions: weeks } } : null,
   };
-  const fixture = EvalFixture.parse(scrubDeep(raw, plan));
+  // frozenFrom carries the real freeze date: kept out of the date shift.
+  const fixture = EvalFixture.parse({ ...scrubDeep(raw, plan), frozenFrom: raw.frozenFrom });
   messagesFor(fixture, catalog.exercises); // renders, or throws here rather than in the eval
   fixtures.push(fixture);
 }
