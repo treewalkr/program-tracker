@@ -117,7 +117,8 @@ export const transcriptName = (startedAt: number) => `run-${new Date(startedAt).
  *   can't be undone by an allow, so the rule is root-only), every `*.dump`,
  *   `backups/`, `.wrangler/`, the release dump folder, and the private notes
  *   that may hold client data (`docs/`, `feedback/`, `FEEDBACK*.md`,
- *   `.playwright-cli/`).
+ *   `.playwright-cli/`), and Claude Code's own folder (`~/.claude`: memory,
+ *   transcripts, settings).
  * - git options that write a file or run a command, which `git show:*`
  *   would otherwise allow (`git show --output=<path>` does write). The guard
  *   hook refuses these too; this holds even where the hook isn't installed.
@@ -136,6 +137,8 @@ export const AGENT_DENIED_TOOLS = [
   "Read(./docs/**)",
   "Read(./feedback/**)",
   "Read(./FEEDBACK*.md)",
+  "Read(~/.claude/**)",
+  "Read(//Users/*/.claude/**)",
   "Bash(git *--output*)",
   "Bash(git *--upload-pack*)",
   "Bash(git *--receive-pack*)",
@@ -186,9 +189,12 @@ export const AGENT_SPAWN_ENV = { PT_AGENT_SANDBOX: "1" } as const;
  * in the matcher. With PT_AGENT_SANDBOX=1 it allows only the skill's Bash
  * commands — Claude Code alone lets `grep -r` / `rg` read .env files in the
  * repo — and refuses .env reads and wide Grep globs. Fails closed: a hook
- * that crashes blocks the call.
+ * that crashes blocks the call. Auto-memory is off: the owner's memory
+ * folder (~/.claude/projects/…/memory) holds private ids and must not reach
+ * a run that reads untrusted tickets.
  */
 export const AGENT_HOOK_SETTINGS = JSON.stringify({
+  autoMemoryEnabled: false,
   hooks: {
     PreToolUse: [{ matcher: "Bash|Read|Grep", hooks: [{ type: "command", command: 'bun "$CLAUDE_PROJECT_DIR/scripts/guards/claude.ts" || exit 2' }] }],
   },

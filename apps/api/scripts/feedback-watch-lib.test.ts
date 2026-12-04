@@ -68,6 +68,11 @@ describe("DEFAULT_AGENT_CMD", () => {
     expect(entry.hooks[0].command).toEndWith("|| exit 2");
     expect(DEFAULT_AGENT_CMD).toContain("--strict-mcp-config");
   });
+  test("runs without the owner's auto-memory and can't read ~/.claude", () => {
+    expect(JSON.parse(DEFAULT_AGENT_CMD[DEFAULT_AGENT_CMD.indexOf("--settings") + 1]).autoMemoryEnabled).toBe(false);
+    const denied = DEFAULT_AGENT_CMD[DEFAULT_AGENT_CMD.indexOf("--disallowedTools") + 1].split(",");
+    expect(denied).toEqual(expect.arrayContaining(["Read(~/.claude/**)", "Read(//Users/*/.claude/**)"]));
+  });
   test("names its built-in tools, so Grep and Glob exist without a bare allow rule", () => {
     expect(DEFAULT_AGENT_CMD[DEFAULT_AGENT_CMD.indexOf("--tools") + 1].split(",").sort()).toEqual(["Bash", "Edit", "Glob", "Grep", "Read"]);
   });
