@@ -45,6 +45,18 @@ describe("eval:block runner on the mock provider", () => {
       }
     });
 
+  test("a fill's own weeks count as kept when the role check labels them", async () => {
+    const suite = loadFixtures(SYNTHETIC);
+    const fill = structuredClone(suite.fixtures.find((f) => f.id === "fill-ab")!);
+    // The trainer left the roles blank: the role check fills them in on every week, the trainer's included.
+    for (const w of fill.fill!.program.sessions) for (const s of w.sessions) for (const e of s.exercises) delete e.role;
+    const result = await runEval({ suite: { ...suite, fixtures: [fill] }, provider: "mock", runs: 1, concurrency: 1, capUsd: 3 });
+    const run = result.cases["fill-ab"].runs[0];
+    expect(run.ok).toBe(true);
+    expect(run.draft!.weeks[0].sessions[0].exercises[0].role).toBeDefined();
+    expect(run.score!.lockedOk).toBe(true);
+  });
+
   test("the spend cap stops starting runs once spend plus the in-flight worst case would pass it", async () => {
     const suite = loadFixtures(SYNTHETIC);
     // Priced so one mock attempt's worst case (4096 output tokens) is US$1, a run (2 attempts) US$2.

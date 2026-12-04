@@ -134,9 +134,16 @@ const stable = (v: unknown) => JSON.stringify(v, (_k, x) => (x && typeof x === "
  * returned vs asked, A/B letters, A and B routines differ, same-letter weeks
  * progress without wild jumps, the session-block checks (evalBlocks), and on
  * a fill that the trainer's weeks come back unchanged. Pure; `catalog` names
- * the exercises a draft references by id.
+ * the exercises a draft references by id. `lockedFrom`: the draft to judge the
+ * trainer's weeks on — the merged fill before the role check, which may label
+ * the trainer's weeks too (they are never written back, so that's no change).
  */
-export function scoreDraft(draft: AiProgramDraft, fixture: EvalFixture, catalog: readonly Pick<CatalogEntry, "id" | "name">[] = []): DraftScore {
+export function scoreDraft(
+  draft: AiProgramDraft,
+  fixture: EvalFixture,
+  catalog: readonly Pick<CatalogEntry, "id" | "name">[] = [],
+  opts: { lockedFrom?: AiProgramDraft } = {},
+): DraftScore {
   const names = new Map(catalog.map((e) => [e.id, e.name]));
   const nameOf = (e: DraftEx) => e.exerciseName ?? (e.exerciseId ? names.get(e.exerciseId) ?? e.exerciseId : "?");
   const keys = (w: DraftWeek) => [...new Set(w.sessions.flatMap((s) => s.exercises.map((e) => nameOf(e).toLowerCase())))].sort();
@@ -157,15 +164,7 @@ export function scoreDraft(draft: AiProgramDraft, fixture: EvalFixture, catalog:
   const prog = progression(draft.weeks, alternate, nameOf);
   const blocks = evalBlocks(draft, nameOf);
 
-  let lockedOk: boolean | null = null;
-  if (fixture.fill) {
-    lockedOk = fixture.fill.program.sessions
-      .filter((w) => locked.has(w.week))
-      .every((w) => {
-        const back = draft.weeks.find((d) => d.week === w.week);
-        return back?.locked === true && stable(back) === stable(programWeekToDraftWeek(w, { locked: true }));
-      });
-  }
+  const lockedOk = lockedWeeksKept(opts.lockedFrom ?? draft, fixture);
 
   return {
     weeksOk,
@@ -185,6 +184,18 @@ export function scoreDraft(draft: AiProgramDraft, fixture: EvalFixture, catalog:
       blocks,
     },
   };
+}
+
+/** Fill: every trainer's week is in the draft, locked and exactly as the program has it. Null on a block. */
+export function lockedWeeksKept(draft: AiProgramDraft, fixture: EvalFixture): boolean | null {
+  if (!fixture.fill) return null;
+  const locked = new Set(fixture.block.lockedWeeks ?? []);
+  return fixture.fill.program.sessions
+    .filter((w) => locked.has(w.week))
+    .every((w) => {
+      const back = draft.weeks.find((d) => d.week === w.week);
+      return back?.locked === true && stable(back) === stable(programWeekToDraftWeek(w, { locked: true }));
+    });
 }
 
 /** The checks a trainer would reject a draft on: every week, the letters, B ≠ A, the trainer's weeks kept. */

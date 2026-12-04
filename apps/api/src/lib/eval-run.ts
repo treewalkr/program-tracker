@@ -142,8 +142,10 @@ export async function runEval(opts: EvalRunOptions): Promise<EvalResult> {
       cost = out.calls.reduce((n, c) => n + callCostUsd(price, c), 0);
       const sum = (k: "tokensIn" | "tokensOut" | "tokensReasoning") => out.calls.reduce((n, c) => n + (c[k] ?? 0), 0);
       let draft: AiProgramDraft | null = null;
+      let merged: AiProgramDraft | null = null;
       if (out.ok) {
         const whole = f.fill ? completeFill(out.data, { name: f.fill.programName, phasing: f.fill.plan }, locked) : out.data;
+        merged = whole;
         draft = roleCheckedDraft(whole, (f.context.roleLabels as RoleLabel[] | undefined) ?? BUILTIN_ROLE_LABELS, hints);
       }
       const failure = out.ok ? null : out.kind === "provider" ? `provider: ${out.error.message}` : out.kind === "validation" ? `validation: ${out.error}` : "aborted";
@@ -161,7 +163,7 @@ export async function runEval(opts: EvalRunOptions): Promise<EvalResult> {
         latencyMs: out.calls.reduce((n, c) => n + (c.latencyMs ?? 0), 0),
         finish: out.calls.map((c) => c.finishReason ?? c.status).join(",") || "—",
         costUsd: cost,
-        score: draft ? scoreDraft(draft, f, opts.suite.catalog) : null,
+        score: draft ? scoreDraft(draft, f, opts.suite.catalog, { lockedFrom: merged ?? undefined }) : null,
         calls: out.calls,
         draft,
       };
