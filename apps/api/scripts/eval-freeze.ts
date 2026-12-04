@@ -46,7 +46,8 @@ const { ProgramWeeksDocument, fillLockedWeeks, setAlternating } = await import("
 type ProgramWeek = import("@pt/shared").ProgramWeek;
 const { loadContext } = await import("../src/lib/context");
 const { EvalCatalog, EvalFixture, INVENTED_NAMES, INVENTED_OTHER, INVENTED_TRAINER, messagesFor } = await import("../src/lib/eval-fixture");
-const { IdMap, TRAINING_WORDS, dayShiftFor, earliestDate, nameReplacements, roundTo, scrubDeep, wordsOf } = await import("../src/lib/eval-scrub");
+const { IdMap, TRAINING_WORDS, dayShiftFor, earliestDate, nameClashes, nameReplacements, roundTo, scrubDeep, wordsOf } = await import("../src/lib/eval-scrub");
+const { reviewReport } = await import("../src/lib/eval-review");
 
 const FIXTURE_NAME = "[eval] A/B fill fixture";
 const today = new Date().toISOString().slice(0, 10);
@@ -191,49 +192,8 @@ writeFileSync(join(values.out!, "catalog.json"), JSON.stringify(catalog, null, 2
 for (const f of fixtures) writeFileSync(join(casesDir, `${f.id}.json`), JSON.stringify(f, null, 2) + "\n");
 
 // --- print every free-text field for the human read ------------------------------
-const line = (label: string, v: unknown) => {
-  if (v == null || v === "") return;
-  console.log(`  ${label}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
-};
 console.log(`\n=== READ ALL OF THIS before committing ${values.out} (the repository is public) ===`);
-console.log(`\nName replacements applied (real names not shown): ${names.length} patterns · ids faked: ${ids.size}`);
-console.log(`\n--- catalog.json: ${catalog.exercises.length} exercises (${catalog.exercises.filter((e) => e.owner).length} trainer-made, notes dropped; ${allExercises.length - offered.length} archived or other trainers' left out) ---`);
-for (const e of catalog.exercises) if (e.owner) line(`trainer-made (${e.owner})`, e.name);
-for (const e of catalog.exercises) if (e.note) line(`note on ${e.name}`, e.note);
-for (const f of fixtures) {
-  const c = f.context;
-  console.log(`\n--- cases/${f.id}.json — ${f.about} ---`);
-  line("client", c.client.name);
-  line("age / sex / kg / cm", `${c.client.age ?? "—"} / ${(c.client as { sex?: string }).sex ?? "—"} / ${c.client.bodyweightKg ?? "—"} / ${c.client.heightCm ?? "—"}`);
-  line("goals", c.client.goals);
-  line("limitations", c.client.limitations);
-  line("1RMs", c.client.oneRepMaxes?.map((m) => `${m.name} ${m.kg} kg ${m.date}`).join("; "));
-  line("direction", c.direction);
-  line("learned preferences", c.learnedPreferences);
-  for (const r of c.coachingRules ?? []) line(`coaching rule (${r.scope})`, r.text);
-  for (const r of c.roleLabels ?? []) if (!r.builtinKey) line("own role label", `${r.name} — ${(r as { description?: string }).description ?? ""}`);
-  line("session types", c.sessionTypes?.map((t) => t.name).join(", "));
-  line("periodization", c.periodization);
-  line("chain balance", c.chainBalance);
-  if (c.previousProgram) {
-    line("previous program", c.previousProgram.name);
-    for (const s of c.previousProgram.sessions) line(`  session`, `${s.name}: ${s.exercises.map((e) => e.name).join(", ")}`);
-  }
-  for (const e of c.examples ?? []) line("example program", `${e.name} (${(e as { goal?: string }).goal ?? ""}): ${e.sessions.map((s) => s.name).join(", ")}`);
-  line("history exercises", c.history.map((h) => h.exerciseName).join(", "));
-  if (f.fill) {
-    line("plan", f.fill.plan);
-    for (const w of f.fill.program.sessions)
-      for (const s of w.sessions) {
-        line(`W${w.week} session`, `${s.name}${s.notes ? ` — notes: ${s.notes}` : ""}`);
-        for (const e of s.exercises) {
-          if (!catalog.exercises.some((x) => x.id === e.exerciseId)) line("    not in library", e.exerciseName ?? e.exerciseId);
-          if (e.notes) line(`    note on ${e.exerciseName ?? e.exerciseId}`, e.notes);
-        }
-      }
-  }
-  console.log("  training log:");
-  console.log((c.trainingLog ?? "(none)").replace(/^/gm, "    "));
-}
-console.log(`\nWrote ${fixtures.length} cases and the catalog to ${values.out}. Read every line above, then commit.`);
+console.log(`Name replacements applied (real names not shown): ${names.length} patterns · ids faked: ${ids.size}`);
+for (const l of reviewReport(fixtures, catalog.exercises, { nameClashes: nameClashes(people, [...TRAINING_WORDS, ...wordsOf(exerciseNames)]) })) console.log(l);
+console.log(`\nWrote ${fixtures.length} cases and the catalog to ${values.out}. Read every line above (WARN lines first), then commit.`);
 process.exit(0);
