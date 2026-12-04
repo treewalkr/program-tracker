@@ -1,3 +1,5 @@
+import * as shared from "@pt/shared";
+import { z } from "zod";
 import { FAKE_ID, type EvalCatalogEntry, type EvalFixture } from "./eval-fixture";
 
 /**
@@ -23,8 +25,20 @@ export function dateWarnings(text: string): string[] {
   return DATE_FORMS.flatMap(([kind, re]) => [...text.matchAll(re)].map((m) => `${kind}: ${m[0]}`));
 }
 
-/** Ids, enum values and other machine tokens — not free text. */
-const isToken = (s: string) => FAKE_ID.test(s) || /^label:/.test(s) || /^[a-z0-9_+.:-]{1,40}$/.test(s) || /^[A-Z]\d?$/.test(s);
+/** Every value of every enum @pt/shared exports, plus the fixture's own kinds: known, so not free text. */
+const ENUM_VALUES = new Set<string>([
+  ...Object.values(shared).flatMap((v) => (v instanceof z.ZodEnum ? (v.options as unknown[]).map(String) : [])),
+  "block",
+  "fill",
+  "exercises",
+]);
+
+/**
+ * Only ids and known enum values are skipped — not free text. Anything else prints, a lone lowercase word
+ * ("somchai", "jdoe_77", "12.03.2025") included, so the reader and the date check see it.
+ */
+const isToken = (s: string) =>
+  FAKE_ID.test(s) || (s.startsWith("label:") && FAKE_ID.test(s.slice(6))) || ENUM_VALUES.has(s) || /^[A-Z]$/.test(s);
 
 /**
  * Every string leaf as "path: value", first path per distinct value (with a

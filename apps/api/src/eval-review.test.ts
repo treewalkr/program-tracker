@@ -39,6 +39,19 @@ describe("eval:freeze review printout", () => {
     expect(lines).toEqual(["a: same note  (×2)"]);
   });
 
+  test("a lone lowercase word, a handle or a dotted date still prints; ids and enum values don't", () => {
+    const lines = freeTextLines({ a: "somchai", b: "jdoe_77", c: "12.03.2025", d: "accessory", e: "00000000-0000-4000-8000-000000000007", f: "label:00000000-0000-4000-8000-000000000008", g: "B" });
+    expect(lines).toEqual(["a: somchai", "b: jdoe_77", "c: 12.03.2025"]);
+    const f = structuredClone(suite.fixtures.find((x) => x.id === "b6-same")!);
+    f.context.client.limitations = "12.03.2025";
+    expect(reviewReport([f], suite.catalog)).toContain("WARN b6-same: date not shifted — day/month/year: 12.03.2025");
+  });
+
+  test("loose name matches the scrub left in place show as WARN lines", () => {
+    const lines = reviewReport([], suite.catalog, { looseNames: ["«ice the knee after»"] });
+    expect(lines).toContain("WARN a name part matched loosely and was NOT replaced (lowercase, run-together or 2-letter) — check it: «ice the knee after»");
+  });
+
   test("dates the scrub can't shift are flagged", () => {
     expect(dateWarnings("seen 12/03/2025, again 3.4.68; ปี 2568; 3 Nov and Nov 3; 5 ม.ค. 2568")).toEqual([
       "day/month/year: 12/03/2025",
