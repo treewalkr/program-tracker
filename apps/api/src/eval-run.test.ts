@@ -111,6 +111,35 @@ describe("eval:block runner on the mock provider", () => {
   });
 });
 
+describe("eval:block runner edge cases", () => {
+  test("attempts billed before an unexpected throw still count as spend", async () => {
+    const before = { key: process.env.DEEPSEEK_API_KEY, model: process.env.DEEPSEEK_MODEL };
+    process.env.DEEPSEEK_API_KEY = "test-key";
+    delete process.env.DEEPSEEK_MODEL;
+    let n = 0;
+    globalThis.fetch = (async () => {
+      // A 200 whose body is not JSON makes the provider throw a SyntaxError, not a ProviderError: callLlm rethrows it.
+      if (n++ > 0) return new Response("<html>gateway hiccup</html>", { status: 200 });
+      const body = { choices: [{ message: { content: "not json" }, finish_reason: "stop" }], usage: { prompt_tokens: 1_000_000, completion_tokens: 1_000_000 } };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch;
+    try {
+      const suite = loadFixtures(SYNTHETIC);
+      const price = { inputPerM: 0.5, cachedInputPerM: 0.1, outputPerM: 2 };
+      const result = await runEval({ suite, provider: "deepseek", only: ["b6-ab"], runs: 1, concurrency: 1, capUsd: 1000, price });
+      const run = result.cases["b6-ab"].runs[0];
+      expect(run.failure).toMatch(/^threw: /);
+      expect(run.calls.map((c) => c.status)).toEqual(["parse_error"]);
+      expect(run.costUsd).toBeCloseTo(2.5);
+      expect(result.costUsd).toBeCloseTo(2.5);
+    } finally {
+      if (before.key === undefined) delete process.env.DEEPSEEK_API_KEY;
+      else process.env.DEEPSEEK_API_KEY = before.key;
+      if (before.model !== undefined) process.env.DEEPSEEK_MODEL = before.model;
+    }
+  });
+});
+
 describe("spend cap", () => {
   test("counts real spend and the worst case of calls in flight", () => {
     const cap = new SpendCap(3);
@@ -149,6 +178,15 @@ describe("spend cap", () => {
 });
 
 describe("eval:block script", () => {
+  const script = join(import.meta.dir, "..", "scripts", "eval-block.ts");
+  test("refuses bad numeric flags before running anything", () => {
+    for (const [flag, value] of [["--concurrency", "0"], ["--concurrency", "abc"], ["--runs", "1.5"], ["--cap-usd", "-1"], ["--probe", "lots"]]) {
+      const proc = Bun.spawnSync([process.execPath, script, "--provider", "mock", "--cases", SYNTHETIC, "--out", tmpdir(), flag, value]);
+      expect({ flag, value, code: proc.exitCode }).toEqual({ flag, value, code: 1 });
+      expect(proc.stderr.toString()).toContain(flag);
+    }
+  });
+
   test("runs on the mock with DATABASE_URL unset and writes its report", () => {
     const out = mkdtempSync(join(tmpdir(), "pt-eval-test-"));
     try {

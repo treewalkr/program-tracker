@@ -92,6 +92,10 @@ export interface CallLlmArgs<T> {
   log?: boolean;
 }
 
+/** The attempts callLlm had made before it threw an unexpected error (empty for any other error). */
+export const llmCallsOf = (err: unknown): LlmAttempt[] =>
+  err && typeof err === "object" && Array.isArray((err as { llmCalls?: unknown }).llmCalls) ? (err as { llmCalls: LlmAttempt[] }).llmCalls : [];
+
 export const isMockRuntime = (rt: ProviderRuntime) => rt.providerId === "mock" || rt.baseUrl.startsWith("mock://");
 
 /** DeepSeek is the roomiest provider for a whole block — no point suggesting it when it is the one. */
@@ -174,6 +178,8 @@ async function attemptCalls<T>(args: CallLlmArgs<T>): Promise<LlmOutcome<T>> {
         });
         return { ok: false, kind: "provider", error: err, turnId, callId: lastCallId, attempts: attempt, calls };
       }
+      // Unexpected: rethrown, carrying the attempts already billed (eval:block counts their spend).
+      if (err && typeof err === "object") Object.assign(err, { llmCalls: calls });
       throw err;
     }
 

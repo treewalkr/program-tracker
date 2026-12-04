@@ -1,5 +1,5 @@
 import { BUILTIN_ROLE_LABELS, blockDraftSchema, type AiProgramDraft, type RoleLabel } from "@pt/shared";
-import { callLlm, isMockRuntime, type LlmAttempt } from "../ai/llm";
+import { callLlm, isMockRuntime, llmCallsOf, type LlmAttempt } from "../ai/llm";
 import { mockBlockDraft, mockFillDraft } from "../ai/mock";
 import { completionParams } from "../ai/provider";
 import { providerRuntime, resolveEffort } from "../ai/runtime";
@@ -86,6 +86,18 @@ async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Prom
 
 const MAX_ATTEMPTS = 2;
 
+/** eval:block's numeric flags, checked: whole runs and concurrency ≥ 1, a positive cap. Throws a message naming the flag. */
+export function parseRunFlags(v: { runs?: string; capUsd?: string; concurrency?: string }): { runs: number; capUsd: number; concurrency: number } {
+  const wholeAtLeast1 = (flag: string, s: string | undefined) => {
+    const n = Number(s);
+    if (!s?.trim() || !Number.isInteger(n) || n < 1) throw new Error(`${flag} must be a whole number ≥ 1 (got "${s ?? ""}")`);
+    return n;
+  };
+  const cap = Number(v.capUsd);
+  if (!v.capUsd?.trim() || !Number.isFinite(cap) || cap <= 0) throw new Error(`--cap-usd must be a positive number (got "${v.capUsd ?? ""}")`);
+  return { runs: wholeAtLeast1("--runs", v.runs), capUsd: cap, concurrency: wholeAtLeast1("--concurrency", v.concurrency) };
+}
+
 export async function runEval(opts: EvalRunOptions): Promise<EvalResult> {
   const log = opts.log ?? (() => {});
   const rt = providerRuntime(opts.provider, opts.model);
@@ -169,8 +181,22 @@ export async function runEval(opts: EvalRunOptions): Promise<EvalResult> {
         draft,
       };
     } catch (err) {
+      // Attempts billed before the throw still count against the cap.
+      const billed = llmCallsOf(err);
+      cost = billed.reduce((n, c) => n + callCostUsd(price, c), 0);
       log(`■ ${f.id}#${run} threw: ${(err as Error).message}`);
-      return { ...empty, failure: `threw: ${(err as Error).message}`, skipped: false, latencyMs: Math.round(performance.now() - started) };
+      return {
+        ...empty,
+        failure: `threw: ${(err as Error).message}`,
+        skipped: false,
+        attempts: billed.length,
+        calls: billed,
+        costUsd: cost,
+        tokensIn: billed.reduce((n, c) => n + (c.tokensIn ?? 0), 0),
+        tokensOut: billed.reduce((n, c) => n + (c.tokensOut ?? 0), 0),
+        tokensReasoning: billed.reduce((n, c) => n + (c.tokensReasoning ?? 0), 0),
+        latencyMs: Math.round(performance.now() - started),
+      };
     } finally {
       cap.finish(worst, cost);
     }

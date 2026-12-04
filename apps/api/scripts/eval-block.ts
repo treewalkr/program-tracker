@@ -31,7 +31,7 @@ import { chatText } from "../src/ai/provider";
 import { providerRuntime, resolveEffort } from "../src/ai/runtime";
 import { blockEvalCell, scorePasses } from "../src/lib/eval-blocks";
 import { loadFixtures } from "../src/lib/eval-fixture";
-import { runEval, type EvalResult } from "../src/lib/eval-run";
+import { parseRunFlags, runEval, type EvalResult } from "../src/lib/eval-run";
 
 const DEFAULT_CASES = resolve(import.meta.dir, "../evals/block");
 
@@ -58,7 +58,12 @@ if (values.provider!.includes(",")) {
 // --- probe mode: is a max_tokens value accepted? ---------------------------
 if (values.probe) {
   const base = providerRuntime(values.provider!, values.model);
-  for (const n of values.probe.split(",").map(Number)) {
+  const sizes = values.probe.split(",").map(Number);
+  if (sizes.some((n) => !Number.isInteger(n) || n < 1)) {
+    console.error(`--probe takes whole token counts, e.g. 131072,65536 (got "${values.probe}")`);
+    process.exit(1);
+  }
+  for (const n of sizes) {
     const rt = { ...base, blockOutputTokens: n };
     try {
       const r = await chatText(rt, [{ role: "user", content: "Reply with the single word OK." }], { long: true, effort: resolveEffort(rt, values.effort) ?? rt.defaultEffort });
@@ -76,10 +81,15 @@ if (!existsSync(join(casesDir, "cases"))) {
   console.error(`no frozen cases in ${casesDir}/cases — run eval:freeze (local database) first, or pass --cases <dir>`);
   process.exit(1);
 }
-const runs = Number(values.runs);
-const capUsd = Number(values["cap-usd"]);
-if (!Number.isInteger(runs) || runs < 1) throw new Error("--runs must be a whole number ≥ 1");
-if (!Number.isFinite(capUsd) || capUsd <= 0) throw new Error("--cap-usd must be a positive number");
+const flags = (() => {
+  try {
+    return parseRunFlags({ runs: values.runs, capUsd: values["cap-usd"], concurrency: values.concurrency });
+  } catch (err) {
+    console.error((err as Error).message);
+    process.exit(1);
+  }
+})();
+const { runs, capUsd, concurrency } = flags;
 
 const suite = loadFixtures(casesDir);
 const only = values.only
@@ -95,7 +105,7 @@ const result = await runEval({
   effort: values.effort,
   only,
   runs,
-  concurrency: Number(values.concurrency),
+  concurrency,
   capUsd,
   log: (line) => console.log(line),
 });
