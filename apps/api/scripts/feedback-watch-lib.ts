@@ -107,19 +107,32 @@ export function insideAgentDir(raw: string, dir = AGENT_DIR, real: (p: string) =
 export const transcriptName = (startedAt: number) => `run-${new Date(startedAt).toISOString().replace(/[:.]/g, "-")}.jsonl`;
 
 /**
- * Read rules that keep the agent off every `.env*` file: the repo root's
- * (`./`), any depth below it (`**`) and any absolute path (`//**`, e.g. the
- * main checkout's when the agent runs in a worktree). Read rules also cover
- * Grep and Glob. Ticket text is untrusted, so the agent must not be able to
- * see a secret it could then quote in a reply.
+ * Deny rules. Ticket text is untrusted, so the agent must not see a secret
+ * it could quote in a reply, nor turn a read-only command into a write:
+ * - Read on every `.env*` file: the repo root's (`./`), any depth below it
+ *   (`**`) and any absolute path (`//**`, e.g. the main checkout's when the
+ *   agent runs in a worktree). Read rules also cover Grep and Glob.
+ * - git options that write a file or run a command, which `git show:*`
+ *   would otherwise allow (`git show --output=<path>` does write). The guard
+ *   hook refuses these too; this holds even where the hook isn't installed.
  */
-export const AGENT_DENIED_TOOLS = ["Read(./.env*)", "Read(**/.env*)", "Read(//**/.env*)"];
+export const AGENT_DENIED_TOOLS = [
+  "Read(./.env*)",
+  "Read(**/.env*)",
+  "Read(//**/.env*)",
+  "Bash(git *--output*)",
+  "Bash(git *--upload-pack*)",
+  "Bash(git *--receive-pack*)",
+  "Bash(git *--exec*)",
+  "Bash(git *--config-env*)",
+  "Bash(git *--open-files-in-pager*)",
+];
 
 /**
  * Exactly the commands the `answer-feedback` skill runs. No `git fetch:*`
- * (`--upload-pack=<cmd>` runs a command); `git log`/`git show` flags that
- * write files or run commands are refused by the guard hook
- * (scripts/guards/claude.ts) for this run.
+ * (`--upload-pack=<cmd>` runs a command); `git log`/`git show` options that
+ * write files or run commands are denied above and refused by the guard
+ * hook (scripts/guards/claude.ts).
  */
 export const AGENT_ALLOWED_TOOLS = [
   "Read",

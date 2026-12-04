@@ -55,6 +55,10 @@ describe("DEFAULT_AGENT_CMD", () => {
     const denied = DEFAULT_AGENT_CMD[DEFAULT_AGENT_CMD.indexOf("--disallowedTools") + 1].split(",");
     expect(denied).toEqual(expect.arrayContaining(["Read(./.env*)", "Read(**/.env*)", "Read(//**/.env*)"]));
   });
+  test("denies git options that write files or run commands, which git show:* would allow", () => {
+    const denied = DEFAULT_AGENT_CMD[DEFAULT_AGENT_CMD.indexOf("--disallowedTools") + 1].split(",");
+    for (const flag of ["--output", "--upload-pack", "--receive-pack", "--exec", "--config-env"]) expect(denied).toContain(`Bash(git *${flag}*)`);
+  });
   test("Bash is exact commands and narrow prefixes: no open git fetch, no MCP wildcard", () => {
     const allowed = DEFAULT_AGENT_CMD[DEFAULT_AGENT_CMD.indexOf("--allowedTools") + 1].split(",");
     expect(allowed.filter((t) => t.startsWith("Bash("))).toEqual([
