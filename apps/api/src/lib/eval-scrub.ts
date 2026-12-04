@@ -152,3 +152,32 @@ export function scrubDeep<T>(value: T, plan: ScrubPlan): T {
 
 /** Round to the nearest `step` (age to 5 years, weight and height to 5). */
 export const roundTo = (n: number | null | undefined, step: number): number | null => (n == null ? null : Math.round(n / step) * step);
+
+const WHOLE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type Summary = { sessions?: { exercises?: { name: string }[] }[]; routines?: { sessions?: { exercises?: { name: string }[] }[] }[] };
+
+/**
+ * loadContext names a previous-program exercise from the library + this trainer's catalog and falls back to the raw
+ * exercise id (another trainer's or a deleted exercise). The freeze names those from `nameOf`; a new value, plus the
+ * ids it named. An id `nameOf` doesn't know stays as is.
+ */
+export function nameUnresolvedExercises<T extends Summary | null>(prev: T, nameOf: (id: string) => string | undefined): { value: T; named: string[] } {
+  if (!prev) return { value: prev, named: [] };
+  const named: string[] = [];
+  const fix = (sessions: Summary["sessions"]) =>
+    sessions?.map((s) => ({
+      ...s,
+      exercises: s.exercises?.map((e) => {
+        const name = WHOLE_UUID.test(e.name) ? nameOf(e.name) : undefined;
+        if (!name) return e;
+        named.push(e.name);
+        return { ...e, name };
+      }),
+    }));
+  const value = {
+    ...prev,
+    ...(prev.sessions ? { sessions: fix(prev.sessions) } : {}),
+    ...(prev.routines ? { routines: prev.routines.map((r) => ({ ...r, sessions: fix(r.sessions) })) } : {}),
+  };
+  return { value: value as T, named: [...new Set(named)] };
+}

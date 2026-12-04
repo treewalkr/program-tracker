@@ -31,7 +31,7 @@ import { EVAL_OVERRIDES } from "../evals/block/overrides";
 import { EvalCatalog, EvalFixture, INVENTED_NAMES, INVENTED_OTHER, INVENTED_TRAINER, loadFixtures, messagesFor, type EvalCatalogEntry } from "../src/lib/eval-fixture";
 import { applyOverrides } from "../src/lib/eval-overrides";
 import { reviewReport } from "../src/lib/eval-review";
-import { IdMap, TRAINING_WORDS, dayShiftFor, earliestDate, nameClashes, nameReplacements, roundTo, scrubDeep, wordsOf } from "../src/lib/eval-scrub";
+import { IdMap, TRAINING_WORDS, dayShiftFor, earliestDate, nameClashes, nameReplacements, nameUnresolvedExercises, roundTo, scrubDeep, wordsOf } from "../src/lib/eval-scrub";
 
 const { values } = parseArgs({
   options: {
@@ -164,16 +164,26 @@ async function freezeFromDb(): Promise<Frozen> {
   ] as const;
 
   const fixtures: EvalFixture[] = [];
+  const notes: string[] = [];
   for (const s of shapes) {
     const active = await activeProgram(s.client.id);
     const src = s.kind === "fill" ? active : undefined;
     if (s.kind === "fill" && !src) throw new Error(`client ${s.n} has no active program to fill`);
     const ctx = await loadContext(s.client.trainerId, s.client.id, s.kind === "fill" ? null : active?.id ?? null);
-    const { catalog: _c, programDirection: _d, ...rest } = ctx;
+    const { catalog: _c, programDirection: _d, ...unresolved } = ctx;
+    // loadContext shows an exercise outside the library + this trainer's catalog as its raw id (production does too);
+    // the fixture names it from the program's stored name, else any exercise row (another trainer's, archived).
+    const storedName = new Map(
+      (active?.sessions ?? []).flatMap((w) => w.sessions.flatMap((x) => x.exercises.flatMap((e) => (e.exerciseName ? [[e.exerciseId, e.exerciseName] as const] : [])))),
+    );
+    const nameOf = (id: string) => storedName.get(id) ?? allExercises.find((e) => e.id === id)?.name;
+    const { value: previousProgram, named } = nameUnresolvedExercises(unresolved.previousProgram, nameOf);
+    for (const id of named) notes.push(`${s.id}: the previous program showed an exercise as its id (production does too); named it "${nameOf(id)}"`);
+    const rest = { ...unresolved, previousProgram };
     const weeks = src ? await fillWeeks(src) : null;
     const locked = weeks ? fillLockedWeeks(weeks, []) : undefined;
     const first = earliestDate(ctx.trainingLog);
-    const plan = { ids, names, dayShift: first ? dayShiftFor(first) : 0, protect: exerciseNames };
+    const plan = { ids, names, dayShift: first ? dayShiftFor(first) : 0, protect: [...exerciseNames, ...named.map((id) => nameOf(id)!)] };
     const raw = {
       id: s.id,
       kind: s.kind,
@@ -204,7 +214,7 @@ async function freezeFromDb(): Promise<Frozen> {
   return {
     fixtures,
     catalog,
-    summary: `Name replacements applied (real names not shown): ${names.length} patterns · ids faked: ${ids.size}`,
+    summary: [`Name replacements applied (real names not shown): ${names.length} patterns · ids faked: ${ids.size}`, ...notes].join("\n"),
     clashes: nameClashes(people, vocabulary),
   };
 }
