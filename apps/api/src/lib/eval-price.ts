@@ -51,24 +51,39 @@ export const worstCallUsd = (price: ModelPrice, inputTokens: number, maxOutputTo
 /**
  * The spend cap: a new call starts only when the spend counted so far plus
  * the worst case of every call in flight (this one included) stays within
- * the cap. Counted spend is settled from real usage as calls finish.
+ * the cap. Counted spend is settled from real usage as calls finish. A call
+ * that doesn't fit waits for one in flight to finish and checks again; it is
+ * refused only when it can never fit (nothing in flight, or the counted spend
+ * alone already leaves too little room).
  */
 export class SpendCap {
   private spent = 0;
   private reserved = 0;
+  private waiters: (() => void)[] = [];
   constructor(readonly capUsd: number) {}
 
-  /** Reserve `worstUsd` for a call about to start; false = starting it could pass the cap. */
+  /** Reserve `worstUsd` now if it fits; false = it doesn't fit right now. */
   tryStart(worstUsd: number): boolean {
     if (this.spent + this.reserved + worstUsd > this.capUsd) return false;
     this.reserved += worstUsd;
     return true;
   }
 
-  /** The call finished: release its reservation and count what it really cost. */
+  /** Reserve `worstUsd`, waiting for calls in flight to finish if needed; false = it can never fit. */
+  async acquire(worstUsd: number): Promise<boolean> {
+    for (;;) {
+      if (this.tryStart(worstUsd)) return true;
+      // Spend only grows, so with nothing left to finish (or no room even then) waiting won't help.
+      if (this.reserved === 0 || this.spent + worstUsd > this.capUsd) return false;
+      await new Promise<void>((resolve) => this.waiters.push(resolve));
+    }
+  }
+
+  /** The call finished: release its reservation, count what it really cost, wake the waiting calls. */
   finish(worstUsd: number, actualUsd: number): void {
     this.reserved = Math.max(0, this.reserved - worstUsd);
     this.spent += actualUsd;
+    for (const wake of this.waiters.splice(0)) wake();
   }
 
   get spentUsd() {

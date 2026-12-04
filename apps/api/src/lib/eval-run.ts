@@ -16,8 +16,9 @@ import { roleCheckedDraft } from "./settle-generation";
  * the same pieces as the routes — the real prompt builders, callLlm with the
  * block schema, its one retry and the block output ceiling, the fill merge and
  * the role check — but with `log: false`, so it touches no database. A spend
- * cap stops starting new runs once the counted spend plus the worst case of
- * the runs in flight would pass it.
+ * cap holds a run back while the counted spend plus the worst case of the runs
+ * in flight (its own included) would pass it, and skips it only when it could
+ * never fit.
  */
 
 export interface EvalRunOptions {
@@ -41,7 +42,7 @@ export interface EvalRun {
   ok: boolean;
   firstTry: boolean;
   attempts: number;
-  /** Why the run failed; "spend cap" when it never started. */
+  /** Why the run failed; "spend cap" when it could never fit under the cap. */
   failure: string | null;
   skipped: boolean;
   tokensIn: number;
@@ -106,7 +107,7 @@ export async function runEval(opts: EvalRunOptions): Promise<EvalResult> {
     const m = messagesFor(f, opts.suite.catalog);
     const worst = MAX_ATTEMPTS * worstCallUsd(price, estimateTokens(m.system + m.user), maxOut);
     const empty = { run, ok: false, firstTry: false, attempts: 0, tokensIn: 0, tokensOut: 0, tokensReasoning: 0, latencyMs: 0, finish: "—", costUsd: 0, score: null, calls: [], draft: null };
-    if (stoppedByCap || !cap.tryStart(worst)) {
+    if (!(await cap.acquire(worst))) {
       stoppedByCap = true;
       log(`· ${f.id}#${run} not started: spend cap US$${opts.capUsd} (spent ${cap.spentUsd.toFixed(2)}, in flight up to ${cap.inFlightWorstUsd.toFixed(2)})`);
       return { ...empty, failure: "spend cap", skipped: true };

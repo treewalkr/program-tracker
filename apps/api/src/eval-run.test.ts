@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { db } from "@pt/db";
 import { loadFixtures } from "./lib/eval-fixture";
+import { mockBlockDraft } from "./ai/mock";
 import { SpendCap, callCostUsd } from "./lib/eval-price";
 import { runEval } from "./lib/eval-run";
 
@@ -57,15 +58,56 @@ describe("eval:block runner on the mock provider", () => {
     expect(run.score!.lockedOk).toBe(true);
   });
 
-  test("the spend cap stops starting runs once spend plus the in-flight worst case would pass it", async () => {
+  // Priced so one mock attempt's worst case (4096 output tokens) is US$1, a run (2 attempts) US$2.
+  const mockPrice = { inputPerM: 0, cachedInputPerM: 0, outputPerM: 1e6 / 4096 };
+
+  test("runs that don't fit under the cap wait for a slot instead of being dropped", async () => {
     const suite = loadFixtures(SYNTHETIC);
-    // Priced so one mock attempt's worst case (4096 output tokens) is US$1, a run (2 attempts) US$2.
-    const price = { inputPerM: 0, cachedInputPerM: 0, outputPerM: 1e6 / 4096 };
-    const result = await runEval({ suite, provider: "mock", runs: 1, concurrency: 4, capUsd: 5, price });
+    // US$2 worst case per run, cap 5: at most 2 in flight at a time, but every run gets its turn (the mock costs nothing).
+    const result = await runEval({ suite, provider: "mock", runs: 3, concurrency: 8, capUsd: 5, price: mockPrice });
     const runs = Object.values(result.cases).flatMap((c) => c.runs);
-    expect(runs.filter((r) => !r.skipped)).toHaveLength(2);
-    expect(runs.filter((r) => r.skipped).map((r) => r.failure)).toEqual(["spend cap", "spend cap"]);
+    expect(runs).toHaveLength(12);
+    expect(runs.filter((r) => r.skipped)).toHaveLength(0);
+    expect(result.stoppedByCap).toBe(false);
+  });
+
+  test("a run that could never fit is skipped", async () => {
+    const suite = loadFixtures(SYNTHETIC);
+    const result = await runEval({ suite, provider: "mock", runs: 1, concurrency: 8, capUsd: 1.5, price: mockPrice });
+    const runs = Object.values(result.cases).flatMap((c) => c.runs);
+    expect(runs.map((r) => r.failure)).toEqual(["spend cap", "spend cap", "spend cap", "spend cap"]);
     expect(result.stoppedByCap).toBe(true);
+  });
+
+  test("counted spend from real usage closes the cap once no run can fit", async () => {
+    const before = { key: process.env.DEEPSEEK_API_KEY, model: process.env.DEEPSEEK_MODEL };
+    process.env.DEEPSEEK_API_KEY = "test-key";
+    delete process.env.DEEPSEEK_MODEL;
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls++;
+      const body = {
+        choices: [{ message: { content: JSON.stringify(mockBlockDraft({ plannedWeeks: 6, alternate: true })) }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 0, completion_tokens: 65536 },
+      };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch;
+    try {
+      const suite = loadFixtures(SYNTHETIC);
+      // Worst case per attempt: 131072 output tokens = US$1, so US$2 a run; each call really costs US$0.5.
+      const price = { inputPerM: 0, cachedInputPerM: 0, outputPerM: 1e6 / 131072 };
+      const result = await runEval({ suite, provider: "deepseek", only: ["b6-ab"], runs: 4, concurrency: 8, capUsd: 3, price });
+      const runs = result.cases["b6-ab"].runs;
+      // 0 + 2 fits; then 0.5 + 2, then 1.0 + 2 = 3; then 1.5 + 2 > 3 with nothing in flight → skipped.
+      expect(runs.map((r) => (r.skipped ? "skipped" : r.ok ? "ok" : r.failure))).toEqual(["ok", "ok", "ok", "skipped"]);
+      expect(calls).toBe(3);
+      expect(result.costUsd).toBeCloseTo(1.5);
+      expect(result.stoppedByCap).toBe(true);
+    } finally {
+      if (before.key === undefined) delete process.env.DEEPSEEK_API_KEY;
+      else process.env.DEEPSEEK_API_KEY = before.key;
+      if (before.model !== undefined) process.env.DEEPSEEK_MODEL = before.model;
+    }
   });
 });
 
@@ -80,6 +122,23 @@ describe("spend cap", () => {
     expect(cap.tryStart(1.1)).toBe(true); // = 3.0
     expect(cap.tryStart(0.01)).toBe(false);
     expect(cap.spentUsd).toBeCloseTo(0.4);
+  });
+
+  test("acquire waits for a call in flight to finish, and refuses only what can never fit", async () => {
+    const cap = new SpendCap(3);
+    expect(await cap.acquire(1.5)).toBe(true);
+    expect(await cap.acquire(1.5)).toBe(true);
+    let third: boolean | undefined;
+    const waiting = cap.acquire(1).then((ok) => (third = ok));
+    await Promise.resolve();
+    expect(third).toBeUndefined(); // 3 in flight: waits
+    cap.finish(1.5, 0.4);
+    await waiting;
+    expect(third).toBe(true); // 0.4 + 1.5 + 1 = 2.9
+    expect(await cap.acquire(2.7)).toBe(false); // 0.4 + 2.7 > 3 however much finishes
+    cap.finish(1.5, 0.1);
+    cap.finish(1, 0.1);
+    expect(await cap.acquire(2.4)).toBe(true); // 0.6 + 2.4 = 3
   });
 
   test("a call's cost bills cached input at the cache rate", () => {
