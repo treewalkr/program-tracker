@@ -51,6 +51,20 @@ describe("claude hook: subagents and the sandboxed feedback agent", () => {
     expect(handle({ hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: "/repo/.ENV.AGENT" } }, env()).block).toBeDefined();
     expect(handle(read("Read", { file_path: "/repo/.ENV.EXAMPLE" }, sub), env())).toEqual({});
   });
+  test("red: the feedback agent's Grep globs that could match a .env file, and git-ignored data", () => {
+    const box = env({ sandbox: true });
+    for (const glob of [".[e]nv*", "*.agent", "*.local", "*", "**/*", "*.{agent,ts}", "*.TEST-SECRET", ".e*", "**/.*", "env/*.ts"])
+      expect([glob, handle(read("Grep", { path: "/repo", glob }), box).block ?? ""]).toEqual([glob, expect.stringMatching(/glob|never read .env/)]);
+    for (const file_path of ["/repo/.pre-cleanup-backup-2026-11-01.sql", "/repo/backups/pre-v0.1.41.dump", "/repo/apps/web/.wrangler/state/x", "/tmp/program-tracker/db/pre-v0.1.62.dump"])
+      expect([file_path, handle(read("Read", { file_path }), box).block ?? ""]).toEqual([file_path, expect.stringContaining("never reads dumps")]);
+  });
+  test("green: the feedback agent's code globs and migrations; an ordinary subagent's other globs", () => {
+    const box = env({ sandbox: true });
+    for (const glob of ["*.ts", "**/*.svelte", "apps/web/**/*.{ts,svelte}", "*.JSON", "packages/db/**/*.md"]) expect([glob, handle(read("Grep", { path: "/repo", glob }), box)]).toEqual([glob, {}]);
+    expect(handle(read("Grep", { path: "/repo/apps" }), box)).toEqual({});
+    expect(handle(read("Read", { file_path: "/repo/packages/db/drizzle/0050_old.sql" }), box)).toEqual({});
+    expect(handle(read("Grep", { path: "/repo", glob: "*.agent" }, { agent_id: "a1" }), env())).toEqual({});
+  });
   test("green: the main thread reads anything; a subagent reads code and .env.example", () => {
     expect(handle(read("Read", { file_path: "/repo/.env.production" }), env())).toEqual({});
     expect(handle(read("Read", { file_path: "/repo/.env.example" }, sub), env())).toEqual({});

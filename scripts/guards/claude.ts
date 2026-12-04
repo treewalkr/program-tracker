@@ -51,7 +51,7 @@ export function handle(input: HookInput, env: Env): Outcome {
   const event = input.hook_event_name ?? "";
   const restricted = !!input.agent_id || env.sandbox;
   if (event === "PreToolUse" && (tool === "Read" || tool === "Grep")) {
-    const found = restricted ? checkClaudeRead(input.tool_input ?? {}) : [];
+    const found = restricted ? checkClaudeRead(input.tool_input ?? {}, env.sandbox) : [];
     return found.length ? { block: found.map((x) => x.message).join("\n") } : {};
   }
   if (event === "PreToolUse" && tool === "Bash") {

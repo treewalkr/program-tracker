@@ -723,14 +723,42 @@ export function checkBashCommand(command: string, ctx: BashContext, depth = 0): 
   return out;
 }
 
+/** Code file extensions a feedback-agent Grep glob may name. */
+const CODE_EXT = "ts|tsx|js|jsx|mjs|cjs|mts|cts|svelte|json|md|css|html|yaml|yml|toml|txt|sh";
+const GLOB_FILE = new RegExp(`^\\*\\.((${CODE_EXT})|\\{(${CODE_EXT})(,(${CODE_EXT}))*\\})$`, "i");
+const GLOB_DIR = /^(\*\*?|[\w@-][\w@.-]*)$/;
+
+/**
+ * A Grep glob the feedback agent may use: plain folders (or `*` / `**`), then
+ * `*.<code ext>` or `*.{ext,ext}`. Anything else (`*`, `.[e]nv*`, `*.agent`,
+ * `*.local`, braces of other names) could match a `.env*` file, as `*` matches
+ * a leading dot in Grep's globs.
+ */
+export function safeGrepGlob(glob: string): boolean {
+  const parts = glob.split("/");
+  const file = parts.pop()!;
+  return GLOB_FILE.test(file) && parts.every((d) => GLOB_DIR.test(d) && !/env/i.test(d) && !d.startsWith("."));
+}
+
+/** Git-ignored data the feedback agent never reads: dumps, backups/, .wrangler/, release dumps, .sql outside the migrations. */
+function sandboxData(path: string): boolean {
+  return /\.dump$|(^|\/)backups(\/|$)|(^|\/)\.wrangler(\/|$)|^(\/private)?\/tmp\/program-tracker(\/|$)/i.test(path) || (/\.sql$/i.test(path) && !/(^|\/)packages\/db\/drizzle\//.test(path));
+}
+
 /**
  * Read / Grep inputs a subagent or sandboxed run may not touch: any `.env*`
- * file (`.env.example` excepted) by path, or a Grep glob aimed at one.
+ * file (`.env.example` excepted, any case) by path, or a Grep glob aimed at
+ * one. The feedback agent (`sandbox`) also may not name git-ignored data, and
+ * its Grep globs must pass `safeGrepGlob`.
  */
-export function checkClaudeRead(input: { file_path?: string; path?: string; glob?: string }): Violation[] {
-  const paths = [input.file_path, input.path].filter((p): p is string => !!p);
-  const hit = paths.some((p) => ENV_FILE.test(p.replace(/\/+$/, ""))) || (!!input.glob && /(^|[/{,])\.env(?!\.example\b)/i.test(input.glob));
-  return hit ? [v("claude-subagent-env", "subagents and the feedback agent never read .env files (AGENTS.md › Never delegate)")] : [];
+export function checkClaudeRead(input: { file_path?: string; path?: string; glob?: string }, sandbox = false): Violation[] {
+  const paths = [input.file_path, input.path].filter((p): p is string => !!p).map((p) => p.replace(/\/+$/, ""));
+  const envGlob = !!input.glob && /(^|[/{,])\.env(?!\.example\b)/i.test(input.glob);
+  if (paths.some((p) => ENV_FILE.test(p)) || envGlob) return [v("claude-subagent-env", "subagents and the feedback agent never read .env files (AGENTS.md › Never delegate)")];
+  if (!sandbox) return [];
+  if (paths.some(sandboxData)) return [v("claude-sandbox-data", "the feedback agent never reads dumps, backups, .wrangler/ or .sql files outside packages/db/drizzle/")];
+  if (input.glob && !safeGrepGlob(input.glob)) return [v("claude-sandbox-glob", `Grep glob \`${input.glob}\` could match a .env file: the feedback agent's globs are folders then *.<code ext> or *.{ext,ext} (e.g. apps/web/**/*.svelte), or no glob at all`)];
+  return [];
 }
 
 /** Edit/Write targets the Claude hook refuses. `released` is the migration paths in the last tag. */
