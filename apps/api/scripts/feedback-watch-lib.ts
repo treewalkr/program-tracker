@@ -115,7 +115,9 @@ export const transcriptName = (startedAt: number) => `run-${new Date(startedAt).
  * - Read on the git-ignored data inside the repo: root `*.sql` backups (prod
  *   data; `packages/db/drizzle/*.sql` migrations stay readable, and a deny
  *   can't be undone by an allow, so the rule is root-only), every `*.dump`,
- *   `backups/`, `.wrangler/` and the release dump folder.
+ *   `backups/`, `.wrangler/`, the release dump folder, and the private notes
+ *   that may hold client data (`docs/`, `feedback/`, `FEEDBACK*.md`,
+ *   `.playwright-cli/`).
  * - git options that write a file or run a command, which `git show:*`
  *   would otherwise allow (`git show --output=<path>` does write). The guard
  *   hook refuses these too; this holds even where the hook isn't installed.
@@ -130,6 +132,10 @@ export const AGENT_DENIED_TOOLS = [
   "Read(./backups/**)",
   "Read(**/.wrangler/**)",
   "Read(//tmp/program-tracker/**)",
+  "Read(**/.playwright-cli/**)",
+  "Read(./docs/**)",
+  "Read(./feedback/**)",
+  "Read(./FEEDBACK*.md)",
   "Bash(git *--output*)",
   "Bash(git *--upload-pack*)",
   "Bash(git *--receive-pack*)",

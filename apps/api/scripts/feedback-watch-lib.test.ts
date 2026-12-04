@@ -73,7 +73,7 @@ describe("DEFAULT_AGENT_CMD", () => {
   });
   test("denies the git-ignored data in the repo: root .sql backups, dumps, backups/, .wrangler/", () => {
     const denied = DEFAULT_AGENT_CMD[DEFAULT_AGENT_CMD.indexOf("--disallowedTools") + 1].split(",");
-    for (const rule of ["Read(./*.sql)", "Read(**/*.dump)", "Read(//**/*.dump)", "Read(./backups/**)", "Read(**/.wrangler/**)", "Read(//tmp/program-tracker/**)"]) expect(denied).toContain(rule);
+    for (const rule of ["Read(./*.sql)", "Read(**/*.dump)", "Read(//**/*.dump)", "Read(./backups/**)", "Read(**/.wrangler/**)", "Read(//tmp/program-tracker/**)", "Read(**/.playwright-cli/**)", "Read(./docs/**)", "Read(./feedback/**)", "Read(./FEEDBACK*.md)"]) expect(denied).toContain(rule);
     expect(denied).not.toContain("Read(**/*.sql)"); // migrations in packages/db/drizzle stay readable
   });
   test("denies git options that write files or run commands, which git show:* would allow", () => {
