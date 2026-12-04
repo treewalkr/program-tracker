@@ -4,19 +4,24 @@
  * so it runs only when $CLAUDE_PROJECT_DIR has this file — a no-op in any other repo.
  *
  *   PreToolUse   Bash        the bypasses (--no-verify, core.hooksPath), force-push/reset of main,
- *                            and, inside a subagent, push/release/pg_dump/.env reads
+ *                            and, inside a subagent, push/release/pg_dump/.env reads and git
+ *                            options that write files or run commands (--output, --upload-pack, -c, …)
+ *   PreToolUse   Read/Grep   inside a subagent, any .env* file
  *   PreToolUse   Edit/Write  .env*, COMMITS.md, released migrations
+ *
+ * "Inside a subagent" also covers a sandboxed headless run: PT_AGENT_SANDBOX=1 in the
+ * environment (the feedback watcher sets it for the agent; hook processes inherit it).
  *   PostToolUse  Edit/Write  on .svelte: the runes and raw-control rules as feedback (never blocks)
  */
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { git, gitOut, lastReleaseTag, releasedMigrations, toplevel } from "./git";
-import { type Baseline, checkBashCommand, checkClaudePath, svelteFeedback } from "./lib";
+import { type Baseline, checkBashCommand, checkClaudePath, checkClaudeRead, svelteFeedback } from "./lib";
 
 export interface HookInput {
   hook_event_name?: string;
   tool_name?: string;
-  tool_input?: { command?: string; file_path?: string; notebook_path?: string };
+  tool_input?: { command?: string; file_path?: string; notebook_path?: string; path?: string; glob?: string };
   /** present when the call comes from a subagent */
   agent_id?: string;
   cwd?: string;
@@ -37,15 +42,22 @@ export interface Env {
   released(): Set<string>;
   read(relPath: string): string | null;
   baseline: Baseline;
+  /** PT_AGENT_SANDBOX=1: a headless run (the feedback agent) held to the subagent rules */
+  sandbox: boolean;
 }
 
 export function handle(input: HookInput, env: Env): Outcome {
   const tool = input.tool_name ?? "";
   const event = input.hook_event_name ?? "";
+  const restricted = !!input.agent_id || env.sandbox;
+  if (event === "PreToolUse" && (tool === "Read" || tool === "Grep")) {
+    const found = restricted ? checkClaudeRead(input.tool_input ?? {}) : [];
+    return found.length ? { block: found.map((x) => x.message).join("\n") } : {};
+  }
   if (event === "PreToolUse" && tool === "Bash") {
     const command = input.tool_input?.command ?? "";
     const needsState = /\breset\b/.test(command);
-    const found = checkBashCommand(command, { subagent: !!input.agent_id, branch: needsState ? env.branch() : null, dirty: needsState ? env.dirty() : false });
+    const found = checkBashCommand(command, { subagent: restricted, branch: needsState ? env.branch() : null, dirty: needsState ? env.dirty() : false });
     return found.length ? { block: found.map((x) => x.message).join("\n") } : {};
   }
   if (EDIT_TOOLS.has(tool)) {
@@ -85,6 +97,7 @@ if (import.meta.main) {
     released: () => releasedMigrations(lastReleaseTag("HEAD", { cwd: root }), { cwd: root }),
     read: (p) => (existsSync(join(root, p)) ? readFileSync(join(root, p), "utf8") : null),
     baseline: JSON.parse(readFileSync(join(import.meta.dir, "baseline.json"), "utf8")),
+    sandbox: process.env.PT_AGENT_SANDBOX === "1",
   };
   const out = handle(input, env);
   if (out.block) {

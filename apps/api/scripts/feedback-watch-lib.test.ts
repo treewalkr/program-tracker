@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_AGENT_CMD, RETRY_MS, insideAgentDir, intervalMs, parseRunPointer, parseState, shouldRun, transcriptName } from "./feedback-watch-lib";
+import { AGENT_SPAWN_ENV, DEFAULT_AGENT_CMD, RETRY_MS, insideAgentDir, intervalMs, parseRunPointer, parseState, shouldRun, transcriptName } from "./feedback-watch-lib";
 
 const NOW = 1_800_000_000_000;
 
@@ -70,6 +70,9 @@ describe("DEFAULT_AGENT_CMD", () => {
     const i = DEFAULT_AGENT_CMD.indexOf("--output-format");
     expect(DEFAULT_AGENT_CMD[i + 1]).toBe("stream-json");
     expect(DEFAULT_AGENT_CMD).toContain("--verbose");
+  });
+  test("runs sandboxed, so the guard hook holds it to the subagent rules", () => {
+    expect(AGENT_SPAWN_ENV).toEqual({ PT_AGENT_SANDBOX: "1" });
   });
   test("pins Opus at medium effort instead of the global default model", () => {
     expect(DEFAULT_AGENT_CMD[DEFAULT_AGENT_CMD.indexOf("--model") + 1]).toBe("opus");

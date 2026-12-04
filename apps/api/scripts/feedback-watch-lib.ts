@@ -133,6 +133,14 @@ export const AGENT_ALLOWED_TOOLS = [
 ];
 
 /**
+ * Added to the agent's environment. Claude Code's hook processes inherit it,
+ * so the repo's guard hook (scripts/guards/claude.ts) holds this headless run
+ * to the subagent rules: no `.env*` reads, no git options that write files
+ * or run commands.
+ */
+export const AGENT_SPAWN_ENV = { PT_AGENT_SANDBOX: "1" } as const;
+
+/**
  * The agent the watcher starts: headless Claude Code running the skill on
  * Opus at medium effort (pinned, not the global default model), with a
  * narrow tool allowlist and the `.env*` deny list above, writing its run as

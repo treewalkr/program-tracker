@@ -11,6 +11,7 @@ const env = (over: Partial<Env> = {}): Env => ({
   released: () => new Set(["packages/db/drizzle/0050_old.sql"]),
   read: () => null,
   baseline: {},
+  sandbox: false,
   ...over,
 });
 const bash = (command: string, extra: Partial<HookInput> = {}): HookInput => ({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, ...extra });
@@ -29,6 +30,44 @@ describe("claude hook: PreToolUse Bash", () => {
   test("red: reset --hard on a dirty main; green when clean", () => {
     expect(handle(bash("git reset --hard origin/main"), env({ dirty: () => true })).block).toContain("uncommitted");
     expect(handle(bash("git reset --hard origin/main"), env())).toEqual({});
+  });
+});
+
+describe("claude hook: subagents and the sandboxed feedback agent", () => {
+  const read = (tool_name: string, tool_input: HookInput["tool_input"], extra: Partial<HookInput> = {}): HookInput => ({ hook_event_name: "PreToolUse", tool_name, tool_input, ...extra });
+  const sub = { agent_id: "a1" };
+  test("red: Read or Grep of a .env file, in a subagent or with PT_AGENT_SANDBOX", () => {
+    expect(handle(read("Read", { file_path: "/repo/.env.production" }, sub), env()).block).toContain("never read .env");
+    expect(handle(read("Read", { file_path: "/repo/.env.local" }), env({ sandbox: true })).block).toContain("never read .env");
+    expect(handle(read("Grep", { path: "/repo/.env.agent" }, sub), env()).block).toBeDefined();
+    expect(handle(read("Grep", { path: "/repo", glob: ".env*" }), env({ sandbox: true })).block).toBeDefined();
+    expect(handle(read("Grep", { glob: "**/.env.*" }, sub), env()).block).toBeDefined();
+  });
+  test("green: the main thread reads anything; a subagent reads code and .env.example", () => {
+    expect(handle(read("Read", { file_path: "/repo/.env.production" }), env())).toEqual({});
+    expect(handle(read("Read", { file_path: "/repo/.env.example" }, sub), env())).toEqual({});
+    expect(handle(read("Read", { file_path: "/repo/apps/api/src/env.ts" }, sub), env())).toEqual({});
+    expect(handle(read("Grep", { path: "/repo/apps", glob: "*.ts" }, sub), env())).toEqual({});
+  });
+  test("red: git options that write files or run commands, in a sandboxed run", () => {
+    const box = env({ sandbox: true });
+    expect(handle(bash("git log --output=/tmp/x -1"), box).block).toContain("--output");
+    expect(handle(bash("git show --output /tmp/x HEAD"), box).block).toContain("--output");
+    expect(handle(bash("git fetch --upload-pack='touch /tmp/pwned' origin"), box).block).toContain("--upload-pack");
+    expect(handle(bash("git push --receive-pack=x origin"), box).block).toContain("--receive-pack");
+    expect(handle(bash("git archive --exec=x --remote=o HEAD"), box).block).toContain("--exec");
+    expect(handle(bash("git -c core.pager='sh -c id' log"), box).block).toContain("-c");
+    expect(handle(bash("git --config-env=core.pager=X show HEAD"), box).block).toContain("--config-env");
+    expect(handle(bash("GIT_PAGER=id git log"), box).block).toContain("GIT_PAGER");
+    expect(handle(bash("git grep -Oid foo"), box).block).toContain("-Oid");
+  });
+  test("green: the skill's own git commands in a sandboxed run; the flags from the main thread", () => {
+    const box = env({ sandbox: true });
+    expect(handle(bash("git fetch origin main --quiet"), box)).toEqual({});
+    expect(handle(bash("git log --oneline abc123..origin/main"), box)).toEqual({});
+    expect(handle(bash("git show origin/main:apps/api/src/app.ts"), box)).toEqual({});
+    expect(handle(bash("git log --output=/tmp/x -1"), env())).toEqual({});
+    expect(handle(bash('git commit -m "docs: explain --output"'), env({ sandbox: true }))).toEqual({});
   });
 });
 
@@ -65,6 +104,14 @@ describe("claude hook: process", () => {
     const r = call({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "git commit -n -m x" }, cwd: repoRoot }, repoRoot);
     expect(r.code).toBe(2);
     expect(r.err).toContain("Guards blocked");
+  });
+  test("red: PT_AGENT_SANDBOX=1 in the hook's environment holds the main session to the subagent rules", () => {
+    const input = { hook_event_name: "PreToolUse", tool_name: "Read", tool_input: { file_path: join(repoRoot, ".env.production") }, cwd: repoRoot };
+    const boxed = Bun.spawnSync(["bun", entry], { stdin: new TextEncoder().encode(JSON.stringify(input)), stdout: "pipe", stderr: "pipe", env: { ...process.env, CLAUDE_PROJECT_DIR: repoRoot, PT_AGENT_SANDBOX: "1" } });
+    expect(boxed.exitCode).toBe(2);
+    const { PT_AGENT_SANDBOX: _, ...plain } = process.env;
+    const open = Bun.spawnSync(["bun", entry], { stdin: new TextEncoder().encode(JSON.stringify(input)), stdout: "pipe", stderr: "pipe", env: { ...plain, CLAUDE_PROJECT_DIR: repoRoot } });
+    expect(open.exitCode).toBe(0);
   });
   test("green: exits 0 for a harmless call", () => {
     expect(call({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "ls" }, cwd: repoRoot }, repoRoot).code).toBe(0);

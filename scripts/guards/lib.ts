@@ -487,23 +487,30 @@ interface GitCall {
   args: string[];
   /** `-c key=value` options before the subcommand */
   configs: string[];
+  /** every option before the subcommand (`-c`, `--config-env`, `--exec-path`, …) */
+  globals: string[];
+  /** `VAR=value` tokens before `git` */
+  envs: string[];
 }
 
 /** `git [-C dir] [-c k=v] <sub> args…` → its parts, or null if the segment isn't git. */
 function parseGit(tokens: string[]): GitCall | null {
   let i = 0;
   while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i])) i++; // env prefix
+  const envs = tokens.slice(0, i);
   if (tokens[i] !== "git" && !tokens[i]?.endsWith("/git")) return null;
   i++;
   const configs: string[] = [];
+  const globals: string[] = [];
   while (i < tokens.length && tokens[i].startsWith("-")) {
+    globals.push(tokens[i]);
     if (tokens[i] === "-c" && tokens[i + 1] !== undefined) {
       configs.push(tokens[i + 1]);
       i += 2;
-    } else if (tokens[i] === "-C" || tokens[i] === "--git-dir" || tokens[i] === "--work-tree") i += 2;
+    } else if (["-C", "--git-dir", "--work-tree", "--config-env", "--exec-path", "--namespace"].includes(tokens[i])) i += 2;
     else i++;
   }
-  return i < tokens.length ? { sub: tokens[i], args: tokens.slice(i + 1), configs } : null;
+  return i < tokens.length ? { sub: tokens[i], args: tokens.slice(i + 1), configs, globals, envs } : null;
 }
 
 /** Short options that take a value, so what follows is never a flag cluster. */
@@ -532,13 +539,25 @@ export function commitSkipsHooks(args: string[]): boolean {
 }
 
 export interface BashContext {
-  /** hook input carried an `agent_id`: the call comes from a subagent */
+  /**
+   * A subagent (the hook input carried an `agent_id`) or a sandboxed headless run
+   * (PT_AGENT_SANDBOX=1, set by the feedback watcher): the never-delegate rules apply.
+   */
   subagent: boolean;
   branch: string | null;
   dirty: boolean;
 }
 
 const ENV_FILE = /(^|\/)\.env(\.(?!example$)[\w.-]+)?$/;
+/**
+ * git options that write a file or run a command, so a `git log:*` / `git show:*`
+ * allow rule is not read-only with them: `--output=<path>`, `--upload-pack=<cmd>`,
+ * `--receive-pack=<cmd>`, `--exec=<cmd>`, `-O<pager>` / `--open-files-in-pager` (git grep).
+ */
+const GIT_ESCAPE_ARG = /^(--output|--upload-pack|--receive-pack|--exec|--open-files-in-pager)(=|$)|^-O/;
+/** before the subcommand: `-c key=value`, `--config-env`, `--exec-path` change what git runs */
+const GIT_ESCAPE_GLOBAL = /^(-c|--config-env|--exec-path)(=|$)/;
+
 const READERS = new Set(["cat", "head", "tail", "less", "more", "bat", "source", ".", "cp", "tee", "grep", "rg", "sed", "awk"]);
 
 /** What the Claude Bash hook refuses. Returns the reasons, empty to allow. */
@@ -571,6 +590,10 @@ export function checkBashCommand(command: string, ctx: BashContext, depth = 0): 
       if (git.sub === "reset" && git.args.includes("--hard") && ctx.dirty && (ctx.branch === "main" || ctx.branch === null)) {
         out.push(v("claude-reset-hard", "`git reset --hard` on main with uncommitted changes would lose them"));
       }
+      if (ctx.subagent) {
+        const bad = [...git.globals.filter((t) => GIT_ESCAPE_GLOBAL.test(t)), ...git.args.filter((t) => GIT_ESCAPE_ARG.test(t)), ...git.envs.filter((t) => t.startsWith("GIT_"))];
+        if (bad.length) out.push(v("claude-subagent-git-escape", `\`git ${git.sub}\` with ${bad.map((t) => t.split("=")[0]).join(", ")} can write files or run commands; subagents and the feedback agent run git read-only`));
+      }
     }
     if (ctx.subagent) {
       const runner = /^(bun|bunx|npm|pnpm)$/.test(tokens[0].split("/").pop()!);
@@ -581,6 +604,16 @@ export function checkBashCommand(command: string, ctx: BashContext, depth = 0): 
     }
   }
   return out;
+}
+
+/**
+ * Read / Grep inputs a subagent or sandboxed run may not touch: any `.env*`
+ * file (`.env.example` excepted) by path, or a Grep glob aimed at one.
+ */
+export function checkClaudeRead(input: { file_path?: string; path?: string; glob?: string }): Violation[] {
+  const paths = [input.file_path, input.path].filter((p): p is string => !!p);
+  const hit = paths.some((p) => ENV_FILE.test(p.replace(/\/+$/, ""))) || (!!input.glob && /(^|[/{,])\.env(?!\.example\b)/.test(input.glob));
+  return hit ? [v("claude-subagent-env", "subagents and the feedback agent never read .env files (AGENTS.md › Never delegate)")] : [];
 }
 
 /** Edit/Write targets the Claude hook refuses. `released` is the migration paths in the last tag. */
