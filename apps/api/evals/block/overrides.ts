@@ -109,7 +109,7 @@ const MARA_LOG: RawLogSession[] = WEEKS.flatMap((dates, w) =>
 export const EVAL_OVERRIDES: EvalOverrides = {
   byClient: {
     "Tobin Arkwright": {
-      source: UNPINNED,
+      source: "c914ec693b35",
       client: {
         goals: "Lose about 10 kg over the next few months.",
         limitations: "Left knee discomfort on deep bending.",
@@ -118,10 +118,11 @@ export const EVAL_OVERRIDES: EvalOverrides = {
       replace: [{ pattern: "\\bright(?=[\\s-]+knee)", flags: "gi", to: "left" }],
     },
     "Mara Quillon": {
-      source: UNPINNED,
+      source: "751b3d73fdb3",
       log: MARA_LOG,
       timed: [],
-      periodization: "week 6 of 6 · accumulation",
+      // As periodizationContext renders her program's week 6 (a deload).
+      periodization: "week 6 of 6 · accumulation · this week's directive: deload · target overall volume -40%",
     },
   },
 };
