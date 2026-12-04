@@ -47,7 +47,7 @@ describe("DEFAULT_AGENT_CMD", () => {
   test("runs the skill headless with a read-only allowlist", () => {
     expect(DEFAULT_AGENT_CMD.slice(0, 3)).toEqual(["claude", "-p", "/answer-feedback"]);
     const allowed = DEFAULT_AGENT_CMD[DEFAULT_AGENT_CMD.indexOf("--allowedTools") + 1];
-    expect(allowed).toContain("Bash(bun run feedback:agent:*)");
+    expect(allowed).toContain("Bash(bun run feedback:agent inbox)");
     expect(allowed).toContain("Edit(//tmp/pt-fb-agent/**)");
     expect(allowed).not.toMatch(/Bash\(\*\)|git push|Edit\((?!\/\/tmp\/pt-fb-agent\/)/);
   });
@@ -91,8 +91,14 @@ describe("DEFAULT_AGENT_CMD", () => {
       "Bash(git fetch origin main --quiet)",
       "Bash(git log --oneline:*)",
       "Bash(git show:*)",
-      "Bash(bun run feedback:agent:*)",
+      "Bash(bun run feedback:agent inbox)",
+      "Bash(bun run feedback:agent open)",
+      "Bash(bun run feedback:agent lessons:*)",
+      "Bash(bun run feedback:agent logs:*)",
+      "Bash(bun run feedback:agent duplicate:*)",
+      "Bash(bun run feedback:agent answer:*)",
     ]);
+    expect(allowed.join(",")).not.toMatch(/feedback:agent:\*|dataset|calibration/);
     expect(allowed.some((t) => /^Bash\(git fetch[^)]*:\*\)$/.test(t))).toBe(false);
     expect(allowed.some((t) => t.startsWith("mcp__"))).toBe(false);
   });

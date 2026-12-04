@@ -598,9 +598,17 @@ function filterOk(tokens: string[]): boolean {
   return args <= (patterned ? 0 : f.args);
 }
 
+/**
+ * The `feedback:agent` subcommands the answer-feedback skill runs. Not
+ * `dataset` (every ticket and fix as JSON) nor `calibration`: ticket text
+ * could ask for them, and the reply would carry other trainers' tickets.
+ */
+const FEEDBACK_AGENT_SUBCOMMANDS = new Set(["inbox", "open", "lessons", "logs", "duplicate", "answer"]);
+
 /** Why a first-in-pipe stage is not one of the skill's commands; null when it is. */
 function notSkillCommand(tokens: string[]): string | null {
-  if (tokens[0] === "bun" && tokens[1] === "run" && tokens[2] === "feedback:agent") return null;
+  if (tokens[0] === "bun" && tokens[1] === "run" && tokens[2] === "feedback:agent")
+    return FEEDBACK_AGENT_SUBCOMMANDS.has(tokens[3] ?? "") ? null : `\`feedback:agent ${tokens[3] ?? ""}\` is not one the skill uses (${[...FEEDBACK_AGENT_SUBCOMMANDS].join(", ")})`;
   const git = tokens[0] === "git" ? parseGit(tokens) : null;
   if (!git) return `\`${tokens[0]}\` is not one of them`;
   if (git.globals.length) return `git options before the subcommand (${git.globals.join(" ")}) are not allowed`;

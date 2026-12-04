@@ -149,6 +149,11 @@ describe("claude hook: subagents and the sandboxed feedback agent", () => {
     ])
       expect([cmd, handle(bash(cmd), box).block ?? ""]).toEqual([cmd, expect.stringContaining("reaches stashes")]);
   });
+  test("red: feedback:agent subcommands the skill never runs (bulk ticket history, stats)", () => {
+    const box = env({ sandbox: true });
+    for (const cmd of ["bun run feedback:agent dataset", "bun run feedback:agent dataset --since 2026-01-01", "bun run feedback:agent calibration", "bun run feedback:agent", "bun run feedback:agent --help"])
+      expect([cmd, handle(bash(cmd), box).block ?? ""]).toEqual([cmd, expect.stringContaining("not one the skill uses")]);
+  });
   test("red: payloads that fooled the old quote-aware parser, and their variants", () => {
     const box = env({ sandbox: true });
     for (const cmd of [

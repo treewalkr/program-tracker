@@ -172,7 +172,13 @@ export const AGENT_ALLOWED_TOOLS = [
   "Bash(git fetch origin main --quiet)",
   "Bash(git log --oneline:*)",
   "Bash(git show:*)",
-  "Bash(bun run feedback:agent:*)",
+  // Only the subcommands the skill runs: not `dataset` (every ticket as JSON) or `calibration`.
+  "Bash(bun run feedback:agent inbox)",
+  "Bash(bun run feedback:agent open)",
+  "Bash(bun run feedback:agent lessons:*)",
+  "Bash(bun run feedback:agent logs:*)",
+  "Bash(bun run feedback:agent duplicate:*)",
+  "Bash(bun run feedback:agent answer:*)",
 ];
 
 /**
