@@ -57,25 +57,51 @@ describe("claude hook: subagents and the sandboxed feedback agent", () => {
     expect(handle(read("Read", { file_path: "/repo/apps/api/src/env.ts" }, sub), env())).toEqual({});
     expect(handle(read("Grep", { path: "/repo/apps", glob: "*.ts" }, sub), env())).toEqual({});
   });
-  test("red: git options that write files or run commands, in a sandboxed run", () => {
+  test("red: the feedback agent's Bash is only the skill's commands", () => {
     const box = env({ sandbox: true });
-    expect(handle(bash("git log --output=/tmp/x -1"), box).block).toContain("--output");
-    expect(handle(bash("git show --output /tmp/x HEAD"), box).block).toContain("--output");
-    expect(handle(bash("git fetch --upload-pack='touch /tmp/pwned' origin"), box).block).toContain("--upload-pack");
-    expect(handle(bash("git push --receive-pack=x origin"), box).block).toContain("--receive-pack");
-    expect(handle(bash("git archive --exec=x --remote=o HEAD"), box).block).toContain("--exec");
-    expect(handle(bash("git -c core.pager='sh -c id' log"), box).block).toContain("-c");
-    expect(handle(bash("git --config-env=core.pager=X show HEAD"), box).block).toContain("--config-env");
-    expect(handle(bash("GIT_PAGER=id git log"), box).block).toContain("GIT_PAGER");
-    expect(handle(bash("git grep -Oid foo"), box).block).toContain("-Oid");
+    const refused = (cmd: string, why: string) => expect(handle(bash(cmd), box).block ?? "").toContain(why);
+    refused("git log --output=/tmp/x -1", "with --output");
+    refused("git show --output /tmp/x HEAD", "with --output");
+    refused("git fetch --upload-pack='touch /tmp/pwned' origin", "the only fetch");
+    refused("git push --receive-pack=x origin", "`git push` is not one of them");
+    refused("git -c core.pager='sh -c id' log", "options before the subcommand");
+    refused("git --config-env=core.pager=X show HEAD", "options before the subcommand");
+    refused("GIT_PAGER=id git log", "is not one of them");
+    refused("grep -rn CANARY .", "`grep` is not one of them");
+    refused("rg --no-ignore CANARY", "`rg` is not one of them");
+    refused("cat .ENV.LOCAL", "`cat` is not one of them");
+    refused("git show origin/main:package.json > ~/x", "no redirect");
+    refused("git show origin/main:package.json >> /tmp/x", "no redirect");
+    refused("git log < .env.local", "no redirect");
+    refused("git show $(cat .env.local)", "no `$`");
+    refused("git show `cat .env.local`", "no `$`");
+    refused("git log | grep CANARY .env.local", "not a stdin-only filter");
+    refused("git log | grep -e x .env.local", "not a stdin-only filter");
+    refused("git log | grep -r x", "not a stdin-only filter");
+    refused("git log | sort -o /tmp/x", "not a stdin-only filter");
+    refused("git log | xargs cat", "not a stdin-only filter");
+    refused("git log --oneline -1 && cat .env.local", "`cat` is not one of them");
+    refused("bash -c 'cat .env.local'", "`bash` is not one of them");
   });
-  test("green: the skill's own git commands in a sandboxed run; the flags from the main thread", () => {
+  test("green: the skill's commands in the feedback agent; git options and rebases in an ordinary subagent", () => {
     const box = env({ sandbox: true });
-    expect(handle(bash("git fetch origin main --quiet"), box)).toEqual({});
-    expect(handle(bash("git log --oneline abc123..origin/main"), box)).toEqual({});
-    expect(handle(bash("git show origin/main:apps/api/src/app.ts"), box)).toEqual({});
-    expect(handle(bash("git log --output=/tmp/x -1"), env())).toEqual({});
-    expect(handle(bash('git commit -m "docs: explain --output"'), env({ sandbox: true }))).toEqual({});
+    for (const cmd of [
+      "git fetch origin main --quiet",
+      "git log --oneline abc123..origin/main",
+      "git log --oneline -3 origin/main",
+      "git show abc123",
+      "git show origin/main:apps/api/src/app.ts",
+      "git show origin/main:package.json | head",
+      "git show origin/main:apps/api/src/app.ts | grep -n feedback | head -n 20",
+      "git log --oneline abc..origin/main 2>&1 | wc -l",
+      "git show nope 2>/dev/null || git log --oneline -1",
+      "bun run feedback:agent inbox",
+      "bun run feedback:agent answer 1 --file /tmp/pt-fb-agent/FB-1-answer.json",
+    ])
+      expect([cmd, handle(bash(cmd), box)]).toEqual([cmd, {}]);
+    const sub = { agent_id: "a1" };
+    for (const cmd of ["GIT_EDITOR=true git rebase --continue", "git -c core.editor=true rebase --continue", 'git rebase --exec "bun test" main', 'git commit -m "docs: explain --exec and --output"', "git log --output=/tmp/x -1"])
+      expect([cmd, handle(bash(cmd, sub), env())]).toEqual([cmd, {}]);
   });
 });
 

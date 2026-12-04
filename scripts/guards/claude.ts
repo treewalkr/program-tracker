@@ -4,8 +4,8 @@
  * so it runs only when $CLAUDE_PROJECT_DIR has this file — a no-op in any other repo.
  *
  *   PreToolUse   Bash        the bypasses (--no-verify, core.hooksPath), force-push/reset of main,
- *                            and, inside a subagent, push/release/pg_dump/.env reads and git
- *                            options that write files or run commands (--output, --upload-pack, -c, …)
+ *                            and, inside a subagent, push/release/pg_dump/.env reads; in the
+ *                            feedback agent (PT_AGENT_SANDBOX=1) only the skill's own commands
  *   PreToolUse   Read/Grep   inside a subagent, any .env* file
  *   PreToolUse   Edit/Write  .env*, COMMITS.md, released migrations
  *
@@ -57,7 +57,7 @@ export function handle(input: HookInput, env: Env): Outcome {
   if (event === "PreToolUse" && tool === "Bash") {
     const command = input.tool_input?.command ?? "";
     const needsState = /\breset\b/.test(command);
-    const found = checkBashCommand(command, { subagent: restricted, branch: needsState ? env.branch() : null, dirty: needsState ? env.dirty() : false });
+    const found = checkBashCommand(command, { subagent: restricted, sandbox: env.sandbox, branch: needsState ? env.branch() : null, dirty: needsState ? env.dirty() : false });
     return found.length ? { block: found.map((x) => x.message).join("\n") } : {};
   }
   if (EDIT_TOOLS.has(tool)) {

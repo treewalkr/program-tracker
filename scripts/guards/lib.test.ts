@@ -362,7 +362,7 @@ describe("pre-push: release commit shape", () => {
 });
 
 describe("claude: bash", () => {
-  const main: BashContext = { subagent: false, branch: "feat", dirty: false };
+  const main: BashContext = { subagent: false, sandbox: false, branch: "feat", dirty: false };
   const sub: BashContext = { ...main, subagent: true };
   const block = (cmd: string, ctx = main) => rules(checkBashCommand(cmd, ctx));
 

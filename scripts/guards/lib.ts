@@ -482,6 +482,45 @@ export function segments(cmd: string): string[][] {
   return parts.map(tokenize).filter((t) => t.length);
 }
 
+/**
+ * Like `segments`, but keeps whether each part is piped from the one before
+ * (`a | b`), as opposed to following it (`;`, `&&`, `||`, `&`, newline).
+ */
+export function stages(cmd: string): { tokens: string[]; piped: boolean }[] {
+  const parts: { text: string; piped: boolean }[] = [];
+  let cur = "";
+  let piped = false;
+  let quote: string | null = null;
+  const cut = (nextPiped: boolean) => {
+    parts.push({ text: cur, piped });
+    cur = "";
+    piped = nextPiped;
+  };
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i];
+    if (quote) {
+      cur += c;
+      if (c === quote) quote = null;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+      cur += c;
+    } else if (c === "\\" && i + 1 < cmd.length) {
+      cur += c + cmd[++i];
+    } else if (c === "&" && (cmd[i - 1] === ">" || cmd[i + 1] === ">")) {
+      cur += c;
+    } else if (c === "|" && cmd[i + 1] !== "|") {
+      cut(true);
+    } else if (c === "|" || c === "&") {
+      if (cmd[i + 1] === c) i++; // || and &&
+      cut(false);
+    } else if (c === ";" || c === "\n") {
+      cut(false);
+    } else cur += c;
+  }
+  cut(false);
+  return parts.map((p) => ({ tokens: tokenize(p.text), piped: p.piped })).filter((p) => p.tokens.length);
+}
+
 interface GitCall {
   sub: string;
   args: string[];
@@ -489,15 +528,12 @@ interface GitCall {
   configs: string[];
   /** every option before the subcommand (`-c`, `--config-env`, `--exec-path`, …) */
   globals: string[];
-  /** `VAR=value` tokens before `git` */
-  envs: string[];
 }
 
 /** `git [-C dir] [-c k=v] <sub> args…` → its parts, or null if the segment isn't git. */
 function parseGit(tokens: string[]): GitCall | null {
   let i = 0;
   while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i])) i++; // env prefix
-  const envs = tokens.slice(0, i);
   if (tokens[i] !== "git" && !tokens[i]?.endsWith("/git")) return null;
   i++;
   const configs: string[] = [];
@@ -510,7 +546,7 @@ function parseGit(tokens: string[]): GitCall | null {
     } else if (["-C", "--git-dir", "--work-tree", "--config-env", "--exec-path", "--namespace"].includes(tokens[i])) i += 2;
     else i++;
   }
-  return i < tokens.length ? { sub: tokens[i], args: tokens.slice(i + 1), configs, globals, envs } : null;
+  return i < tokens.length ? { sub: tokens[i], args: tokens.slice(i + 1), configs, globals } : null;
 }
 
 /** Short options that take a value, so what follows is never a flag cluster. */
@@ -544,6 +580,8 @@ export interface BashContext {
    * (PT_AGENT_SANDBOX=1, set by the feedback watcher): the never-delegate rules apply.
    */
   subagent: boolean;
+  /** PT_AGENT_SANDBOX=1, the feedback agent: Bash runs only the skill's commands (checkSandboxBash) */
+  sandbox: boolean;
   branch: string | null;
   dirty: boolean;
 }
@@ -556,14 +594,96 @@ const ENV_FILE = /(^|\/)\.env(\.(?!example$)[\w.-]+)?$/i;
  * `--receive-pack=<cmd>`, `--exec=<cmd>`, `-O<pager>` / `--open-files-in-pager` (git grep).
  */
 const GIT_ESCAPE_ARG = /^(--output|--upload-pack|--receive-pack|--exec|--open-files-in-pager)(=|$)|^-O/;
-/** before the subcommand: `-c key=value`, `--config-env`, `--exec-path` change what git runs */
-const GIT_ESCAPE_GLOBAL = /^(-c|--config-env|--exec-path)(=|$)/;
+
+const SANDBOX_COMMANDS =
+  "the feedback agent runs only the skill's commands (git fetch origin main --quiet, git log, git show, bun run feedback:agent), optionally piped into head, tail, wc, grep, sort or uniq with no file arguments";
+
+/** Pipe filters the feedback agent may use: their flags, the flags that take a value, and how many plain arguments. */
+const FILTERS: Record<string, { flags: RegExp; valued: Set<string>; args: number }> = {
+  head: { flags: /^-\d+$/, valued: new Set(["-n", "-c"]), args: 0 },
+  tail: { flags: /^-\d+$/, valued: new Set(["-n", "-c"]), args: 0 },
+  wc: { flags: /^-[lwcm]+$/, valued: new Set(), args: 0 },
+  grep: { flags: /^-[invcEFwoxqhH]+$/, valued: new Set(["-A", "-B", "-C", "-m", "-e"]), args: 1 },
+  sort: { flags: /^-[rnu]+$/, valued: new Set(), args: 0 },
+  uniq: { flags: /^-c$/, valued: new Set(), args: 0 },
+};
+
+/** True when a piped stage is one of FILTERS reading only its stdin (a plain argument to grep is the pattern; with -e, none). */
+function filterOk(tokens: string[]): boolean {
+  const f = FILTERS[tokens[0]];
+  if (!f) return false;
+  let args = 0;
+  let patterned = false;
+  for (let i = 1; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (f.valued.has(t)) {
+      const val = tokens[++i];
+      if (val === undefined || (t !== "-e" && !/^\d+$/.test(val))) return false;
+      if (t === "-e") patterned = true;
+    } else if (t.startsWith("-")) {
+      if (!f.flags.test(t)) return false;
+    } else args++;
+  }
+  return args <= (patterned ? 0 : f.args);
+}
+
+/** Drops redirects that only discard or merge output: 2>&1, >/dev/null, 2> /dev/null. */
+function dropHarmlessRedirects(tokens: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (/^[12]?>&[12]$/.test(t) || /^[12&]?>>?\/dev\/null$/.test(t)) continue;
+    if (/^[12&]?>>?$/.test(t) && tokens[i + 1] === "/dev/null") {
+      i++;
+      continue;
+    }
+    out.push(t);
+  }
+  return out;
+}
+
+/** Why a first-in-pipe stage is not one of the skill's commands; null when it is. */
+function notSkillCommand(tokens: string[]): string | null {
+  if (tokens[0] === "bun" && tokens[1] === "run" && tokens[2] === "feedback:agent") return null;
+  const git = tokens[0] === "git" ? parseGit(tokens) : null;
+  if (!git) return `\`${tokens[0]}\` is not one of them`;
+  if (git.globals.length) return `git options before the subcommand (${git.globals.join(" ")}) are not allowed`;
+  if (git.sub === "fetch") return git.args.join(" ") === "origin main --quiet" ? null : "the only fetch is `git fetch origin main --quiet`";
+  if (git.sub !== "log" && git.sub !== "show") return `\`git ${git.sub}\` is not one of them`;
+  const esc = git.args.filter((t) => GIT_ESCAPE_ARG.test(t));
+  return esc.length ? `\`git ${git.sub}\` with ${esc.map((t) => t.split("=")[0]).join(", ")} can write files or run commands` : null;
+}
+
+/**
+ * The feedback agent's Bash (PT_AGENT_SANDBOX=1): an allowlist, not a deny list,
+ * as Claude Code allows read-only commands in the repo on its own and a
+ * recursive `grep -r` / `rg` there reads the .env files. Every stage must be
+ * one of the skill's commands, or a stdin-only filter after a pipe; no redirect
+ * but to /dev/null; no `$` or backticks, so nothing is expanded or substituted.
+ */
+export function checkSandboxBash(command: string): Violation[] {
+  const refuse = (why: string) => [v("claude-sandbox-bash", `${why}: ${SANDBOX_COMMANDS}`)];
+  if (/[`$]/.test(command)) return refuse("no `$` or backticks");
+  for (const stage of stages(command)) {
+    const tokens = dropHarmlessRedirects(stage.tokens);
+    const redirect = tokens.find((t) => /[<>]/.test(t));
+    if (redirect) return refuse(`no redirect (${redirect})`);
+    if (!tokens.length) continue;
+    if (stage.piped) {
+      if (!filterOk(tokens)) return refuse(`\`${tokens.join(" ")}\` is not a stdin-only filter`);
+    } else {
+      const why = notSkillCommand(tokens);
+      if (why) return refuse(why);
+    }
+  }
+  return [];
+}
 
 const READERS = new Set(["cat", "head", "tail", "less", "more", "bat", "source", ".", "cp", "tee", "grep", "rg", "sed", "awk"]);
 
 /** What the Claude Bash hook refuses. Returns the reasons, empty to allow. */
 export function checkBashCommand(command: string, ctx: BashContext, depth = 0): Violation[] {
-  const out: Violation[] = [];
+  const out: Violation[] = depth === 0 && ctx.sandbox ? checkSandboxBash(command) : [];
   for (const tokens of segments(command)) {
     // nested shell: bash -c "git commit --no-verify"
     const shell = tokens.findIndex((t) => /^(ba|z|da|k)?sh$/.test(t.split("/").pop() ?? ""));
@@ -590,10 +710,6 @@ export function checkBashCommand(command: string, ctx: BashContext, depth = 0): 
       }
       if (git.sub === "reset" && git.args.includes("--hard") && ctx.dirty && (ctx.branch === "main" || ctx.branch === null)) {
         out.push(v("claude-reset-hard", "`git reset --hard` on main with uncommitted changes would lose them"));
-      }
-      if (ctx.subagent) {
-        const bad = [...git.globals.filter((t) => GIT_ESCAPE_GLOBAL.test(t)), ...git.args.filter((t) => GIT_ESCAPE_ARG.test(t)), ...git.envs.filter((t) => t.startsWith("GIT_"))];
-        if (bad.length) out.push(v("claude-subagent-git-escape", `\`git ${git.sub}\` with ${bad.map((t) => t.split("=")[0]).join(", ")} can write files or run commands; subagents and the feedback agent run git read-only`));
       }
     }
     if (ctx.subagent) {
