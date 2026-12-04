@@ -1,5 +1,8 @@
-import { describe, expect, test } from "bun:test";
-import { DEFAULT_AGENT_CMD, RETRY_MS, intervalMs, parseRunPointer, parseState, shouldRun, transcriptName } from "./feedback-watch-lib";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DEFAULT_AGENT_CMD, RETRY_MS, insideAgentDir, intervalMs, parseRunPointer, parseState, shouldRun, transcriptName } from "./feedback-watch-lib";
 
 const NOW = 1_800_000_000_000;
 
@@ -68,5 +71,36 @@ describe("run pointer", () => {
   test("transcript names sort by start time", () => {
     expect(transcriptName(Date.UTC(2026, 10, 11, 10, 4, 5, 123))).toBe("run-2026-11-11T10-04-05-123Z.jsonl");
     expect(transcriptName(1) < transcriptName(2)).toBe(true);
+  });
+});
+
+describe("insideAgentDir", () => {
+  // A stand-in for /tmp/pt-fb-agent, with a secret next to it.
+  const root = mkdtempSync(join(tmpdir(), "pt-fb-path-"));
+  const dir = join(root, "agent");
+  mkdirSync(dir);
+  writeFileSync(join(root, ".env.production"), "SECRET=1");
+  writeFileSync(join(dir, "FB-001-answer.json"), "{}");
+  symlinkSync(join(root, ".env.production"), join(dir, "run.jsonl"));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  test("green: a file in the folder, by absolute or relative path, comes back as its real path", () => {
+    const real = realpathSync(join(dir, "FB-001-answer.json"));
+    expect(insideAgentDir(join(dir, "FB-001-answer.json"), dir)).toBe(real);
+    expect(insideAgentDir(join(dir, "sub", "..", "FB-001-answer.json"), dir)).toBe(real);
+  });
+  test("red: a path that climbs out, relative or absolute", () => {
+    expect(insideAgentDir("../.env.production", dir)).toBeNull();
+    expect(insideAgentDir(join(dir, "..", ".env.production"), dir)).toBeNull();
+    expect(insideAgentDir(`${dir}/../../etc/x`, dir)).toBeNull();
+    expect(insideAgentDir("/tmp/pt-fb-agent/../../etc/passwd")).toBeNull();
+  });
+  test("red: a symlink inside the folder that points out", () => {
+    expect(insideAgentDir(join(dir, "run.jsonl"), dir)).toBeNull();
+  });
+  test("red: the folder itself, a missing file, a missing folder", () => {
+    expect(insideAgentDir(dir, dir)).toBeNull();
+    expect(insideAgentDir(join(dir, "nope.json"), dir)).toBeNull();
+    expect(insideAgentDir(join(root, "none", "a.json"), join(root, "none"))).toBeNull();
   });
 });

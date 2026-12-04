@@ -2,6 +2,11 @@
  * When the local feedback watcher starts the auto-reply agent. Pure, so it
  * can be tested; feedback-watch.ts does the polling and the spawning.
  */
+import { realpathSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+
+/** The agent's scratch folder: images, answer files, transcripts, run.json. */
+export const AGENT_DIR = "/tmp/pt-fb-agent";
 
 /** What the last agent run saw, kept between polls (and restarts). */
 export interface WatchState {
@@ -77,6 +82,25 @@ export function parseRunPointer(raw: string | null): RunPointer | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * The real path of `raw` when it is an existing file inside `dir` (after
+ * `resolve` and `realpath`, so `..` and symlinks can't lead out); null
+ * otherwise. `feedback:agent answer` reads and uploads only such files —
+ * ticket text steers the agent, so a path it passes must not reach a secret.
+ */
+export function insideAgentDir(raw: string, dir = AGENT_DIR, real: (p: string) => string = realpathSync): string | null {
+  let base: string;
+  let target: string;
+  try {
+    base = real(resolve(dir));
+    target = real(resolve(raw));
+  } catch {
+    return null;
+  }
+  const rel = relative(base, target);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel) ? target : null;
 }
 
 /** `run-2026-11-11T10-04-05-123Z.jsonl`: sorts by start time, safe in any file system. */
