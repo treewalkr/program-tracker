@@ -43,6 +43,14 @@ describe("claude hook: subagents and the sandboxed feedback agent", () => {
     expect(handle(read("Grep", { path: "/repo", glob: ".env*" }), env({ sandbox: true })).block).toBeDefined();
     expect(handle(read("Grep", { glob: "**/.env.*" }, sub), env()).block).toBeDefined();
   });
+  test("red: an upper- or mixed-case name, as macOS paths ignore case", () => {
+    expect(handle(read("Read", { file_path: "/repo/.ENV.PRODUCTION" }, sub), env()).block).toContain("never read .env");
+    expect(handle(read("Read", { file_path: "/repo/apps/web/.Env" }), env({ sandbox: true })).block).toBeDefined();
+    expect(handle(read("Grep", { path: "/repo", glob: ".ENV*" }, sub), env()).block).toBeDefined();
+    expect(handle(bash("cat .ENV.LOCAL", { agent_id: "a1" }), env()).block).toContain("never read .env");
+    expect(handle({ hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: "/repo/.ENV.AGENT" } }, env()).block).toBeDefined();
+    expect(handle(read("Read", { file_path: "/repo/.ENV.EXAMPLE" }, sub), env())).toEqual({});
+  });
   test("green: the main thread reads anything; a subagent reads code and .env.example", () => {
     expect(handle(read("Read", { file_path: "/repo/.env.production" }), env())).toEqual({});
     expect(handle(read("Read", { file_path: "/repo/.env.example" }, sub), env())).toEqual({});

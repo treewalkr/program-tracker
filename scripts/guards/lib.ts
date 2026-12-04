@@ -548,7 +548,8 @@ export interface BashContext {
   dirty: boolean;
 }
 
-const ENV_FILE = /(^|\/)\.env(\.(?!example$)[\w.-]+)?$/;
+/** `.env`, `.env.local`, … but not `.env.example`; any case, as macOS paths are case-insensitive. */
+const ENV_FILE = /(^|\/)\.env(\.(?!example$)[\w.-]+)?$/i;
 /**
  * git options that write a file or run a command, so a `git log:*` / `git show:*`
  * allow rule is not read-only with them: `--output=<path>`, `--upload-pack=<cmd>`,
@@ -612,7 +613,7 @@ export function checkBashCommand(command: string, ctx: BashContext, depth = 0): 
  */
 export function checkClaudeRead(input: { file_path?: string; path?: string; glob?: string }): Violation[] {
   const paths = [input.file_path, input.path].filter((p): p is string => !!p);
-  const hit = paths.some((p) => ENV_FILE.test(p.replace(/\/+$/, ""))) || (!!input.glob && /(^|[/{,])\.env(?!\.example\b)/.test(input.glob));
+  const hit = paths.some((p) => ENV_FILE.test(p.replace(/\/+$/, ""))) || (!!input.glob && /(^|[/{,])\.env(?!\.example\b)/i.test(input.glob));
   return hit ? [v("claude-subagent-env", "subagents and the feedback agent never read .env files (AGENTS.md › Never delegate)")] : [];
 }
 
