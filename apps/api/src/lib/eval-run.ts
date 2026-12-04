@@ -126,10 +126,12 @@ export async function runEval(opts: EvalRunOptions): Promise<EvalResult> {
     }
     log(`▶ ${f.id}#${run}`);
     const started = performance.now();
-    const rules = draftRulesOf(f, { mock });
-    const locked = lockedDraftWeeks(f);
+    // Everything after acquire sits inside try/finally, so a throw anywhere gives the reservation back.
     let cost = 0;
+    let paid: LlmAttempt[] = [];
     try {
+      const rules = draftRulesOf(f, { mock });
+      const locked = lockedDraftWeeks(f);
       const out = await callLlm({
         purpose: m.purpose,
         builder: m.builder,
@@ -152,6 +154,7 @@ export async function runEval(opts: EvalRunOptions): Promise<EvalResult> {
           ),
         log: false,
       });
+      paid = out.calls;
       cost = out.calls.reduce((n, c) => n + callCostUsd(price, c), 0);
       const sum = (k: "tokensIn" | "tokensOut" | "tokensReasoning") => out.calls.reduce((n, c) => n + (c[k] ?? 0), 0);
       let draft: AiProgramDraft | null = null;
@@ -181,8 +184,10 @@ export async function runEval(opts: EvalRunOptions): Promise<EvalResult> {
         draft,
       };
     } catch (err) {
-      // Attempts billed before the throw still count against the cap.
-      const billed = llmCallsOf(err);
+      // Attempts billed before the throw still count against the cap: the ones the error carries when callLlm
+      // itself threw, else the finished call's (completeFill, the role check or scoring threw after it was paid).
+      const carried = llmCallsOf(err);
+      const billed = carried.length ? carried : paid;
       cost = billed.reduce((n, c) => n + callCostUsd(price, c), 0);
       log(`■ ${f.id}#${run} threw: ${(err as Error).message}`);
       return {

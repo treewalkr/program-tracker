@@ -7,6 +7,8 @@ import { loadFixtures } from "./lib/eval-fixture";
 import { mockBlockDraft } from "./ai/mock";
 import { SpendCap, callCostUsd } from "./lib/eval-price";
 import { runEval } from "./lib/eval-run";
+import * as evalFixture from "./lib/eval-fixture";
+import * as settle from "./lib/settle-generation";
 
 const SYNTHETIC = join(import.meta.dir, "__fixtures__", "eval-synthetic");
 const COMMITTED = join(import.meta.dir, "..", "evals", "block");
@@ -204,4 +206,52 @@ describe("eval:block script", () => {
       rmSync(out, { recursive: true, force: true });
     }
   });
+});
+
+describe("eval:block runner: throws after the reservation", () => {
+  test("a throw after a paid call (the role check here) still counts that call's cost", async () => {
+    const before = { key: process.env.DEEPSEEK_API_KEY, model: process.env.DEEPSEEK_MODEL };
+    process.env.DEEPSEEK_API_KEY = "test-key";
+    delete process.env.DEEPSEEK_MODEL;
+    globalThis.fetch = (async () => {
+      const body = {
+        choices: [{ message: { content: JSON.stringify(mockBlockDraft({ plannedWeeks: 6, alternate: true })) }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 1_000_000, completion_tokens: 1_000_000 },
+      };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch;
+    const spy = spyOn(settle, "roleCheckedDraft").mockImplementation(() => {
+      throw new Error("role check blew up");
+    });
+    try {
+      const suite = loadFixtures(SYNTHETIC);
+      const price = { inputPerM: 0.5, cachedInputPerM: 0.1, outputPerM: 2 };
+      const result = await runEval({ suite, provider: "deepseek", only: ["b6-ab"], runs: 1, concurrency: 1, capUsd: 1000, price });
+      const run = result.cases["b6-ab"].runs[0];
+      expect(run.failure).toBe("threw: role check blew up");
+      expect(run.calls).toHaveLength(1);
+      expect(run.costUsd).toBeCloseTo(2.5);
+      expect(result.costUsd).toBeCloseTo(2.5);
+    } finally {
+      spy.mockRestore();
+      if (before.key === undefined) delete process.env.DEEPSEEK_API_KEY;
+      else process.env.DEEPSEEK_API_KEY = before.key;
+      if (before.model !== undefined) process.env.DEEPSEEK_MODEL = before.model;
+    }
+  });
+
+  test("a setup throw gives the reservation back, so the next run still starts", async () => {
+    const spy = spyOn(evalFixture, "draftRulesOf").mockImplementationOnce(() => {
+      throw new Error("bad case");
+    });
+    try {
+      const suite = loadFixtures(SYNTHETIC);
+      // One run's worst case fits, two don't: a leaked reservation would leave the second run waiting for ever.
+      const price = { inputPerM: 0, cachedInputPerM: 0, outputPerM: 1e6 / 4096 };
+      const result = await runEval({ suite, provider: "mock", only: ["b6-ab"], runs: 2, concurrency: 1, capUsd: 3, price });
+      expect(result.cases["b6-ab"].runs.map((r) => (r.ok ? "ok" : r.failure))).toEqual(["threw: bad case", "ok"]);
+    } finally {
+      spy.mockRestore();
+    }
+  }, 5000);
 });
