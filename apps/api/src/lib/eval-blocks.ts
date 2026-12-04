@@ -186,7 +186,11 @@ export function scoreDraft(
   };
 }
 
-/** Fill: every trainer's week is in the draft, locked and exactly as the program has it. Null on a block. */
+/**
+ * Fill: every trainer's week is in the draft, locked and exactly as the program has it. Null on a block.
+ * The runner scores the completeFill result, which puts the trainer's weeks back whatever the model sent, so on
+ * a real run this can't fail today. Kept as a tripwire in case completeFill (or the runner) ever stops doing that.
+ */
 export function lockedWeeksKept(draft: AiProgramDraft, fixture: EvalFixture): boolean | null {
   if (!fixture.fill) return null;
   const locked = new Set(fixture.block.lockedWeeks ?? []);

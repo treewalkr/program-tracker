@@ -68,7 +68,8 @@ describe("scoreDraft", () => {
     expect(s.detail.jumps[0]).toMatch(/^W1→W3 Back Squat 102\.5→125 kg$/);
   });
 
-  test("a changed trainer's week fails lockedOk", () => {
+  // Plumbing only: a real run scores completeFill's output, which restores the trainer's weeks, so this can't happen there.
+  test("a changed trainer's week fails lockedOk (plumbing: a hand-built draft)", () => {
     const d = fillDraft();
     d.weeks[0].sessions[0].exercises[0].prescribedSets[0].reps = 12;
     const s = scoreDraft(d, fill);
