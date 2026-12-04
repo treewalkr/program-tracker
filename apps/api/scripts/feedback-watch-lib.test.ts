@@ -55,6 +55,19 @@ describe("DEFAULT_AGENT_CMD", () => {
     const denied = DEFAULT_AGENT_CMD[DEFAULT_AGENT_CMD.indexOf("--disallowedTools") + 1].split(",");
     expect(denied).toEqual(expect.arrayContaining(["Read(./.env*)", "Read(**/.env*)", "Read(//**/.env*)"]));
   });
+  test("reads only the repo (Claude Code's default) and the scratch folder: no bare Read/Grep/Glob", () => {
+    const allowed = DEFAULT_AGENT_CMD[DEFAULT_AGENT_CMD.indexOf("--allowedTools") + 1].split(",");
+    expect(allowed).toContain("Read(//tmp/pt-fb-agent/**)");
+    expect(allowed.filter((t) => ["Read", "Grep", "Glob"].includes(t))).toEqual([]);
+  });
+  test("names its built-in tools, so Grep and Glob exist without a bare allow rule", () => {
+    expect(DEFAULT_AGENT_CMD[DEFAULT_AGENT_CMD.indexOf("--tools") + 1].split(",").sort()).toEqual(["Bash", "Edit", "Glob", "Grep", "Read"]);
+  });
+  test("denies the git-ignored data in the repo: root .sql backups, dumps, backups/, .wrangler/", () => {
+    const denied = DEFAULT_AGENT_CMD[DEFAULT_AGENT_CMD.indexOf("--disallowedTools") + 1].split(",");
+    for (const rule of ["Read(./*.sql)", "Read(**/*.dump)", "Read(//**/*.dump)", "Read(./backups/**)", "Read(**/.wrangler/**)", "Read(//tmp/program-tracker/**)"]) expect(denied).toContain(rule);
+    expect(denied).not.toContain("Read(**/*.sql)"); // migrations in packages/db/drizzle stay readable
+  });
   test("denies git options that write files or run commands, which git show:* would allow", () => {
     const denied = DEFAULT_AGENT_CMD[DEFAULT_AGENT_CMD.indexOf("--disallowedTools") + 1].split(",");
     for (const flag of ["--output", "--upload-pack", "--receive-pack", "--exec", "--config-env"]) expect(denied).toContain(`Bash(git *${flag}*)`);

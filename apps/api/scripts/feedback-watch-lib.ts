@@ -112,6 +112,10 @@ export const transcriptName = (startedAt: number) => `run-${new Date(startedAt).
  * - Read on every `.env*` file: the repo root's (`./`), any depth below it
  *   (`**`) and any absolute path (`//**`, e.g. the main checkout's when the
  *   agent runs in a worktree). Read rules also cover Grep and Glob.
+ * - Read on the git-ignored data inside the repo: root `*.sql` backups (prod
+ *   data; `packages/db/drizzle/*.sql` migrations stay readable, and a deny
+ *   can't be undone by an allow, so the rule is root-only), every `*.dump`,
+ *   `backups/`, `.wrangler/` and the release dump folder.
  * - git options that write a file or run a command, which `git show:*`
  *   would otherwise allow (`git show --output=<path>` does write). The guard
  *   hook refuses these too; this holds even where the hook isn't installed.
@@ -120,6 +124,12 @@ export const AGENT_DENIED_TOOLS = [
   "Read(./.env*)",
   "Read(**/.env*)",
   "Read(//**/.env*)",
+  "Read(./*.sql)",
+  "Read(**/*.dump)",
+  "Read(//**/*.dump)",
+  "Read(./backups/**)",
+  "Read(**/.wrangler/**)",
+  "Read(//tmp/program-tracker/**)",
   "Bash(git *--output*)",
   "Bash(git *--upload-pack*)",
   "Bash(git *--receive-pack*)",
@@ -129,15 +139,26 @@ export const AGENT_DENIED_TOOLS = [
 ];
 
 /**
+ * The built-in tools that exist in the run at all (`--tools`). Grep and Glob
+ * must be named here: without a bare allow rule this Claude Code leaves them
+ * out, and the model falls back to Bash `grep -r` / `rg`, which ignore the
+ * Read deny rules.
+ */
+export const AGENT_TOOLS = ["Read", "Edit", "Grep", "Glob", "Bash"];
+
+/**
+ * No bare Read / Grep / Glob: in `-p` mode Claude Code allows those inside
+ * the working directory (the repo) on its own and refuses them anywhere else
+ * (home, ~/.ssh, other repos), except the scratch folder named here for the
+ * ticket images and answer files.
+ *
  * Exactly the commands the `answer-feedback` skill runs. No `git fetch:*`
  * (`--upload-pack=<cmd>` runs a command); `git log`/`git show` options that
  * write files or run commands are denied above and refused by the guard
  * hook (scripts/guards/claude.ts).
  */
 export const AGENT_ALLOWED_TOOLS = [
-  "Read",
-  "Grep",
-  "Glob",
+  "Read(//tmp/pt-fb-agent/**)",
   "Edit(//tmp/pt-fb-agent/**)",
   "Bash(git fetch origin main --quiet)",
   "Bash(git log --oneline:*)",
@@ -171,6 +192,8 @@ export const DEFAULT_AGENT_CMD = [
   "--output-format",
   "stream-json",
   "--verbose",
+  "--tools",
+  AGENT_TOOLS.join(","),
   "--allowedTools",
   AGENT_ALLOWED_TOOLS.join(","),
   "--disallowedTools",
