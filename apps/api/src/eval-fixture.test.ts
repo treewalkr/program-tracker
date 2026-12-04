@@ -92,16 +92,36 @@ describe("eval scrub", () => {
     protect: ["Arnold Press"],
   });
 
-  test("names: full names and name parts in any case, whole words, Thai too", () => {
-    const p = plan();
+  const withLoose = () => ({ ...plan(), loose: [] as string[] });
+
+  test("full names go anywhere, in any case; a part only Capitalised, as a whole word", () => {
+    const p = withLoose();
     expect(scrubText("JANE REALPERSON said Jane's knee hurts", p)).toBe("Mara Quillon said Mara's knee hurts");
-    expect(scrubText("jane and realperson, lower case", p)).toBe("Mara and Quillon, lower case");
-    expect(scrubText("ฝากบอกสมชายด้วย", p)).toBe("ฝากบอกTobinด้วย");
-    expect(scrubText("Max Power booked; power to the people", p)).toBe("another client booked; another client to the people");
+    expect(scrubText("Max Power booked; power to the people", p)).toBe("another client booked; power to the people");
+    expect(scrubText("ใจดี ชวน สมชาย ใจดี มา, สมชาย ตอบ", p)).toBe("Arkwright ชวน Tobin Arkwright มา, Tobin ตอบ");
+    expect(p.loose).toEqual(["«another client booked; power to the people»"]);
   });
 
-  test("two-letter name parts go as whole words in their own case; ordinary words stay", () => {
-    expect(scrubText("Li came early, LI signed, then wei left; an apple", plan())).toBe("Ilse came early, Ilse signed, then Varga left; an apple");
+  test("a lowercase or run-together name part stays, and comes back as a WARN with its context", () => {
+    const p = withLoose();
+    expect(scrubText("jane and realperson, lower case", p)).toBe("jane and realperson, lower case");
+    expect(scrubText("ฝากบอกสมชายด้วย", p)).toBe("ฝากบอกสมชายด้วย");
+    expect(p.loose).toEqual(["«jane and realperson, lower case»", "«jane and realperson, lower case»", "«ฝากบอกสมชายด้วย»"]);
+  });
+
+  test("a Thai part inside a longer word, or an English word that is also a nickname, is not renamed", () => {
+    const p = { ...plan(), names: nameReplacements([{ real: "Ice Bank", invented: "Mara Quillon" }, { real: "ปอ", invented: "Tobin" }]), loose: [] as string[] };
+    expect(scrubText("ice the knee after; bank holiday; ระวังปอด", p)).toBe("ice the knee after; bank holiday; ระวังปอด");
+    expect(scrubText("Ice came, ปอ too", p)).toBe("Mara came, Tobin too");
+    expect(p.loose).toHaveLength(3);
+  });
+
+  test("two-letter parts are never replaced, only warned about as written or upper case", () => {
+    const p = withLoose();
+    expect(scrubText("Li came early, LI signed, then Wei left; an apple", p)).toBe("Li came early, LI signed, then Varga left; an apple");
+    expect(p.loose).toHaveLength(2);
+    const on = { ...plan(), names: nameReplacements([{ real: "On Kasem", invented: "Mara Quillon" }]) };
+    expect(scrubText("On Monday Kasem trained", on)).toBe("On Monday Quillon trained");
   });
 
   test("a part that is also a training word is left alone (the human read catches it)", () => {
@@ -112,11 +132,17 @@ describe("eval scrub", () => {
     expect(scrubText("Arnold Press 3×10, then Arnold went home", plan())).toBe(`Arnold Press 3×10, then ${INVENTED_OTHER} went home`);
   });
 
-  test("timestamps shift with their date; handles and LINE ids are masked", () => {
+  test("timestamps shift with their date; handles and explicit LINE ids are masked", () => {
     const p = plan();
     expect(scrubText("logged 2025-10-01T10:00Z", p)).toBe("logged 2026-01-05T10:00Z");
-    expect(scrubText("ig @jane_doe99, LINE: jdoe_77, line id janed, ไลน์ jd1234", p)).toBe("ig @[handle], LINE [handle], LINE [handle], LINE [handle]");
+    expect(scrubText("ig @jane_doe99, LINE ID: jdoe_77, line id janed, ไลน์ jd1234", p)).toBe("ig @[handle], LINE [handle], LINE [handle], LINE [handle]");
     expect(scrubText("mail jd@example.com", p)).toBe("mail [email]");
+  });
+
+  test("training text that looks like a handle or a LINE id stays", () => {
+    const p = plan();
+    for (const t of ["3x5 @80%", "squat @RPE 8, @rir 2", "tempo @easy", "5 @Heavy", "Finish line: 3 rounds", "Follow the line", "line ideas for next week"])
+      expect(scrubText(t, p)).toBe(t);
   });
 
   test("ids become stable fakes; dates shift so the first log is 2026-01-05, never before 2026-01-01", () => {

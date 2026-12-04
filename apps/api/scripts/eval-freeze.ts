@@ -31,7 +31,7 @@ import { EVAL_OVERRIDES } from "../evals/block/overrides";
 import { EvalCatalog, EvalFixture, INVENTED_NAMES, INVENTED_OTHER, INVENTED_TRAINER, loadFixtures, messagesFor, type EvalCatalogEntry } from "../src/lib/eval-fixture";
 import { applyOverrides } from "../src/lib/eval-overrides";
 import { reviewReport } from "../src/lib/eval-review";
-import { IdMap, TRAINING_WORDS, dayShiftFor, earliestDate, nameClashes, nameReplacements, nameUnresolvedExercises, roundTo, scrubDeep, wordsOf } from "../src/lib/eval-scrub";
+import { IdMap, TRAINING_WORDS, dayShiftFor, earliestDate, nameClashes, nameReplacements, nameUnresolvedExercises, type NameRule, roundTo, scrubDeep, wordsOf } from "../src/lib/eval-scrub";
 
 const { values } = parseArgs({
   options: {
@@ -46,6 +46,8 @@ interface Frozen {
   catalog: EvalCatalog;
   summary: string;
   clashes: string[];
+  /** Loose name matches the scrub left in place, with context (WARN lines). */
+  loose: string[];
 }
 
 async function freezeFromDb(): Promise<Frozen> {
@@ -134,7 +136,8 @@ async function freezeFromDb(): Promise<Frozen> {
   const exerciseNames = offered.map((e) => e.name);
   const vocabulary = [...TRAINING_WORDS, ...wordsOf(exerciseNames)];
   const names = nameReplacements(people, vocabulary);
-  const catalogPlan = { ids, names: [] as [string, string][], dayShift: 0 };
+  const catalogPlan = { ids, names: [] as NameRule[], dayShift: 0 };
+  const loose: string[] = [];
   const catalog = EvalCatalog.parse({
     frozenFrom: `local db, library + the case trainers' exercises, ${today}, scrubbed`,
     exercises: offered.map((e) =>
@@ -183,7 +186,7 @@ async function freezeFromDb(): Promise<Frozen> {
     const weeks = src ? await fillWeeks(src) : null;
     const locked = weeks ? fillLockedWeeks(weeks, []) : undefined;
     const first = earliestDate(ctx.trainingLog);
-    const plan = { ids, names, dayShift: first ? dayShiftFor(first) : 0, protect: [...exerciseNames, ...named.map((id) => nameOf(id)!)] };
+    const plan = { ids, names, dayShift: first ? dayShiftFor(first) : 0, protect: [...exerciseNames, ...named.map((id) => nameOf(id)!)], loose };
     const raw = {
       id: s.id,
       kind: s.kind,
@@ -216,13 +219,14 @@ async function freezeFromDb(): Promise<Frozen> {
     catalog,
     summary: [`Name replacements applied (real names not shown): ${names.length} patterns · ids faked: ${ids.size}`, ...notes].join("\n"),
     clashes: nameClashes(people, vocabulary),
+    loose: [...new Set(loose)],
   };
 }
 
 function fromFiles(): Frozen {
   const suite = loadFixtures(out);
   const catalog = EvalCatalog.parse(JSON.parse(readFileSync(join(out, "catalog.json"), "utf8")));
-  return { fixtures: suite.fixtures, catalog, summary: `Re-applied overrides to the files in ${out} (no database read).`, clashes: [] };
+  return { fixtures: suite.fixtures, catalog, summary: `Re-applied overrides to the files in ${out} (no database read).`, clashes: [], loose: [] };
 }
 
 const frozen = values.reapply ? fromFiles() : await freezeFromDb();
@@ -240,6 +244,6 @@ for (const f of fixtures) writeFileSync(join(casesDir, `${f.id}.json`), JSON.str
 // --- print every free-text field for the human read ------------------------------
 console.log(`\n=== READ ALL OF THIS before committing ${out} (the repository is public) ===`);
 console.log(frozen.summary);
-for (const l of reviewReport(fixtures, catalogEntries, { nameClashes: frozen.clashes })) console.log(l);
+for (const l of reviewReport(fixtures, catalogEntries, { nameClashes: frozen.clashes, looseNames: frozen.loose })) console.log(l);
 console.log(`\nWrote ${fixtures.length} cases and the catalog to ${out}. Read every line above (WARN lines first), then commit.`);
 process.exit(0);

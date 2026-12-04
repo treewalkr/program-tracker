@@ -51,10 +51,12 @@ export function freeTextLines(value: unknown, opts: { skip?: ReadonlySet<string>
 }
 
 /** The whole printout for one frozen set: catalog first, then every case. */
-export function reviewReport(fixtures: readonly EvalFixture[], catalog: readonly EvalCatalogEntry[], opts: { nameClashes?: readonly string[] } = {}): string[] {
+export function reviewReport(fixtures: readonly EvalFixture[], catalog: readonly EvalCatalogEntry[], opts: { nameClashes?: readonly string[]; looseNames?: readonly string[] } = {},
+): string[] {
   const out: string[] = [];
   const warn = (s: string) => out.push(`WARN ${s}`);
   for (const p of opts.nameClashes ?? []) warn(`a real name part is also a training word and was NOT replaced: "${p}" — check the text for it`);
+  for (const l of opts.looseNames ?? []) warn(`a name part matched loosely and was NOT replaced (lowercase, run-together or 2-letter) — check it: ${l}`);
   out.push("", `--- catalog.json: ${catalog.length} exercises, ${catalog.filter((e) => e.owner).length} trainer-made (notes dropped) ---`);
   for (const e of catalog) if (e.owner) out.push(`trainer-made (${e.owner}): ${e.name}`);
   for (const e of catalog) if (e.note) out.push(`note on ${e.name}: ${e.note}`);
