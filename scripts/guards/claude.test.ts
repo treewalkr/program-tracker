@@ -76,26 +76,47 @@ describe("claude hook: subagents and the sandboxed feedback agent", () => {
     const refused = (cmd: string, why: string) => expect(handle(bash(cmd), box).block ?? "").toContain(why);
     refused("git log --output=/tmp/x -1", "with --output");
     refused("git show --output /tmp/x HEAD", "with --output");
-    refused("git fetch --upload-pack='touch /tmp/pwned' origin", "the only fetch");
+    refused("git fetch --upload-pack='touch /tmp/pwned' origin", "not allowed");
+    refused("git fetch --upload-pack=touch origin", "the only fetch");
     refused("git push --receive-pack=x origin", "`git push` is not one of them");
-    refused("git -c core.pager='sh -c id' log", "options before the subcommand");
+    refused("git -c core.pager=id log", "options before the subcommand");
     refused("git --config-env=core.pager=X show HEAD", "options before the subcommand");
     refused("GIT_PAGER=id git log", "is not one of them");
     refused("grep -rn CANARY .", "`grep` is not one of them");
     refused("rg --no-ignore CANARY", "`rg` is not one of them");
     refused("cat .ENV.LOCAL", "`cat` is not one of them");
-    refused("git show origin/main:package.json > ~/x", "no redirect");
-    refused("git show origin/main:package.json >> /tmp/x", "no redirect");
-    refused("git log < .env.local", "no redirect");
-    refused("git show $(cat .env.local)", "no `$`");
-    refused("git show `cat .env.local`", "no `$`");
+    refused("git show origin/main:package.json > ~/x", "not allowed");
+    refused("git show origin/main:package.json >> /tmp/x", "not allowed");
+    refused("git log < .env.local", "not allowed");
+    refused("git show $(cat .env.local)", "not allowed");
+    refused("git show `cat .env.local`", "not allowed");
+    refused("git log --oneline -1 2>&1", "not allowed");
+    refused("git log --oneline -1 ; grep -r KEY .", "not allowed");
+    refused("git log --oneline -1 || grep -r KEY .", "empty stage");
     refused("git log | grep CANARY .env.local", "not a stdin-only filter");
     refused("git log | grep -e x .env.local", "not a stdin-only filter");
     refused("git log | grep -r x", "not a stdin-only filter");
     refused("git log | sort -o /tmp/x", "not a stdin-only filter");
     refused("git log | xargs cat", "not a stdin-only filter");
-    refused("git log --oneline -1 && cat .env.local", "`cat` is not one of them");
-    refused("bash -c 'cat .env.local'", "`bash` is not one of them");
+    refused("git log --oneline -1 && cat .env.local", "not allowed");
+    refused("bash -c 'cat .env.local'", "not allowed");
+    refused("bash -c cat", "`bash` is not one of them");
+    refused("git show origin/main:apps/web/src/routes/(app)/[id]/+page.svelte", "use the Read tool");
+  });
+  test("red: payloads that fooled the old quote-aware parser, and their variants", () => {
+    const box = env({ sandbox: true });
+    for (const cmd of [
+      'git log "\\"" ; grep -r KEY . ; git log "x"', // \" ends a quote for the old parser, not for bash
+      "git log -1 --oneline #'\ngrep -r KEY .\n#'", // # hides the quote from bash
+      "git log -1 --oneline\ngrep -r KEY .",
+      "git log -1 --oneline\rgrep -r KEY .",
+      "git log -1\t--oneline",
+      "git log -1 --oneline \\\ngrep -r KEY .",
+      "git log -1 --oneline # comment",
+      "git show HEAD:a*",
+      "git log -1 --format=%H!",
+    ])
+      expect([cmd, handle(bash(cmd), box).block ?? ""]).toEqual([cmd, expect.stringContaining("not allowed")]);
   });
   test("green: the skill's commands in the feedback agent; git options and rebases in an ordinary subagent", () => {
     const box = env({ sandbox: true });
@@ -107,9 +128,14 @@ describe("claude hook: subagents and the sandboxed feedback agent", () => {
       "git show origin/main:apps/api/src/app.ts",
       "git show origin/main:package.json | head",
       "git show origin/main:apps/api/src/app.ts | grep -n feedback | head -n 20",
-      "git log --oneline abc..origin/main 2>&1 | wc -l",
-      "git show nope 2>/dev/null || git log --oneline -1",
+      "git log --oneline abc..origin/main | wc -l",
+      "git show origin/main:package.json | head -50",
+      "git show 1a2b3c4^:apps/api/src/lib/feedback.ts",
       "bun run feedback:agent inbox",
+      "bun run feedback:agent lessons",
+      "bun run feedback:agent open",
+      "bun run feedback:agent logs req_01J9-abc",
+      "bun run feedback:agent duplicate 0b6c1e2a-1111-2222-3333-444455556666 --of FB-123",
       "bun run feedback:agent answer 1 --file /tmp/pt-fb-agent/FB-1-answer.json",
     ])
       expect([cmd, handle(bash(cmd), box)]).toEqual([cmd, {}]);

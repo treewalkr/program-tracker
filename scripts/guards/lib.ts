@@ -482,45 +482,6 @@ export function segments(cmd: string): string[][] {
   return parts.map(tokenize).filter((t) => t.length);
 }
 
-/**
- * Like `segments`, but keeps whether each part is piped from the one before
- * (`a | b`), as opposed to following it (`;`, `&&`, `||`, `&`, newline).
- */
-export function stages(cmd: string): { tokens: string[]; piped: boolean }[] {
-  const parts: { text: string; piped: boolean }[] = [];
-  let cur = "";
-  let piped = false;
-  let quote: string | null = null;
-  const cut = (nextPiped: boolean) => {
-    parts.push({ text: cur, piped });
-    cur = "";
-    piped = nextPiped;
-  };
-  for (let i = 0; i < cmd.length; i++) {
-    const c = cmd[i];
-    if (quote) {
-      cur += c;
-      if (c === quote) quote = null;
-    } else if (c === "'" || c === '"') {
-      quote = c;
-      cur += c;
-    } else if (c === "\\" && i + 1 < cmd.length) {
-      cur += c + cmd[++i];
-    } else if (c === "&" && (cmd[i - 1] === ">" || cmd[i + 1] === ">")) {
-      cur += c;
-    } else if (c === "|" && cmd[i + 1] !== "|") {
-      cut(true);
-    } else if (c === "|" || c === "&") {
-      if (cmd[i + 1] === c) i++; // || and &&
-      cut(false);
-    } else if (c === ";" || c === "\n") {
-      cut(false);
-    } else cur += c;
-  }
-  cut(false);
-  return parts.map((p) => ({ tokens: tokenize(p.text), piped: p.piped })).filter((p) => p.tokens.length);
-}
-
 interface GitCall {
   sub: string;
   args: string[];
@@ -596,7 +557,15 @@ const ENV_FILE = /(^|\/)\.env(\.(?!example$)[\w.-]+)?$/i;
 const GIT_ESCAPE_ARG = /^(--output|--upload-pack|--receive-pack|--exec|--open-files-in-pager)(=|$)|^-O/;
 
 const SANDBOX_COMMANDS =
-  "the feedback agent runs only the skill's commands (git fetch origin main --quiet, git log, git show, bun run feedback:agent), optionally piped into head, tail, wc, grep, sort or uniq with no file arguments";
+  "the feedback agent runs only the skill's commands (git fetch origin main --quiet, git log, git show, bun run feedback:agent), optionally piped into head, tail, wc, grep, sort or uniq with no file arguments, written with letters, digits, spaces and _ . / : = @ ^ ~ , + % | - only";
+
+/**
+ * Every character a feedback-agent command may contain. No quotes, backslash,
+ * `#`, newline, tab, `;&<>$`, backtick, `(){}[]*?!`: with none of them the
+ * shell does nothing but split on spaces and pipe on `|`, so the stages read
+ * here are the ones bash runs — no parser to get out of step with bash.
+ */
+const SANDBOX_CHARS = /^[A-Za-z0-9 _./:=@^~,+%|-]*$/;
 
 /** Pipe filters the feedback agent may use: their flags, the flags that take a value, and how many plain arguments. */
 const FILTERS: Record<string, { flags: RegExp; valued: Set<string>; args: number }> = {
@@ -627,21 +596,6 @@ function filterOk(tokens: string[]): boolean {
   return args <= (patterned ? 0 : f.args);
 }
 
-/** Drops redirects that only discard or merge output: 2>&1, >/dev/null, 2> /dev/null. */
-function dropHarmlessRedirects(tokens: string[]): string[] {
-  const out: string[] = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    if (/^[12]?>&[12]$/.test(t) || /^[12&]?>>?\/dev\/null$/.test(t)) continue;
-    if (/^[12&]?>>?$/.test(t) && tokens[i + 1] === "/dev/null") {
-      i++;
-      continue;
-    }
-    out.push(t);
-  }
-  return out;
-}
-
 /** Why a first-in-pipe stage is not one of the skill's commands; null when it is. */
 function notSkillCommand(tokens: string[]): string | null {
   if (tokens[0] === "bun" && tokens[1] === "run" && tokens[2] === "feedback:agent") return null;
@@ -657,25 +611,22 @@ function notSkillCommand(tokens: string[]): string | null {
 /**
  * The feedback agent's Bash (PT_AGENT_SANDBOX=1): an allowlist, not a deny list,
  * as Claude Code allows read-only commands in the repo on its own and a
- * recursive `grep -r` / `rg` there reads the .env files. Every stage must be
- * one of the skill's commands, or a stdin-only filter after a pipe; no redirect
- * but to /dev/null; no `$` or backticks, so nothing is expanded or substituted.
+ * recursive `grep -r` / `rg` there reads the .env files. First the characters
+ * (SANDBOX_CHARS: no quoting, comments, separators, redirects, expansion or
+ * globs), then each `|` stage: the first one of the skill's commands, the rest
+ * stdin-only filters.
  */
 export function checkSandboxBash(command: string): Violation[] {
   const refuse = (why: string) => [v("claude-sandbox-bash", `${why}: ${SANDBOX_COMMANDS}`)];
-  if (/[`$]/.test(command)) return refuse("no `$` or backticks");
-  for (const stage of stages(command)) {
-    const tokens = dropHarmlessRedirects(stage.tokens);
-    const redirect = tokens.find((t) => /[<>]/.test(t));
-    if (redirect) return refuse(`no redirect (${redirect})`);
-    if (!tokens.length) continue;
-    if (stage.piped) {
-      if (!filterOk(tokens)) return refuse(`\`${tokens.join(" ")}\` is not a stdin-only filter`);
-    } else {
-      const why = notSkillCommand(tokens);
-      if (why) return refuse(why);
-    }
+  if (!SANDBOX_CHARS.test(command)) {
+    const bad = [...new Set(command.replace(/[A-Za-z0-9 _./:=@^~,+%|-]/g, ""))].map((c) => JSON.stringify(c)).join(" ");
+    return refuse(`character(s) ${bad} not allowed (for a path with ( ) [ ], e.g. a SvelteKit route, use the Read tool instead of git show)`);
   }
+  const stages = command.split("|").map((part) => part.split(" ").filter(Boolean));
+  if (stages.some((t) => !t.length)) return refuse("an empty stage (`||` or a stray `|`)");
+  const why = notSkillCommand(stages[0]);
+  if (why) return refuse(why);
+  for (const tokens of stages.slice(1)) if (!filterOk(tokens)) return refuse(`\`${tokens.join(" ")}\` is not a stdin-only filter`);
   return [];
 }
 
