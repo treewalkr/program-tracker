@@ -25,7 +25,7 @@ Git hooks (installed by `bun install`), Claude hooks and CI enforce these; detai
 - **pre-commit** — refuses `COMMITS.md`, `.env*`, `*.dump`, root `*.sql`; new migrations must pass the expand-only and RLS lints; a migration in the last release tag is never edited; `.svelte` files use runes only (no `$:`, `svelte/store`, `export let`); hand-rolled `<select>`, `<textarea>`, `class="input|btn|panel"` in routes, `fetch(` in web source and an `api.x()` call per item (inside an async `.map`, a `Promise.all(….map)` or a `for … of` body) in routes and `src/lib/pageLoads.ts` may not exceed `scripts/guards/baseline.json` (a ratchet: clean one up, then `bun scripts/guards/baseline.ts`). A justified exception: `// guard-ok: runes|raw-controls|eden|n+1 <why>` on the line (for n+1, on the call's line or the loop's) (CI prints how many exist).
 - **post-commit** — regenerates `COMMITS.md`; don't run the command by hand.
 - **pre-push** (to main) — a push that changes `packages/db` drizzle/ or seed needs a non-empty `/tmp/program-tracker/db/pre-v*.dump` newer than the last release tag (the `pg_dump` line is printed); a `chore: release vX.Y.Z` HEAD needs its tag and no `[draft]` changelog lines.
-- **Claude hooks** — block `--no-verify`, `git commit -n`, `core.hooksPath`, force-push of main, `git reset --hard` on a dirty main, edits to `.env*`/`COMMITS.md`/released migrations, and, in a subagent, `git push`, `bun run release`, `pg_dump` and reading `.env*`.
+- **Claude hooks** — block `--no-verify`, `git commit -n`, `core.hooksPath`, force-push of main, `git reset --hard` on a dirty main, edits to `.env*`/`COMMITS.md`/released migrations, and, in a subagent or a run with `PT_AGENT_SANDBOX=1` (the feedback agent), `git push`, `bun run release`, `pg_dump` and reading `.env*` (Bash, Read or Grep, any case). In the feedback agent, Bash is an allowlist: `git fetch origin main --quiet`, `git log`, `git show` (no `--output`, `--exec`, … nor options before the subcommand) and `bun run feedback:agent`, optionally piped into a stdin-only `head`/`tail`/`wc`/`grep`/`sort`/`uniq`, written only with letters, digits, spaces and `_ . / : = @ ^ ~ , + % | -` (no quotes, `#`, newlines, separators, redirects or expansion, so the hook never has to parse shell quoting).
 - **CI** — `scripts/guards/verify-range.ts` checks only commits added by the push or PR, never anything at or before the `guards-v1` tag (warn-only while that tag doesn't exist).
 ```
 
@@ -42,7 +42,7 @@ Git hooks (installed by `bun install`), Claude hooks and CI enforce these; detai
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
+        "matcher": "Bash|Read|Grep|Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [{ "type": "command", "command": "f=\"$CLAUDE_PROJECT_DIR/scripts/guards/claude.ts\"; [ -f \"$f\" ] || exit 0; exec bun \"$f\"" }]
       }
     ],
@@ -58,7 +58,8 @@ Git hooks (installed by `bun install`), Claude hooks and CI enforce these; detai
 
    The subagent bans key on `agent_id` in the hook input. Confirm your Claude Code version sends it
    for subagent tool calls (a subagent running `git push origin main` should be blocked and the
-   main thread's not); if it doesn't, those four rules never fire.
+   main thread's not); if it doesn't, those rules never fire. The feedback watcher spawns its agent
+   with `PT_AGENT_SANDBOX=1`, which hook processes inherit, so the same rules hold for that headless run.
 
 ## What each file does
 

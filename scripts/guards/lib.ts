@@ -4,6 +4,7 @@
  * input and call these, so a rule is written once and tested once (lib.test.ts, one red and
  * one green fixture each). Rules mirror AGENTS.md; see scripts/guards/README.md.
  */
+import { posix } from "node:path";
 import { LAST_GRANDFATHERED, LAST_WITHOUT_RLS, LINT_HELP, RLS_HELP, migrationNumber, tablesMissingRls, unsafeChanges } from "../../packages/db/src/migration-lint";
 
 export interface Violation {
@@ -487,6 +488,8 @@ interface GitCall {
   args: string[];
   /** `-c key=value` options before the subcommand */
   configs: string[];
+  /** every option before the subcommand (`-c`, `--config-env`, `--exec-path`, …) */
+  globals: string[];
 }
 
 /** `git [-C dir] [-c k=v] <sub> args…` → its parts, or null if the segment isn't git. */
@@ -496,14 +499,16 @@ function parseGit(tokens: string[]): GitCall | null {
   if (tokens[i] !== "git" && !tokens[i]?.endsWith("/git")) return null;
   i++;
   const configs: string[] = [];
+  const globals: string[] = [];
   while (i < tokens.length && tokens[i].startsWith("-")) {
+    globals.push(tokens[i]);
     if (tokens[i] === "-c" && tokens[i + 1] !== undefined) {
       configs.push(tokens[i + 1]);
       i += 2;
-    } else if (tokens[i] === "-C" || tokens[i] === "--git-dir" || tokens[i] === "--work-tree") i += 2;
+    } else if (["-C", "--git-dir", "--work-tree", "--config-env", "--exec-path", "--namespace"].includes(tokens[i])) i += 2;
     else i++;
   }
-  return i < tokens.length ? { sub: tokens[i], args: tokens.slice(i + 1), configs } : null;
+  return i < tokens.length ? { sub: tokens[i], args: tokens.slice(i + 1), configs, globals } : null;
 }
 
 /** Short options that take a value, so what follows is never a flag cluster. */
@@ -532,18 +537,117 @@ export function commitSkipsHooks(args: string[]): boolean {
 }
 
 export interface BashContext {
-  /** hook input carried an `agent_id`: the call comes from a subagent */
+  /**
+   * A subagent (the hook input carried an `agent_id`) or a sandboxed headless run
+   * (PT_AGENT_SANDBOX=1, set by the feedback watcher): the never-delegate rules apply.
+   */
   subagent: boolean;
+  /** PT_AGENT_SANDBOX=1, the feedback agent: Bash runs only the skill's commands (checkSandboxBash) */
+  sandbox: boolean;
   branch: string | null;
   dirty: boolean;
 }
 
-const ENV_FILE = /(^|\/)\.env(\.(?!example$)[\w.-]+)?$/;
+/** `.env`, `.env.local`, … but not `.env.example`; any case, as macOS paths are case-insensitive. */
+const ENV_FILE = /(^|\/)\.env(\.(?!example$)[\w.-]+)?$/i;
+/**
+ * git options that write a file or run a command, so a `git log:*` / `git show:*`
+ * allow rule is not read-only with them: `--output=<path>`, `--upload-pack=<cmd>`,
+ * `--receive-pack=<cmd>`, `--exec=<cmd>`, `-O<pager>` / `--open-files-in-pager` (git grep).
+ */
+const GIT_ESCAPE_ARG = /^(--output|--upload-pack|--receive-pack|--exec|--open-files-in-pager)(=|$)|^-O/;
+
+const SANDBOX_COMMANDS =
+  "the feedback agent runs only the skill's commands (git fetch origin main --quiet, git log, git show, bun run feedback:agent), optionally piped into head, tail, wc, grep, sort or uniq with no file arguments, written with letters, digits, spaces and _ . / : = @ , + % | - only";
+
+/**
+ * Every character a feedback-agent command may contain. No quotes, backslash,
+ * `#`, newline, tab, `;&<>$`, backtick, `(){}[]*?!`, nor `^` and `~` (zsh's
+ * extendedglob and ~ expansion): with none of them the
+ * shell does nothing but split on spaces and pipe on `|`, so the stages read
+ * here are the ones bash runs — no parser to get out of step with bash.
+ */
+const SANDBOX_CHARS = /^[A-Za-z0-9 _./:=@,+%|-]*$/;
+
+/** Pipe filters the feedback agent may use: their flags, the flags that take a value, and how many plain arguments. */
+const FILTERS: Record<string, { flags: RegExp; valued: Set<string>; args: number }> = {
+  head: { flags: /^-\d+$/, valued: new Set(["-n", "-c"]), args: 0 },
+  tail: { flags: /^-\d+$/, valued: new Set(["-n", "-c"]), args: 0 },
+  wc: { flags: /^-[lwcm]+$/, valued: new Set(), args: 0 },
+  grep: { flags: /^-[invcEFwoxqhH]+$/, valued: new Set(["-A", "-B", "-C", "-m", "-e"]), args: 1 },
+  sort: { flags: /^-[rnu]+$/, valued: new Set(), args: 0 },
+  uniq: { flags: /^-c$/, valued: new Set(), args: 0 },
+};
+
+/** True when a piped stage is one of FILTERS reading only its stdin (a plain argument to grep is the pattern; with -e, none). */
+function filterOk(tokens: string[]): boolean {
+  const f = FILTERS[tokens[0]];
+  if (!f) return false;
+  let args = 0;
+  let patterned = false;
+  for (let i = 1; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (f.valued.has(t)) {
+      const val = tokens[++i];
+      if (val === undefined || (t !== "-e" && !/^\d+$/.test(val))) return false;
+      if (t === "-e") patterned = true;
+    } else if (t.startsWith("-")) {
+      if (!f.flags.test(t)) return false;
+    } else args++;
+  }
+  return args <= (patterned ? 0 : f.args);
+}
+
+/** Why a first-in-pipe stage is not one of the skill's commands; null when it is. */
+function notSkillCommand(tokens: string[]): string | null {
+  if (tokens[0] === "bun" && tokens[1] === "run" && tokens[2] === "feedback:agent") return null;
+  const git = tokens[0] === "git" ? parseGit(tokens) : null;
+  if (!git) return `\`${tokens[0]}\` is not one of them`;
+  if (git.globals.length) return `git options before the subcommand (${git.globals.join(" ")}) are not allowed`;
+  if (git.sub === "fetch") return git.args.join(" ") === "origin main --quiet" ? null : "the only fetch is `git fetch origin main --quiet`";
+  if (git.sub !== "log" && git.sub !== "show") return `\`git ${git.sub}\` is not one of them`;
+  const esc = git.args.filter((t) => GIT_ESCAPE_ARG.test(t));
+  if (esc.length) return `\`git ${git.sub}\` with ${esc.map((t) => t.split("=")[0]).join(", ")} can write files or run commands`;
+  const hidden = git.args.filter((t) => GIT_HIDDEN_REF.test(t) || privatePath(t.slice(t.indexOf(":") + 1)));
+  return hidden.length ? `\`git ${git.sub}\` with ${hidden.join(", ")} reaches stashes, reflogs, other refs or a private folder (docs/, feedback/, FEEDBACK*, backups/)` : null;
+}
+
+/** Stashes, reflogs and every-ref walks, which reach work that never shipped: `stash`, `refs/`, `-g`, `--walk-reflogs`, `--all`, `--reflog`, `--glob`. */
+const GIT_HIDDEN_REF = /stash|refs\/|^-g$|^--(walk-reflogs|all|reflog|glob|branches|tags|remotes)(=|$)/i;
+
+/** A repo-relative path in a private, git-ignored folder (docs/ was tracked once, so history still has it). */
+function privatePath(raw: string): boolean {
+  const rel = posix.normalize(raw.replace(/^\.\//, ""));
+  return /^(backups|docs|feedback)(\/|$)|^FEEDBACK[^/]*$/i.test(rel);
+}
+
+/**
+ * The feedback agent's Bash (PT_AGENT_SANDBOX=1): an allowlist, not a deny list,
+ * as Claude Code allows read-only commands in the repo on its own and a
+ * recursive `grep -r` / `rg` there reads the .env files. First the characters
+ * (SANDBOX_CHARS: no quoting, comments, separators, redirects, expansion or
+ * globs), then each `|` stage: the first one of the skill's commands, the rest
+ * stdin-only filters.
+ */
+export function checkSandboxBash(command: string): Violation[] {
+  const refuse = (why: string) => [v("claude-sandbox-bash", `${why}: ${SANDBOX_COMMANDS}`)];
+  if (!SANDBOX_CHARS.test(command)) {
+    const bad = [...new Set(command.replace(/[A-Za-z0-9 _./:=@,+%|-]/g, ""))].map((c) => JSON.stringify(c)).join(" ");
+    return refuse(`character(s) ${bad} not allowed (for a path with ( ) [ ], e.g. a SvelteKit route, use the Read tool instead of git show)`);
+  }
+  const stages = command.split("|").map((part) => part.split(" ").filter(Boolean));
+  if (stages.some((t) => !t.length)) return refuse("an empty stage (`||` or a stray `|`)");
+  const why = notSkillCommand(stages[0]);
+  if (why) return refuse(why);
+  for (const tokens of stages.slice(1)) if (!filterOk(tokens)) return refuse(`\`${tokens.join(" ")}\` is not a stdin-only filter`);
+  return [];
+}
+
 const READERS = new Set(["cat", "head", "tail", "less", "more", "bat", "source", ".", "cp", "tee", "grep", "rg", "sed", "awk"]);
 
 /** What the Claude Bash hook refuses. Returns the reasons, empty to allow. */
 export function checkBashCommand(command: string, ctx: BashContext, depth = 0): Violation[] {
-  const out: Violation[] = [];
+  const out: Violation[] = depth === 0 && ctx.sandbox ? checkSandboxBash(command) : [];
   for (const tokens of segments(command)) {
     // nested shell: bash -c "git commit --no-verify"
     const shell = tokens.findIndex((t) => /^(ba|z|da|k)?sh$/.test(t.split("/").pop() ?? ""));
@@ -581,6 +685,73 @@ export function checkBashCommand(command: string, ctx: BashContext, depth = 0): 
     }
   }
   return out;
+}
+
+/** Code file extensions a feedback-agent Grep glob may name. */
+const CODE_EXT = "ts|tsx|js|jsx|mjs|cjs|mts|cts|svelte|json|md|css|html|yaml|yml|toml|txt|sh";
+const GLOB_FILE = new RegExp(`^\\*\\.((${CODE_EXT})|\\{(${CODE_EXT})(,(${CODE_EXT}))*\\})$`, "i");
+const GLOB_DIR = /^(\*\*?|[\w@-][\w@.-]*)$/;
+
+/**
+ * A Grep glob the feedback agent may use: plain folders (or `*` / `**`), then
+ * `*.<code ext>` or `*.{ext,ext}`. Anything else (`*`, `.[e]nv*`, `*.agent`,
+ * `*.local`, braces of other names) could match a `.env*` file, as `*` matches
+ * a leading dot in Grep's globs.
+ */
+export function safeGrepGlob(glob: string): boolean {
+  const parts = glob.split("/");
+  const file = parts.pop()!;
+  return GLOB_FILE.test(file) && parts.every((d) => GLOB_DIR.test(d) && !/env/i.test(d) && !d.startsWith(".")) && !/^(backups|docs|feedback)$/i.test(parts[0] ?? "");
+}
+
+/**
+ * Git-ignored data the feedback agent never reads: dumps, release dumps,
+ * `.wrangler/` and `.playwright-cli/` anywhere; `backups/`, `docs/`,
+ * `feedback/` and `FEEDBACK*.md` at the repo root (they may hold client data;
+ * `apps/web/src/lib/feedback/` is code); `.sql` outside the migrations. The
+ * path is resolved against `root` first, so `..` can't step around a rule.
+ */
+function sandboxData(path: string, root: string): boolean {
+  // macOS paths ignore case: compare lower-cased, so /USERS/…/FEEDBACK.md is the same file
+  const abs = posix.resolve(root, path).toLowerCase();
+  const rel = posix.relative(root.toLowerCase(), abs);
+  if (/\.dump$|(^|\/)\.(wrangler|playwright-cli)(\/|$)|^(\/private)?\/tmp\/program-tracker(\/|$)|^\/users\/[^/]+\/\.claude(\/|$)/.test(abs)) return true;
+  if (privatePath(rel)) return true;
+  return /\.sql$/.test(abs) && !rel.startsWith("packages/db/drizzle/");
+}
+
+/**
+ * Folders a feedback-agent Grep with a `glob` or `type` must search inside:
+ * ripgrep lets a glob override .gitignore and Claude's Grep passes --hidden,
+ * so from the root or a whole app it would reach FEEDBACK*.md, docs/ or
+ * .wrangler/. These hold only tracked source. With no glob or type, Grep
+ * keeps .gitignore and may search anywhere.
+ */
+const GREP_SOURCE = /^(apps\/[^/]+\/(src|scripts)|packages\/[^/]+\/src|packages\/db\/drizzle|scripts)(\/|$)/;
+
+/** ripgrep file types a feedback-agent Grep may name: code only (`sh` matches .env files, `sql` the backups). */
+const GREP_TYPES = new Set(["ts", "typescript", "js", "svelte", "json", "md", "markdown", "css", "html", "rust", "py", "go", "yaml", "toml"]);
+
+/**
+ * Read / Grep inputs a subagent or sandboxed run may not touch: any `.env*`
+ * file (`.env.example` excepted, any case) by path, or a Grep glob aimed at
+ * one. The feedback agent (`sandbox`) also may not name git-ignored data, and
+ * its Grep globs must pass `safeGrepGlob`.
+ */
+export function checkClaudeRead(input: { file_path?: string; path?: string; glob?: string; type?: string }, sandbox = false, root = "/"): Violation[] {
+  const paths = [input.file_path, input.path].filter((p): p is string => !!p).map((p) => posix.normalize(p).replace(/\/+$/, ""));
+  const envGlob = !!input.glob && /(^|[/{,])\.env(?!\.example\b)/i.test(input.glob);
+  if (paths.some((p) => ENV_FILE.test(p)) || envGlob) return [v("claude-subagent-env", "subagents and the feedback agent never read .env files (AGENTS.md › Never delegate)")];
+  if (!sandbox) return [];
+  if (paths.some((p) => p.startsWith("~"))) return [v("claude-sandbox-data", "the feedback agent names files by their path in the repo, never with ~")];
+  if (paths.some((p) => sandboxData(p, root))) return [v("claude-sandbox-data", "the feedback agent never reads dumps, backups/, docs/, feedback/, FEEDBACK*.md, .wrangler/, .playwright-cli/, ~/.claude or .sql files outside packages/db/drizzle/")];
+  if (input.type && !GREP_TYPES.has(input.type.toLowerCase())) return [v("claude-sandbox-glob", `Grep type \`${input.type}\` is not a code type (${[...GREP_TYPES].join(", ")}): \`sh\` matches .env files, \`sql\` the backups`)];
+  if (input.glob && !safeGrepGlob(input.glob)) return [v("claude-sandbox-glob", `Grep glob \`${input.glob}\` could match a .env file: the feedback agent's globs are folders then *.<code ext> or *.{ext,ext} (e.g. **/*.svelte), or no glob at all`)];
+  if (input.glob || input.type) {
+    const rel = input.path ? posix.relative(root.toLowerCase(), posix.resolve(root, input.path).toLowerCase()) : "";
+    if (!GREP_SOURCE.test(rel)) return [v("claude-sandbox-glob", `a Grep with a glob or type must search inside a source folder (apps/<app>/src, apps/<app>/scripts, packages/<pkg>/src, packages/db/drizzle, scripts), not \`${input.path ?? "the repo root"}\`: a glob overrides .gitignore; or drop the glob`)];
+  }
+  return [];
 }
 
 /** Edit/Write targets the Claude hook refuses. `released` is the migration paths in the last tag. */

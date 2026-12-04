@@ -8,7 +8,8 @@
  *                                           /tmp/pt-fb-agent/<handle>-<n>.<ext>
  *   bun run feedback:agent answer <id> --file answer.json [--transcript run.jsonl | --no-transcript]
  *                                           uploads the run's transcript with the answer: the
- *                                           watcher's current run (run.json) unless given
+ *                                           watcher's current run (run.json) unless given;
+ *                                           both files must be inside /tmp/pt-fb-agent/
  *   bun run feedback:agent open             every open ticket in brief, to spot duplicates
  *   bun run feedback:agent duplicate <id> --of FB-012
  *                                           mark ticket <id> a duplicate of open FB-012:
@@ -48,9 +49,9 @@ import type { App } from "../src/app";
 import { answerRatingText, feedbackHandle, parseFeedbackHandle } from "@pt/shared";
 import { agentEnv } from "./agent-env";
 import { capTranscript } from "../src/lib/agent-transcript";
-import { parseRunPointer } from "./feedback-watch-lib";
+import { AGENT_DIR, insideAgentDir, parseRunPointer } from "./feedback-watch-lib";
 
-const SHOTS_DIR = "/tmp/pt-fb-agent";
+const SHOTS_DIR = AGENT_DIR;
 const RUN_FILE = join(SHOTS_DIR, "run.json");
 const SKILL_FILE = resolve(import.meta.dir, "../../../.claude/skills/answer-feedback/SKILL.md");
 
@@ -105,8 +106,13 @@ async function agentRun(token: string) {
   };
   if (values["no-transcript"]) return run;
   const pointer = values.transcript ? null : parseRunPointer(existsSync(RUN_FILE) ? await readFile(RUN_FILE, "utf8") : null);
-  const path = values.transcript ? resolve(values.transcript) : pointer?.transcript;
-  if (!path || !existsSync(path)) return run;
+  if (!values.transcript && !pointer?.transcript) return run;
+  // --transcript was checked before anything was read; run.json is checked here, as the agent can edit it.
+  const path = values.transcript ? transcriptPath : insideAgentDir(pointer!.transcript);
+  if (!path) {
+    console.error(`feedback-agent: transcript ${pointer?.transcript} not sent: it isn't a file inside ${AGENT_DIR}/`);
+    return run;
+  }
   try {
     const raw = (await readFile(path, "utf8")).replaceAll(token, "[redacted]");
     if (raw.trim()) run.transcript = capTranscript(raw).text;
@@ -116,6 +122,19 @@ async function agentRun(token: string) {
   if (pointer) run.durationMs = Math.max(0, Date.now() - pointer.startedAt);
   return run;
 }
+
+/**
+ * The files `answer` reads must sit inside the agent's scratch folder: the
+ * agent passes these paths, and ticket text can steer it toward a secret.
+ * Checked before anything is read.
+ */
+function agentFile(flag: string, raw: string): string {
+  const path = insideAgentDir(raw);
+  if (!path) fail(`--${flag} ${raw}: must be an existing file inside ${AGENT_DIR}/ (nothing was read or sent)`);
+  return path;
+}
+const answerFile = command === "answer" && values.file ? agentFile("file", values.file) : null;
+const transcriptPath = command === "answer" && values.transcript && !values["no-transcript"] ? agentFile("transcript", values.transcript) : null;
 
 const env = loadAgentEnv();
 const api = treaty<App>(env.url, { headers: { authorization: `Bearer ${env.token}` } }).v1.agent.feedback;
@@ -157,10 +176,10 @@ if (command === "inbox") {
   console.log(out.join("\n"));
 } else if (command === "answer") {
   if (!id) fail("answer needs a ticket id");
-  if (!values.file) fail("answer needs --file answer.json");
+  if (!answerFile) fail("answer needs --file answer.json");
   let body: unknown;
   try {
-    body = JSON.parse(await readFile(resolve(values.file), "utf8"));
+    body = JSON.parse(await readFile(answerFile, "utf8"));
   } catch (err) {
     fail(`could not read ${values.file}: ${(err as Error).message}`);
   }

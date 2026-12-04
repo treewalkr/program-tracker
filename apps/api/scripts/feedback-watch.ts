@@ -25,7 +25,7 @@ import { parseArgs } from "node:util";
 import { treaty } from "@elysiajs/eden";
 import type { App } from "../src/app";
 import { agentEnv } from "./agent-env";
-import { DEFAULT_AGENT_CMD, intervalMs, parseState, shouldRun, transcriptName, type WatchState } from "./feedback-watch-lib";
+import { AGENT_SPAWN_ENV, DEFAULT_AGENT_CMD, intervalMs, parseState, shouldRun, transcriptName, type WatchState } from "./feedback-watch-lib";
 import { transcriptStats, transcriptsToPrune } from "../src/lib/agent-transcript";
 
 const DIR = "/tmp/pt-fb-agent";
@@ -109,7 +109,7 @@ async function tick() {
   writeFileSync(RUN_FILE, JSON.stringify({ transcript, startedAt: now }));
   let code: number;
   try {
-    const proc = Bun.spawn(agentCmd, { cwd: repoRoot, stdout: fd, stderr: "inherit", stdin: "ignore" });
+    const proc = Bun.spawn(agentCmd, { cwd: repoRoot, env: { ...process.env, ...AGENT_SPAWN_ENV }, stdout: fd, stderr: "inherit", stdin: "ignore" });
     code = await proc.exited;
   } finally {
     closeSync(fd);
