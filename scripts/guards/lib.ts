@@ -4,6 +4,7 @@
  * input and call these, so a rule is written once and tested once (lib.test.ts, one red and
  * one green fixture each). Rules mirror AGENTS.md; see scripts/guards/README.md.
  */
+import { posix } from "node:path";
 import { LAST_GRANDFATHERED, LAST_WITHOUT_RLS, LINT_HELP, RLS_HELP, migrationNumber, tablesMissingRls, unsafeChanges } from "../../packages/db/src/migration-lint";
 
 export interface Violation {
@@ -688,13 +689,26 @@ const GLOB_DIR = /^(\*\*?|[\w@-][\w@.-]*)$/;
 export function safeGrepGlob(glob: string): boolean {
   const parts = glob.split("/");
   const file = parts.pop()!;
-  return GLOB_FILE.test(file) && parts.every((d) => GLOB_DIR.test(d) && !/env/i.test(d) && !d.startsWith("."));
+  return GLOB_FILE.test(file) && parts.every((d) => GLOB_DIR.test(d) && !/env/i.test(d) && !d.startsWith(".")) && !/^(backups|docs|feedback)$/i.test(parts[0] ?? "");
 }
 
-/** Git-ignored data the feedback agent never reads: dumps, backups/, .wrangler/, release dumps, .sql outside the migrations. */
-function sandboxData(path: string): boolean {
-  return /\.dump$|(^|\/)backups(\/|$)|(^|\/)\.wrangler(\/|$)|^(\/private)?\/tmp\/program-tracker(\/|$)/i.test(path) || (/\.sql$/i.test(path) && !/(^|\/)packages\/db\/drizzle\//.test(path));
+/**
+ * Git-ignored data the feedback agent never reads: dumps, release dumps,
+ * `.wrangler/` and `.playwright-cli/` anywhere; `backups/`, `docs/`,
+ * `feedback/` and `FEEDBACK*.md` at the repo root (they may hold client data;
+ * `apps/web/src/lib/feedback/` is code); `.sql` outside the migrations. The
+ * path is resolved against `root` first, so `..` can't step around a rule.
+ */
+function sandboxData(path: string, root: string): boolean {
+  const abs = posix.resolve(root, path);
+  const rel = posix.relative(root, abs);
+  if (/\.dump$|(^|\/)\.(wrangler|playwright-cli)(\/|$)|^(\/private)?\/tmp\/program-tracker(\/|$)/i.test(abs)) return true;
+  if (/^(backups|docs|feedback)(\/|$)|^FEEDBACK[^/]*\.md$/i.test(rel)) return true;
+  return /\.sql$/i.test(abs) && !rel.startsWith("packages/db/drizzle/");
 }
+
+/** ripgrep file types a feedback-agent Grep may name: code only (`sh` matches .env files, `sql` the backups). */
+const GREP_TYPES = new Set(["ts", "typescript", "js", "svelte", "json", "md", "markdown", "css", "html", "rust", "py", "go", "yaml", "toml"]);
 
 /**
  * Read / Grep inputs a subagent or sandboxed run may not touch: any `.env*`
@@ -702,12 +716,13 @@ function sandboxData(path: string): boolean {
  * one. The feedback agent (`sandbox`) also may not name git-ignored data, and
  * its Grep globs must pass `safeGrepGlob`.
  */
-export function checkClaudeRead(input: { file_path?: string; path?: string; glob?: string }, sandbox = false): Violation[] {
-  const paths = [input.file_path, input.path].filter((p): p is string => !!p).map((p) => p.replace(/\/+$/, ""));
+export function checkClaudeRead(input: { file_path?: string; path?: string; glob?: string; type?: string }, sandbox = false, root = "/"): Violation[] {
+  const paths = [input.file_path, input.path].filter((p): p is string => !!p).map((p) => posix.normalize(p).replace(/\/+$/, ""));
   const envGlob = !!input.glob && /(^|[/{,])\.env(?!\.example\b)/i.test(input.glob);
   if (paths.some((p) => ENV_FILE.test(p)) || envGlob) return [v("claude-subagent-env", "subagents and the feedback agent never read .env files (AGENTS.md › Never delegate)")];
   if (!sandbox) return [];
-  if (paths.some(sandboxData)) return [v("claude-sandbox-data", "the feedback agent never reads dumps, backups, .wrangler/ or .sql files outside packages/db/drizzle/")];
+  if (paths.some((p) => sandboxData(p, root))) return [v("claude-sandbox-data", "the feedback agent never reads dumps, backups/, docs/, feedback/, FEEDBACK*.md, .wrangler/, .playwright-cli/ or .sql files outside packages/db/drizzle/")];
+  if (input.type && !GREP_TYPES.has(input.type.toLowerCase())) return [v("claude-sandbox-glob", `Grep type \`${input.type}\` is not a code type (${[...GREP_TYPES].join(", ")}): \`sh\` matches .env files, \`sql\` the backups`)];
   if (input.glob && !safeGrepGlob(input.glob)) return [v("claude-sandbox-glob", `Grep glob \`${input.glob}\` could match a .env file: the feedback agent's globs are folders then *.<code ext> or *.{ext,ext} (e.g. apps/web/**/*.svelte), or no glob at all`)];
   return [];
 }

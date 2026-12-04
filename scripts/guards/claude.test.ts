@@ -55,13 +55,31 @@ describe("claude hook: subagents and the sandboxed feedback agent", () => {
     const box = env({ sandbox: true });
     for (const glob of [".[e]nv*", "*.agent", "*.local", "*", "**/*", "*.{agent,ts}", "*.TEST-SECRET", ".e*", "**/.*", "env/*.ts"])
       expect([glob, handle(read("Grep", { path: "/repo", glob }), box).block ?? ""]).toEqual([glob, expect.stringMatching(/glob|never read .env/)]);
-    for (const file_path of ["/repo/.pre-cleanup-backup-2026-11-01.sql", "/repo/backups/pre-v0.1.41.dump", "/repo/apps/web/.wrangler/state/x", "/tmp/program-tracker/db/pre-v0.1.62.dump"])
+    for (const file_path of [
+      "/repo/.pre-cleanup-backup-2026-11-01.sql",
+      "/repo/backups/pre-v0.1.41.dump",
+      "/repo/apps/web/.wrangler/state/x",
+      "/tmp/program-tracker/db/pre-v0.1.62.dump",
+      "/repo/packages/db/drizzle/../../../backup-x.sql",
+      "packages/db/drizzle/../../../backup-x.sql",
+      "/repo/docs/assessment-plan.md",
+      "/repo/feedback/feedback.json",
+      "/repo/FEEDBACK-ANALYSIS.md",
+      "/repo/apps/web/.playwright-cli/page.yml",
+    ])
       expect([file_path, handle(read("Read", { file_path }), box).block ?? ""]).toEqual([file_path, expect.stringContaining("never reads dumps")]);
+  });
+  test("red: a Grep type that reaches .env files or the backups, and globs into private folders", () => {
+    const box = env({ sandbox: true });
+    for (const type of ["sh", "sql", "SH", "all"]) expect([type, handle(read("Grep", { path: "/repo", type }), box).block ?? ""]).toEqual([type, expect.stringContaining("not a code type")]);
+    for (const glob of ["docs/**/*.md", "feedback/*.json"]) expect([glob, handle(read("Grep", { path: "/repo", glob }), box).block ?? ""]).toEqual([glob, expect.stringContaining("glob")]);
   });
   test("green: the feedback agent's code globs and migrations; an ordinary subagent's other globs", () => {
     const box = env({ sandbox: true });
     for (const glob of ["*.ts", "**/*.svelte", "apps/web/**/*.{ts,svelte}", "*.JSON", "packages/db/**/*.md"]) expect([glob, handle(read("Grep", { path: "/repo", glob }), box)]).toEqual([glob, {}]);
     expect(handle(read("Grep", { path: "/repo/apps" }), box)).toEqual({});
+    expect(handle(read("Grep", { path: "/repo", type: "svelte" }), box)).toEqual({});
+    expect(handle(read("Read", { file_path: "/repo/apps/web/src/lib/feedback/FeedbackDock.svelte" }), box)).toEqual({});
     expect(handle(read("Read", { file_path: "/repo/packages/db/drizzle/0050_old.sql" }), box)).toEqual({});
     expect(handle(read("Grep", { path: "/repo", glob: "*.agent" }, { agent_id: "a1" }), env())).toEqual({});
   });

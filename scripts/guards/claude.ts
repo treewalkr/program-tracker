@@ -21,7 +21,7 @@ import { type Baseline, checkBashCommand, checkClaudePath, checkClaudeRead, svel
 export interface HookInput {
   hook_event_name?: string;
   tool_name?: string;
-  tool_input?: { command?: string; file_path?: string; notebook_path?: string; path?: string; glob?: string };
+  tool_input?: { command?: string; file_path?: string; notebook_path?: string; path?: string; glob?: string; type?: string };
   /** present when the call comes from a subagent */
   agent_id?: string;
   cwd?: string;
@@ -51,7 +51,7 @@ export function handle(input: HookInput, env: Env): Outcome {
   const event = input.hook_event_name ?? "";
   const restricted = !!input.agent_id || env.sandbox;
   if (event === "PreToolUse" && (tool === "Read" || tool === "Grep")) {
-    const found = restricted ? checkClaudeRead(input.tool_input ?? {}, env.sandbox) : [];
+    const found = restricted ? checkClaudeRead(input.tool_input ?? {}, env.sandbox, env.root) : [];
     return found.length ? { block: found.map((x) => x.message).join("\n") } : {};
   }
   if (event === "PreToolUse" && tool === "Bash") {
