@@ -175,6 +175,20 @@ export const AGENT_ALLOWED_TOOLS = [
 export const AGENT_SPAWN_ENV = { PT_AGENT_SANDBOX: "1" } as const;
 
 /**
+ * The repo's guard hook, loaded by the run itself (`--settings`) rather than
+ * trusting the owner's ~/.claude/settings.json to have it with Read and Grep
+ * in the matcher. With PT_AGENT_SANDBOX=1 it allows only the skill's Bash
+ * commands — Claude Code alone lets `grep -r` / `rg` read .env files in the
+ * repo — and refuses .env reads and wide Grep globs. Fails closed: a hook
+ * that crashes blocks the call.
+ */
+export const AGENT_HOOK_SETTINGS = JSON.stringify({
+  hooks: {
+    PreToolUse: [{ matcher: "Bash|Read|Grep", hooks: [{ type: "command", command: 'bun "$CLAUDE_PROJECT_DIR/scripts/guards/claude.ts" || exit 2' }] }],
+  },
+});
+
+/**
  * The agent the watcher starts: headless Claude Code running the skill on
  * Opus at medium effort (pinned, not the global default model), with a
  * narrow tool allowlist and the `.env*` deny list above, writing its run as
@@ -194,6 +208,9 @@ export const DEFAULT_AGENT_CMD = [
   "--verbose",
   "--tools",
   AGENT_TOOLS.join(","),
+  "--settings",
+  AGENT_HOOK_SETTINGS,
+  "--strict-mcp-config",
   "--allowedTools",
   AGENT_ALLOWED_TOOLS.join(","),
   "--disallowedTools",

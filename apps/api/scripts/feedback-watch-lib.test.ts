@@ -60,6 +60,14 @@ describe("DEFAULT_AGENT_CMD", () => {
     expect(allowed).toContain("Read(//tmp/pt-fb-agent/**)");
     expect(allowed.filter((t) => ["Read", "Grep", "Glob"].includes(t))).toEqual([]);
   });
+  test("loads the guard hook itself for Bash, Read and Grep, failing closed; no MCP servers", () => {
+    const settings = JSON.parse(DEFAULT_AGENT_CMD[DEFAULT_AGENT_CMD.indexOf("--settings") + 1]);
+    const [entry] = settings.hooks.PreToolUse;
+    expect(entry.matcher.split("|").sort()).toEqual(["Bash", "Grep", "Read"]);
+    expect(entry.hooks[0].command).toContain("scripts/guards/claude.ts");
+    expect(entry.hooks[0].command).toEndWith("|| exit 2");
+    expect(DEFAULT_AGENT_CMD).toContain("--strict-mcp-config");
+  });
   test("names its built-in tools, so Grep and Glob exist without a bare allow rule", () => {
     expect(DEFAULT_AGENT_CMD[DEFAULT_AGENT_CMD.indexOf("--tools") + 1].split(",").sort()).toEqual(["Bash", "Edit", "Glob", "Grep", "Read"]);
   });
