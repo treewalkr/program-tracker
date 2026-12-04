@@ -66,6 +66,9 @@ describe("claude hook: subagents and the sandboxed feedback agent", () => {
       "/repo/feedback/feedback.json",
       "/repo/FEEDBACK-ANALYSIS.md",
       "/repo/apps/web/.playwright-cli/page.yml",
+      "/REPO/FEEDBACK.md",
+      "/Repo/Docs/plan.md",
+      "/Users/ralim1/.claude/projects/x/memory/MEMORY.md",
     ])
       expect([file_path, handle(read("Read", { file_path }), box).block ?? ""]).toEqual([file_path, expect.stringContaining("never reads dumps")]);
   });
@@ -73,12 +76,19 @@ describe("claude hook: subagents and the sandboxed feedback agent", () => {
     const box = env({ sandbox: true });
     for (const type of ["sh", "sql", "SH", "all"]) expect([type, handle(read("Grep", { path: "/repo", type }), box).block ?? ""]).toEqual([type, expect.stringContaining("not a code type")]);
     for (const glob of ["docs/**/*.md", "feedback/*.json"]) expect([glob, handle(read("Grep", { path: "/repo", glob }), box).block ?? ""]).toEqual([glob, expect.stringContaining("glob")]);
+    // a glob overrides .gitignore: from the root or a whole app it would reach FEEDBACK*.md, docs/, .wrangler/
+    for (const path of [undefined, "/repo", "/repo/apps/web", "/repo/apps", "/repo/docs"])
+      expect([path, handle(read("Grep", { path, glob: "*.md" }), box).block ?? ""]).toEqual([path, expect.stringMatching(/source folder|never reads/)]);
+    expect(handle(read("Grep", { path: "/repo", type: "md" }), box).block).toContain("source folder");
+    expect(handle(read("Read", { file_path: "~/.claude/projects/x/memory/MEMORY.md" }), box).block).toContain("never with ~");
   });
   test("green: the feedback agent's code globs and migrations; an ordinary subagent's other globs", () => {
     const box = env({ sandbox: true });
-    for (const glob of ["*.ts", "**/*.svelte", "apps/web/**/*.{ts,svelte}", "*.JSON", "packages/db/**/*.md"]) expect([glob, handle(read("Grep", { path: "/repo", glob }), box)]).toEqual([glob, {}]);
+    for (const glob of ["*.ts", "**/*.svelte", "lib/**/*.{ts,svelte}", "*.JSON"]) expect([glob, handle(read("Grep", { path: "/repo/apps/web/src", glob }), box)]).toEqual([glob, {}]);
+    expect(handle(read("Grep", { path: "/repo/packages/db/drizzle", glob: "*.md" }), box)).toEqual({});
+    expect(handle(read("Grep", { path: "/repo/scripts", type: "ts" }), box)).toEqual({});
     expect(handle(read("Grep", { path: "/repo/apps" }), box)).toEqual({});
-    expect(handle(read("Grep", { path: "/repo", type: "svelte" }), box)).toEqual({});
+    expect(handle(read("Grep", { path: "/repo/apps/web/src", type: "svelte" }), box)).toEqual({});
     expect(handle(read("Read", { file_path: "/repo/apps/web/src/lib/feedback/FeedbackDock.svelte" }), box)).toEqual({});
     expect(handle(read("Read", { file_path: "/repo/packages/db/drizzle/0050_old.sql" }), box)).toEqual({});
     expect(handle(read("Grep", { path: "/repo", glob: "*.agent" }, { agent_id: "a1" }), env())).toEqual({});
@@ -121,6 +131,24 @@ describe("claude hook: subagents and the sandboxed feedback agent", () => {
     refused("bash -c cat", "`bash` is not one of them");
     refused("git show origin/main:apps/web/src/routes/(app)/[id]/+page.svelte", "use the Read tool");
   });
+  test("red: git history that reaches stashes, reflogs or the private folders", () => {
+    const box = env({ sandbox: true });
+    for (const cmd of [
+      "git show stash",
+      "git show stash@3",
+      "git log -g -p",
+      "git log --walk-reflogs -p",
+      "git log -p --all",
+      "git show refs/stash",
+      "git show dea4808d:docs/feedback.md",
+      "git show dea4808d:./docs/feedback.md",
+      "git show dea4808d:apps/../docs/feedback.md",
+      "git show dea4808d:FEEDBACK.md",
+      "git log -p -- feedback/feedback.json",
+      "git log -p -- Backups",
+    ])
+      expect([cmd, handle(bash(cmd), box).block ?? ""]).toEqual([cmd, expect.stringContaining("reaches stashes")]);
+  });
   test("red: payloads that fooled the old quote-aware parser, and their variants", () => {
     const box = env({ sandbox: true });
     for (const cmd of [
@@ -133,6 +161,8 @@ describe("claude hook: subagents and the sandboxed feedback agent", () => {
       "git log -1 --oneline # comment",
       "git show HEAD:a*",
       "git log -1 --format=%H!",
+      "git show HEAD^:docs/x.md",
+      "git log --oneline HEAD~3..HEAD",
     ])
       expect([cmd, handle(bash(cmd), box).block ?? ""]).toEqual([cmd, expect.stringContaining("not allowed")]);
   });
@@ -148,7 +178,8 @@ describe("claude hook: subagents and the sandboxed feedback agent", () => {
       "git show origin/main:apps/api/src/app.ts | grep -n feedback | head -n 20",
       "git log --oneline abc..origin/main | wc -l",
       "git show origin/main:package.json | head -50",
-      "git show 1a2b3c4^:apps/api/src/lib/feedback.ts",
+      "git show 1a2b3c4:apps/api/src/lib/feedback.ts",
+      "git log --oneline -5 -- apps/web/src/lib/feedback",
       "bun run feedback:agent inbox",
       "bun run feedback:agent lessons",
       "bun run feedback:agent open",
