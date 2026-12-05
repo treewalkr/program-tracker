@@ -21,7 +21,8 @@ import { API_BUILD } from "../lib/build";
  * logged to llm_calls with its exact prompt (deduped into llm_blobs), the
  * structured inputs, the raw response and its outcome. Logging is
  * best-effort: a failed write is reported to the console and never fails
- * the user's request.
+ * the user's request. `log: false` (eval runs) skips every write; the outcome
+ * lists each attempt's usage either way.
  */
 
 export const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -45,7 +46,19 @@ export interface LlmLinks {
   clientMessageId?: string | null;
 }
 
-export type LlmOutcome<T> = { turnId: string; callId: string | null; attempts: number } & (
+/** One provider attempt as the caller sees it — usage without reading llm_calls back. */
+export interface LlmAttempt {
+  attempt: number;
+  status: LlmCallStatus;
+  tokensIn: number | null;
+  tokensOut: number | null;
+  tokensReasoning: number | null;
+  tokensCached: number | null;
+  latencyMs: number | null;
+  finishReason: string | null;
+}
+
+export type LlmOutcome<T> = { turnId: string; callId: string | null; attempts: number; calls: LlmAttempt[] } & (
   | { ok: true; data: T; content: string }
   | { ok: false; kind: "provider"; error: ProviderError }
   | { ok: false; kind: "validation"; error: string }
@@ -75,7 +88,13 @@ export interface CallLlmArgs<T> {
   long?: boolean;
   /** Group several calls of one user action. Default: a fresh id. */
   turnId?: string;
+  /** false: no database write at all (call log, blobs, coaching-rule counter) — eval runs. Default true. */
+  log?: boolean;
 }
+
+/** The attempts callLlm had made before it threw an unexpected error (empty for any other error). */
+export const llmCallsOf = (err: unknown): LlmAttempt[] =>
+  err && typeof err === "object" && Array.isArray((err as { llmCalls?: unknown }).llmCalls) ? (err as { llmCalls: LlmAttempt[] }).llmCalls : [];
 
 export const isMockRuntime = (rt: ProviderRuntime) => rt.providerId === "mock" || rt.baseUrl.startsWith("mock://");
 
@@ -90,7 +109,7 @@ export async function callLlm<T = string>(args: CallLlmArgs<T>): Promise<LlmOutc
   const out = await attemptCalls(args);
   // Once per call (not per retry attempt) that carried coaching rules in its prompt.
   const ruleIds = args.context?.ruleIds;
-  if (Array.isArray(ruleIds) && ruleIds.length > 0) await bumpRulesApplied(ruleIds as string[]);
+  if (args.log !== false && Array.isArray(ruleIds) && ruleIds.length > 0) await bumpRulesApplied(ruleIds as string[]);
   return out;
 }
 
@@ -113,6 +132,22 @@ async function attemptCalls<T>(args: CallLlmArgs<T>): Promise<LlmOutcome<T>> {
   const prepared = prepareRequest(args);
   let lastCallId: string | null = null;
   let validationError = "unknown error";
+  const calls: LlmAttempt[] = [];
+  // Every attempt is recorded for the caller, then logged unless `log: false`.
+  const record = async (o: CallOutcome): Promise<string | null> => {
+    const u = o.meta?.usage;
+    calls.push({
+      attempt: o.attempt,
+      status: o.status,
+      tokensIn: u?.tokensIn ?? null,
+      tokensOut: u?.tokensOut ?? null,
+      tokensReasoning: u?.tokensReasoning ?? null,
+      tokensCached: u?.tokensCached ?? null,
+      latencyMs: o.meta?.latencyMs ?? null,
+      finishReason: o.meta?.finishReason ?? null,
+    });
+    return args.log === false ? null : writeCall(prepared, args, o);
+  };
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     let result: ProviderResult;
@@ -127,11 +162,11 @@ async function attemptCalls<T>(args: CallLlmArgs<T>): Promise<LlmOutcome<T>> {
       }
     } catch (err) {
       if ((err as Error)?.name === "AbortError") {
-        lastCallId = await writeCall(prepared, args, { turnId, attempt, mock, status: "aborted", error: "aborted" });
-        return { ok: false, kind: "aborted", turnId, callId: lastCallId, attempts: attempt };
+        lastCallId = await record({ turnId, attempt, mock, status: "aborted", error: "aborted" });
+        return { ok: false, kind: "aborted", turnId, callId: lastCallId, attempts: attempt, calls };
       }
       if (err instanceof ProviderError) {
-        lastCallId = await writeCall(prepared, args, {
+        lastCallId = await record({
           turnId,
           attempt,
           mock,
@@ -141,8 +176,10 @@ async function attemptCalls<T>(args: CallLlmArgs<T>): Promise<LlmOutcome<T>> {
           responseRaw: err.body ?? null,
           meta: err.meta,
         });
-        return { ok: false, kind: "provider", error: err, turnId, callId: lastCallId, attempts: attempt };
+        return { ok: false, kind: "provider", error: err, turnId, callId: lastCallId, attempts: attempt, calls };
       }
+      // Unexpected: rethrown, carrying the attempts already billed (eval:block counts their spend).
+      if (err && typeof err === "object") Object.assign(err, { llmCalls: calls });
       throw err;
     }
 
@@ -158,7 +195,7 @@ async function attemptCalls<T>(args: CallLlmArgs<T>): Promise<LlmOutcome<T>> {
             : "block too long for this model — try DeepSeek or a shorter block"
           : "response cut off at the token limit — try a lower effort"
         : parsed.error;
-    lastCallId = await writeCall(prepared, args, {
+    lastCallId = await record({
       turnId,
       attempt,
       mock,
@@ -169,12 +206,12 @@ async function attemptCalls<T>(args: CallLlmArgs<T>): Promise<LlmOutcome<T>> {
       meta: result,
     });
     if (parsed.ok) {
-      return { ok: true, data: parsed.data as T, content: result.content, turnId, callId: lastCallId, attempts: attempt };
+      return { ok: true, data: parsed.data as T, content: result.content, turnId, callId: lastCallId, attempts: attempt, calls };
     }
-    if (cutOff) return { ok: false, kind: "validation", error: error!, turnId, callId: lastCallId, attempts: attempt };
+    if (cutOff) return { ok: false, kind: "validation", error: error!, turnId, callId: lastCallId, attempts: attempt, calls };
     validationError = parsed.error;
   }
-  return { ok: false, kind: "validation", error: validationError, turnId, callId: lastCallId, attempts: maxAttempts };
+  return { ok: false, kind: "validation", error: validationError, turnId, callId: lastCallId, attempts: maxAttempts, calls };
 }
 
 type Parsed = { ok: true; status: "ok"; data: unknown } | { ok: false; status: "parse_error" | "validation_error"; error: string };

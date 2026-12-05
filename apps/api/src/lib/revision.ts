@@ -243,7 +243,7 @@ export async function runRevision(
       const valid = AiProgramDraft.safeParse(scoped.draft);
       settled = valid.success
         ? { ...settled, data: valid.data }
-        : { turnId: settled.turnId, callId: settled.callId, attempts: settled.attempts, ok: false, kind: "validation", error: `scoped draft invalid: ${valid.error.message}` };
+        : { turnId: settled.turnId, callId: settled.callId, attempts: settled.attempts, calls: settled.calls, ok: false, kind: "validation", error: `scoped draft invalid: ${valid.error.message}` };
       discardedChanges = scoped.discarded;
     } else if (settled.ok && opts.lockPhasing) {
       const locked = lockPhasing(parent.draft!, settled.data, trimmedMessage);

@@ -339,3 +339,36 @@ describe.skipIf(!dbUp)("callLlm logging", () => {
     expect(after.length).toBe(before.length);
   });
 });
+
+describe("callLlm usage per attempt and log: false", () => {
+  test("the outcome lists every attempt with its usage; log: false writes nothing", async () => {
+    stubProvider([{ content: "not json at all" }, { content: '{"answer": 7}' }]);
+    const out = await callLlm({
+      purpose: "chat_qa",
+      builder: "testBuilder",
+      links: {},
+      context: { ruleIds: ["00000000-0000-4000-8000-000000000000"] },
+      messages: [{ role: "user", content: `no log ${Date.now()}` }],
+      rt: fakeRt,
+      mode: "json",
+      schema: Answer,
+      log: false,
+    });
+    expect(out.ok).toBe(true);
+    expect(out.callId).toBeNull();
+    expect(out.calls.map((c) => [c.attempt, c.status, c.tokensIn, c.tokensOut, c.tokensCached, c.finishReason])).toEqual([
+      [1, "parse_error", 100, 20, 64, "stop"],
+      [2, "ok", 100, 20, 64, "stop"],
+    ]);
+    for (const c of out.calls) expect(c.latencyMs).toBeGreaterThanOrEqual(0);
+    if (dbUp) expect(await db.select().from(llmCalls).where(eq(llmCalls.turnId, out.turnId))).toHaveLength(0);
+  });
+
+  test.skipIf(!dbUp)("by default the attempts are still logged, and listed on the outcome", async () => {
+    stubProvider([{ content: '{"answer": 1}' }]);
+    const out = await callLlm({ purpose: "chat_qa", builder: "testBuilder", links: {}, messages: [{ role: "user", content: `log ${Date.now()}` }], rt: fakeRt, mode: "json", schema: Answer });
+    expect(out.callId).not.toBeNull();
+    expect(out.calls).toHaveLength(1);
+    expect(await db.select().from(llmCalls).where(eq(llmCalls.turnId, out.turnId))).toHaveLength(1);
+  });
+});

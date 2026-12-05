@@ -25,6 +25,7 @@
     "llm:prune": "bun run apps/api/scripts/llm-prune.ts",
     "eval:import": "bun run apps/api/scripts/eval-import.ts",
     "eval:block": "bun run apps/api/scripts/eval-block.ts",
+    "eval:freeze": "bun run apps/api/scripts/eval-freeze.ts",
     "release": "bun run scripts/release.ts",
     "changelog:draft": "bun run scripts/changelog-draft.ts",
     "db:up": "docker compose up -d postgres",

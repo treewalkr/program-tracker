@@ -1,0 +1,215 @@
+{
+  "id": "b6-ab",
+  "kind": "block",
+  "owner": "trainer-1",
+  "about": "Synthetic 6-week A/B block, 2 sessions/week, cold start",
+  "frozenFrom": "synthetic: invented by hand for tests, no real person",
+  "block": {
+    "weeks": 6,
+    "alternate": true
+  },
+  "context": {
+    "client": {
+      "name": "Tobin Arkwright",
+      "goals": "Get stronger on the squat and bench; feel fitter for weekend hikes.",
+      "limitations": "Left knee gets sore with deep loaded knee flexion — keep squats to parallel.",
+      "sessionsPerWeek": 2,
+      "trainingDays": [
+        1,
+        4
+      ],
+      "cardioDays": null,
+      "longRunDay": null,
+      "oneRepMaxes": [
+        {
+          "exerciseId": "00000000-0000-4000-8000-000000000001",
+          "name": "Back Squat",
+          "kg": 110,
+          "date": "2026-01-05"
+        }
+      ],
+      "cardioTarget": null,
+      "hrZones": null,
+      "hrMaxUntested": false,
+      "hrZoneMethod": null,
+      "experience": "intermediate",
+      "age": 35,
+      "sex": "female",
+      "bodyweightKg": 65,
+      "heightCm": 170
+    },
+    "previousProgram": null,
+    "periodization": null,
+    "chainBalance": "anterior 12 · posterior 10 · lateral 0 · rotational 0 · core 4",
+    "examples": [],
+    "history": [
+      {
+        "exerciseName": "Back Squat",
+        "exerciseId": "00000000-0000-4000-8000-000000000001",
+        "recentSets": [
+          "87.5kg × 5 @ RPE 7.5",
+          "90kg × 5 @ RPE 8"
+        ],
+        "bestE1rm": 105
+      },
+      {
+        "exerciseName": "Bench Press",
+        "exerciseId": "00000000-0000-4000-8000-000000000003",
+        "recentSets": [
+          "57.5kg × 5 @ RPE 8",
+          "60kg × 5 @ RPE 8"
+        ],
+        "bestE1rm": 70
+      }
+    ],
+    "trainingLog": "FLAGS (last 8 weeks): pain on Back Squat ×1 (2026-01-14 “left knee a bit sore on the way down”)\n2026-02-25 Session 2: Bench Press 60kg × 5, 60kg × 5, 60kg × 5 @ RPE 8; Seated Cable Row 45kg × 10, 45kg × 10\n2026-02-23 Session 1: Back Squat 90kg × 5, 90kg × 5, 90kg × 5 @ RPE 8; Romanian Deadlift 70kg × 8, 70kg × 8\n2026-02-18 Session 2: Bench Press 57.5kg × 5, 57.5kg × 5, 57.5kg × 5 @ RPE 8; Seated Cable Row 45kg × 10, 45kg × 10\n2026-02-16 Session 1: Back Squat 87.5kg × 5, 87.5kg × 5, 87.5kg × 5 @ RPE 7.5; Romanian Deadlift 67.5kg × 8, 67.5kg × 8\nWeek of 2026-01-12: 2 sessions · Back Squat top 82.5kg × 5 (pain flagged) · Bench Press top 55kg × 5\nWeek of 2026-01-05: 2 sessions · Back Squat top 80kg × 5 · Bench Press top 52.5kg × 5",
+    "sessionTypes": [
+      {
+        "name": "Strength",
+        "format": "exercises",
+        "presetKey": null
+      }
+    ],
+    "roleLabels": [
+      {
+        "key": "movement_prep",
+        "builtinKey": "movement_prep",
+        "id": null,
+        "name": "Movement Prep",
+        "chip": "Prep",
+        "description": "Prepare the body for training — activation, dynamic warm-up, ramp-up drills.",
+        "category": "prep",
+        "rank": 50,
+        "archived": false
+      },
+      {
+        "key": "plyometric",
+        "builtinKey": "plyometric",
+        "id": null,
+        "name": "Plyometric",
+        "chip": "Plyo",
+        "description": "Reactive jumps, hops and bounds — stretch-shortening work, low contacts, done fresh.",
+        "category": "quality",
+        "rank": 70,
+        "archived": false
+      },
+      {
+        "key": "power",
+        "builtinKey": "power",
+        "id": null,
+        "name": "Power",
+        "chip": "Power",
+        "description": "Develop explosive force and rate of force development — jumps, throws, Olympic lift variations, done fresh.",
+        "category": "quality",
+        "rank": 100,
+        "archived": false
+      },
+      {
+        "key": "primary",
+        "builtinKey": "primary",
+        "id": null,
+        "name": "Primary",
+        "chip": "Primary",
+        "description": "The main exercise around which the session is structured.",
+        "category": "priority",
+        "rank": 200,
+        "archived": false
+      },
+      {
+        "key": "secondary",
+        "builtinKey": "secondary",
+        "id": null,
+        "name": "Secondary",
+        "chip": "Secondary",
+        "description": "Secondary compound movement supporting the primary objective.",
+        "category": "priority",
+        "rank": 300,
+        "archived": false
+      },
+      {
+        "key": "strength",
+        "builtinKey": "strength",
+        "id": null,
+        "name": "Strength",
+        "chip": "Str",
+        "description": "Work for maximal force — heavy loads, low to moderate reps.",
+        "category": "quality",
+        "rank": 400,
+        "archived": false
+      },
+      {
+        "key": "supplemental",
+        "builtinKey": "supplemental",
+        "id": null,
+        "name": "Strength / Supplemental",
+        "chip": "Supp",
+        "description": "Additional force-development work — close variations of the main lifts, extra compound sets, moderate loads.",
+        "category": "quality",
+        "rank": 440,
+        "archived": false
+      },
+      {
+        "key": "accessory",
+        "builtinKey": "accessory",
+        "id": null,
+        "name": "Auxiliary",
+        "chip": "Aux",
+        "description": "Targeted assistance, unilateral and isolation work — weak points, balance, usually higher reps.",
+        "category": "priority",
+        "rank": 500,
+        "archived": false
+      },
+      {
+        "key": "core",
+        "builtinKey": "core",
+        "id": null,
+        "name": "Core",
+        "chip": "Core",
+        "description": "Trunk stability and anti-movement capacity — planks, Pallof presses, carries, rollouts.",
+        "category": "region",
+        "rank": 600,
+        "archived": false
+      },
+      {
+        "key": "conditioning",
+        "builtinKey": "conditioning",
+        "id": null,
+        "name": "Conditioning",
+        "chip": "Cond",
+        "description": "Energy system development and work capacity — intervals, bike, rower, sleds.",
+        "category": "quality",
+        "rank": 640,
+        "archived": false
+      },
+      {
+        "key": "mobility",
+        "builtinKey": "mobility",
+        "id": null,
+        "name": "Mobility / Recovery",
+        "chip": "Mob",
+        "description": "Restore movement quality and support recovery — stretching, foam rolling, breathing.",
+        "category": "prep",
+        "rank": 740,
+        "archived": false
+      }
+    ],
+    "learnedPreferences": "Prefers barbell main lifts; keep sessions under an hour.",
+    "coachingRules": [
+      {
+        "id": "00000000-0000-4000-8000-000000000100",
+        "text": "Never more than 3 working sets on the primary lift.",
+        "scope": "always"
+      }
+    ],
+    "deload": {
+      "setsKeptPercent": 50,
+      "loadPercent": -10,
+      "loadBasis": "previous",
+      "rpeCap": 6,
+      "amrap": false
+    },
+    "direction": null,
+    "trainerInstructions": ""
+  },
+  "fill": null
+}
