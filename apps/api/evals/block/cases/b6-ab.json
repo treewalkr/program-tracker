@@ -1,0 +1,806 @@
+{
+  "id": "b6-ab",
+  "kind": "block",
+  "owner": "trainer-1",
+  "about": "6-week A/B block, 3 sessions/week, 6 logs",
+  "frozenFrom": "local db, client 2 by log count, 2026-12-04, scrubbed",
+  "block": {
+    "weeks": 6,
+    "alternate": true
+  },
+  "context": {
+    "client": {
+      "name": "Tobin Arkwright",
+      "goals": "Lose about 10 kg over the next few months.",
+      "limitations": "Left knee discomfort on deep bending.",
+      "sessionsPerWeek": 3,
+      "trainingDays": [
+        1,
+        3,
+        5
+      ],
+      "oneRepMaxes": [],
+      "age": null,
+      "bodyweightKg": null,
+      "heightCm": null,
+      "cardioDays": null,
+      "longRunDay": null,
+      "cardioTarget": {
+        "unit": "minutes",
+        "value": 120
+      },
+      "hrZones": null,
+      "hrMaxUntested": false,
+      "hrZoneMethod": null,
+      "experience": null,
+      "sex": null
+    },
+    "previousProgram": {
+      "name": "Knee-Friendly Rebuild — 6-Week Base Block",
+      "sessions": [
+        {
+          "name": "Lower — hinge & glute focus",
+          "exercises": [
+            {
+              "name": "Kettlebell Swing",
+              "sets": [
+                "8 reps @ RPE 6",
+                "8 reps @ RPE 6",
+                "8 reps @ RPE 6"
+              ],
+              "role": "power"
+            },
+            {
+              "name": "Barbell Romanian Deadlift",
+              "sets": [
+                "8 reps @ RPE 8",
+                "8 reps @ RPE 8",
+                "8 reps @ RPE 8"
+              ],
+              "role": "primary"
+            },
+            {
+              "name": "Barbell Hip Thrust",
+              "sets": [
+                "10 reps @ RPE 8",
+                "10 reps @ RPE 8",
+                "10 reps @ RPE 8"
+              ],
+              "role": "secondary"
+            },
+            {
+              "name": "Leg Press",
+              "sets": [
+                "10 reps @ RPE 7",
+                "10 reps @ RPE 7",
+                "10 reps @ RPE 8"
+              ],
+              "role": "strength"
+            },
+            {
+              "name": "Seated Leg Curl",
+              "sets": [
+                "12 reps @ RPE 8",
+                "12 reps @ RPE 9"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Machine Hip Abduction",
+              "sets": [
+                "12 reps @ RPE 8",
+                "12 reps @ RPE 9"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Pallof Press",
+              "sets": [
+                "10 reps @ RPE 7",
+                "10 reps @ RPE 7"
+              ],
+              "role": "core"
+            }
+          ],
+          "kind": "exercises"
+        },
+        {
+          "name": "Upper — push & pull",
+          "exercises": [
+            {
+              "name": "Barbell Bench Press",
+              "sets": [
+                "8 reps @ RPE 8",
+                "8 reps @ RPE 8",
+                "8 reps @ RPE 8"
+              ],
+              "role": "primary"
+            },
+            {
+              "name": "Chest-Supported Dumbbell Row",
+              "sets": [
+                "10 reps @ RPE 8",
+                "10 reps @ RPE 8",
+                "10 reps @ RPE 8"
+              ],
+              "role": "secondary"
+            },
+            {
+              "name": "Dumbbell Shoulder Press",
+              "sets": [
+                "8 reps @ RPE 8",
+                "8 reps @ RPE 8",
+                "8 reps @ RPE 8"
+              ],
+              "role": "strength"
+            },
+            {
+              "name": "Dumbbell Lateral Raise",
+              "sets": [
+                "12 reps @ RPE 8",
+                "12 reps @ RPE 9"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Rope Triceps Pushdown",
+              "sets": [
+                "12 reps @ RPE 8",
+                "12 reps @ RPE 9"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Band Pull-Apart",
+              "sets": [
+                "12 reps @ RPE 7",
+                "12 reps @ RPE 7"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Dead Bug",
+              "sets": [
+                "8 reps @ RPE 6",
+                "8 reps @ RPE 6"
+              ],
+              "role": "core"
+            }
+          ],
+          "kind": "exercises"
+        },
+        {
+          "name": "Full body — squat & pull",
+          "exercises": [
+            {
+              "name": "Barbell Box Squat",
+              "sets": [
+                "6 reps @ RPE 7",
+                "6 reps @ RPE 7",
+                "6 reps @ RPE 8"
+              ],
+              "role": "primary"
+            },
+            {
+              "name": "Lat Pulldown",
+              "sets": [
+                "10 reps @ RPE 8",
+                "10 reps @ RPE 8",
+                "10 reps @ RPE 8"
+              ],
+              "role": "secondary"
+            },
+            {
+              "name": "Incline Dumbbell Press",
+              "sets": [
+                "8 reps @ RPE 8",
+                "8 reps @ RPE 8",
+                "8 reps @ RPE 8"
+              ],
+              "role": "strength"
+            },
+            {
+              "name": "Face Pull",
+              "sets": [
+                "12 reps @ RPE 8",
+                "12 reps @ RPE 8"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Cable Rope Hammer Curl",
+              "sets": [
+                "12 reps @ RPE 8",
+                "12 reps @ RPE 9"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Side Plank",
+              "sets": [
+                "0 reps @ RPE 6",
+                "0 reps @ RPE 6"
+              ],
+              "role": "core"
+            }
+          ],
+          "kind": "exercises"
+        },
+        {
+          "name": "Zone 2 bike",
+          "exercises": [],
+          "kind": "cardio"
+        },
+        {
+          "name": "Zone 2 elliptical",
+          "exercises": [],
+          "kind": "cardio"
+        },
+        {
+          "name": "Zone 2 bike",
+          "exercises": [],
+          "kind": "cardio"
+        }
+      ]
+    },
+    "periodization": "week 4 of 6 · accumulation · this week's directive: +intensity · target intensity +2.5%",
+    "chainBalance": "sets touching each chain: Intrinsic 41 · Deep Longitudinal 58 · Lateral 27 · Posterior Oblique 55 · Anterior Oblique 0 · none touching: Anterior Oblique",
+    "examples": [],
+    "history": [
+      {
+        "exerciseName": "Scapular Depression",
+        "recentSets": [
+          "BW × 10",
+          "BW × 10"
+        ],
+        "bestE1rm": 0,
+        "exerciseId": "00000000-0000-4000-8000-000000000441"
+      },
+      {
+        "exerciseName": "Pull-Up",
+        "recentSets": [
+          "BW × 6",
+          "BW × 6",
+          "BW × 6"
+        ],
+        "bestE1rm": 0,
+        "exerciseId": "00000000-0000-4000-8000-000000000416"
+      },
+      {
+        "exerciseName": "Single-Arm Dumbbell Row",
+        "recentSets": [
+          "20kg × 10",
+          "20kg × 10",
+          "20kg × 10"
+        ],
+        "bestE1rm": 26.7,
+        "exerciseId": "00000000-0000-4000-8000-000000000464"
+      },
+      {
+        "exerciseName": "Barbell Bent-Over Row",
+        "recentSets": [
+          "60kg × 5",
+          "65kg × 5",
+          "67.5kg × 5",
+          "70kg × 5",
+          "70kg × 5"
+        ],
+        "bestE1rm": 81.7,
+        "exerciseId": "00000000-0000-4000-8000-000000000043"
+      },
+      {
+        "exerciseName": "Lat Pulldown",
+        "recentSets": [
+          "60kg × 8",
+          "65kg × 6",
+          "70kg × 5",
+          "50kg × 12",
+          "55kg × 12",
+          "60kg × 10"
+        ],
+        "bestE1rm": 81.7,
+        "exerciseId": "00000000-0000-4000-8000-000000000329"
+      },
+      {
+        "exerciseName": "Low row",
+        "recentSets": [
+          "45kg × 10",
+          "55kg × 8",
+          "67.5kg × 6",
+          "75kg × 5"
+        ],
+        "bestE1rm": 87.5,
+        "exerciseId": "00000000-0000-4000-8000-000000000341"
+      },
+      {
+        "exerciseName": "Barbell standing biceps",
+        "recentSets": [
+          "17.5kg × 12",
+          "20kg × 12",
+          "20kg × 12",
+          "20kg × 12"
+        ],
+        "bestE1rm": 28,
+        "exerciseId": "00000000-0000-4000-8000-000000000075"
+      },
+      {
+        "exerciseName": "Close-Grip Bench Press",
+        "recentSets": [
+          "25kg × 12",
+          "27.5kg × 12",
+          "27.5kg × 12"
+        ],
+        "bestE1rm": 38.5,
+        "exerciseId": "00000000-0000-4000-8000-000000000156"
+      },
+      {
+        "exerciseName": "Barbell Bench Press",
+        "recentSets": [
+          "45kg × 12",
+          "50kg × 12",
+          "50kg × 12",
+          "50kg × 12"
+        ],
+        "bestE1rm": 70,
+        "exerciseId": "00000000-0000-4000-8000-000000000041"
+      },
+      {
+        "exerciseName": "Dumbbell Bench Press",
+        "recentSets": [
+          "16kg × 12",
+          "18kg × 12",
+          "18kg × 12",
+          "20kg × 8",
+          "24kg × 8",
+          "26kg × 8"
+        ],
+        "bestE1rm": 32.9,
+        "exerciseId": "00000000-0000-4000-8000-000000000204"
+      },
+      {
+        "exerciseName": "Cable Chest Press",
+        "recentSets": [
+          "20kg × 12",
+          "25kg × 12",
+          "30kg × 12",
+          "32.5kg × 12"
+        ],
+        "bestE1rm": 45.5,
+        "exerciseId": "00000000-0000-4000-8000-000000000111"
+      },
+      {
+        "exerciseName": "Barbell Overhead Triceps Extension",
+        "recentSets": [
+          "14kg × 12",
+          "14kg × 12",
+          "16kg × 10",
+          "16kg × 10"
+        ],
+        "bestE1rm": 21.3,
+        "exerciseId": "00000000-0000-4000-8000-000000000063"
+      },
+      {
+        "exerciseName": "Kettlebell Deadlift",
+        "recentSets": [
+          "12kg × 10",
+          "12kg × 10",
+          "12kg × 10"
+        ],
+        "bestE1rm": 16,
+        "exerciseId": "00000000-0000-4000-8000-000000000304"
+      },
+      {
+        "exerciseName": "Kettlebell Swing",
+        "recentSets": [
+          "12kg × 60 s",
+          "12kg × 60 s",
+          "12kg × 60 s"
+        ],
+        "bestE1rm": 0,
+        "exerciseId": "00000000-0000-4000-8000-000000000316"
+      },
+      {
+        "exerciseName": "Conventional Deadlift",
+        "recentSets": [
+          "50kg × 10",
+          "50kg × 10",
+          "50kg × 10",
+          "50kg × 10"
+        ],
+        "bestE1rm": 66.7,
+        "exerciseId": "00000000-0000-4000-8000-000000000165"
+      },
+      {
+        "exerciseName": "Barbell Front Squat",
+        "recentSets": [
+          "50kg × 10",
+          "50kg × 10",
+          "50kg × 10",
+          "50kg × 10"
+        ],
+        "bestE1rm": 66.7,
+        "exerciseId": "00000000-0000-4000-8000-000000000053"
+      },
+      {
+        "exerciseName": "Barbell Lunge",
+        "recentSets": [
+          "25kg × 10",
+          "25kg × 10",
+          "25kg × 10",
+          "25kg × 10"
+        ],
+        "bestE1rm": 33.3,
+        "exerciseId": "00000000-0000-4000-8000-000000000060"
+      },
+      {
+        "exerciseName": "Barbell Hip Thrust",
+        "recentSets": [
+          "50kg × 10",
+          "50kg × 10",
+          "50kg × 10",
+          "50kg × 10"
+        ],
+        "bestE1rm": 66.7,
+        "exerciseId": "00000000-0000-4000-8000-000000000057"
+      },
+      {
+        "exerciseName": "Push Press",
+        "recentSets": [
+          "40kg × 6",
+          "45kg × 6",
+          "45kg × 6",
+          "47.5kg × 6",
+          "47.5kg × 6"
+        ],
+        "bestE1rm": 57,
+        "exerciseId": "00000000-0000-4000-8000-000000000417"
+      },
+      {
+        "exerciseName": "Incline Barbell Bench Press",
+        "recentSets": [
+          "10kg × 12",
+          "10kg × 12",
+          "10kg × 12"
+        ],
+        "bestE1rm": 14,
+        "exerciseId": "00000000-0000-4000-8000-000000000279"
+      },
+      {
+        "exerciseName": "Crossover / Dip",
+        "recentSets": [
+          "BW × 12",
+          "BW × 12",
+          "BW × 12"
+        ],
+        "bestE1rm": 0,
+        "exerciseId": "00000000-0000-4000-8000-000000000170"
+      },
+      {
+        "exerciseName": "Push-Up",
+        "recentSets": [
+          "BW × 9",
+          "BW × 10",
+          "BW × 10"
+        ],
+        "bestE1rm": 0,
+        "exerciseId": "00000000-0000-4000-8000-000000000418"
+      },
+      {
+        "exerciseName": "Rope Triceps Pushdown",
+        "recentSets": [
+          "15kg × 12",
+          "17.5kg × 10",
+          "17.5kg × 10"
+        ],
+        "bestE1rm": 23.3,
+        "exerciseId": "00000000-0000-4000-8000-000000000436"
+      },
+      {
+        "exerciseName": "Power High Pull",
+        "recentSets": [
+          "40kg × 6",
+          "45kg × 6",
+          "47.5kg × 6",
+          "50kg × 6",
+          "52.5kg × 6"
+        ],
+        "bestE1rm": 63,
+        "exerciseId": "00000000-0000-4000-8000-000000000410"
+      },
+      {
+        "exerciseName": "T-Bar Row",
+        "recentSets": [
+          "50kg × 8",
+          "60kg × 8",
+          "70kg × 6",
+          "70kg × 6"
+        ],
+        "bestE1rm": 84,
+        "exerciseId": "00000000-0000-4000-8000-000000000550"
+      },
+      {
+        "exerciseName": "Barbell Rear Delt Row",
+        "recentSets": [
+          "40kg × 12",
+          "42.5kg × 12",
+          "45kg × 10"
+        ],
+        "bestE1rm": 60,
+        "exerciseId": "00000000-0000-4000-8000-000000000066"
+      },
+      {
+        "exerciseName": "Inverted Row",
+        "recentSets": [
+          "BW × 16",
+          "BW × 16",
+          "BW × 15"
+        ],
+        "bestE1rm": 0,
+        "exerciseId": "00000000-0000-4000-8000-000000000290"
+      },
+      {
+        "exerciseName": "Machine Biceps Curl",
+        "recentSets": [
+          "15kg × 12",
+          "15kg × 12",
+          "17.5kg × 12"
+        ],
+        "bestE1rm": 24.5,
+        "exerciseId": "00000000-0000-4000-8000-000000000349"
+      },
+      {
+        "exerciseName": "Barbell Back Squat",
+        "recentSets": [
+          "60kg × 8",
+          "70kg × 8",
+          "80kg × 8",
+          "85kg × 7"
+        ],
+        "bestE1rm": 104.8,
+        "exerciseId": "00000000-0000-4000-8000-000000000040"
+      },
+      {
+        "exerciseName": "Leg Press",
+        "recentSets": [
+          "120kg × 12",
+          "140kg × 12"
+        ],
+        "bestE1rm": 196,
+        "exerciseId": "00000000-0000-4000-8000-000000000338"
+      },
+      {
+        "exerciseName": "Walking Lunge",
+        "recentSets": [
+          "20kg × 20",
+          "20kg × 20",
+          "20kg × 20"
+        ],
+        "bestE1rm": 28,
+        "exerciseId": "00000000-0000-4000-8000-000000000568"
+      },
+      {
+        "exerciseName": "Leg Extension",
+        "recentSets": [
+          "30kg × 12",
+          "40kg × 12",
+          "45kg × 12"
+        ],
+        "bestE1rm": 63,
+        "exerciseId": "00000000-0000-4000-8000-000000000337"
+      },
+      {
+        "exerciseName": "Lying Leg Curl",
+        "recentSets": [
+          "30kg × 12",
+          "35kg × 12",
+          "37.5kg × 12"
+        ],
+        "bestE1rm": 52.5,
+        "exerciseId": "00000000-0000-4000-8000-000000000347"
+      }
+    ],
+    "trainingLog": "2026-01-16 Session 3 (Lower): Barbell Back Squat 60×8, 70×8, 80×8, 85×7; Leg Press 120×12, 140×12; Walking Lunge 20×20, 20×20, 20×20; Leg Extension 30×12, 40×12, 45×12; Lying Leg Curl 30×12, 35×12, 37.5×12\n2026-01-14 Session 2 (Upper Pull): Power High Pull 40×6, 45×6, 47.5×6, 50×6, 52.5×6; T-Bar Row 50×8, 60×8, 70×6, 70×6; Lat Pulldown 50×12, 55×12, 60×10; Barbell Rear Delt Row 40×12, 42.5×12, 45×10; Inverted Row bw×16, bw×16, bw×15; Machine Biceps Curl 15×12, 15×12, 17.5×12\n2026-01-12 Session 1 (Upper Push): Push Press 40×6, 45×6, 45×6, 47.5×6, 47.5×6; Dumbbell Bench Press 20×8, 24×8, 26×8; Incline Barbell Bench Press 10×12, 10×12, 10×12; Crossover / Dip bw×12, bw×12, bw×12; Push-Up bw×9, bw×10, bw×10; Rope Triceps Pushdown 15×12, 17.5×10, 17.5×10\n2026-01-09 Session 3 (Lower): Kettlebell Deadlift 12×10, 12×10, 12×10; Kettlebell Swing 12kg×60s, 12kg×60s, 12kg×60s; Conventional Deadlift 50×10, 50×10, 50×10, 50×10; Barbell Front Squat 50×10, 50×10, 50×10, 50×10; Barbell Lunge 25×10, 25×10, 25×10, 25×10; Barbell Hip Thrust 50×10, 50×10, 50×10, 50×10\n2026-01-07 Session 2 (Chest/Triceps): Close-Grip Bench Press 25×12, 27.5×12, 27.5×12; Barbell Bench Press 45×12, 50×12, 50×12, 50×12; Dumbbell Bench Press 16×12, 16×12, 18×12, 18×12; Cable Chest Press 20×12, 25×12, 30×12, 32.5×12; Barbell Overhead Triceps Extension 14×12, 14×12, 16×10, 16×10\n2026-01-05 Session 1 (Back/Biceps): Scapular Depression bw×10, bw×10; Pull-Up bw×6, bw×6, bw×6; Single-Arm Dumbbell Row 20×10, 20×10, 20×10; Barbell Bent-Over Row 60×5, 65×5, 67.5×5, 70×5, 70×5; Lat Pulldown 50×10, 60×8, 65×6, 70×5; Low row 45×10, 55×8, 67.5×6, 75×5; Barbell standing biceps 17.5×12, 20×12, 20×12, 20×12",
+    "sessionTypes": [
+      {
+        "name": "Strength training",
+        "format": "exercises",
+        "presetKey": "strength-training"
+      },
+      {
+        "name": "Hypertrophy",
+        "format": "exercises",
+        "presetKey": null
+      },
+      {
+        "name": "Stability & mobility",
+        "format": "exercises",
+        "presetKey": "strength-training.stability-mobility"
+      },
+      {
+        "name": "Circuit",
+        "format": "any",
+        "presetKey": "metabolic.circuit"
+      },
+      {
+        "name": "Anaerobic endurance",
+        "format": "cardio",
+        "presetKey": "cardiovascular.anaerobic-endurance"
+      },
+      {
+        "name": "Aerobic base",
+        "format": "cardio",
+        "presetKey": "cardiovascular.aerobic-base"
+      },
+      {
+        "name": "Cardiovascular",
+        "format": "cardio",
+        "presetKey": "cardiovascular"
+      },
+      {
+        "name": "Anaerobic power",
+        "format": "cardio",
+        "presetKey": "cardiovascular.anaerobic-power"
+      },
+      {
+        "name": "Functional movement",
+        "format": "exercises",
+        "presetKey": "strength-training.functional-movement"
+      },
+      {
+        "name": "Loaded strength",
+        "format": "exercises",
+        "presetKey": "strength-training.loaded-strength"
+      },
+      {
+        "name": "Performance",
+        "format": "exercises",
+        "presetKey": "strength-training.performance"
+      },
+      {
+        "name": "Metabolic",
+        "format": "any",
+        "presetKey": "metabolic"
+      },
+      {
+        "name": "AMRAP",
+        "format": "any",
+        "presetKey": "metabolic.amrap"
+      }
+    ],
+    "roleLabels": [
+      {
+        "key": "movement_prep",
+        "name": "Movement Prep",
+        "builtinKey": "movement_prep",
+        "id": null,
+        "chip": "Prep",
+        "description": "Prepare the body for training — activation, dynamic warm-up, ramp-up drills.",
+        "category": "prep",
+        "rank": 50,
+        "archived": false
+      },
+      {
+        "key": "plyometric",
+        "name": "Plyometric",
+        "builtinKey": "plyometric",
+        "id": null,
+        "chip": "Plyo",
+        "description": "Reactive jumps, hops and bounds — stretch-shortening work, low contacts, done fresh.",
+        "category": "quality",
+        "rank": 70,
+        "archived": false
+      },
+      {
+        "key": "power",
+        "name": "Power",
+        "builtinKey": "power",
+        "id": null,
+        "chip": "Power",
+        "description": "Develop explosive force and rate of force development — jumps, throws, Olympic lift variations, done fresh.",
+        "category": "quality",
+        "rank": 100,
+        "archived": false
+      },
+      {
+        "key": "primary",
+        "name": "Primary",
+        "builtinKey": "primary",
+        "id": null,
+        "chip": "Primary",
+        "description": "The main exercise around which the session is structured.",
+        "category": "priority",
+        "rank": 200,
+        "archived": false
+      },
+      {
+        "key": "secondary",
+        "name": "Secondary",
+        "builtinKey": "secondary",
+        "id": null,
+        "chip": "Secondary",
+        "description": "Secondary compound movement supporting the primary objective.",
+        "category": "priority",
+        "rank": 300,
+        "archived": false
+      },
+      {
+        "key": "strength",
+        "name": "Strength",
+        "builtinKey": "strength",
+        "id": null,
+        "chip": "Str",
+        "description": "Work for maximal force — heavy loads, low to moderate reps.",
+        "category": "quality",
+        "rank": 400,
+        "archived": false
+      },
+      {
+        "key": "supplemental",
+        "name": "Strength / Supplemental",
+        "builtinKey": "supplemental",
+        "id": null,
+        "chip": "Supp",
+        "description": "Additional force-development work — close variations of the main lifts, extra compound sets, moderate loads.",
+        "category": "quality",
+        "rank": 440,
+        "archived": false
+      },
+      {
+        "key": "accessory",
+        "name": "Auxiliary",
+        "builtinKey": "accessory",
+        "id": null,
+        "chip": "Aux",
+        "description": "Targeted assistance, unilateral and isolation work — weak points, balance, usually higher reps.",
+        "category": "priority",
+        "rank": 500,
+        "archived": false
+      },
+      {
+        "key": "core",
+        "name": "Core",
+        "builtinKey": "core",
+        "id": null,
+        "chip": "Core",
+        "description": "Trunk stability and anti-movement capacity — planks, Pallof presses, carries, rollouts.",
+        "category": "region",
+        "rank": 600,
+        "archived": false
+      },
+      {
+        "key": "conditioning",
+        "name": "Conditioning",
+        "builtinKey": "conditioning",
+        "id": null,
+        "chip": "Cond",
+        "description": "Energy system development and work capacity — intervals, bike, rower, sleds.",
+        "category": "quality",
+        "rank": 640,
+        "archived": false
+      },
+      {
+        "key": "mobility",
+        "name": "Mobility / Recovery",
+        "builtinKey": "mobility",
+        "id": null,
+        "chip": "Mob",
+        "description": "Restore movement quality and support recovery — stretching, foam rolling, breathing.",
+        "category": "prep",
+        "rank": 740,
+        "archived": false
+      }
+    ],
+    "trainerInstructions": "",
+    "direction": null,
+    "learnedPreferences": null,
+    "coachingRules": [],
+    "deload": {
+      "setsKeptPercent": 50,
+      "loadPercent": -10,
+      "loadBasis": "previous",
+      "rpeCap": 6,
+      "amrap": false
+    }
+  },
+  "fill": null
+}

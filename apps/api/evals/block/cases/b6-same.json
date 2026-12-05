@@ -1,0 +1,779 @@
+{
+  "id": "b6-same",
+  "kind": "block",
+  "owner": "trainer-1",
+  "about": "6-week same-every-week block, 3 sessions/week, 21 logs (invented)",
+  "frozenFrom": "local db, client 1 by log count, 2026-12-04, scrubbed",
+  "block": {
+    "weeks": 6,
+    "alternate": false
+  },
+  "context": {
+    "client": {
+      "name": "Mara Quillon",
+      "goals": "Fat loss",
+      "limitations": "Knee valgus",
+      "sessionsPerWeek": 3,
+      "trainingDays": [
+        1,
+        3,
+        5
+      ],
+      "oneRepMaxes": [],
+      "age": null,
+      "bodyweightKg": null,
+      "heightCm": null,
+      "cardioDays": null,
+      "longRunDay": null,
+      "cardioTarget": {
+        "unit": "minutes",
+        "value": 120
+      },
+      "hrZones": null,
+      "hrMaxUntested": false,
+      "hrZoneMethod": null,
+      "experience": null,
+      "sex": null
+    },
+    "previousProgram": {
+      "name": "Mara Quillon — Fat Loss Foundation Block (3-Day Full Body)",
+      "sessions": [
+        {
+          "name": "Full Body — Squat Focus",
+          "exercises": [
+            {
+              "name": "Medicine Ball Slam",
+              "sets": [
+                "5 reps @ RPE 6",
+                "5 reps @ RPE 6",
+                "5 reps @ RPE 6"
+              ],
+              "role": "power"
+            },
+            {
+              "name": "Dumbbell Goblet Squat",
+              "sets": [
+                "8 reps @ RPE 4",
+                "8 reps @ RPE 5",
+                "8 reps @ RPE 7",
+                "8 reps @ RPE 8",
+                "8 reps @ RPE 8"
+              ],
+              "role": "primary"
+            },
+            {
+              "name": "Barbell Romanian Deadlift",
+              "sets": [
+                "8 reps @ RPE 7",
+                "8 reps @ RPE 7",
+                "8 reps @ RPE 8"
+              ],
+              "role": "strength"
+            },
+            {
+              "name": "Seated Cable Row",
+              "sets": [
+                "10 reps @ RPE 7",
+                "10 reps @ RPE 8",
+                "10 reps @ RPE 8"
+              ],
+              "role": "strength"
+            },
+            {
+              "name": "Band Monster Walk",
+              "sets": [
+                "12 reps @ RPE 5",
+                "12 reps @ RPE 5"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Kettlebell Halo",
+              "sets": [
+                "8 reps @ RPE 4",
+                "8 reps @ RPE 4"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Half-Kneeling Landmine Press",
+              "sets": [
+                "10 reps @ RPE 7",
+                "10 reps @ RPE 7",
+                "10 reps @ RPE 8"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Band Lateral Walk",
+              "sets": [
+                "12 reps @ RPE 6",
+                "12 reps @ RPE 7",
+                "12 reps @ RPE 8"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Dead Bug",
+              "sets": [
+                "8 reps @ RPE 6",
+                "8 reps @ RPE 6",
+                "8 reps @ RPE 7"
+              ],
+              "role": "core"
+            }
+          ],
+          "kind": "exercises"
+        },
+        {
+          "name": "Full Body — Hinge Focus",
+          "exercises": [
+            {
+              "name": "Kettlebell Swing",
+              "sets": [
+                "8 reps @ RPE 6",
+                "8 reps @ RPE 7",
+                "8 reps @ RPE 7"
+              ],
+              "role": "power"
+            },
+            {
+              "name": "Trap Bar Deadlift",
+              "sets": [
+                "6 reps @ RPE 4",
+                "6 reps @ RPE 5",
+                "6 reps @ RPE 7",
+                "6 reps @ RPE 8",
+                "6 reps @ RPE 8"
+              ],
+              "role": "primary"
+            },
+            {
+              "name": "Dumbbell Shoulder Press",
+              "sets": [
+                "8 reps @ RPE 7",
+                "8 reps @ RPE 8",
+                "8 reps @ RPE 8"
+              ],
+              "role": "strength"
+            },
+            {
+              "name": "Lat Pulldown",
+              "sets": [
+                "10 reps @ RPE 7",
+                "10 reps @ RPE 8",
+                "10 reps @ RPE 8"
+              ],
+              "role": "strength"
+            },
+            {
+              "name": "Glute Bridge",
+              "sets": [
+                "15 reps @ RPE 5",
+                "15 reps @ RPE 5"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Band Pull-Apart",
+              "sets": [
+                "15 reps @ RPE 4",
+                "15 reps @ RPE 4"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Dumbbell Step-Up",
+              "sets": [
+                "10 reps @ RPE 7",
+                "10 reps @ RPE 7",
+                "10 reps @ RPE 8"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Machine Hip Abduction",
+              "sets": [
+                "15 reps @ RPE 7",
+                "15 reps @ RPE 8",
+                "15 reps @ RPE 8"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Pallof Press",
+              "sets": [
+                "10 reps @ RPE 6",
+                "10 reps @ RPE 7",
+                "10 reps @ RPE 7"
+              ],
+              "role": "core"
+            }
+          ],
+          "kind": "exercises"
+        },
+        {
+          "name": "Full Body — Push Focus",
+          "exercises": [
+            {
+              "name": "Medicine Ball Chest Pass",
+              "sets": [
+                "5 reps @ RPE 6",
+                "5 reps @ RPE 6",
+                "5 reps @ RPE 6"
+              ],
+              "role": "power"
+            },
+            {
+              "name": "Dumbbell Bench Press",
+              "sets": [
+                "8 reps @ RPE 4",
+                "8 reps @ RPE 5",
+                "8 reps @ RPE 7",
+                "8 reps @ RPE 8",
+                "8 reps @ RPE 8"
+              ],
+              "role": "primary"
+            },
+            {
+              "name": "Barbell Bent-Over Row",
+              "sets": [
+                "8 reps @ RPE 7",
+                "8 reps @ RPE 8",
+                "8 reps @ RPE 8"
+              ],
+              "role": "strength"
+            },
+            {
+              "name": "Quadruped Glute Kickback",
+              "sets": [
+                "12 reps @ RPE 5",
+                "12 reps @ RPE 5"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Cossack Squat",
+              "sets": [
+                "6 reps @ RPE 4",
+                "6 reps @ RPE 4"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Dumbbell Reverse Lunge",
+              "sets": [
+                "10 reps @ RPE 7",
+                "10 reps @ RPE 7",
+                "10 reps @ RPE 8"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Face Pull",
+              "sets": [
+                "15 reps @ RPE 7",
+                "15 reps @ RPE 8",
+                "15 reps @ RPE 8"
+              ],
+              "role": "accessory"
+            },
+            {
+              "name": "Side Plank",
+              "sets": [
+                "0 reps @ RPE 6",
+                "0 reps @ RPE 7",
+                "0 reps @ RPE 7"
+              ],
+              "role": "core"
+            }
+          ],
+          "kind": "exercises"
+        },
+        {
+          "name": "Zone 2 Bike",
+          "exercises": [],
+          "kind": "cardio"
+        },
+        {
+          "name": "Zone 2 Incline Walk",
+          "exercises": [],
+          "kind": "cardio"
+        },
+        {
+          "name": "Zone 2 Elliptical",
+          "exercises": [],
+          "kind": "cardio"
+        }
+      ]
+    },
+    "periodization": "week 6 of 6 · accumulation · this week's directive: deload · target overall volume -40%",
+    "chainBalance": "sets touching each chain: Intrinsic 168 · Deep Longitudinal 236 · Lateral 255 · Posterior Oblique 269 · Anterior Oblique 21",
+    "examples": [],
+    "history": [
+      {
+        "exerciseName": "Medicine Ball Slam",
+        "recentSets": [
+          "8kg × 5 @ RPE 6",
+          "8kg × 5 @ RPE 6",
+          "8kg × 5 @ RPE 6.5",
+          "8kg × 5 @ RPE 6",
+          "8kg × 5 @ RPE 6",
+          "8kg × 5 @ RPE 6.5"
+        ],
+        "bestE1rm": 9.3,
+        "exerciseId": "00000000-0000-4000-8000-000000000372"
+      },
+      {
+        "exerciseName": "Dumbbell Goblet Squat",
+        "recentSets": [
+          "18kg × 10 @ RPE 8",
+          "18kg × 10 @ RPE 8",
+          "18kg × 10 @ RPE 8.5",
+          "20kg × 10 @ RPE 8",
+          "20kg × 10 @ RPE 8",
+          "20kg × 10 @ RPE 8.5"
+        ],
+        "bestE1rm": 26.7,
+        "exerciseId": "00000000-0000-4000-8000-000000000213"
+      },
+      {
+        "exerciseName": "Barbell Romanian Deadlift",
+        "recentSets": [
+          "40kg × 8 @ RPE 7.5",
+          "40kg × 8 @ RPE 7.5",
+          "40kg × 8 @ RPE 8",
+          "40kg × 8 @ RPE 8",
+          "40kg × 8 @ RPE 8",
+          "40kg × 8 @ RPE 8.5"
+        ],
+        "bestE1rm": 50.7,
+        "exerciseId": "00000000-0000-4000-8000-000000000069"
+      },
+      {
+        "exerciseName": "Seated Cable Row",
+        "recentSets": [
+          "35kg × 10 @ RPE 8",
+          "35kg × 10 @ RPE 8",
+          "35kg × 10 @ RPE 8.5",
+          "37.5kg × 10 @ RPE 7.5",
+          "37.5kg × 10 @ RPE 7.5",
+          "37.5kg × 10 @ RPE 8"
+        ],
+        "bestE1rm": 50,
+        "exerciseId": "00000000-0000-4000-8000-000000000446"
+      },
+      {
+        "exerciseName": "Half-Kneeling Landmine Press",
+        "recentSets": [
+          "15kg × 10 @ RPE 8",
+          "15kg × 10 @ RPE 8",
+          "15kg × 10 @ RPE 8.5",
+          "15kg × 10 @ RPE 8",
+          "15kg × 10 @ RPE 8",
+          "15kg × 10 @ RPE 8.5"
+        ],
+        "bestE1rm": 20,
+        "exerciseId": "00000000-0000-4000-8000-000000000259"
+      },
+      {
+        "exerciseName": "Band Lateral Walk",
+        "recentSets": [
+          "BW × 12",
+          "BW × 12",
+          "BW × 12",
+          "BW × 12",
+          "BW × 12",
+          "BW × 12"
+        ],
+        "bestE1rm": 0,
+        "exerciseId": "00000000-0000-4000-8000-000000000030"
+      },
+      {
+        "exerciseName": "Dead Bug",
+        "recentSets": [
+          "BW × 8 @ RPE 6",
+          "BW × 8 @ RPE 6",
+          "BW × 8 @ RPE 6.5",
+          "BW × 8 @ RPE 5",
+          "BW × 8 @ RPE 5",
+          "BW × 8 @ RPE 5.5"
+        ],
+        "bestE1rm": 0,
+        "exerciseId": "00000000-0000-4000-8000-000000000174"
+      },
+      {
+        "exerciseName": "Kettlebell Swing",
+        "recentSets": [
+          "16kg × 12 @ RPE 7",
+          "16kg × 12 @ RPE 7",
+          "16kg × 12 @ RPE 7.5",
+          "16kg × 12 @ RPE 7",
+          "16kg × 12 @ RPE 7",
+          "16kg × 12 @ RPE 7.5"
+        ],
+        "bestE1rm": 22.4,
+        "exerciseId": "00000000-0000-4000-8000-000000000316"
+      },
+      {
+        "exerciseName": "Trap Bar Deadlift",
+        "recentSets": [
+          "65kg × 6 @ RPE 8",
+          "65kg × 6 @ RPE 8.5",
+          "67.5kg × 6 @ RPE 8",
+          "67.5kg × 6 @ RPE 8",
+          "67.5kg × 6 @ RPE 8",
+          "67.5kg × 6 @ RPE 8.5"
+        ],
+        "bestE1rm": 81,
+        "exerciseId": "00000000-0000-4000-8000-000000000555"
+      },
+      {
+        "exerciseName": "Dumbbell Shoulder Press",
+        "recentSets": [
+          "10kg × 8 @ RPE 8",
+          "10kg × 8 @ RPE 8",
+          "10kg × 8 @ RPE 8.5",
+          "12kg × 8 @ RPE 8.5",
+          "12kg × 8 @ RPE 8.5",
+          "12kg × 8 @ RPE 9"
+        ],
+        "bestE1rm": 15.2,
+        "exerciseId": "00000000-0000-4000-8000-000000000226"
+      },
+      {
+        "exerciseName": "Lat Pulldown",
+        "recentSets": [
+          "37.5kg × 10 @ RPE 8",
+          "37.5kg × 10 @ RPE 8",
+          "37.5kg × 10 @ RPE 8.5",
+          "37.5kg × 10 @ RPE 7.5",
+          "37.5kg × 10 @ RPE 7.5",
+          "37.5kg × 10 @ RPE 8"
+        ],
+        "bestE1rm": 50,
+        "exerciseId": "00000000-0000-4000-8000-000000000329"
+      },
+      {
+        "exerciseName": "Glute Bridge",
+        "recentSets": [
+          "BW × 15 @ RPE 5",
+          "BW × 15 @ RPE 5",
+          "BW × 15 @ RPE 5",
+          "BW × 15 @ RPE 5",
+          "BW × 15 @ RPE 5",
+          "BW × 15 @ RPE 5"
+        ],
+        "bestE1rm": 0,
+        "exerciseId": "00000000-0000-4000-8000-000000000256"
+      },
+      {
+        "exerciseName": "Dumbbell Step-Up",
+        "recentSets": [
+          "8kg × 10 @ RPE 7",
+          "8kg × 10 @ RPE 7.5",
+          "10kg × 10 @ RPE 8",
+          "10kg × 10 @ RPE 8",
+          "10kg × 10 @ RPE 8",
+          "10kg × 10 @ RPE 8.5"
+        ],
+        "bestE1rm": 13.3,
+        "exerciseId": "00000000-0000-4000-8000-000000000234"
+      },
+      {
+        "exerciseName": "Pallof Press",
+        "recentSets": [
+          "15kg × 10 @ RPE 6",
+          "15kg × 10 @ RPE 6",
+          "15kg × 10 @ RPE 6.5",
+          "15kg × 10 @ RPE 6",
+          "15kg × 10 @ RPE 6",
+          "15kg × 10 @ RPE 6.5"
+        ],
+        "bestE1rm": 20,
+        "exerciseId": "00000000-0000-4000-8000-000000000389"
+      },
+      {
+        "exerciseName": "Medicine Ball Chest Pass",
+        "recentSets": [
+          "6kg × 5 @ RPE 6",
+          "6kg × 5 @ RPE 6",
+          "6kg × 5 @ RPE 6.5",
+          "6kg × 5 @ RPE 6",
+          "6kg × 5 @ RPE 6",
+          "6kg × 5 @ RPE 6.5"
+        ],
+        "bestE1rm": 7,
+        "exerciseId": "00000000-0000-4000-8000-000000000367"
+      },
+      {
+        "exerciseName": "Dumbbell Bench Press",
+        "recentSets": [
+          "16kg × 8 @ RPE 8",
+          "16kg × 8 @ RPE 8",
+          "16kg × 8 @ RPE 8.5",
+          "16kg × 8 @ RPE 8",
+          "16kg × 8 @ RPE 8",
+          "16kg × 8 @ RPE 8.5"
+        ],
+        "bestE1rm": 20.3,
+        "exerciseId": "00000000-0000-4000-8000-000000000204"
+      },
+      {
+        "exerciseName": "Barbell Bent-Over Row",
+        "recentSets": [
+          "32.5kg × 8 @ RPE 7.5",
+          "32.5kg × 8 @ RPE 7.5",
+          "32.5kg × 8 @ RPE 8",
+          "32.5kg × 8 @ RPE 8",
+          "32.5kg × 8 @ RPE 8",
+          "32.5kg × 8 @ RPE 8.5"
+        ],
+        "bestE1rm": 41.2,
+        "exerciseId": "00000000-0000-4000-8000-000000000043"
+      },
+      {
+        "exerciseName": "Dumbbell Reverse Lunge",
+        "recentSets": [
+          "10kg × 8 @ RPE 8",
+          "10kg × 8 @ RPE 8",
+          "10kg × 8 @ RPE 8.5",
+          "10kg × 8 @ RPE 8",
+          "10kg × 8 @ RPE 8",
+          "10kg × 8 @ RPE 8.5"
+        ],
+        "bestE1rm": 12.7,
+        "exerciseId": "00000000-0000-4000-8000-000000000222"
+      },
+      {
+        "exerciseName": "Face Pull",
+        "recentSets": [
+          "12.5kg × 15 @ RPE 6",
+          "12.5kg × 15 @ RPE 6",
+          "12.5kg × 15 @ RPE 6",
+          "12.5kg × 15 @ RPE 6",
+          "15kg × 15 @ RPE 6",
+          "15kg × 15 @ RPE 6"
+        ],
+        "bestE1rm": 21,
+        "exerciseId": "00000000-0000-4000-8000-000000000250"
+      },
+      {
+        "exerciseName": "Cossack Squat",
+        "recentSets": [
+          "BW × 6 @ RPE 6",
+          "BW × 6 @ RPE 6",
+          "BW × 6 @ RPE 6",
+          "BW × 6 @ RPE 6",
+          "BW × 6 @ RPE 6",
+          "BW × 6 @ RPE 6"
+        ],
+        "bestE1rm": 0,
+        "exerciseId": "00000000-0000-4000-8000-000000000167"
+      }
+    ],
+    "trainingLog": "Flags: skipped (time) on Dumbbell Step-Up ×1 (2026-02-18 “Short on time, finished early.”); skipped (equipment) on Band Lateral Walk ×1 (2026-01-19 “Bands were in use.”)\n2026-02-27 Session 3 (Full Body — Push Focus): Medicine Ball Chest Pass 6×5@6, 6×5@6, 6×5@6.5; Dumbbell Bench Press 16×8@8, 16×8@8, 16×8@8.5; Barbell Bent-Over Row 32.5×8@8, 32.5×8@8, 32.5×8@8.5; Dumbbell Reverse Lunge 10×8@8, 10×8@8, 10×8@8.5; Face Pull 15×15@6, 15×15@6; Cossack Squat bw×6@6, bw×6@6 | energy 8/10\n2026-02-25 Session 2 (Full Body — Hinge Focus): Kettlebell Swing 16×12@7, 16×12@7, 16×12@7.5; Trap Bar Deadlift 67.5×6@8, 67.5×6@8, 67.5×6@8, 67.5×6@8.5; Dumbbell Shoulder Press 12×8@8.5, 12×8@8.5, 12×8@9; Lat Pulldown 37.5×10@7.5, 37.5×10@7.5, 37.5×10@8; Glute Bridge bw×15@5, bw×15@5; Dumbbell Step-Up 10×10@8, 10×10@8, 10×10@8.5; Pallof Press 15×10@6, 15×10@6, 15×10@6.5 | energy 7/10\n2026-02-23 Session 1 (Full Body — Squat Focus): Medicine Ball Slam 8×5@6, 8×5@6, 8×5@6.5; Dumbbell Goblet Squat 20×10@8, 20×10@8, 20×10@8.5; Barbell Romanian Deadlift 40×8@8, 40×8@8, 40×8@8.5; Seated Cable Row 37.5×10@7.5, 37.5×10@7.5, 37.5×10@8; Half-Kneeling Landmine Press 15×10@8, 15×10@8, 15×10@8.5; Band Lateral Walk bw×12, bw×12; Dead Bug bw×8@5, bw×8@5, bw×8@5.5 | energy 7/10\n2026-02-20 Session 3 (Full Body — Push Focus): Medicine Ball Chest Pass 6×5@6, 6×5@6, 6×5@6.5; Dumbbell Bench Press 16×8@8, 16×8@8, 16×8@8.5; Barbell Bent-Over Row 32.5×8@7.5, 32.5×8@7.5, 32.5×8@8; Dumbbell Reverse Lunge 10×8@8, 10×8@8, 10×8@8.5; Face Pull 12.5×15@6, 12.5×15@6; Cossack Squat bw×6@6, bw×6@6 | energy 7/10\n2026-02-18 Session 2 (Full Body — Hinge Focus): Kettlebell Swing 16×12@7, 16×12@7, 16×12@7.5; Trap Bar Deadlift 65×6@8, 65×6@8, 65×6@8, 65×6@8.5; Dumbbell Shoulder Press 10×8@8, 10×8@8, 10×8@8.5; Lat Pulldown 37.5×10@8, 37.5×10@8, 37.5×10@8.5; Glute Bridge bw×15@5, bw×15@5; Dumbbell Step-Up 10×10@8; Pallof Press 15×10@6, 15×10@6, 15×10@6.5 | energy 6/10 | skipped (time) Dumbbell Step-Up “Short on time, finished early.”\n2026-02-16 Session 1 (Full Body — Squat Focus): Medicine Ball Slam 8×5@6, 8×5@6, 8×5@6.5; Dumbbell Goblet Squat 18×10@8, 18×10@8, 18×10@8.5; Barbell Romanian Deadlift 40×8@7.5, 40×8@7.5, 40×8@8; Seated Cable Row 35×10@8, 35×10@8, 35×10@8.5; Half-Kneeling Landmine Press 15×10@8, 15×10@8, 15×10@8.5; Band Lateral Walk bw×12, bw×12; Dead Bug bw×8@6, bw×8@6, bw×8@6.5 | energy 8/10\n2026-02-13 Session 3 (Full Body — Push Focus): Medicine Ball Chest Pass 6×5@6, 6×5@6, 6×5@6.5; Dumbbell Bench Press 14×8@7, 14×8@7, 14×8@7.5; Barbell Bent-Over Row 30×8@7, 30×8@7, 30×8@7.5; Dumbbell Reverse Lunge 10×8@7, 10×8@7, 10×8@7.5; Face Pull 12.5×15@6, 12.5×15@6; Cossack Squat bw×6@6, bw×6@6 | energy 7/10\n2026-02-11 Session 2 (Full Body — Hinge Focus): Kettlebell Swing 16×12@6, 16×12@6, 16×12@6.5; Trap Bar Deadlift 62.5×6@7, 62.5×6@7, 62.5×6@7, 62.5×6@7.5; Dumbbell Shoulder Press 10×8@7, 10×8@7, 10×8@7.5; Lat Pulldown 35×10@7, 35×10@7, 35×10@7.5; Glute Bridge bw×15@5, bw×15@5; Dumbbell Step-Up 8×10@7, 8×10@7, 8×10@7.5; Pallof Press 12.5×10@6, 12.5×10@6, 12.5×10@6.5 | energy 8/10\n2026-02-09 Session 1 (Full Body — Squat Focus): Medicine Ball Slam 8×5@6, 8×5@6, 8×5@6.5; Dumbbell Goblet Squat 18×10@7, 18×10@7, 18×10@7.5; Barbell Romanian Deadlift 37.5×8@7, 37.5×8@7, 37.5×8@7.5; Seated Cable Row 35×10@7, 35×10@7, 35×10@7.5; Half-Kneeling Landmine Press 12.5×10@7, 12.5×10@7, 12.5×10@7.5; Band Lateral Walk bw×12, bw×12; Dead Bug bw×8@6, bw×8@6, bw×8@6.5 | energy 7/10\n2026-02-06 Session 3 (Full Body — Push Focus): Medicine Ball Chest Pass 6×5@6, 6×5@6, 6×5@6.5; Dumbbell Bench Press 14×8@7, 14×8@7, 14×8@7.5; Barbell Bent-Over Row 30×8@7, 30×8@7, 30×8@7.5; Dumbbell Reverse Lunge 8×8@7.5, 8×8@7.5, 8×8@8; Face Pull 12.5×15@6, 12.5×15@6; Cossack Squat bw×6@7, bw×6@7 | energy 7/10\n2026-02-04 Session 2 (Full Body — Hinge Focus): Kettlebell Swing 16×12@7, 16×12@7, 16×12@7.5; Trap Bar Deadlift 60×6@7.5, 60×6@7.5, 60×6@7.5, 60×6@8; Dumbbell Shoulder Press 10×8@7, 10×8@7, 10×8@7.5; Lat Pulldown 35×10@7, 35×10@7, 35×10@7.5; Glute Bridge bw×15@5, bw×15@5; Dumbbell Step-Up 8×10@7, 8×10@7, 8×10@7.5; Pallof Press 12.5×10@6, 12.5×10@6, 12.5×10@6.5 | energy 6/10\n2026-02-02 Session 1 (Full Body — Squat Focus): Medicine Ball Slam 8×5@6, 8×5@6, 8×5@6.5; Dumbbell Goblet Squat 16×10@7.5, 16×10@7.5, 16×10@8; Barbell Romanian Deadlift 35×8@7, 35×8@7, 35×8@7.5; Seated Cable Row 32.5×10@7, 32.5×10@7, 32.5×10@7.5; Half-Kneeling Landmine Press 12.5×10@7, 12.5×10@7, 12.5×10@7.5; Band Lateral Walk bw×12, bw×12; Dead Bug bw×8@6, bw×8@6, bw×8@6.5 | energy 5/10\n2026-01-23 Session 3 (Full Body — Push Focus): Medicine Ball Chest Pass 4×5@6, 4×5@6, 4×5@6.5; Dumbbell Bench Press 14×8@7, 14×8@7, 14×8@7.5; Barbell Bent-Over Row 27.5×8@8, 27.5×8@8, 27.5×8@8.5; Dumbbell Reverse Lunge 8×8@8, 8×8@8, 8×8@8.5; Face Pull 12.5×15@6, 12.5×15@6; Cossack Squat bw×6@6, bw×6@6 | energy 8/10\n2026-01-21 Session 2 (Full Body — Hinge Focus): Kettlebell Swing 12×12@7, 12×12@7, 12×12@7.5; Trap Bar Deadlift 60×6@7, 60×6@7, 60×6@7, 60×6@7.5; Dumbbell Shoulder Press 10×8@7, 10×8@7, 10×8@7.5; Lat Pulldown 35×10@8, 35×10@8, 35×10@8.5; Glute Bridge bw×15@5, bw×15@5; Dumbbell Step-Up 8×10@8, 8×10@8, 8×10@8.5; Pallof Press 12.5×10@6, 12.5×10@6, 12.5×10@6.5 | energy 7/10\n2026-01-19 Session 1 (Full Body — Squat Focus): Medicine Ball Slam 6×5@6, 6×5@6, 6×5@6.5; Dumbbell Goblet Squat 16×10@8, 16×10@8, 16×10@8.5; Barbell Romanian Deadlift 35×8@7, 35×8@7, 35×8@7.5; Seated Cable Row 32.5×10@8, 32.5×10@8, 32.5×10@8.5; Half-Kneeling Landmine Press 12.5×10@8, 12.5×10@8, 12.5×10@8.5; Dead Bug bw×8@5, bw×8@5, bw×8@5.5 | energy 6/10 | skipped (equipment) Band Lateral Walk “Bands were in use.”\n2026-01-16 Session 3 (Full Body — Push Focus): Medicine Ball Chest Pass 4×5@6, 4×5@6, 4×5@6.5; Dumbbell Bench Press 12×8@8, 12×8@8, 12×8@8.5; Barbell Bent-Over Row 27.5×8@7, 27.5×8@7, 27.5×8@7.5; Dumbbell Reverse Lunge 8×8@7, 8×8@7, 8×8@7.5; Face Pull 10×15@6, 10×15@6; Cossack Squat bw×6@7, bw×6@7 | energy 7/10\n2026-01-14 Session 2 (Full Body — Hinge Focus): Kettlebell Swing 12×12@6, 12×12@6, 12×12@6.5; Trap Bar Deadlift 55×6@7, 55×6@7, 55×6@7, 55×6@7.5; Dumbbell Shoulder Press 8×8@8, 8×8@8, 8×8@8.5; Lat Pulldown 32.5×10@7, 32.5×10@7, 32.5×10@7.5; Glute Bridge bw×15@5, bw×15@5; Dumbbell Step-Up 6×10@7, 6×10@7, 6×10@7.5; Pallof Press 10×10@6, 10×10@6, 10×10@6.5 | energy 7/10\n2026-01-12 Session 1 (Full Body — Squat Focus): Medicine Ball Slam 6×5@6, 6×5@6, 6×5@6.5; Dumbbell Goblet Squat 16×10@7, 16×10@7, 16×10@7.5; Barbell Romanian Deadlift 32.5×8@7, 32.5×8@7, 32.5×8@7.5; Seated Cable Row 32.5×10@7, 32.5×10@7, 32.5×10@7.5; Half-Kneeling Landmine Press 10×10@7, 10×10@7, 10×10@7.5; Band Lateral Walk bw×12, bw×12; Dead Bug bw×8@6, bw×8@6, bw×8@6.5 | energy 8/10\n2026-01-09 Session 3 (Full Body — Push Focus): Medicine Ball Chest Pass 4×5@6, 4×5@6, 4×5@6.5; Dumbbell Bench Press 12×8@7, 12×8@7, 12×8@7.5; Barbell Bent-Over Row 25×8@7, 25×8@7, 25×8@7.5; Dumbbell Reverse Lunge 6×8@7, 6×8@7, 6×8@7.5; Face Pull 10×15@6, 10×15@6; Cossack Squat bw×6@7, bw×6@7 | energy 7/10\n2026-01-07 Session 2 (Full Body — Hinge Focus): Kettlebell Swing 12×12@6, 12×12@6, 12×12@6.5; Trap Bar Deadlift 50×6@6, 50×6@6, 50×6@6, 50×6@6.5; Dumbbell Shoulder Press 8×8@7, 8×8@7, 8×8@7.5; Lat Pulldown 30×10@7, 30×10@7, 30×10@7.5; Glute Bridge bw×15@5, bw×15@5; Dumbbell Step-Up 6×10@7, 6×10@7, 6×10@7.5; Pallof Press 10×10@6, 10×10@6, 10×10@6.5 | energy 6/10\n2026-01-05 Session 1 (Full Body — Squat Focus): Medicine Ball Slam 6×5@6, 6×5@6, 6×5@6.5; Dumbbell Goblet Squat 14×10@7, 14×10@7, 14×10@7.5; Barbell Romanian Deadlift 30×8@6, 30×8@6, 30×8@6.5; Seated Cable Row 30×10@7, 30×10@7, 30×10@7.5; Half-Kneeling Landmine Press 10×10@7, 10×10@7, 10×10@7.5; Band Lateral Walk bw×12, bw×12; Dead Bug bw×8@6, bw×8@6, bw×8@6.5 | energy 7/10",
+    "sessionTypes": [
+      {
+        "name": "Strength training",
+        "format": "exercises",
+        "presetKey": "strength-training"
+      },
+      {
+        "name": "Hypertrophy",
+        "format": "exercises",
+        "presetKey": null
+      },
+      {
+        "name": "Stability & mobility",
+        "format": "exercises",
+        "presetKey": "strength-training.stability-mobility"
+      },
+      {
+        "name": "Circuit",
+        "format": "any",
+        "presetKey": "metabolic.circuit"
+      },
+      {
+        "name": "Anaerobic endurance",
+        "format": "cardio",
+        "presetKey": "cardiovascular.anaerobic-endurance"
+      },
+      {
+        "name": "Aerobic base",
+        "format": "cardio",
+        "presetKey": "cardiovascular.aerobic-base"
+      },
+      {
+        "name": "Cardiovascular",
+        "format": "cardio",
+        "presetKey": "cardiovascular"
+      },
+      {
+        "name": "Anaerobic power",
+        "format": "cardio",
+        "presetKey": "cardiovascular.anaerobic-power"
+      },
+      {
+        "name": "Functional movement",
+        "format": "exercises",
+        "presetKey": "strength-training.functional-movement"
+      },
+      {
+        "name": "Loaded strength",
+        "format": "exercises",
+        "presetKey": "strength-training.loaded-strength"
+      },
+      {
+        "name": "Performance",
+        "format": "exercises",
+        "presetKey": "strength-training.performance"
+      },
+      {
+        "name": "Metabolic",
+        "format": "any",
+        "presetKey": "metabolic"
+      },
+      {
+        "name": "AMRAP",
+        "format": "any",
+        "presetKey": "metabolic.amrap"
+      }
+    ],
+    "roleLabels": [
+      {
+        "key": "movement_prep",
+        "name": "Movement Prep",
+        "builtinKey": "movement_prep",
+        "id": null,
+        "chip": "Prep",
+        "description": "Prepare the body for training — activation, dynamic warm-up, ramp-up drills.",
+        "category": "prep",
+        "rank": 50,
+        "archived": false
+      },
+      {
+        "key": "plyometric",
+        "name": "Plyometric",
+        "builtinKey": "plyometric",
+        "id": null,
+        "chip": "Plyo",
+        "description": "Reactive jumps, hops and bounds — stretch-shortening work, low contacts, done fresh.",
+        "category": "quality",
+        "rank": 70,
+        "archived": false
+      },
+      {
+        "key": "power",
+        "name": "Power",
+        "builtinKey": "power",
+        "id": null,
+        "chip": "Power",
+        "description": "Develop explosive force and rate of force development — jumps, throws, Olympic lift variations, done fresh.",
+        "category": "quality",
+        "rank": 100,
+        "archived": false
+      },
+      {
+        "key": "primary",
+        "name": "Primary",
+        "builtinKey": "primary",
+        "id": null,
+        "chip": "Primary",
+        "description": "The main exercise around which the session is structured.",
+        "category": "priority",
+        "rank": 200,
+        "archived": false
+      },
+      {
+        "key": "secondary",
+        "name": "Secondary",
+        "builtinKey": "secondary",
+        "id": null,
+        "chip": "Secondary",
+        "description": "Secondary compound movement supporting the primary objective.",
+        "category": "priority",
+        "rank": 300,
+        "archived": false
+      },
+      {
+        "key": "strength",
+        "name": "Strength",
+        "builtinKey": "strength",
+        "id": null,
+        "chip": "Str",
+        "description": "Work for maximal force — heavy loads, low to moderate reps.",
+        "category": "quality",
+        "rank": 400,
+        "archived": false
+      },
+      {
+        "key": "supplemental",
+        "name": "Strength / Supplemental",
+        "builtinKey": "supplemental",
+        "id": null,
+        "chip": "Supp",
+        "description": "Additional force-development work — close variations of the main lifts, extra compound sets, moderate loads.",
+        "category": "quality",
+        "rank": 440,
+        "archived": false
+      },
+      {
+        "key": "accessory",
+        "name": "Auxiliary",
+        "builtinKey": "accessory",
+        "id": null,
+        "chip": "Aux",
+        "description": "Targeted assistance, unilateral and isolation work — weak points, balance, usually higher reps.",
+        "category": "priority",
+        "rank": 500,
+        "archived": false
+      },
+      {
+        "key": "core",
+        "name": "Core",
+        "builtinKey": "core",
+        "id": null,
+        "chip": "Core",
+        "description": "Trunk stability and anti-movement capacity — planks, Pallof presses, carries, rollouts.",
+        "category": "region",
+        "rank": 600,
+        "archived": false
+      },
+      {
+        "key": "conditioning",
+        "name": "Conditioning",
+        "builtinKey": "conditioning",
+        "id": null,
+        "chip": "Cond",
+        "description": "Energy system development and work capacity — intervals, bike, rower, sleds.",
+        "category": "quality",
+        "rank": 640,
+        "archived": false
+      },
+      {
+        "key": "mobility",
+        "name": "Mobility / Recovery",
+        "builtinKey": "mobility",
+        "id": null,
+        "chip": "Mob",
+        "description": "Restore movement quality and support recovery — stretching, foam rolling, breathing.",
+        "category": "prep",
+        "rank": 740,
+        "archived": false
+      }
+    ],
+    "trainerInstructions": "",
+    "direction": null,
+    "learnedPreferences": null,
+    "coachingRules": [],
+    "deload": {
+      "setsKeptPercent": 50,
+      "loadPercent": -10,
+      "loadBasis": "previous",
+      "rpeCap": 6,
+      "amrap": false
+    }
+  },
+  "fill": null
+}
