@@ -701,7 +701,7 @@
                     onclick={() => (editingId = item.id)}>Edit</button
                   >
                 {/if}
-                {#if canViewAs && item.author && item.author.id !== viewerId}
+                {#if canViewAs && item.author && item.author.id !== viewerId && !item.authorIsPlatform}
                   <button
                     type="button"
                     class="show-me linkish view-as"
@@ -763,6 +763,8 @@
               {@const handle = feedbackHandle(item.number)}
               {@const note = noteState[item.id]}
               <div class="triage-box">
+                <!-- the triage note is the owner's word to the coding agent: admins only (feedback.manage) -->
+                {#if canManage}
                 <div class="triage">
                   <InputNote
                     id="fb-note-{item.id}"
@@ -787,6 +789,7 @@
                     {/snippet}
                   </InputNote>
                 </div>
+                {/if}
                 {#if item.fixPr}
                   <p class="dup-row">
                     <a href={item.fixPr.url} target="_blank" rel="noreferrer">Fix PR #{item.fixPr.url.split("/").at(-1)}</a>
