@@ -417,4 +417,24 @@ describe.skipIf(!dbUp)("platform roles", () => {
       await call("POST", "/v1/auth/impersonate/stop", token);
     }
   });
+  test("support moves a ticket's status but can't write the triage note (the owner's note to the coding agent)", async () => {
+    const [ticket] = await db
+      .insert(feedbackItems)
+      .values({ trainerId: ids.kai, comment: "ZZ perm note", route: "/", context: ticketCtx, triageNote: "owner's plan" })
+      .returning();
+    try {
+      const token = await tokenFor("sue");
+      expect((await call("PATCH", `/v1/feedback/${ticket.id}`, token, { triageNote: "support's plan" })).status).toBe(403);
+      expect((await call("PATCH", `/v1/feedback/${ticket.id}`, token, { status: "accepted", triageNote: "x" })).status).toBe(403);
+      const [row] = await db.select().from(feedbackItems).where(eq(feedbackItems.id, ticket.id));
+      expect(row).toMatchObject({ triageNote: "owner's plan", status: "new" });
+      expect((await call("PATCH", `/v1/feedback/${ticket.id}`, token, { status: "accepted" })).status).toBe(200);
+      // an admin still writes it
+      expect((await call("PATCH", `/v1/feedback/${ticket.id}`, await tokenFor("dee"), { triageNote: "admin's plan" })).status).toBe(200);
+      const [after] = await db.select().from(feedbackItems).where(eq(feedbackItems.id, ticket.id));
+      expect(after).toMatchObject({ triageNote: "admin's plan", status: "accepted" });
+    } finally {
+      await db.delete(feedbackItems).where(eq(feedbackItems.id, ticket.id));
+    }
+  });
 });

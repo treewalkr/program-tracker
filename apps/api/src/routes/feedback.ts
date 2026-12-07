@@ -36,6 +36,7 @@ import { API_VERSION } from "../lib/build";
 import { notifyFeedback, type FeedbackEvent } from "../lib/feedback-notify";
 import { closeDuplicates, linkDuplicate, unlinkDuplicate } from "../lib/feedback-duplicates";
 import { trainerContext } from "../lib/trainer-context";
+import { FORBIDDEN } from "../lib/permissions";
 import { rateAnswer, rateFix, recordDraftVerdict, unrateAnswer } from "../lib/feedback-answers";
 import { FeedbackModel } from "../models/feedback";
 import { spread } from "../utility";
@@ -221,7 +222,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
     { params: IdParams, detail: { summary: "Get one feedback item" } },
   )
   /**
-   * Triage: the admin sets status and/or a note. A status change also lands
+   * Triage: status (feedback.answer) and/or the triage note (feedback.manage only). A status change also lands
    * in the thread; done stamps the live version, leaving done clears it.
    * Won't fix may carry a reason for the reporter: it posts as a public reply
    * just before the status entry, and the one Won't-fix email quotes it.
@@ -230,7 +231,9 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
    */
   .patch(
     "/:id",
-    async ({ notify, params, body, status, trainerId, who }) => {
+    async ({ notify, params, body, status, trainerId, who, can }) => {
+      // the triage note is the owner's word to the coding agent: support moves status only
+      if (body.triageNote !== undefined && !can("feedback.manage")) return status(403, FORBIDDEN);
       const { reason: rawReason, silent: quiet, ...patch } = body;
       // Silent: the status line still lands in the thread, but nobody is emailed and it is no news.
       const silent = quiet === true;
