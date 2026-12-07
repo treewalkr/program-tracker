@@ -1,8 +1,10 @@
 import { Elysia, t } from "elysia";
+import { PLATFORM_CAPABILITIES, type PlatformCapability, type PlatformRole } from "@pt/shared";
 import {
   OAUTH_COOKIE,
   SESSION_COOKIE,
   authConfig,
+  NO_PLATFORM,
   authDisabled,
   claimTrainer,
   createSession,
@@ -51,7 +53,15 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
     async ({ cookie, status }) => {
       if (authDisabled()) {
         const planChatMode = await flagValue("plan_chat");
-        return { trainer: null, authDisabled: true, impersonator: null, flags: { impersonation: false, planChat: planChatMode !== "off", planChatMode } };
+        return {
+          trainer: null,
+          authDisabled: true,
+          impersonator: null,
+          // AUTH_DISABLED acts as the admin (trainerContext)
+          platformRole: "admin" as PlatformRole | null,
+          capabilities: [...PLATFORM_CAPABILITIES] as PlatformCapability[],
+          flags: { impersonation: false, planChat: planChatMode !== "off", planChatMode },
+        };
       }
       const session = await resolveSession(cookie[SESSION_COOKIE].value as string | undefined);
       if (!session) return status(401, { error: "signed out" });
@@ -59,13 +69,18 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
       const planChatMode = await flagValue("plan_chat");
       return {
         // the trainer whose app this is: the viewed one during a live view
-        trainer: live ? { ...live.trainer, isAdmin: false } : session.actor,
+        trainer: live ? { ...live.trainer, ...NO_PLATFORM } : session.actor,
         authDisabled: false,
         /** Who is really looking, during (or just after) a view as this trainer. */
         impersonator: impersonatorOf(session),
+        /** The signed-in person's platform role (admin / support), null for an ordinary trainer. */
+        platformRole: session.actor.platformRole,
+        /** What this session may do on the platform now: none during a live view (as trainerContext). */
+        capabilities: live ? [] : session.actor.capabilities,
         /** Feature switches the web needs to show or hide whole features. */
         flags: {
-          impersonation: session.actor.isAdmin && (await flagEnabled("impersonation")),
+          /** View as trainer is on and this person may start one. */
+          impersonation: session.actor.capabilities.includes("impersonate.view") && (await flagEnabled("impersonation")),
           /** The /plan chat, for every trainer while it's on (both or only). Kept for older web builds. */
           planChat: planChatMode !== "off",
           /** off = old builder only; both = plan chat beside it; only = plan chat replaces the old builder screens. */
@@ -106,6 +121,7 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
       response: {
         200: ImpersonationModel.editsAllowed,
         401: t.Object({ error: t.String() }),
+        403: t.Object({ error: t.String() }),
         409: t.Object({ error: t.String() }),
         422: t.Object({ error: t.String() }),
       },

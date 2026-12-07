@@ -1,7 +1,9 @@
 import { Elysia, StatusMap } from "elysia";
 import { db, impersonationWrites } from "@pt/db";
 import { SESSION_COOKIE, authDisabled, resolveSession, viewWritable } from "./auth";
+import type { PlatformCapability, PlatformRole } from "@pt/shared";
 import { foreignReference } from "./ownership";
+import { ALL_CAPABILITIES, canFrom, requireCapability } from "./permissions";
 import { getDefaultTrainerId } from "./trainer";
 
 /** A live "view as trainer" on this request. */
@@ -31,10 +33,14 @@ export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
  *
  * - no live session → 401
  * - any id in the request owned by another trainer → 404
+ * - platform rights: `can(cap)` and `capabilities` are the signed-in actor's
+ *   (lib/permissions); `isAdmin` = a full admin, kept for older callers.
+ *   Routes declare theirs with `{ requires: "<capability>" }` (the macro below).
  * - the admin viewing as a trainer: `trainerId` is that trainer, `actorId` the
- *   admin, `isAdmin` false (they see the trainer's app), and writes answer 403
- *   unless Allow edits is on — then each one is recorded in `impersonation_writes`.
- *   The view's stop / allow-edits / lock routes live under /v1/auth, outside this guard.
+ *   admin, no platform rights (`can` is false for everything, `isAdmin` false:
+ *   they see the trainer's app), and writes answer 403 unless Allow edits is
+ *   on — then each one is recorded in `impersonation_writes`. The view's stop /
+ *   allow-edits / lock routes live under /v1/auth, outside this guard.
  *
  * AUTH_DISABLED=true (tests, local hacking) acts as the oldest trainer, as admin.
  */
@@ -42,11 +48,13 @@ export const trainerContext = new Elysia({ name: "trainer-context" })
   .resolve({ as: "scoped" }, async ({ cookie, status, route, params, query, body, request }) => {
     let trainerId: string;
     let actorId: string;
-    let isAdmin: boolean;
+    let platformRole: PlatformRole | null = null;
+    let capabilities: readonly PlatformCapability[] = [];
     let impersonating: Impersonating | null = null;
     if (authDisabled()) {
       trainerId = actorId = await getDefaultTrainerId();
-      isAdmin = true;
+      platformRole = "admin";
+      capabilities = ALL_CAPABILITIES;
     } else {
       const session = await resolveSession(cookie[SESSION_COOKIE]?.value as string | undefined);
       if (!session) return status(401, { error: "signed out" });
@@ -54,7 +62,6 @@ export const trainerContext = new Elysia({ name: "trainer-context" })
       if (session.view && !session.ended) {
         const { view } = session;
         trainerId = view.trainer.id;
-        isAdmin = false;
         impersonating = {
           trainerId,
           trainerName: view.trainer.name,
@@ -69,13 +76,17 @@ export const trainerContext = new Elysia({ name: "trainer-context" })
         }
       } else {
         trainerId = session.actor.id;
-        isAdmin = session.actor.isAdmin;
+        platformRole = session.actor.platformRole;
+        capabilities = session.actor.capabilities;
       }
     }
     const missing = await foreignReference(trainerId, { route, params, query, body });
     if (missing) return status(404, { error: missing });
-    return { trainerId, actorId, isAdmin, impersonating };
+    const isAdmin = platformRole === "admin";
+    return { trainerId, actorId, isAdmin, platformRole, capabilities, can: canFrom(capabilities), impersonating };
   })
+  /** `{ requires: "trainers.manage" }` on a route: 403 unless this request `can` do that. */
+  .macro({ requires: (cap: PlatformCapability) => ({ beforeHandle: requireCapability(cap) }) })
   // Allow edits: every write made during the view is recorded — what and when, never the body.
   .onAfterResponse({ as: "scoped" }, (ctx) => {
     // from the map, not ctx: a write the guard itself refused (a foreign id → 404) is recorded too
