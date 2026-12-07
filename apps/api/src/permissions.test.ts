@@ -119,7 +119,7 @@ describe.skipIf(!dbUp)("platform roles", () => {
       trainer: { id: string; isAdmin: boolean };
       platformRole: string | null;
       capabilities: string[];
-      impersonator: { ended: string | null; canAllowEdits: boolean } | null;
+      impersonator: { ended: string | null; canAllowEdits: boolean; writesUntil: string | null } | null;
       flags: { impersonation: boolean };
     };
   const clientIds = async (token: string) => ((await (await get("/v1/clients", token)).json()) as { id: string }[]).map((c) => c.id);
@@ -396,6 +396,23 @@ describe.skipIf(!dbUp)("platform roles", () => {
     try {
       expect((await get("/v1/admin/trainers", token)).status).toBe(403);
       expect((await me(token)).capabilities).toEqual([]);
+    } finally {
+      await call("POST", "/v1/auth/impersonate/stop", token);
+    }
+  });
+  test("an admin demoted mid-view loses Allow edits at once, and the view stays live", async () => {
+    const token = await tokenFor("dee");
+    await call("POST", "/v1/admin/impersonate", token, { trainerId: ids.kai });
+    try {
+      expect((await call("POST", "/v1/auth/impersonate/allow-edits", token, { confirm: "Kai" })).status).toBe(200);
+      expect((await call("PATCH", `/v1/clients/${kaiClientId}`, token, { name: "ZZ Perm Kai's client" })).status).toBe(200);
+      await setRole("dee", "support");
+      const res = await call("PATCH", `/v1/clients/${kaiClientId}`, token, { name: "ZZ Perm renamed" });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: "read-only while viewing as Kai" });
+      const view = await me(token);
+      expect(view.impersonator).toMatchObject({ ended: null, writesUntil: null, canAllowEdits: false });
+      expect(await clientIds(token)).toContain(kaiClientId);
     } finally {
       await call("POST", "/v1/auth/impersonate/stop", token);
     }

@@ -307,7 +307,8 @@ export async function resolveSession(token: string | undefined, now = new Date()
     trainer: acting,
     ticket: row.ticket?.id ? row.ticket : null,
     until: row.actingUntil,
-    writesUntil: row.actingWritesUntil,
+    // Allow edits holds only while the viewer may still edit: a demotion locks it from the next request
+    writesUntil: actor.capabilities.includes("impersonate.edit") ? row.actingWritesUntil : null,
   };
   const ended: ViewEnded | null = !(await flagEnabled("impersonation"))
     ? "flag_off"
