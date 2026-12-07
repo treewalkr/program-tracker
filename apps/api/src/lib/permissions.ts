@@ -47,10 +47,22 @@ export const FORBIDDEN = { error: "admin only" } as const;
 export const requireCapability = (cap: PlatformCapability) =>
   Object.assign(({ can }: { can?: Can }) => (can?.(cap) ? undefined : status(403, FORBIDDEN)), { capability: cap });
 
-/** The capability a compiled route declared with `requires`, or null. Tests only. */
+/** The capability a compiled route declared with `requires`, or null. */
 export function declaredCapability(route: { hooks: unknown }): PlatformCapability | null {
   const hooks = (route.hooks as { beforeHandle?: { fn?: { capability?: PlatformCapability } }[] }).beforeHandle ?? [];
   return hooks.find((h) => h.fn?.capability)?.fn?.capability ?? null;
+}
+
+/**
+ * Fails closed at boot: throws unless every route on `app` declares a
+ * capability with `requires`. Wrap a plugin whose routes are all platform-only
+ * (`/v1/admin`), so a new route without one stops the API from starting
+ * instead of serving it to every role.
+ */
+export function assertDeclared<T extends { routes: { method: string; path: string; hooks: unknown }[] }>(app: T): T {
+  const missing = app.routes.filter((r) => !declaredCapability(r)).map((r) => `${r.method} ${r.path}`);
+  if (missing.length) throw new Error(`routes with no capability (add { requires: "…" }): ${missing.join(", ")}`);
+  return app;
 }
 
 export { capabilitiesOf };

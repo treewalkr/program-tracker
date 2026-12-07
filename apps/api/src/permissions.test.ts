@@ -6,7 +6,10 @@ import { assertTestDatabaseUrl } from "./testing/test-db";
 import { claimTrainer, createSession, SESSION_COOKIE, type AuthConfig } from "./lib/auth";
 import { setFlag } from "./lib/flags";
 import { notifyFeedback, settleFeedbackNotifications } from "./lib/feedback-notify";
-import { declaredCapability } from "./lib/permissions";
+import { Elysia } from "elysia";
+import { assertDeclared, declaredCapability } from "./lib/permissions";
+import { trainerContext } from "./lib/trainer-context";
+import { adminRoutes } from "./routes/admin";
 import { getDefaultTrainerId } from "./lib/trainer";
 import { app } from "./app";
 
@@ -49,6 +52,17 @@ describe("route capabilities", () => {
     expect(admin.length).toBeGreaterThan(10);
     const missing = admin.filter((r) => !declaredCapability(r)).map((r) => `${r.method} ${r.path}`);
     expect(missing).toEqual([]);
+  });
+
+  test("an admin route without a capability stops the API from starting", () => {
+    const plugin = () =>
+      new Elysia({ prefix: "/v1/admin" })
+        .use(trainerContext)
+        .get("/declared", () => "ok", { requires: "flags.manage" });
+    expect(() => assertDeclared(plugin())).not.toThrow();
+    expect(() => assertDeclared(plugin().get("/forgot", () => "open to every role"))).toThrow("GET /v1/admin/forgot");
+    // the real console passes the same check
+    expect(() => assertDeclared(adminRoutes)).not.toThrow();
   });
 
   test("the declared capabilities are exactly the expected map", () => {

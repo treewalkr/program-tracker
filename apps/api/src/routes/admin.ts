@@ -17,7 +17,7 @@ import { LoginThemeBody } from "./public";
 import { AdminModel } from "../models/admin";
 import { ImpersonationModel } from "../models/impersonation";
 import { ErrorBody } from "../models/shared";
-import { FORBIDDEN, roleOf } from "../lib/permissions";
+import { FORBIDDEN, assertDeclared, roleOf } from "../lib/permissions";
 
 type TrainerRow = typeof trainers.$inferSelect;
 
@@ -98,11 +98,11 @@ const programmeRef = (a: ActiveProgramme | undefined) =>
 
 /**
  * Platform admin console. Each route declares the capability it needs
- * (`requires`, lib/permissions); an account with no platform role never gets
- * past the 403 at all. Adding a trainer is the invite: their Google sign-in
+ * (`requires`, lib/permissions) — `assertDeclared` refuses to boot otherwise —
+ * and an account with no platform role never gets past the 403 at all. Adding a trainer is the invite: their Google sign-in
  * with that email links the account. Disabling signs them out everywhere.
  */
-export const adminRoutes = new Elysia({ prefix: "/v1/admin", tags: ["admin"] })
+export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags: ["admin"] })
   .use(trainerContext)
   // the floor under the per-route capability: no platform role, no admin route
   .onBeforeHandle(({ capabilities, status }) => {
@@ -405,4 +405,4 @@ export const adminRoutes = new Elysia({ prefix: "/v1/admin", tags: ["admin"] })
   .get("/emails", () => ({ emails: emailPreviews(appUrl(), process.env.EMAIL_FROM?.trim() || undefined) }), {
     requires: "platform.settings",
     detail: { summary: "Preview each notification email" },
-  });
+  }));
