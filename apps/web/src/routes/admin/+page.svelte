@@ -156,6 +156,8 @@
   const loginUrl = $derived(`${page.url.origin}/login`);
   /** Add, turn access off and on, remove, and read access logs (`trainers.manage`); support only reads the list. */
   const canManage = $derived(sessionCan(page.data.session, "trainers.manage"));
+  /** The all-members directory (`platform.settings`); support sees the count only. */
+  const canMembers = $derived(sessionCan(page.data.session, "platform.settings"));
   /** Grant and clear platform roles (`roles.manage`). */
   const canRoles = $derived(sessionCan(page.data.session, "roles.manage"));
   /** Who is signed in; their own role can't be changed here. */
@@ -264,11 +266,32 @@
     run(t, disabled ? "off" : "on", () => accounts.updateTrainer(t.id, { disabled }), `Turned access ${disabled ? "off" : "on"} for ${t.name}`);
   const remove = (t: TrainerAccount) =>
     run(t, "remove", async () => (await accounts.removeTrainer(t.id), null), `Removed ${t.name}'s invite`);
-  const setRole = (t: TrainerAccount, choice: RoleChoice) => {
+  /** Bumped to redraw a row's picker on its stored role (a failed save, a cancelled Admin grant). */
+  let pickerRev = $state<Record<string, number>>({});
+  const resetPicker = (id: string) => (pickerRev[id] = (pickerRev[id] ?? 0) + 1);
+  /** The row whose Admin grant waits for a confirm: full admin is one pick away from everything. */
+  let confirmingAdmin = $state<string | null>(null);
+
+  function pickRole(t: TrainerAccount, choice: RoleChoice) {
+    if (choice === "admin" && roleOf(t) !== "admin") {
+      confirmingAdmin = t.id;
+      resetPicker(t.id);
+      return;
+    }
+    confirmingAdmin = null;
+    setRole(t, choice);
+  }
+  function cancelAdmin(t: TrainerAccount) {
+    confirmingAdmin = null;
+    say(`${t.name} keeps their role`);
+  }
+  async function setRole(t: TrainerAccount, choice: RoleChoice) {
     const role = choice === "none" ? null : choice;
     if (role === roleOf(t)) return;
-    run(t, "role", () => accounts.setRole(t.id, role), role ? `${t.name} is now ${PLATFORM_ROLE_INFO[role].label}` : `${t.name} has no platform role now`);
-  };
+    await run(t, "role", () => accounts.setRole(t.id, role), role ? `${t.name} is now ${PLATFORM_ROLE_INFO[role].label}` : `${t.name} has no platform role now`);
+    // not saved: the picker goes back to the stored role
+    if (rowError?.id === t.id) resetPicker(t.id);
+  }
 
   async function copyLink() {
     try {
@@ -489,18 +512,38 @@
                   {/if}
                   <span title={seen.title}>{seen.text}</span>
                   {#if inactive(t)}<span class="idle" title="No sign-in for over {INACTIVE_DAYS} days">Inactive</span>{/if} ·
-                  {#if t.clientCount > 0}
+                  {#if t.clientCount > 0 && canMembers}
                     <a href={`/admin/clients?trainer=${t.id}`}
                       ><span class="mono">{t.clientCount}</span> {t.clientCount === 1 ? "member" : "members"}</a
                     >
-                  {:else}<span><span class="mono">0</span> members</span>{/if}
+                  {:else}<span><span class="mono">{t.clientCount}</span> {t.clientCount === 1 ? "member" : "members"}</span>{/if}
                   {#if canManage}· <a class="log" href="/admin/trainers/{t.id}" aria-label="Access log for {t.name}">Access log</a>{/if}
                 </div>
                 {#if rowError?.id === t.id}<p class="err" role="alert" title={rowError.detail}>{rowError.text}</p>{/if}
+                {#if confirmingAdmin === t.id}
+                  <div class="grant" role="group" aria-label="Make {t.name} an admin">
+                    <span class="subtle">Admin can do everything: trainers, roles, features, settings and feedback.</span>
+                    <ConfirmButton
+                      small
+                      variant="primary"
+                      armedVariant="danger"
+                      label="Make admin"
+                      confirmLabel="Give full admin?"
+                      subject={t.name}
+                      disabled={busy?.id === t.id}
+                      onconfirm={() => {
+                        confirmingAdmin = null;
+                        setRole(t, "admin");
+                      }}
+                    />
+                    <Button small variant="ghost" onclick={() => cancelAdmin(t)}>Cancel</Button>
+                  </div>
+                {/if}
               </div>
               <div class="acts">
                 {#if canRoles}
                   <div class="role">
+                    {#key pickerRev[t.id] ?? 0}
                     <SelectDescribed
                       label="Platform role for {t.name}"
                       hideLabel
@@ -508,8 +551,9 @@
                       options={ROLE_OPTIONS}
                       value={roleOf(t) ?? "none"}
                       disabled={t.isAdmin || t.id === meId || busy?.id === t.id}
-                      onchange={(v) => setRole(t, v)}
+                      onchange={(v) => pickRole(t, v)}
                     />
+                    {/key}
                   </div>
                 {/if}
                 {#if canViewAs && !roleOf(t) && t.access !== "disabled"}
@@ -854,6 +898,14 @@
   }
   .role {
     min-width: 150px;
+  }
+  .grant {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    margin-top: 6px;
+    font-size: 12px;
   }
   .lockd {
     display: inline-flex;
