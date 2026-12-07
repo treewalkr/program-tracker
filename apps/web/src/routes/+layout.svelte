@@ -21,7 +21,7 @@
   import VersionLink from "$lib/components/VersionLink.svelte";
   import AccountMenu from "$lib/components/AccountMenu.svelte";
   import ReleaseBanner from "$lib/components/ReleaseBanner.svelte";
-  import { isAdminSession } from "$lib/settingsNav";
+  import { platformNav, sessionCapabilities } from "$lib/access";
   import DraftNotice from "$lib/components/DraftNotice.svelte";
   import { generationWatch } from "$lib/draftWatch";
   import { isPortalPath } from "$lib/portal/gate";
@@ -40,7 +40,8 @@
   const here = $derived(appPath(page.url));
   const bare = $derived(here === "/login" || isPortalPath(here));
   const trainer = $derived(data.session.kind === "signedIn" ? data.session.trainer : null);
-  const isAdmin = $derived(isAdminSession(data.session));
+  /** The Platform entries this session may open (by capability); none = no Platform group. */
+  const platform = $derived(platformNav(sessionCapabilities(data.session)));
 
   // The admin viewing the app as a trainer: the session says so, the banner shows it.
   $effect(() => {
@@ -91,18 +92,8 @@
       : baseGroups,
   );
   const groups = $derived<NavGroup[]>(
-    isAdmin
-      ? [
-          ...workGroups,
-          {
-            label: "Platform",
-            items: [
-              { href: "/admin", label: "Trainers", icon: "lock" },
-              { href: "/admin/clients", label: "All members", short: "Members", icon: "users" },
-              { href: "/admin/emails/outbox", label: "Outbox", icon: "send" },
-            ],
-          },
-        ]
+    platform.length
+      ? [...workGroups, { label: "Platform", items: platform.map(({ cap: _, ...item }) => item) }]
       : workGroups,
   );
 
@@ -248,7 +239,7 @@
   // Feedback tickets carry recent errors, failed requests and steps: recorded in memory from the start.
   onMount(() => installRuntimeCapture());
   $effect(() => {
-    runtime.role = trainer ? (isAdmin ? "admin" : "trainer") : null;
+    runtime.role = trainer ? (trainer.isAdmin ? "admin" : sessionCapabilities(data.session).length ? "support" : "trainer") : null;
     runtime.viewingAs = viewAs.live && viewAs.view ? { actorId: viewAs.view.actor.id, trainerId: viewAs.view.trainer.id } : null;
   });
 

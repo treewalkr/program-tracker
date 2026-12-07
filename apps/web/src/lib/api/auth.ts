@@ -1,3 +1,4 @@
+import type { PlatformCapability, PlatformRole } from "@pt/shared";
 import { client } from "./treaty";
 import { apiErrorText } from "./errors";
 import { splitLang, withLang } from "../portal/lang";
@@ -7,7 +8,7 @@ export interface SessionTrainer {
   name: string;
   email: string;
   avatarUrl: string | null;
-  /** The platform admin — sees the trainer accounts console. */
+  /** A full platform admin. Kept for older APIs; read rights through `sessionCan` (lib/access). */
   isAdmin: boolean;
 }
 
@@ -25,6 +26,8 @@ export interface Impersonator {
   writesUntil: string | null;
   /** null while the view is live. */
   ended: ViewEnded | null;
+  /** The viewer may Allow edits; missing from an older API (where only the admin could view, so yes). */
+  canAllowEdits?: boolean;
 }
 
 /** The plan chat's mode (Settings › Features): old builder only, both side by side, or plan chat only. */
@@ -40,11 +43,20 @@ export interface SessionFlags {
   planChatMode?: PlanChatMode;
 }
 
-/** `signedOut` = the API answered 401; `open` = auth is off server-side (AUTH_DISABLED). */
+/**
+ * Platform rights on a session (`/auth/me`): the person's role and what this
+ * session may do now (none during a live view). Missing from an older API.
+ */
+export interface SessionAccess {
+  platformRole?: PlatformRole | null;
+  capabilities?: PlatformCapability[];
+}
+
+/** `signedOut` = the API answered 401; `open` = auth is off server-side (AUTH_DISABLED), or the demo. */
 export type Session =
-  | { kind: "signedIn"; trainer: SessionTrainer; impersonator?: Impersonator | null; flags?: SessionFlags }
+  | ({ kind: "signedIn"; trainer: SessionTrainer; impersonator?: Impersonator | null; flags?: SessionFlags } & SessionAccess)
   | { kind: "signedOut" }
-  | { kind: "open"; flags?: SessionFlags };
+  | ({ kind: "open"; flags?: SessionFlags } & SessionAccess);
 
 /** Whether the /plan chat is switched on for this session. */
 export const planChatOn = (session: Session | undefined): boolean =>
@@ -73,9 +85,10 @@ export const authApi = {
       if (error.status === 401) return { kind: "signedOut" };
       throw new Error(`session check failed: ${String(error.status)}`);
     }
+    const access = { platformRole: data.platformRole, capabilities: data.capabilities };
     return data.trainer
-      ? { kind: "signedIn", trainer: data.trainer, impersonator: data.impersonator, flags: data.flags }
-      : { kind: "open", flags: data.flags };
+      ? { kind: "signedIn", trainer: data.trainer, impersonator: data.impersonator, flags: data.flags, ...access }
+      : { kind: "open", flags: data.flags, ...access };
   },
   /** End a view as a trainer; where to go next (the ticket, else the admin console). */
   async stopViewing(): Promise<string> {

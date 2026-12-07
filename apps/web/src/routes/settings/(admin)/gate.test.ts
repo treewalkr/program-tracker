@@ -19,3 +19,16 @@ describe("workspace settings gate", () => {
     await expect(run({ kind: "open" })).resolves.toBeUndefined();
   });
 });
+
+describe("workspace settings gate by role", () => {
+  test("support lands back on their own settings", async () => {
+    const support = { ...trainer(false), platformRole: "support", capabilities: ["trainers.read", "impersonate.view", "feedback.answer"] } as Session;
+    const err = await run(support).catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 307, location: "/settings" });
+  });
+
+  test("a DB admin gets through", async () => {
+    const admin = { ...trainer(true), platformRole: "admin", capabilities: ["flags.manage", "platform.settings", "feedback.manage"] } as Session;
+    await expect(run(admin)).resolves.toBeUndefined();
+  });
+});

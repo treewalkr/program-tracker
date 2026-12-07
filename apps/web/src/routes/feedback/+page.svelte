@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
   import { fade } from "svelte/transition";
   import { page } from "$app/state";
+  import { sessionCan } from "$lib/access";
   import { appPath } from "$lib/portal/lang";
   import {
     FEEDBACK_STATUSES,
@@ -64,11 +65,10 @@
 
   type Filter = FeedbackStatus | "all";
 
-  /** The admin triages; everyone else sees their own items, read-only. */
-  const isAdmin = $derived.by(() => {
-    const session = page.data.session;
-    return session?.kind === "open" || (session?.kind === "signedIn" && session.trainer.isAdmin);
-  });
+  /** Who answers feedback (admin, support) sees every item and triages; everyone else sees their own, read-only. */
+  const isAdmin = $derived(sessionCan(page.data.session, "feedback.answer"));
+  /** The admin also deletes, exports, links duplicates and edits others' tickets (`feedback.manage`). */
+  const canManage = $derived(sessionCan(page.data.session, "feedback.manage"));
 
   /** The signed-in trainer; null with auth off (then everyone is the admin). */
   const viewerId = $derived(page.data.session?.kind === "signedIn" ? page.data.session.trainer.id : null);
@@ -209,7 +209,7 @@
   /** The reporter and the admin may edit an open ticket's comment and images. */
   const canEdit = (item: FeedbackItem) =>
     isOpenFeedback(item.status) &&
-    (isAdmin || (viewerId !== null && item.author?.id === viewerId));
+    (canManage || (viewerId !== null && item.author?.id === viewerId));
 
   /** The ticket open in the inline editor. */
   let editingId = $state<string | null>(null);
@@ -496,7 +496,7 @@
   >
     {#snippet actions()}
       <Button onclick={openComposer} disabled={composing} aria-controls="new-ticket">New ticket</Button>
-      {#if isAdmin}
+      {#if canManage}
         <Button href={exportUrl("accepted")} target="_blank" rel="noreferrer">Open export</Button>
         <Button variant="primary" onclick={copyForAgent} disabled={counts.accepted === 0}>
           {copied ? "Copied" : `Copy ${counts.accepted} for agent`}
@@ -793,7 +793,14 @@
                     <span class="muted">— opened by the fix agent {fmtDate(item.fixPr.at)}; merging it closes the ticket on deploy</span>
                   </p>
                 {/if}
-                {#if item.duplicateOf}
+                {#if item.duplicateOf && !canManage}
+                  <p class="dup-row">
+                    <span>
+                      Duplicate of {@render ticketRef(item.duplicateOf.number)}
+                      <span class="muted">— closes when it does</span>
+                    </span>
+                  </p>
+                {:else if item.duplicateOf}
                   <div class="dup-row">
                     <span>
                       Duplicate of {@render ticketRef(item.duplicateOf.number)}
@@ -808,7 +815,7 @@
                       onclick={() => setDuplicate(item, null)}>Unlink</Button
                     >
                   </div>
-                {:else if isOpenFeedback(item.status) && item.duplicates.length === 0}
+                {:else if canManage && isOpenFeedback(item.status) && item.duplicates.length === 0}
                   {@const of = parseFeedbackHandle(dupDrafts[item.id] ?? "")}
                   <form
                     class="dup-row dup-form"
@@ -925,15 +932,17 @@
                   </label>
                 {/if}
                 <span class="spacer"></span>
-                <ConfirmButton
-                  small
-                  variant="ghost"
-                  class="danger"
-                  disabled={busy}
-                  label={pending[item.id] === "delete" ? "Deleting…" : "Delete"}
-                  subject={handle}
-                  onconfirm={() => remove(item)}
-                />
+                {#if canManage}
+                  <ConfirmButton
+                    small
+                    variant="ghost"
+                    class="danger"
+                    disabled={busy}
+                    label={pending[item.id] === "delete" ? "Deleting…" : "Delete"}
+                    subject={handle}
+                    onconfirm={() => remove(item)}
+                  />
+                {/if}
                 </div>
                 {#if closing === item.id && item.status === "new"}
                   <div class="closing" id="fb-closing-{item.id}">

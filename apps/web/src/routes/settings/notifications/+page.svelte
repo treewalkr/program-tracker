@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { page } from "$app/state";
+  import { sessionCan } from "$lib/access";
   import Panel from "$lib/ui/Panel.svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -89,7 +91,8 @@
 
       <fieldset class="prefs" disabled={!notif.feedbackEmails || emailSaving}>
         <legend class="sr-only">Which feedback emails</legend>
-        {#if notif.isAdmin}
+        <!-- new tickets email everyone who answers feedback (admins, support) -->
+        {#if notif.isAdmin || sessionCan(page.data.session, "feedback.answer")}
           <label class="check">
             <input
               type="checkbox"

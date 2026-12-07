@@ -1,8 +1,10 @@
 import type { IconName } from "./ui/Icon.svelte";
 import type { Session } from "./api/auth";
+import { PLATFORM_CAPABILITIES, can, type PlatformCapability } from "@pt/shared";
+import { sessionCan, sessionCapabilities } from "./access";
 
-/** One settings page: its rail entry and the line under the Settings title. */
-export type SettingsSection = { href: string; label: string; icon: IconName; sub: string };
+/** One settings page: its rail entry and the line under the Settings title; `cap` = who sees it. */
+export type SettingsSection = { href: string; label: string; icon: IconName; sub: string; cap?: PlatformCapability };
 /** A rail group; `label: null` is the unlabelled foot (About). */
 export type SettingsGroup = { label: string | null; note?: string; items: SettingsSection[] };
 
@@ -21,7 +23,7 @@ const YOU: SettingsGroup = {
   ],
 };
 
-/** Workspace-wide settings; only admins see them, and the API enforces it too. */
+/** Workspace-wide settings; each shows with its capability (admins have them all), and the API enforces it too. */
 const WORKSPACE: SettingsGroup = {
   label: "Workspace",
   note: "Admin",
@@ -31,18 +33,21 @@ const WORKSPACE: SettingsGroup = {
       label: "AI answers",
       icon: "sparkle",
       sub: "How the feedback agent replies, and what the AI log has collected",
+      cap: "feedback.manage",
     },
     {
       href: "/settings/features",
       label: "Features",
       icon: "flag",
       sub: "Switch whole features on or off for everyone",
+      cap: "flags.manage",
     },
     {
       href: "/settings/email-templates",
       label: "Email templates",
       icon: "mail",
       sub: "What each email says and when it sends, rendered by the live templates with sample data",
+      cap: "platform.settings",
     },
   ],
 };
@@ -52,15 +57,27 @@ const ABOUT: SettingsGroup = {
   items: [{ href: "/settings/about", label: "About", icon: "pulse", sub: "This app's version and its API" }],
 };
 
-/** AUTH_DISABLED ("open") runs as admin server-side too. */
+/** A full platform admin: AUTH_DISABLED ("open") runs as admin server-side too, unless the demo picked a role. */
 export function isAdminSession(session: Session): boolean {
-  return session.kind === "open" || (session.kind === "signedIn" && session.trainer.isAdmin);
+  return sessionCan(session, "roles.manage");
 }
 
-/** The rail's groups. Trainers see their own settings; admins also see the workspace's. */
-export function settingsGroups(isAdmin: boolean): SettingsGroup[] {
-  return [YOU, ...(isAdmin && WORKSPACE.items.length ? [WORKSPACE] : []), ABOUT];
+/** Whether any workspace setting is this session's to open (the (admin) settings gate). */
+export const canOpenWorkspaceSettings = (session: Session): boolean =>
+  WORKSPACE.items.some((s) => !s.cap || sessionCan(session, s.cap));
+
+/**
+ * The rail's groups. Trainers see their own settings; the Workspace group shows
+ * the pages the session's capabilities open (`true` = all, `false` = none).
+ */
+export function settingsGroups(access: boolean | readonly PlatformCapability[]): SettingsGroup[] {
+  const caps = access === true ? PLATFORM_CAPABILITIES : access === false ? [] : access;
+  const items = WORKSPACE.items.filter((s) => !s.cap || can(caps, s.cap));
+  return [YOU, ...(items.length ? [{ ...WORKSPACE, items }] : []), ABOUT];
 }
+
+/** The rail's groups for a session. */
+export const settingsGroupsFor = (session: Session): SettingsGroup[] => settingsGroups(sessionCapabilities(session));
 
 /** The section the path is on; unknown paths fall back to the first one. */
 export function activeSection(groups: SettingsGroup[], pathname: string): SettingsSection {
