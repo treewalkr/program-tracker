@@ -1,4 +1,5 @@
-import type { PlanChatMode, SessionFlags } from "../auth";
+import { capabilitiesOf, isPlatformRole } from "@pt/shared";
+import type { PlanChatMode, SessionAccess, SessionFlags } from "../auth";
 
 /**
  * The raw `?mock=` demo choice, kept for the tab in sessionStorage (its own key, apart from the
@@ -39,4 +40,25 @@ export function mockFlags(params: URLSearchParams): SessionFlags & { planChatMod
   const names = on.split(",").map((s) => s.trim());
   const planChatMode: PlanChatMode = names.includes("plan_chat_only") ? "only" : names.includes("plan_chat") ? "both" : "off";
   return { impersonation: false, planChat: planChatMode !== "off", planChatMode };
+}
+
+const ROLE_KEY = "pt.mock.role";
+
+/**
+ * The demo's platform role, kept for the tab like the flags: `?role=support`
+ * shows the app as support (Platform → Trainers read-only, feedback answering,
+ * no workspace settings), `?role=trainer` as an ordinary trainer, `?role=admin`
+ * or `?role=off` back to the default — the demo is the admin, as AUTH_DISABLED is.
+ */
+export function mockAccess(params: URLSearchParams): SessionAccess {
+  const asked = params.get("role");
+  let role = asked && asked !== "off" ? asked : "";
+  try {
+    if (asked) sessionStorage.setItem(ROLE_KEY, role);
+    role = sessionStorage.getItem(ROLE_KEY) ?? "";
+  } catch {
+    // no storage: the URL alone decides
+  }
+  if (role === "trainer") return { platformRole: null, capabilities: [] };
+  return isPlatformRole(role) ? { platformRole: role, capabilities: capabilitiesOf(role) } : {};
 }
