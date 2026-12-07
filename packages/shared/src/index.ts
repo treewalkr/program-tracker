@@ -44,3 +44,4 @@ export * from "./modalities";
 export * from "./cardioTemplates";
 export * from "./units";
 export * from "./planChat";
+export * from "./permissions";
