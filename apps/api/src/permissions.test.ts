@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { and, eq, inArray, like, ne } from "drizzle-orm";
-import { appSettings, clients, db, feedbackItems, trainers } from "@pt/db";
+import { appSettings, clients, db, feedbackComments, feedbackItems, trainers } from "@pt/db";
 import { PLATFORM_CAPABILITIES, unpinnedContext, type PlatformCapability } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { claimTrainer, createSession, SESSION_COOKIE, type AuthConfig } from "./lib/auth";
@@ -251,6 +251,12 @@ describe.skipIf(!dbUp)("platform roles", () => {
       expect((await call("PUT", `/v1/feedback/${other.id}/duplicate`, token, { of: ticket.number })).status).toBe(403);
       expect((await call("DELETE", `/v1/feedback/${ticket.id}/comments/${crypto.randomUUID()}`, token)).status).toBe(403);
       expect((await db.select().from(feedbackItems).where(eq(feedbackItems.id, ticket.id))).length).toBe(1);
+      // editing someone else's ticket is the admin's: support gets the trainer's 404
+      const content = { comment: "ZZ perm rewritten", version: ticket.createdAt.toISOString(), layout: [] };
+      expect((await call("PATCH", `/v1/feedback/${other.id}/content`, token, content)).status).toBe(404);
+      expect((await db.select().from(feedbackItems).where(eq(feedbackItems.id, other.id)))[0].comment).toBe("ZZ perm other");
+      const byAdmin = await call("PATCH", `/v1/feedback/${other.id}/content`, await tokenFor("dee"), { ...content, version: other.createdAt.toISOString() });
+      expect(byAdmin.status).toBe(200);
 
       // a plain trainer still sees only their own
       const deeList = (await (await get("/v1/feedback", await tokenFor("dee"))).json()) as { id: string }[];
@@ -506,6 +512,41 @@ describe.skipIf(!dbUp)("platform roles", () => {
       expect(dee.feedbackAiMode).not.toBe("off");
     } finally {
       process.env.ADMIN_EMAIL = ADMIN;
+    }
+  });
+  test("support sends an AI draft (it's a reply)", async () => {
+    const [ticket] = await db
+      .insert(feedbackItems)
+      .values({ trainerId: ids.kai, comment: "ZZ perm draft", route: "/", context: ticketCtx })
+      .returning();
+    try {
+      const [draft] = await db
+        .insert(feedbackComments)
+        .values({ itemId: ticket.id, kind: "reply", authorKind: "ai", visibility: "draft", body: "Try reloading." })
+        .returning();
+      const res = await call("POST", `/v1/feedback/${ticket.id}/comments/${draft.id}/publish`, await tokenFor("sue"), {});
+      expect(res.status).toBe(200);
+      const [sent] = await db.select().from(feedbackComments).where(eq(feedbackComments.id, draft.id));
+      expect(sent.visibility).toBe("public");
+    } finally {
+      await db.delete(feedbackItems).where(eq(feedbackItems.id, ticket.id));
+    }
+  });
+
+  test("/auth/me with AUTH_DISABLED: the oldest trainer, as admin with every capability", async () => {
+    process.env.AUTH_DISABLED = "true";
+    try {
+      const res = await app.handle(new Request("http://localhost/v1/auth/me"));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        trainer: null,
+        authDisabled: true,
+        impersonator: null,
+        platformRole: "admin",
+        capabilities: [...PLATFORM_CAPABILITIES],
+      });
+    } finally {
+      process.env.AUTH_DISABLED = "false";
     }
   });
 });
