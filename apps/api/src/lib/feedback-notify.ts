@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { db, emailLog, feedbackComments, feedbackItems, feedbackMutes, trainers } from "@pt/db";
 import {
   feedbackEmailPrefs,
@@ -8,6 +8,7 @@ import {
   type FeedbackStatus,
 } from "@pt/shared";
 import { adminEmailFromEnv } from "./auth";
+import { capabilitiesOf } from "./permissions";
 import { appUrl, ensureEmailToken, unsubscribeUrl, type EmailEvent, type UnsubscribeScope } from "./email-links";
 import { markdownEmailHtml, markdownEmailText } from "./email-markdown";
 import { emailConfigured, sendEmail, type Email, type SendResult } from "./mailer";
@@ -16,8 +17,9 @@ import { emailConfigured, sendEmail, type Email, type SendResult } from "./maile
  * Feedback emails. Policy (who hears about what) is the pure `feedbackEmails`;
  * `notifyFeedback` loads the facts and sends, fire-and-forget after commit.
  *
- * - created → the admin (unless the admin filed it)
- * - reply   → everyone on the thread (reporter, admin, other repliers) but the author;
+ * - created → the admin and everyone else who answers feedback (`feedback.answer`:
+ *             admins and support), unless they filed it
+ * - reply   → everyone on the thread (reporter, admin, answerers, other repliers) but the author;
  *             an AI answer is labelled as one and invites the reporter to correct it
  *             (everyone else is told it went out, to review it). AI drafts
  *             and private notes never notify — only publishing one does.
@@ -59,7 +61,10 @@ export interface FeedbackSnapshot {
     shippedIn: string | null;
   };
   reporter: Person | null;
+  /** The env admin (ADMIN_EMAIL). */
   admin: Person | null;
+  /** Everyone else with a platform role that answers feedback (DB admins, support), not disabled. */
+  answerers?: Person[];
   /** Authors of replies on the thread, any order. */
   repliers: Person[];
   /** Who caused the event: the reporter for created, the comment's author otherwise. */
@@ -190,8 +195,9 @@ export function feedbackRecipients(kind: FeedbackEvent["kind"], snap: FeedbackSn
       seen.add(key);
       return true;
     });
-  if (kind === "created") return filter([snap.admin]);
-  if (kind === "reply") return filter([snap.reporter, snap.admin, ...snap.repliers]);
+  const answerers = snap.answerers ?? [];
+  if (kind === "created") return filter([snap.admin, ...answerers]);
+  if (kind === "reply") return filter([snap.reporter, snap.admin, ...answerers, ...snap.repliers]);
   const status = snap.comment?.status;
   return status && EMAILED_STATUSES.includes(status) ? filter([snap.reporter]) : [];
 }
@@ -316,6 +322,15 @@ async function snapshot(event: FeedbackEvent): Promise<FeedbackSnapshot | null> 
   if (adminEmail && !rows.some((p) => p.email.toLowerCase() === adminEmail)) {
     rows.push(...(await db.select(personColumns).from(trainers).where(eq(trainers.email, adminEmail))));
   }
+  // everyone else who answers feedback: a platform role with `feedback.answer`, access on
+  const staff = (
+    await db
+      .select({ ...personColumns, role: trainers.platformRole })
+      .from(trainers)
+      .where(and(isNotNull(trainers.platformRole), isNull(trainers.disabledAt)))
+  ).filter((p) => capabilitiesOf(p.role).includes("feedback.answer") && p.email.toLowerCase() !== adminEmail);
+  const answererIds = new Set(staff.map((p) => p.id));
+  for (const { role: _, ...p } of staff) if (!rows.some((r) => r.id === p.id)) rows.push(p);
   const muted = rows.length
     ? new Set(
         (
@@ -334,6 +349,7 @@ async function snapshot(event: FeedbackEvent): Promise<FeedbackSnapshot | null> 
   }));
   const byId = new Map(people.map((p) => [p.id, p]));
   const admin = adminEmail ? (people.find((p) => p.email.toLowerCase() === adminEmail) ?? null) : null;
+  const answerers = people.filter((p) => answererIds.has(p.id));
 
   const reporter = item.trainerId ? (byId.get(item.trainerId) ?? null) : null;
   const actorId = event.kind === "created" ? item.trainerId : event.kind === "reply" && event.by ? event.by : comment?.trainerId;
@@ -341,6 +357,7 @@ async function snapshot(event: FeedbackEvent): Promise<FeedbackSnapshot | null> 
     item,
     reporter,
     admin,
+    answerers,
     repliers: thread.filter((c) => c.kind === "reply" && c.trainerId).map((c) => byId.get(c.trainerId!)!).filter(Boolean),
     actor: actorId ? (byId.get(actorId) ?? null) : null,
     comment: comment ? { body: comment.body, status: comment.status, authorKind: comment.authorKind } : null,
