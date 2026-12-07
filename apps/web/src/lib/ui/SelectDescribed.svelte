@@ -16,6 +16,9 @@
 		disabled?: boolean;
 		invalid?: boolean;
 		open?: boolean;
+		/** Keep the label for screen readers only (a picker in a list row). */
+		hideLabel?: boolean;
+		maxWidth?: string;
 	}
 
 	let { value = $bindable(), open = $bindable(false), ...rest }: Props = $props();

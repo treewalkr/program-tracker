@@ -3,6 +3,11 @@
   import { page } from "$app/state";
   import { apiMode } from "$lib/api";
   import { adminApi, type TrainerAccount } from "$lib/api/admin";
+  import { mockAdminApi } from "$lib/api/mock/admin";
+  import { sessionCan } from "$lib/access";
+  import { PLATFORM_ROLE_INFO, type PlatformRole } from "@pt/shared";
+  import SelectDescribed from "$lib/ui/SelectDescribed.svelte";
+  import type { SelectOption } from "$lib/ui/select/options";
   import { reasonText } from "$lib/api/errors";
   import PageHead from "$lib/ui/PageHead.svelte";
   import Panel from "$lib/ui/Panel.svelte";
@@ -33,14 +38,31 @@
     { value: "invited", label: "Invited" },
     { value: "disabled", label: "Disabled" },
   ];
-  type Act = "off" | "on" | "remove";
-  const WORKING: Record<Act, string> = { off: "Turning off…", on: "Turning on…", remove: "Removing…" };
+  type Act = "off" | "on" | "remove" | "role";
+  const WORKING: Record<Act, string> = { off: "Turning off…", on: "Turning on…", remove: "Removing…", role: "Saving role…" };
+  /** The trainer calls: the server's, or the demo's in-memory list (same refusals). */
+  const accounts = apiMode === "live" ? adminApi : mockAdminApi;
+
+  /** Platform roles, each with what it lets someone do. */
+  type RoleChoice = "none" | PlatformRole;
+  const ROLE_OPTIONS: SelectOption<RoleChoice>[] = [
+    { value: "none", label: "None", description: "An ordinary trainer: their own members only" },
+    { value: "support", label: PLATFORM_ROLE_INFO.support.label, description: PLATFORM_ROLE_INFO.support.description },
+    { value: "admin", label: PLATFORM_ROLE_INFO.admin.label, description: PLATFORM_ROLE_INFO.admin.description },
+  ];
+  /** A row's role; an older API sends only `isAdmin`. */
+  const roleOf = (t: TrainerAccount): PlatformRole | null => t.platformRole ?? (t.isAdmin ? "admin" : null);
   /** The server's error, said for a trainer: what happened and what to do next. */
   function plain(act: Act, detail: string): string {
     if (/not found/i.test(detail)) return "This account is gone — reload the page to see the latest list.";
     if (/signed in/i.test(detail)) return "They've signed in since this list loaded — turn their access off instead.";
     if (/has clients/i.test(detail)) return "They have members now — turn their access off instead.";
     if (/can't be disabled/i.test(detail)) return "The admin's access always stays on.";
+    if (/role can't be changed/i.test(detail)) return "The admin account is always Admin.";
+    if (/own role/i.test(detail)) return "You can't change your own role — ask another admin.";
+    if (/own access/i.test(detail)) return "You can't turn off your own access.";
+    if (/admin only/i.test(detail)) return "Your role can't do that — ask an admin.";
+    if (act === "role") return "Couldn't change the role — check your connection and try again.";
     const what = act === "remove" ? "remove the invite" : `turn access ${act}`;
     return `Couldn't ${what} — check your connection and try again.`;
   }
@@ -132,13 +154,19 @@
       .join(" · ");
   });
   const loginUrl = $derived(`${page.url.origin}/login`);
-  /** The view-as switch is on (Settings → Admin → Features). */
+  /** Add, turn access off and on, remove, and read access logs (`trainers.manage`); support only reads the list. */
+  const canManage = $derived(sessionCan(page.data.session, "trainers.manage"));
+  /** Grant and clear platform roles (`roles.manage`). */
+  const canRoles = $derived(sessionCan(page.data.session, "roles.manage"));
+  /** Who is signed in; their own role can't be changed here. */
+  const meId = $derived(page.data.session?.kind === "signedIn" ? page.data.session.trainer.id : null);
+  /** The view-as switch is on (Settings → Admin → Features) and this person may view. */
   const canViewAs = $derived(page.data.session?.kind === "signedIn" && page.data.session.flags?.impersonation === true);
 
   async function load() {
     loadError = null;
     try {
-      trainers = await adminApi.trainers();
+      trainers = await accounts.trainers();
     } catch (err) {
       loadError = reasonText(err);
     }
@@ -156,7 +184,7 @@
     adding = true;
     addError = null;
     try {
-      const created = await adminApi.addTrainer({ name: name.trim(), email: email.trim() });
+      const created = await accounts.addTrainer({ name: name.trim(), email: email.trim() });
       trainers = [...(trainers ?? []), created];
       if (show !== "all" && show !== created.access) show = "all";
       addedId = created.id;
@@ -233,9 +261,14 @@
     }
   }
   const setDisabled = (t: TrainerAccount, disabled: boolean) =>
-    run(t, disabled ? "off" : "on", () => adminApi.updateTrainer(t.id, { disabled }), `Turned access ${disabled ? "off" : "on"} for ${t.name}`);
+    run(t, disabled ? "off" : "on", () => accounts.updateTrainer(t.id, { disabled }), `Turned access ${disabled ? "off" : "on"} for ${t.name}`);
   const remove = (t: TrainerAccount) =>
-    run(t, "remove", async () => (await adminApi.removeTrainer(t.id), null), `Removed ${t.name}'s invite`);
+    run(t, "remove", async () => (await accounts.removeTrainer(t.id), null), `Removed ${t.name}'s invite`);
+  const setRole = (t: TrainerAccount, choice: RoleChoice) => {
+    const role = choice === "none" ? null : choice;
+    if (role === roleOf(t)) return;
+    run(t, "role", () => accounts.setRole(t.id, role), role ? `${t.name} is now ${PLATFORM_ROLE_INFO[role].label}` : `${t.name} has no platform role now`);
+  };
 
   async function copyLink() {
     try {
@@ -280,7 +313,7 @@
     const failed: { t: TrainerAccount; detail: string }[] = [];
     for (const t of batch) {
       try {
-        await adminApi.removeTrainer(t.id); // guard-ok: n+1 admin sweep of invites, the server re-checks each one
+        await accounts.removeTrainer(t.id); // guard-ok: n+1 admin sweep of invites, the server re-checks each one
         trainers = trainers!.filter((x) => x.id !== t.id);
       } catch (err) {
         failed.push({ t, detail: (err as Error).message });
@@ -311,9 +344,7 @@
     return { text: `Added ${ago(t.createdAt)}, no sign-in yet`, title: fmt.format(new Date(t.createdAt)) };
   }
 
-  onMount(() => {
-    if (apiMode === "live") load();
-  });
+  onMount(load);
 </script>
 
 <svelte:head><title>Trainers · Program Tracker</title></svelte:head>
@@ -324,16 +355,18 @@
 {/if}
 
 {#if apiMode !== "live"}
-  <Note tone="warn">Trainer accounts live on the server — switch to the live API to manage them.</Note>
-{:else if loadError}
+  <Note>Demo accounts: changes here stay in this tab. Try <code>?role=support</code> to see the console as support.</Note>
+{/if}
+{#if loadError}
   <Note tone="bad">
     Couldn't load trainer accounts — {loadError}.
     <Button small onclick={load}>Try again</Button>
   </Note>
 {:else}
-  <div class="cols">
+  <div class="cols" class:solo={!canManage}>
     <p class="sr-only" role="status" aria-live="polite">{announce}</p>
     <p class="sr-only" role="status" aria-live="polite">{rowSaid}</p>
+    {#if canManage}
     <Panel title="Add a trainer" class="addp">
       {#if added}
         <div class="panel-body add done">
@@ -404,6 +437,7 @@
         </form>
       {/if}
     </Panel>
+    {/if}
 
     {#if trainers === null}
       <SkeletonPanel title="Accounts" count rows={4} avatar={32} label="Loading trainers…" />
@@ -438,10 +472,12 @@
               </span>
               <div class="who">
                 <div class="line">
-                  <strong><a class="name-link" href="/admin/trainers/{t.id}">{t.name}</a></strong>
+                  <strong>{#if canManage}<a class="name-link" href="/admin/trainers/{t.id}">{t.name}</a>{:else}{t.name}{/if}</strong>
                   <Pill tone={ACCESS[t.access].tone}>{ACCESS[t.access].label}</Pill>
-                  {#if t.isAdmin}<span class="roletag" title="Platform admin: manages trainer accounts"
+                  {#if roleOf(t) === "admin"}<span class="roletag" title={t.isAdmin ? "Platform admin (the owner's account): always admin" : "Platform admin: manages trainers, roles and settings"}
                       ><Icon name="gear" size={12} />Admin</span
+                    >{:else if roleOf(t) === "support"}<span class="roletag" title="Support: answers feedback, views as trainers read-only"
+                      ><Icon name="comment" size={12} />Support</span
                     >{/if}
                 </div>
                 <div class="subtle">{t.email}</div>
@@ -458,12 +494,25 @@
                       ><span class="mono">{t.clientCount}</span> {t.clientCount === 1 ? "member" : "members"}</a
                     >
                   {:else}<span><span class="mono">0</span> members</span>{/if}
-                  · <a class="log" href="/admin/trainers/{t.id}" aria-label="Access log for {t.name}">Access log</a>
+                  {#if canManage}· <a class="log" href="/admin/trainers/{t.id}" aria-label="Access log for {t.name}">Access log</a>{/if}
                 </div>
                 {#if rowError?.id === t.id}<p class="err" role="alert" title={rowError.detail}>{rowError.text}</p>{/if}
               </div>
               <div class="acts">
-                {#if canViewAs && !t.isAdmin && t.access !== "disabled"}
+                {#if canRoles}
+                  <div class="role">
+                    <SelectDescribed
+                      label="Platform role for {t.name}"
+                      hideLabel
+                      maxWidth="200px"
+                      options={ROLE_OPTIONS}
+                      value={roleOf(t) ?? "none"}
+                      disabled={t.isAdmin || t.id === meId || busy?.id === t.id}
+                      onchange={(v) => setRole(t, v)}
+                    />
+                  </div>
+                {/if}
+                {#if canViewAs && !roleOf(t) && t.access !== "disabled"}
                   <Button
                     small
                     variant="ghost"
@@ -476,7 +525,9 @@
                     View as
                   </Button>
                 {/if}
-                {#if t.isAdmin}
+                {#if !canManage}
+                  <!-- support reads the list; access stays the admins' -->
+                {:else if t.isAdmin}
                   <span class="subtle lockd" title="The admin's access can't be turned off">
                     <Icon name="lock" size={12} /> Always on
                   </span>
@@ -505,7 +556,7 @@
                     />
                   </span>
                 {/if}
-                {#if t.access === "invited" && t.clientCount === 0 && !t.isAdmin}
+                {#if canManage && t.access === "invited" && t.clientCount === 0 && !t.isAdmin}
                   <ConfirmButton
                     small
                     label={busy?.id === t.id && busy.act === "remove" ? WORKING.remove : "Remove"}
@@ -519,7 +570,7 @@
             </li>
           {/each}
         </ul>
-        {#if (unused.length > 1 || sweeping || sweepError) && !needle && (show === "all" || show === "invited")}
+        {#if canManage && (unused.length > 1 || sweeping || sweepError) && !needle && (show === "all" || show === "invited")}
           <div class="sweep" id="t-sweep">
             {#if unused.length > 1 || sweeping}
               <ConfirmButton
@@ -801,6 +852,9 @@
     gap: 6px;
     align-items: center;
   }
+  .role {
+    min-width: 150px;
+  }
   .lockd {
     display: inline-flex;
     align-items: center;
@@ -815,6 +869,10 @@
       max-width: 1120px;
       grid-template-columns: 320px minmax(0, 1fr);
       align-items: start;
+    }
+    .cols.solo {
+      max-width: 880px;
+      grid-template-columns: minmax(0, 1fr);
     }
     .cols > :global(.addp) {
       position: sticky;
