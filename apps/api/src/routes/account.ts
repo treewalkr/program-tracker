@@ -5,11 +5,9 @@ import { DEFAULT_DELOAD, DeloadSettings, DisplayUnits, displayUnitsOf, feedbackE
 import { z } from "zod";
 import { trainerContext } from "../lib/trainer-context";
 import { trainerDeload } from "../lib/deload";
-import { feedbackAiMode } from "../lib/feedback-ai";
+import { adminTrainerId, feedbackAiMode } from "../lib/feedback-ai";
 import { AccountModel, UnitsModel } from "../models/account";
 import { ErrorBody } from "../models/shared";
-
-const ADMIN_ONLY = { error: "admin only" } as const;
 
 const clip = (s: string, n: number) => {
   const c = s.replace(/\s+/g, " ").trim();
@@ -74,19 +72,23 @@ export const accountRoutes = new Elysia({ prefix: "/v1/account", tags: ["account
     },
   )
   /** Admin: whether the feedback auto-reply agent may answer, and how (see lib/feedback-ai). */
-  .get(
-    "/feedback-ai",
-    async ({ isAdmin, status }) => (isAdmin ? { mode: await feedbackAiMode() } : status(403, ADMIN_ONLY)),
-    { detail: { summary: "AI answers on feedback: off, drafts only, or auto-send all (admin)" } },
-  )
+  .get("/feedback-ai", async () => ({ mode: await feedbackAiMode() }), {
+    requires: "feedback.manage",
+    detail: { summary: "AI answers on feedback: off, drafts only, or auto-send all (admin)" },
+  })
+  /**
+   * Only the env admin's row is ever read (lib/feedback-ai), so another admin's
+   * choice is stored on the env admin's row: one setting for the platform.
+   */
   .put(
     "/feedback-ai",
-    async ({ isAdmin, trainerId, body, status }) => {
-      if (!isAdmin) return status(403, ADMIN_ONLY);
-      await db.update(trainers).set({ feedbackAiMode: body.mode }).where(eq(trainers.id, trainerId));
+    async ({ body, trainerId }) => {
+      const owner = (await adminTrainerId()) ?? trainerId;
+      await db.update(trainers).set({ feedbackAiMode: body.mode }).where(eq(trainers.id, owner));
       return { mode: body.mode };
     },
     {
+      requires: "feedback.manage",
       body: AccountModel.feedbackAiMode,
       detail: { summary: "Set AI answers on feedback (admin)" },
     },

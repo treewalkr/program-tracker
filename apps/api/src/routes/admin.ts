@@ -17,6 +17,7 @@ import { LoginThemeBody } from "./public";
 import { AdminModel } from "../models/admin";
 import { ImpersonationModel } from "../models/impersonation";
 import { ErrorBody } from "../models/shared";
+import { FORBIDDEN, roleOf } from "../lib/permissions";
 
 type TrainerRow = typeof trainers.$inferSelect;
 
@@ -29,7 +30,10 @@ const toDto = (row: TrainerRow, clientCount: number) => ({
   email: row.email,
   avatarUrl: row.avatarUrl,
   access: accessOf(row) as "invited" | "active" | "disabled",
+  /** The env admin (ADMIN_EMAIL): can't be disabled, removed, viewed as or have their role changed. */
   isAdmin: isAdminEmail(row.email),
+  /** admin / support; the env admin is always admin. null = an ordinary trainer. */
+  platformRole: roleOf(isAdminEmail(row.email), row.platformRole),
   clientCount,
   createdAt: row.createdAt.toISOString(),
   lastSignInAt: row.lastSignInAt?.toISOString() ?? null,
@@ -93,14 +97,16 @@ const programmeRef = (a: ActiveProgramme | undefined) =>
   a ? { id: a.row.id, name: a.row.name, week: a.week, of: a.of, over: a.rawWeek > a.of } : null;
 
 /**
- * Platform admin console. Only the ADMIN_EMAIL account gets past the 403.
- * Adding a trainer is the invite: their Google sign-in with that email
- * links the account. Disabling signs them out everywhere.
+ * Platform admin console. Each route declares the capability it needs
+ * (`requires`, lib/permissions); an account with no platform role never gets
+ * past the 403 at all. Adding a trainer is the invite: their Google sign-in
+ * with that email links the account. Disabling signs them out everywhere.
  */
 export const adminRoutes = new Elysia({ prefix: "/v1/admin", tags: ["admin"] })
   .use(trainerContext)
-  .onBeforeHandle(({ isAdmin, status }) => {
-    if (!isAdmin) return status(403, { error: "admin only" });
+  // the floor under the per-route capability: no platform role, no admin route
+  .onBeforeHandle(({ capabilities, status }) => {
+    if (!capabilities.length) return status(403, FORBIDDEN);
   })
   .get(
     "/trainers",
@@ -108,7 +114,7 @@ export const adminRoutes = new Elysia({ prefix: "/v1/admin", tags: ["admin"] })
       const [rows, counts] = await Promise.all([db.select().from(trainers).orderBy(trainers.createdAt), clientCounts()]);
       return { trainers: rows.map((r) => toDto(r, counts.get(r.id) ?? 0)) };
     },
-    { detail: { summary: "List trainer accounts" } },
+    { requires: "trainers.read", detail: { summary: "List trainer accounts" } },
   )
   .post(
     "/trainers",
@@ -120,16 +126,18 @@ export const adminRoutes = new Elysia({ prefix: "/v1/admin", tags: ["admin"] })
       return status(201, toDto(created, 0));
     },
     {
+      requires: "trainers.manage",
       body: AdminModel.invite,
       detail: { summary: "Add a trainer (they can then sign in with Google)" },
     },
   )
   .patch(
     "/trainers/:id",
-    async ({ params, body, status }) => {
+    async ({ params, body, status, trainerId }) => {
       const [row] = await db.select().from(trainers).where(eq(trainers.id, params.id));
       if (!row) return status(404, { error: "trainer not found" });
       if (body.disabled && isAdminEmail(row.email)) return status(409, { error: "the admin account can't be disabled" });
+      if (body.disabled && row.id === trainerId) return status(409, { error: "you can't turn off your own access" });
 
       const patch: Partial<typeof trainers.$inferInsert> = {};
       if (body.name !== undefined) patch.name = body.name.trim();
@@ -142,12 +150,36 @@ export const adminRoutes = new Elysia({ prefix: "/v1/admin", tags: ["admin"] })
     },
     {
       params: t.Object({ id: t.String({ format: "uuid" }) }),
+      requires: "trainers.manage",
       body: AdminModel.editTrainer,
       detail: { summary: "Rename, disable or re-enable a trainer" },
     },
   )
+  /**
+   * Grant or clear a trainer's platform role (admin / support). Never the env
+   * admin's (always admin) and never your own. Applies from their next request:
+   * every request reads the role afresh, and a view they lose the right to ends.
+   */
+  .put(
+    "/trainers/:id/role",
+    async ({ params, body, status, trainerId }) => {
+      const [row] = await db.select().from(trainers).where(eq(trainers.id, params.id));
+      if (!row) return status(404, { error: "trainer not found" });
+      if (isAdminEmail(row.email)) return status(409, { error: "the admin account's role can't be changed" });
+      if (row.id === trainerId) return status(409, { error: "you can't change your own role" });
+      const [updated] = await db.update(trainers).set({ platformRole: body.role }).where(eq(trainers.id, row.id)).returning();
+      return toDto(updated, (await clientCounts()).get(row.id) ?? 0);
+    },
+    {
+      requires: "roles.manage",
+      params: t.Object({ id: t.String({ format: "uuid" }) }),
+      body: AdminModel.setRole,
+      detail: { summary: "Set or clear a trainer's platform role (admin, support)" },
+    },
+  )
   /** The login page's layout and accent — read back by the public GET /v1/public/login-theme. */
   .put("/login-theme", ({ body, trainerId }) => setLoginTheme(body, trainerId), {
+    requires: "platform.settings",
     body: LoginThemeBody,
     response: LoginThemeBody,
     detail: { summary: "Set the login page's layout and accent" },
@@ -165,7 +197,7 @@ export const adminRoutes = new Elysia({ prefix: "/v1/admin", tags: ["admin"] })
       await db.delete(trainers).where(and(eq(trainers.id, row.id), isNull(trainers.googleSub)));
       return status(204);
     },
-    { params: t.Object({ id: t.String({ format: "uuid" }) }), detail: { summary: "Remove an unused invite" } },
+    { requires: "trainers.manage", params: t.Object({ id: t.String({ format: "uuid" }) }), detail: { summary: "Remove an unused invite" } },
   )
   /**
    * Every trainer's clients, read-only: the platform's shape, not anyone's
@@ -201,7 +233,7 @@ export const adminRoutes = new Elysia({ prefix: "/v1/admin", tags: ["admin"] })
         })),
       };
     },
-    { detail: { summary: "List every trainer's clients (read-only directory)" } },
+    { requires: "platform.settings", detail: { summary: "List every trainer's clients (read-only directory)" } },
   )
   /**
    * One client, read-only: basics and this week of their active programme.
@@ -258,10 +290,12 @@ export const adminRoutes = new Elysia({ prefix: "/v1/admin", tags: ["admin"] })
     },
     {
       params: t.Object({ id: t.String({ format: "uuid" }) }),
+      requires: "platform.settings",
       detail: { summary: "One client's basics and active programme (read-only)" },
     },
   )
   .get("/llm-stats", () => datasetStats(), {
+    requires: "platform.settings",
     detail: { summary: "LLM dataset counts: final calls by purpose and label, attempts by status, feedback, pairs" },
   })
   /** Recent sends, newest first. No bodies are stored; addresses come back masked. */
@@ -297,6 +331,7 @@ export const adminRoutes = new Elysia({ prefix: "/v1/admin", tags: ["admin"] })
       };
     },
     {
+      requires: "platform.settings",
       query: t.Object({ limit: t.Optional(t.Integer({ minimum: 1, maximum: 500 })) }),
       detail: { summary: "Recent notification emails sent (recipient masked, no content)" },
     },
@@ -318,6 +353,7 @@ export const adminRoutes = new Elysia({ prefix: "/v1/admin", tags: ["admin"] })
       return { returnTo: out.returnTo, until: out.until.toISOString() };
     },
     {
+      requires: "impersonate.view",
       body: ImpersonationModel.start,
       response: { 200: ImpersonationModel.started, 401: ErrorBody, 404: ErrorBody, 409: ErrorBody, 422: ErrorBody },
       detail: { summary: "View the app as a trainer (read-only, 30 minutes, audited)" },
@@ -336,11 +372,13 @@ export const adminRoutes = new Elysia({ prefix: "/v1/admin", tags: ["admin"] })
     },
     {
       params: t.Object({ id: t.String({ format: "uuid" }) }),
+      requires: "trainers.manage",
       detail: { summary: "A trainer's access log: every admin view of their account" },
     },
   )
   /** Feature flags: each one's state, the env kill switch included. */
   .get("/flags", async () => ({ flags: await listFlags() }), {
+    requires: "flags.manage",
     detail: { summary: "List feature flags" },
   })
   .put(
@@ -355,6 +393,7 @@ export const adminRoutes = new Elysia({ prefix: "/v1/admin", tags: ["admin"] })
     },
     {
       params: t.Object({ name: t.UnionEnum(FLAGS) }),
+      requires: "flags.manage",
       body: AdminModel.setFlag,
       detail: {
         summary: "Set a feature flag (an env kill switch still wins)",
@@ -364,5 +403,6 @@ export const adminRoutes = new Elysia({ prefix: "/v1/admin", tags: ["admin"] })
   )
   /** Every email the app sends, rendered by the live templates from sample data. */
   .get("/emails", () => ({ emails: emailPreviews(appUrl(), process.env.EMAIL_FROM?.trim() || undefined) }), {
+    requires: "platform.settings",
     detail: { summary: "Preview each notification email" },
   });

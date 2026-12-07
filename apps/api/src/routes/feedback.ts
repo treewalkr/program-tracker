@@ -109,18 +109,19 @@ const jsonOrNull = (s: string): unknown => {
 
 const IMAGE_CACHE = "private, max-age=31536000, immutable";
 
-const ADMIN_ONLY = { error: "admin only" } as const;
 const NOT_FOUND = { error: "feedback not found" } as const;
 
 /**
- * Trainers file feedback and see only their own items; the platform admin
- * sees every item and is the only one who triages, deletes and exports.
+ * Trainers file feedback and see only their own items. `feedback.answer`
+ * (admin, support) sees every item, replies, sends AI drafts and moves its
+ * status; `feedback.manage` (admin) also deletes, exports, edits others'
+ * tickets, links duplicates and discards drafts.
  */
 export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedback"] })
   .use(trainerContext)
-  .resolve(({ trainerId, isAdmin, impersonating }) => ({
-    /** Query scope: the admin sees everything, a trainer their own items. */
-    who: { ownerId: isAdmin ? null : trainerId, viewerId: trainerId } satisfies FeedbackViewer,
+  .resolve(({ trainerId, can, impersonating }) => ({
+    /** Query scope: whoever answers feedback (`feedback.answer`) sees everything, a trainer their own items. */
+    who: { ownerId: can("feedback.answer") ? null : trainerId, viewerId: trainerId } satisfies FeedbackViewer,
     /** Emails for a ticket event — never while the admin views as a trainer, even with edits allowed. */
     notify: (event: FeedbackEvent) => {
       if (!impersonating) notifyFeedback(event);
@@ -141,8 +142,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
    */
   .get(
     "/export",
-    async ({ query, request, isAdmin, status }) => {
-      if (!isAdmin) return status(403, ADMIN_ONLY);
+    async ({ query, request }) => {
       const statuses = query.status === "all" ? null : (parseStatuses(query.status ?? "accepted") ?? []);
       const items = await listFeedback(statuses, "oldest");
       if (query.format === "json") return items;
@@ -158,6 +158,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
         status: t.Optional(t.String()),
         format: t.Optional(t.UnionEnum(["md", "json"])),
       }),
+      requires: "feedback.manage",
       detail: { summary: "Export feedback for a coding agent (Markdown or JSON)" },
     },
   )
@@ -229,8 +230,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
    */
   .patch(
     "/:id",
-    async ({ notify, params, body, status, isAdmin, trainerId, who }) => {
-      if (!isAdmin) return status(403, ADMIN_ONLY);
+    async ({ notify, params, body, status, trainerId, who }) => {
       const { reason: rawReason, silent: quiet, ...patch } = body;
       // Silent: the status line still lands in the thread, but nobody is emailed and it is no news.
       const silent = quiet === true;
@@ -311,6 +311,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
         /** Change the status without telling the reporter: no email, no unread badge. */
         silent: t.Optional(t.Boolean()),
       }),
+      requires: "feedback.answer",
       detail: { summary: "Triage a feedback item" },
     },
   )
@@ -323,7 +324,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
    */
   .patch(
     "/:id/content",
-    async ({ params, body, status, isAdmin, trainerId, who }) => {
+    async ({ params, body, status, can, trainerId, who }) => {
       const comment = body.comment.trim();
       if (!comment) return status(422, { error: "comment is empty" });
       let bodyReport: FeedbackReport | undefined;
@@ -351,7 +352,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
           .where(eq(feedbackItems.id, params.id))
           .for("update");
         // Same rule as reading it: a trainer may only touch their own tickets.
-        if (!row || (!isAdmin && row.trainerId !== trainerId)) return { fail: 404 } as const;
+        if (!row || (!can("feedback.manage") && row.trainerId !== trainerId)) return { fail: 404 } as const;
         if (!isOpenFeedback(row.status)) return { fail: "closed" } as const;
         if (body.version !== (row.editedAt ?? row.createdAt).toISOString()) return { fail: "stale" } as const;
         const current = await ticketImages(tx, params.id);
@@ -447,8 +448,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
    */
   .post(
     "/:id/comments/:cid/publish",
-    async ({ notify, params, body, status, isAdmin, trainerId, who }) => {
-      if (!isAdmin) return status(403, ADMIN_ONLY);
+    async ({ notify, params, body, status, trainerId, who }) => {
       const text = body.body?.trim();
       if (body.body !== undefined && !text) return status(422, { error: "reply is empty" });
       const [before] = await db
@@ -484,14 +484,14 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
     {
       params: CommentParams,
       body: t.Object({ body: t.Optional(FeedbackModel.replyBody) }),
+      requires: "feedback.answer",
       detail: { summary: "Send an AI draft reply (optionally edited)" },
     },
   )
   /** Admin: discard an AI draft or private note. Sent replies stay. */
   .delete(
     "/:id/comments/:cid",
-    async ({ params, status, isAdmin, trainerId, who }) => {
-      if (!isAdmin) return status(403, ADMIN_ONLY);
+    async ({ params, status, trainerId, who }) => {
       const [row] = await db
         .delete(feedbackComments)
         .where(
@@ -508,7 +508,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
       }
       return (await getFeedback(params.id, who))!;
     },
-    { params: CommentParams, detail: { summary: "Discard an AI draft or private note" } },
+    { requires: "feedback.manage", params: CommentParams, detail: { summary: "Discard an AI draft or private note" } },
   )
   /**
    * The reporter rates a sent AI answer: 👍 (score 1) or 👎 (score -1, with
@@ -610,8 +610,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
    */
   .put(
     "/:id/duplicate",
-    async ({ params, body, status, isAdmin, who }) => {
-      if (!isAdmin) return status(403, ADMIN_ONLY);
+    async ({ params, body, status, who }) => {
       if (body.of === null) {
         if (!(await unlinkDuplicate(params.id))) return status(404, NOT_FOUND);
       } else {
@@ -623,6 +622,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
     {
       params: IdParams,
       body: t.Object({ of: t.Nullable(t.Integer({ minimum: 1, maximum: 999_999_999 })) }),
+      requires: "feedback.manage",
       detail: { summary: "Mark a ticket a duplicate of another open one, or unlink it" },
     },
   )
@@ -659,15 +659,14 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
   )
   .delete(
     "/:id",
-    async ({ params, status, isAdmin }) => {
-      if (!isAdmin) return status(403, ADMIN_ONLY);
+    async ({ params, status }) => {
       const [row] = await db
         .delete(feedbackItems)
         .where(eq(feedbackItems.id, params.id))
         .returning({ id: feedbackItems.id });
       return row ? { ok: true } : status(404, NOT_FOUND);
     },
-    { params: IdParams, detail: { summary: "Delete a feedback item" } },
+    { requires: "feedback.manage", params: IdParams, detail: { summary: "Delete a feedback item" } },
   )
   /**
    * One image, visible exactly when what it's on is: the ticket for its
