@@ -78,12 +78,15 @@ export const accountRoutes = new Elysia({ prefix: "/v1/account", tags: ["account
   })
   /**
    * Only the env admin's row is ever read (lib/feedback-ai), so another admin's
-   * choice is stored on the env admin's row: one setting for the platform.
+   * choice is stored on the env admin's row: one setting for the platform. No
+   * such row yet → 409 rather than a write nobody reads.
    */
   .put(
     "/feedback-ai",
-    async ({ body, trainerId }) => {
-      const owner = (await adminTrainerId()) ?? trainerId;
+    async ({ body, status }) => {
+      const owner = await adminTrainerId();
+      // nowhere it would be read: the env admin hasn't signed in yet
+      if (!owner) return status(409, { error: "the admin account hasn't signed in yet — the AI answers mode is kept on it" });
       await db.update(trainers).set({ feedbackAiMode: body.mode }).where(eq(trainers.id, owner));
       return { mode: body.mode };
     },

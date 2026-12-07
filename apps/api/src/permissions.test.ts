@@ -496,4 +496,16 @@ describe.skipIf(!dbUp)("platform roles", () => {
       await db.delete(feedbackItems).where(eq(feedbackItems.id, ticket.id));
     }
   });
+  test("the AI answers mode answers 409 while the env admin has no account to keep it on", async () => {
+    const token = await tokenFor("dee");
+    process.env.ADMIN_EMAIL = "perm-nobody@example.com";
+    try {
+      const res = await call("PUT", "/v1/account/feedback-ai", token, { mode: "off" });
+      expect(res.status).toBe(409);
+      const [dee] = await db.select().from(trainers).where(eq(trainers.id, ids.dee));
+      expect(dee.feedbackAiMode).not.toBe("off");
+    } finally {
+      process.env.ADMIN_EMAIL = ADMIN;
+    }
+  });
 });
