@@ -358,7 +358,11 @@ async function snapshot(event: FeedbackEvent): Promise<FeedbackSnapshot | null> 
     reporter,
     admin,
     answerers,
-    repliers: thread.filter((c) => c.kind === "reply" && c.trainerId).map((c) => byId.get(c.trainerId!)!).filter(Boolean),
+    // a past replier hears more only while they're the reporter, the env admin, or still answer feedback
+    repliers: thread
+      .filter((c) => c.kind === "reply" && c.trainerId)
+      .map((c) => byId.get(c.trainerId!)!)
+      .filter((p) => p && (p.id === item.trainerId || p.id === admin?.id || answererIds.has(p.id))),
     actor: actorId ? (byId.get(actorId) ?? null) : null,
     comment: comment ? { body: comment.body, status: comment.status, authorKind: comment.authorKind } : null,
     reason: reason?.trim() || null,

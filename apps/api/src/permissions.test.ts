@@ -437,4 +437,49 @@ describe.skipIf(!dbUp)("platform roles", () => {
       await db.delete(feedbackItems).where(eq(feedbackItems.id, ticket.id));
     }
   });
+  test("someone who replied as support stops getting reply emails once they lose the role or access", async () => {
+    const ENV = { RESEND_API_KEY: "re_test", EMAIL_FROM: "PT <fb@pinroj.com>", APP_URL: "https://pt.test" };
+    const savedEnv = Object.fromEntries(Object.keys(ENV).map((k) => [k, process.env[k]]));
+    const origFetch = globalThis.fetch;
+    const to: string[] = [];
+    Object.assign(process.env, ENV);
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes("resend.com")) {
+        to.push(...[(JSON.parse(String(init?.body)) as { to: string | string[] }).to].flat());
+        return new Response(JSON.stringify({ id: "x" }), { status: 200 });
+      }
+      return origFetch(input, init);
+    }) as typeof fetch;
+    const [ticket] = await db
+      .insert(feedbackItems)
+      .values({ trainerId: ids.kai, comment: "ZZ perm replies", route: "/", context: ticketCtx })
+      .returning();
+    const kaiReplies = async () => {
+      to.length = 0;
+      expect((await call("POST", `/v1/feedback/${ticket.id}/comments`, await tokenFor("kai"), { body: "still broken" })).status).toBe(201);
+      await settleFeedbackNotifications();
+      return [...to];
+    };
+    try {
+      await db.update(trainers).set({ feedbackEmailPrefs: { newTickets: true, replies: "all", status: true } }).where(eq(trainers.id, ids.sue));
+      expect((await call("POST", `/v1/feedback/${ticket.id}/comments`, await tokenFor("sue"), { body: "On it" })).status).toBe(201);
+      await settleFeedbackNotifications();
+      expect(await kaiReplies()).toContain(EMAILS.sue);
+
+      await setRole("sue", null);
+      expect(await kaiReplies()).not.toContain(EMAILS.sue);
+
+      await setRole("sue", "support");
+      await db.update(trainers).set({ disabledAt: new Date() }).where(eq(trainers.id, ids.sue));
+      expect(await kaiReplies()).not.toContain(EMAILS.sue);
+    } finally {
+      globalThis.fetch = origFetch;
+      for (const [k, v] of Object.entries(savedEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      await db.update(trainers).set({ disabledAt: null }).where(eq(trainers.id, ids.sue));
+      await db.delete(feedbackItems).where(eq(feedbackItems.id, ticket.id));
+    }
+  });
 });
