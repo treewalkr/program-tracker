@@ -82,6 +82,7 @@ import type {
   GlossaryKind,
   Readiness,
   SessionFlag,
+  PlatformRole,
 } from "@pt/shared";
 
 /**
@@ -116,6 +117,8 @@ export const trainers = pgTable("trainers", {
   /** Google account id (`sub`) — set on first Google sign-in. */
   googleSub: text("google_sub").unique(),
   avatarUrl: text("avatar_url"),
+  /** Platform role (admin / support); null = an ordinary trainer. ADMIN_EMAIL is admin whatever this says. */
+  platformRole: text("platform_role").$type<PlatformRole>(),
   /** Set by the platform admin to block sign-in; null = access allowed. */
   disabledAt: timestamp("disabled_at", { withTimezone: true }),
   lastSignInAt: timestamp("last_sign_in_at", { withTimezone: true }),
