@@ -21,6 +21,8 @@ import {
   type FeedbackTicketRef,
 } from "@pt/shared";
 import { attachmentsByItem } from "./feedback-attachments";
+import { isAdminEmail } from "./auth";
+import { roleOf } from "./permissions";
 import { answerRatings, fixRatings } from "./feedback-answers";
 
 /** The trainer who last edited a ticket (a second join on trainers). */
@@ -31,6 +33,8 @@ const listColumns = {
   id: feedbackItems.id,
   number: feedbackItems.number,
   author: { id: trainers.id, name: trainers.name, avatarUrl: trainers.avatarUrl },
+  authorEmail: trainers.email,
+  authorRole: trainers.platformRole,
   status: feedbackItems.status,
   kind: feedbackItems.kind,
   comment: feedbackItems.comment,
@@ -54,6 +58,8 @@ type ListRow = Omit<FeedbackItemRow, "editedBy" | "duplicateOf" | "fixPr" | "fix
   fixPrUrl: string | null;
   fixPrAt: Date | null;
   author: FeedbackItem["author"];
+  authorEmail: string | null;
+  authorRole: string | null;
   editorId: string | null;
   duplicateOfId: string | null;
   editedBy: FeedbackAuthor | null;
@@ -174,7 +180,7 @@ async function hydrate(rows: ListRow[], viewerId: string | null, admin: boolean)
   const reachable = viewerId ? await reachableItems(rows, viewerId) : null;
   const links = await duplicateLinks(rows);
 
-  return rows.map(({ trainerId, editorId, duplicateOfId, fixPrUrl, fixPrAt, ...r }) => {
+  return rows.map(({ trainerId, editorId, duplicateOfId, fixPrUrl, fixPrAt, authorEmail, authorRole, ...r }) => {
     const mine = comments.filter((c) => c.itemId === r.id);
     let last: Date | null = trainerId !== viewerId ? r.createdAt : null;
     if (r.editedAt && editorId !== viewerId && (!last || r.editedAt > last)) last = r.editedAt;
@@ -214,6 +220,8 @@ async function hydrate(rows: ListRow[], viewerId: string | null, admin: boolean)
     );
     return {
       ...r,
+      // For whoever sees every ticket: the reporter is an admin or support account, so nobody may view as them.
+      authorIsPlatform: admin && !!authorEmail && roleOf(isAdminEmail(authorEmail), authorRole) !== null,
       // Security boundary: the triage note is the admin's private memo to the agent.
       triageNote: admin ? r.triageNote : null,
       attachments: itemImages?.get("") ?? [],

@@ -549,4 +549,22 @@ describe.skipIf(!dbUp)("platform roles", () => {
       process.env.AUTH_DISABLED = "false";
     }
   });
+  test("tickets say when their reporter has a platform role (no view as them), to those who see every ticket", async () => {
+    const [fromDee, fromKai] = await db
+      .insert(feedbackItems)
+      .values([
+        { trainerId: ids.dee, comment: "ZZ perm from dee", route: "/", context: ticketCtx },
+        { trainerId: ids.kai, comment: "ZZ perm from kai", route: "/", context: ticketCtx },
+      ])
+      .returning();
+    try {
+      const list = (await (await get("/v1/feedback", await tokenFor("sue"))).json()) as { id: string; authorIsPlatform: boolean }[];
+      expect(list.find((i) => i.id === fromDee.id)?.authorIsPlatform).toBe(true);
+      expect(list.find((i) => i.id === fromKai.id)?.authorIsPlatform).toBe(false);
+      const own = (await (await get("/v1/feedback", await tokenFor("kai"))).json()) as { id: string; authorIsPlatform: boolean }[];
+      expect(own.find((i) => i.id === fromKai.id)?.authorIsPlatform).toBe(false);
+    } finally {
+      await db.delete(feedbackItems).where(inArray(feedbackItems.id, [fromDee.id, fromKai.id]));
+    }
+  });
 });

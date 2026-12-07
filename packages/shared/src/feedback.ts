@@ -578,6 +578,8 @@ export interface FeedbackItem {
   number: number;
   /** Who filed it; null for items filed before authorship was recorded. */
   author: FeedbackAuthor | null;
+  /** The reporter has a platform role (admin, support): no "view as" them. Only for whoever sees every ticket; missing from an older API. */
+  authorIsPlatform?: boolean;
   status: FeedbackStatus;
   /** What the reporter said it is; null on tickets filed before kinds. */
   kind: FeedbackKind | null;
