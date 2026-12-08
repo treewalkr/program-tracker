@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.1.62 — 2026-12-08
+
 ### New
 - **You choose what each member can do in their portal.** A member's portal card has three switches: *Log sessions*, *See next week* and *Progress tab*. Turn one off and that part leaves the member's portal on their next tap, with no need to sign them out. Members you haven't changed keep everything on. The member portal guide covers the three switches.
   - th: **เลือกได้แล้วว่าเมมเบอร์แต่ละคนทำอะไรในพอร์ทัลได้บ้าง** บนการ์ดพอร์ทัลของเมมเบอร์มีสวิตช์ 3 ตัว คือ *Log sessions*, *See next week* และ *Progress tab* พอปิดตัวไหน ส่วนนั้นก็หายจากพอร์ทัลของเมมเบอร์ตั้งแต่การแตะครั้งถัดไป ไม่ต้องให้เขาออกจากระบบก่อน ส่วนเมมเบอร์ที่ยังไม่ได้ตั้งอะไรก็ใช้ได้ครบเหมือนเดิม คู่มือพอร์ทัลเมมเบอร์ก็อธิบายสวิตช์ทั้งสามไว้แล้วด้วย
