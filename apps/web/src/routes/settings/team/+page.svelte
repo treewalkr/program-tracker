@@ -184,7 +184,7 @@
             />
           </div>
           <div class="rolepick">
-            <SelectDescribed label="Role" options={TEAM_ROLE_OPTIONS} value={role} onchange={(v) => (role = v)} />
+            <SelectDescribed label="Role" compact options={TEAM_ROLE_OPTIONS} value={role} onchange={(v) => (role = v)} />
           </div>
         </div>
         <p class="muted small">
