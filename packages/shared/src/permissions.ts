@@ -76,6 +76,17 @@ export const TEAM_ROLES = ["owner", "coach", "assistant"] as const;
 export type TeamRole = (typeof TEAM_ROLES)[number];
 /** The roles a membership row may hold (the owner has no row). */
 export const MEMBER_ROLES = ["coach", "assistant"] as const satisfies readonly TeamRole[];
+
+/**
+ * A team's limits (teams, 4c): invites waiting at once, and people in it — members and invites
+ * together, the owner not counted. Each has one refusal, whatever the email.
+ */
+export const TEAM_MAX_WAITING_INVITES = 10;
+export const TEAM_MAX_PEOPLE = 50;
+export const TEAM_LIMIT_ERRORS = {
+  invites: "too many invites waiting — cancel one first",
+  full: "this team is full",
+} as const;
 export type MemberRole = (typeof MEMBER_ROLES)[number];
 
 export const TEAM_CAPABILITIES = [

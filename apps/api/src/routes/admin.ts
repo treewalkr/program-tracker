@@ -10,6 +10,7 @@ import { featureStates, overridesFor, setFeatureOverride } from "../lib/features
 import { accessLog, startView } from "../lib/impersonation";
 import { teamsOf } from "../lib/workspace";
 import { recordTeamEvents, teamHistory } from "../lib/team-events";
+import { teamLimitProblem } from "../lib/team";
 import { withExerciseNames } from "../lib/exercise-names";
 import { trainerContext } from "../lib/trainer-context";
 import { datasetStats } from "../lib/llm-dataset";
@@ -358,7 +359,10 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
         if (taken) return status(409, { error: `${email} already has an account — add them from the list` });
         if (isAdminEmail(email!)) return status(409, { error: PLATFORM_MEMBER });
       }
-      await db.transaction(async (tx) => {
+      const full = await db.transaction(async (tx) => {
+        // the owner's limit holds for the admin too
+        const problem = await teamLimitProblem(tx, team.id, false);
+        if (problem) return problem;
         let member = person;
         if (!member) {
           [member] = await tx
@@ -374,7 +378,9 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
           { workspaceId: team.id, action: "member_added", actorId, member, to: body.role },
           ...(madeTeamOnly ? [{ workspaceId: team.id, action: "member_only_set" as const, actorId, member }] : []),
         ]);
+        return null;
       });
+      if (full) return status(409, { error: full });
       return status(201, await trainerList());
     },
     {

@@ -1,7 +1,7 @@
 import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, teamMembers, trainers } from "@pt/db";
-import { isMemberRole, type MemberRole } from "@pt/shared";
+import { isMemberRole, TEAM_LIMIT_ERRORS, TEAM_MAX_PEOPLE, TEAM_MAX_WAITING_INVITES, type MemberRole } from "@pt/shared";
 import { recordTeamEvents, teamHistory } from "./team-events";
 import type { TeamPerson } from "./workspace";
 
@@ -181,4 +181,17 @@ export async function acceptOnFirstSignIn(person: TeamPerson): Promise<void> {
     .limit(1);
   if (!oldest || !(await invitesOf(person, oldest.workspaceId)).length) return;
   await answerInvite(person.id, oldest.workspaceId, true);
+}
+
+/**
+ * Whether one more person fits in the team: an invite also needs room among the invites waiting.
+ * Locks the owner's row first, so two adds at once count one after the other. null = it fits, else
+ * the refusal (the same whatever the email).
+ */
+export async function teamLimitProblem(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], workspaceId: string, invite: boolean): Promise<string | null> {
+  await tx.select({ id: trainers.id }).from(trainers).where(eq(trainers.id, workspaceId)).for("update");
+  const rows = await tx.select({ invitedAt: teamMembers.invitedAt }).from(teamMembers).where(eq(teamMembers.workspaceTrainerId, workspaceId));
+  if (rows.length >= TEAM_MAX_PEOPLE) return TEAM_LIMIT_ERRORS.full;
+  if (invite && rows.filter((r) => r.invitedAt).length >= TEAM_MAX_WAITING_INVITES) return TEAM_LIMIT_ERRORS.invites;
+  return null;
 }

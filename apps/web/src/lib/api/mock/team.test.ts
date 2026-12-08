@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { TEAM_LIMIT_ERRORS, TEAM_MAX_WAITING_INVITES } from "@pt/shared";
 import { mockTeamApi, resetMockTeam } from "./team";
 
 /** The demo's own team mirrors the API's /v1/team: same refusals, same history lines, no directory leak. */
@@ -43,4 +44,10 @@ describe("the demo's own team", () => {
     expect(view.events).toHaveLength(before + 4);
     expect(view.events[0].memberName).toBeNull();
   });
+
+  test("the API's limit: invites waiting stop at the cap, whatever the email", async () => {
+    // the seed has one waiting (sam@demo.test)
+    for (let i = 1; i < TEAM_MAX_WAITING_INVITES; i++) await mockTeamApi.inviteToTeam(`p${i}@demo.test`, "coach");
+    await expect(mockTeamApi.inviteToTeam("one-more@demo.test", "coach")).rejects.toThrow(TEAM_LIMIT_ERRORS.invites);
+  }, 10_000);
 });

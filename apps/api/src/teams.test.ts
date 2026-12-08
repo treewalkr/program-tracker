@@ -22,7 +22,7 @@ import {
   trainerFeatures,
   trainers,
 } from "@pt/db";
-import { DEFAULT_DELOAD, TEAM_CAPABILITIES, logToInput, unpinnedContext } from "@pt/shared";
+import { DEFAULT_DELOAD, TEAM_CAPABILITIES, TEAM_LIMIT_ERRORS, TEAM_MAX_PEOPLE, TEAM_MAX_WAITING_INVITES, logToInput, unpinnedContext } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { claimTrainer, createSession, resolveSession, sha256, SESSION_COOKIE, type AuthConfig } from "./lib/auth";
 import { setFlag } from "./lib/flags";
@@ -1869,6 +1869,47 @@ describe.skipIf(!dbUp)("teams", () => {
       await kaiCall("POST", "/v1/team/members", { email: SAMPLE, role: "assistant" });
       expect(await signIn(SAMPLE, "Ana Lim")).toEqual({ trainerId: made });
       expect(await waitingFor(made)).toEqual(["kai:member"]);
+    });
+
+    test("a team holds 10 invites waiting and 50 people: one refusal each, whatever the email", async () => {
+      const filler = (n: number, from = 0) =>
+        Array.from({ length: n }, (_, i) => ({ name: `Cap ${from + i}`, email: `teams-cap-${from + i}@example.com`, memberOnly: true }));
+      try {
+        const waiting = await db.insert(trainers).values(filler(TEAM_MAX_WAITING_INVITES)).returning({ id: trainers.id });
+        await db.insert(teamMembers).values(
+          waiting.map((w) => ({ workspaceTrainerId: id.kai, memberTrainerId: w.id, role: "coach" as const, addedBy: id.kai, invitedAt: new Date("2026-12-01T00:00:00Z") })),
+        );
+        const before = await eventCount(id.kai);
+        for (const email of [SAMPLE, EMAIL("sol"), ADMIN]) {
+          const res = await kaiCall("POST", "/v1/team/members", { email, role: "coach" });
+          expect(`${email} ${res.status}`).toBe(`${email} 409`);
+          expect(await res.json()).toEqual({ error: TEAM_LIMIT_ERRORS.invites });
+        }
+        expect(await db.select().from(trainers).where(eq(trainers.email, SAMPLE))).toEqual([]);
+        // cancelling one makes room
+        expect((await kaiCall("DELETE", `/v1/team/members/${waiting[0].id}`)).status).toBe(200);
+        expect((await kaiCall("POST", "/v1/team/members", { email: EMAIL("sol"), role: "coach" })).status).toBe(201);
+
+        // 50 people, members and invites together (Mia and Lee are two): full for the owner and the admin
+        const members = await db.insert(trainers).values(filler(TEAM_MAX_PEOPLE - 2 - TEAM_MAX_WAITING_INVITES, 100)).returning({ id: trainers.id });
+        await db.insert(teamMembers).values(members.map((m) => ({ workspaceTrainerId: id.kai, memberTrainerId: m.id, role: "assistant" as const, addedBy: id.kai })));
+        const n = Number((await db.select({ n: count() }).from(teamMembers).where(eq(teamMembers.workspaceTrainerId, id.kai)))[0].n);
+        expect(n).toBe(TEAM_MAX_PEOPLE);
+        for (const email of [SAMPLE, EMAIL("bo")]) {
+          const res = await kaiCall("POST", "/v1/team/members", { email, role: "coach" });
+          expect(res.status).toBe(409);
+          expect(await res.json()).toEqual({ error: TEAM_LIMIT_ERRORS.full });
+        }
+        const admin = await tokenFor("admin");
+        const byAdmin = await call("POST", `/v1/admin/trainers/${id.kai}/team/members`, admin, { email: SAMPLE, name: "Ana Lim", role: "coach", memberOnly: true });
+        expect(byAdmin.status).toBe(409);
+        expect(await byAdmin.json()).toEqual({ error: TEAM_LIMIT_ERRORS.full });
+        expect(await db.select().from(trainers).where(eq(trainers.email, SAMPLE))).toEqual([]);
+        expect(await eventCount(id.kai)).toBe(before + 2);
+      } finally {
+        await db.delete(trainers).where(like(trainers.email, "teams-cap-%@example.com"));
+        await db.delete(teamMembers).where(and(eq(teamMembers.workspaceTrainerId, id.kai), eq(teamMembers.memberTrainerId, id.sol)));
+      }
     });
 
     test("/auth/me says whether this session works in a team", async () => {

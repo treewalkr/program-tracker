@@ -6,7 +6,7 @@ import { isAdminEmail } from "../lib/auth";
 import { roleOf } from "../lib/permissions";
 import { teamsOf } from "../lib/workspace";
 import { recordTeamEvents } from "../lib/team-events";
-import { asInvited, lockedMember, teamOf, teamView } from "../lib/team";
+import { asInvited, lockedMember, teamLimitProblem, teamOf, teamView } from "../lib/team";
 import { trainerContext } from "../lib/trainer-context";
 import { TeamModel } from "../models/team";
 
@@ -112,7 +112,10 @@ export const teamRoutes = new Elysia({ prefix: "/v1/team", tags: ["team"] })
         .where(and(eq(teamMembers.workspaceTrainerId, team.id), eq(trainers.email, email)));
       if (already) return status(409, { error: already.invitedAt ? `${email} is already invited` : `${email} is already in your team` });
 
-      await db.transaction(async (tx) => {
+      const full = await db.transaction(async (tx) => {
+        // the team's limits first: the same refusal whatever the email
+        const problem = await teamLimitProblem(tx, team.id, true);
+        if (problem) return problem;
         let [person] = await tx.select({ id: trainers.id, email: trainers.email }).from(trainers).where(eq(trainers.email, email));
         if (!person) {
           // the env admin signs in through their own row (lib/auth claimTrainer): never make one for them
@@ -132,7 +135,9 @@ export const teamRoutes = new Elysia({ prefix: "/v1/team", tags: ["team"] })
           .returning({ id: teamMembers.memberTrainerId });
         // a parallel invite of the same email got there first: one row, one line
         if (made) await recordTeamEvents(tx, [{ workspaceId: team.id, action: "member_invited", actorId, member: asInvited(person), to: body.role }]);
+        return null;
       });
+      if (full) return status(409, { error: full });
       return status(201, await teamView(team));
     },
     { requires: "workspace.manage", body: TeamModel.invite, detail: { summary: "Invite someone to your team by email" } },

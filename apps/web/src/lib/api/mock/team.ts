@@ -1,4 +1,4 @@
-import { MEMBER_ROLES, type MemberRole, type TeamEventAction } from "@pt/shared";
+import { MEMBER_ROLES, TEAM_LIMIT_ERRORS, TEAM_MAX_PEOPLE, TEAM_MAX_WAITING_INVITES, type MemberRole, type TeamEventAction } from "@pt/shared";
 import type { TeamEvent } from "../admin";
 import type { TeamMemberDto, TeamViewDto } from "../types";
 import { mockLeaveTeam } from "./scenario";
@@ -97,6 +97,8 @@ export const mockTeamApi = {
     if (email === YOU.email) throw new Error("that's your own email: you own this team");
     const already = members.find((m) => m.email === email);
     if (already) throw new Error(already.status === "invited" && already.name === null ? `${email} is already invited` : `${email} is already in your team`);
+    if (members.length >= TEAM_MAX_PEOPLE) throw new Error(TEAM_LIMIT_ERRORS.full);
+    if (members.filter((m) => m.name === null).length >= TEAM_MAX_WAITING_INVITES) throw new Error(TEAM_LIMIT_ERRORS.invites);
     const made: TeamMemberDto = { id: `mock-tm-${crypto.randomUUID()}`, name: null, email, role, status: "invited", memberOnly: false, since: new Date().toISOString() };
     members = [...members, made];
     record(line("member_invited", 0, asLine(made), null, role));
