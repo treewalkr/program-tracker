@@ -76,9 +76,9 @@ describe("demo teams", () => {
     expect(rows.find((r) => r.id === "mock-t-mo")?.teamName).toBeNull();
   });
 
-  test("the API's refusals: assistants wait for role limits, team-only needs a team and no clients of their own", async () => {
-    expect(mockAdminApi.addMember("mock-t-kai", { trainerId: "mock-t-mo", role: "assistant", memberOnly: false })).rejects.toThrow("only coaches");
-    expect(mockAdminApi.setMemberRole("mock-t-kai", "mock-t-mia", "assistant")).rejects.toThrow("only coaches");
+  test("the API's refusals: a member is a coach or an assistant, team-only needs a team and no clients of their own", async () => {
+    expect(mockAdminApi.addMember("mock-t-kai", { trainerId: "mock-t-mo", role: "owner" as never, memberOnly: false })).rejects.toThrow("coach or an assistant");
+    expect(mockAdminApi.setMemberRole("mock-t-kai", "mock-t-mia", "owner" as never)).rejects.toThrow("coach or an assistant");
     expect(mockAdminApi.addMember("mock-t-kai", { trainerId: "mock-t-mia", role: "coach", memberOnly: false })).rejects.toThrow("already in this team");
     expect(mockAdminApi.addMember("mock-t-mo", { trainerId: "mock-t-mia", role: "coach", memberOnly: false })).rejects.toThrow("make this account a team first");
     expect(mockAdminApi.updateTrainer("mock-t-mia", { memberOnly: true })).rejects.toThrow("clients of their own");
@@ -92,5 +92,63 @@ describe("demo teams", () => {
     expect(mockAdminApi.addMember("mock-t-kai", { trainerId: "mock-t-sue", role: "coach", memberOnly: false })).rejects.toThrow("can't join a team");
     expect(mockAdminApi.setRole("mock-t-mia", "support")).rejects.toThrow("remove them from the team first");
     expect((await mockAdminApi.setTeam("mock-t-sue", "Sue's Desk")).find((r) => r.id === "mock-t-sue")?.teamName).toBe("Sue's Desk");
+  });
+
+  test("an assistant joins and changes role like a coach", async () => {
+    let rows = await mockAdminApi.addMember("mock-t-kai", { trainerId: "mock-t-mo", role: "assistant", memberOnly: false });
+    expect(rows.find((r) => r.id === "mock-t-mo")?.teams).toEqual([{ workspaceId: "mock-t-kai", role: "assistant" }]);
+    rows = await mockAdminApi.setMemberRole("mock-t-kai", "mock-t-mia", "assistant");
+    expect(rows.find((r) => r.id === "mock-t-mia")?.teams).toEqual([{ workspaceId: "mock-t-kai", role: "assistant" }]);
+  });
+});
+
+describe("demo team history", () => {
+  beforeEach(resetMockTrainers);
+  const history = async (id = "mock-t-kai") => (await mockAdminApi.teamHistory(id)).map((e) => [e.action, e.memberName, e.from, e.to]);
+
+  test("starts with Kai's Studio's seed, newest first", async () => {
+    expect(await history()).toEqual([
+      ["member_only_set", "Lee Ong", null, null],
+      ["member_added", "Lee Ong", null, "coach"],
+      ["member_added", "Mia Wong", null, "coach"],
+      ["team_created", null, null, "Kai's Studio"],
+    ]);
+  });
+
+  test("each change writes exactly one event, by the demo's admin; a refused or no-op change writes none", async () => {
+    const before = (await mockAdminApi.teamHistory("mock-t-kai")).length;
+    await mockAdminApi.setMemberRole("mock-t-kai", "mock-t-mia", "assistant");
+    await mockAdminApi.setMemberRole("mock-t-kai", "mock-t-mia", "assistant"); // no change
+    await mockAdminApi.setTeam("mock-t-kai", "Kai's Studio"); // same name
+    expect(mockAdminApi.setMemberRole("mock-t-kai", "mock-t-mia", "owner" as never)).rejects.toThrow();
+    expect(mockAdminApi.addMember("mock-t-kai", { trainerId: "mock-t-mia", role: "coach", memberOnly: false })).rejects.toThrow();
+    await mockAdminApi.setTeam("mock-t-kai", "Kai Tan Studio");
+    await mockAdminApi.removeMember("mock-t-kai", "mock-t-mia");
+    const after = await mockAdminApi.teamHistory("mock-t-kai");
+    expect(after.length).toBe(before + 3);
+    expect(after.slice(0, 3).map((e) => [e.action, e.memberName, e.from, e.to, e.actorName])).toEqual([
+      ["member_removed", "Mia Wong", "assistant", null, "You (demo)"],
+      ["team_renamed", null, "Kai's Studio", "Kai Tan Studio", "You (demo)"],
+      ["role_changed", "Mia Wong", "coach", "assistant", "You (demo)"],
+    ]);
+  });
+
+  test("a new team-only person records both changes; deleting an unused invite keeps their name", async () => {
+    const rows = await mockAdminApi.addMember("mock-t-kai", { name: "Ann Lim", email: "ann@demo.test", role: "assistant", memberOnly: true });
+    const ann = rows.find((r) => r.email === "ann@demo.test")!;
+    expect((await history()).slice(0, 2)).toEqual([
+      ["member_only_set", "Ann Lim", null, null],
+      ["member_added", "Ann Lim", null, "assistant"],
+    ]);
+    await mockAdminApi.removeTrainer(ann.id);
+    expect((await history())[0]).toEqual(["member_removed", "Ann Lim", "assistant", null]);
+    expect((await mockAdminApi.trainers()).some((r) => r.id === ann.id)).toBe(false);
+  });
+
+  test("making a team writes team_created; team-only is recorded in each team the person is in", async () => {
+    await mockAdminApi.setTeam("mock-t-mo", "Mo's Gym");
+    expect(await history("mock-t-mo")).toEqual([["team_created", null, null, "Mo's Gym"]]);
+    await mockAdminApi.updateTrainer("mock-t-lee", { memberOnly: false });
+    expect((await history())[0]).toEqual(["member_only_cleared", "Lee Ong", null, null]);
   });
 });

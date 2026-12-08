@@ -1,4 +1,4 @@
-import type { ClientExperience, ClientSex, ClientStatus, MemberRole, PlatformRole, ProgramWeek, TrainerFeature } from "@pt/shared";
+import type { ClientExperience, ClientSex, ClientStatus, MemberRole, PlatformRole, ProgramWeek, TeamEventAction, TrainerFeature } from "@pt/shared";
 import { client } from "./treaty";
 import { apiErrorText } from "./errors";
 
@@ -26,6 +26,21 @@ export interface TrainerAccount {
   memberOnly?: boolean;
   /** The teams this person is in: the owner's account id and the stored role. Missing from an older API. */
   teams?: { workspaceId: string; role: string }[];
+}
+
+/** One change in a team's history: who changed what, when. The member's name and email outlive the person. */
+export interface TeamEvent {
+  id: string;
+  action: TeamEventAction;
+  memberId: string | null;
+  memberEmail: string | null;
+  memberName: string | null;
+  /** Before and after: a role, the team's name, "team only". */
+  from: string | null;
+  to: string | null;
+  /** null = the admin who made it was since deleted. */
+  actorName: string | null;
+  at: string;
 }
 
 /** Add a team member: an existing trainer, or someone new by email and name. */
@@ -312,6 +327,12 @@ export const adminApi = {
     const { data, error } = await client.v1.admin.trainers({ id: teamId }).team.members({ memberId }).delete();
     if (error) throw new Error(message(error));
     return data;
+  },
+  /** A team's history of member changes, newest first (teams, 4b). */
+  async teamHistory(teamId: string): Promise<TeamEvent[]> {
+    const { data, error } = await client.v1.admin.trainers({ id: teamId }).team.history.get();
+    if (error) throw new Error(message(error));
+    return data.events;
   },
   /** View the app as a trainer (read-only, 30 min); returns the in-app path to open. */
   async startViewing(body: { trainerId: string; ticketId?: string }): Promise<string> {

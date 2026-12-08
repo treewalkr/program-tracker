@@ -1,13 +1,15 @@
 <script lang="ts" module>
   import type { MemberRole } from "@pt/shared";
-  import type { AddMember, TrainerAccount } from "$lib/api/admin";
+  import type { AddMember, TeamEvent, TrainerAccount } from "$lib/api/admin";
 
-  /** The four admin calls the panel makes (live or the demo's). */
+  /** The admin calls the panel makes (live or the demo's). */
   export interface TeamCalls {
     setTeam: (id: string, name: string | null) => Promise<TrainerAccount[]>;
     addMember: (teamId: string, body: AddMember) => Promise<TrainerAccount[]>;
     setMemberRole: (teamId: string, memberId: string, role: MemberRole) => Promise<TrainerAccount[]>;
     removeMember: (teamId: string, memberId: string) => Promise<{ trainers: TrainerAccount[]; lockedOut: boolean }>;
+    /** The team's history, newest first. */
+    teamHistory: (teamId: string) => Promise<TeamEvent[]>;
   }
 </script>
 
@@ -15,11 +17,14 @@
   /**
    * Platform → Trainers › a row's team (teams, phase 4a): make the account a
    * team, rename or dissolve it, and manage its members — add an existing
-   * trainer or someone new by email, change a role, remove. Members act as
-   * coaches until role limits exist (the API answers 422 for an assistant).
-   * Every save answers the whole trainer list, handed to `onlist`.
+   * trainer or someone new by email, as a coach or an assistant; change a role,
+   * remove. Every save answers the whole trainer list, handed to `onlist`.
+   * Under it, the team's history (4b): one request when the panel opens, and
+   * again after each change it makes.
    */
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
+  import { ago } from "$lib/draftReview";
+  import { teamEventText } from "$lib/teamHistory";
   import { MEMBER_ROLE_INFO } from "@pt/shared";
   import type { SelectOption } from "$lib/ui/select/options";
   import Button from "$lib/ui/Button.svelte";
@@ -49,7 +54,7 @@
 
   const ROLE_OPTIONS: SelectOption<MemberRole>[] = [
     { value: "coach", label: MEMBER_ROLE_INFO.coach.label, description: MEMBER_ROLE_INFO.coach.description },
-    { value: "assistant", label: MEMBER_ROLE_INFO.assistant.label, description: `${MEMBER_ROLE_INFO.assistant.description} — comes with role limits` },
+    { value: "assistant", label: MEMBER_ROLE_INFO.assistant.label, description: MEMBER_ROLE_INFO.assistant.description },
   ];
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -76,15 +81,31 @@
   let pick = $state<string | undefined>(undefined);
   let fresh = $state<{ name: string; email: string } | null>(null);
   let memberOnly = $state(false);
+  let addRole = $state<MemberRole>("coach");
   let addError = $state<string | null>(null);
   /** Redraws a member's role picker on its stored role after a refused change. */
   let rev = $state<Record<string, number>>({});
+
+  /** The history: null while it loads; `historyError` when it couldn't. */
+  let history = $state<TeamEvent[] | null>(null);
+  let historyError = $state<string | null>(null);
+  async function loadHistory() {
+    try {
+      history = await calls.teamHistory(team.id);
+      historyError = null;
+    } catch (err) {
+      historyError = (err as Error).message;
+    }
+  }
+  onMount(loadHistory);
 
   async function save<T>(key: string, action: () => Promise<T>): Promise<T | null> {
     busy = key;
     error = null;
     try {
-      return await action();
+      const out = await action();
+      void loadHistory();
+      return out;
     } catch (err) {
       error = (err as Error).message;
       return null;
@@ -155,9 +176,9 @@
         addError = "Add their name and the Google email they'll sign in with";
         return;
       }
-      body = { name: fresh.name.trim(), email: fresh.email.trim(), role: "coach", memberOnly };
+      body = { name: fresh.name.trim(), email: fresh.email.trim(), role: addRole, memberOnly };
     } else if (pick) {
-      body = { trainerId: pick, role: "coach", memberOnly };
+      body = { trainerId: pick, role: addRole, memberOnly };
     } else {
       addError = "Pick a trainer, or type someone new";
       return;
@@ -170,10 +191,11 @@
       return;
     }
     onlist(list);
-    onsay?.(`Added ${who} to ${team.teamName}`);
+    onsay?.(`Added ${who} to ${team.teamName} as ${addRole === "coach" ? "a coach" : "an assistant"}`);
     pick = undefined;
     fresh = null;
     memberOnly = false;
+    addRole = "coach";
   }
 </script>
 
@@ -279,6 +301,9 @@
           createLabel={(q) => `Someone new: “${q}”`}
         />
       {/if}
+      <div class="addrole">
+        <SelectDescribed label="Role" compact options={ROLE_OPTIONS} value={addRole} onchange={(v) => (addRole = v)} />
+      </div>
       <label class="check">
         <input type="checkbox" bind:checked={memberOnly} />
         <span>Works only in this team <span class="subtle">— no account of their own</span></span>
@@ -286,7 +311,7 @@
       <div class="foot">
         <Button variant="primary" small type="submit" disabled={busy === "add"}>
           {#snippet icon()}<Icon name="plus" />{/snippet}
-          {busy === "add" ? "Adding…" : "Add as coach"}
+          {busy === "add" ? "Adding…" : `Add as ${addRole}`}
         </Button>
         {#if fresh}<Button small variant="ghost" type="button" onclick={() => (fresh = null)}>Pick a trainer instead</Button>{/if}
       </div>
@@ -294,6 +319,22 @@
     </form>
   {/if}
   {#if error}<p class="err" role="alert">{error}</p>{/if}
+
+  {#if historyError}
+    <p class="subtle">Couldn't load the team's history — {historyError}</p>
+  {:else if history?.length}
+    <section class="history" aria-label="History of {team.teamName ?? team.name}'s team">
+      <div class="addhead">History</div>
+      <ol>
+        {#each history as e (e.id)}
+          <li>
+            <span class="what">{teamEventText(e)}</span>
+            <span class="subtle by">{e.actorName ?? "a deleted admin"} · <time datetime={e.at} title={new Date(e.at).toLocaleString()}>{ago(e.at)}</time></span>
+          </li>
+        {/each}
+      </ol>
+    </section>
+  {/if}
 </div>
 
 <style>
@@ -316,6 +357,12 @@
   .add { display: flex; flex-direction: column; gap: 8px; }
   .addhead { font: 600 12px var(--font-ui); color: var(--muted); }
   .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+  .addrole { max-width: 260px; }
+  .history { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line-soft); padding-top: 10px; }
+  .history ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 240px; overflow-y: auto; }
+  .history li { display: flex; gap: 4px 10px; flex-wrap: wrap; align-items: baseline; font-size: 13px; min-width: 0; }
+  .what { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+  .by { white-space: nowrap; }
   .check { display: flex; align-items: center; gap: 6px; font-size: 13px; }
   .foot { display: flex; gap: 8px; flex-wrap: wrap; }
   .subtle { color: var(--muted); font-size: 12px; }
