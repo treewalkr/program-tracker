@@ -91,7 +91,7 @@ export const TEAM_CAPABILITIES = [
   "library.write",
   /** Everything under /v1/ai and /v1/client-messages. */
   "ai.use",
-  /** Account settings (the default deload rule) and, later, the team itself. */
+  /** Account settings (the default deload rule) and the team itself (Settings → Team). */
   "workspace.manage",
 ] as const;
 export type TeamCapability = (typeof TEAM_CAPABILITIES)[number];
@@ -135,5 +135,14 @@ export const TEAM_EVENT_ACTIONS = [
   "role_changed",
   "member_only_set",
   "member_only_cleared",
+  /** The owner invited someone by email (4c): not a member until they accept, or a new email signs in. */
+  "member_invited",
+  /** The person accepted (or, invited by a new email, signed in for the first time): now a member. */
+  "invite_accepted",
+  "invite_declined",
+  /** The invite was taken back before the person accepted it. */
+  "invite_cancelled",
+  /** A member left the team themself. */
+  "member_left",
 ] as const;
 export type TeamEventAction = (typeof TEAM_EVENT_ACTIONS)[number];

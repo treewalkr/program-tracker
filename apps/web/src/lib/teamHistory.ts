@@ -4,7 +4,7 @@ import type { TeamEvent } from "$lib/api/admin";
 const role = (r: string | null) => (r && isMemberRole(r) ? MEMBER_ROLE_INFO[r].label.toLowerCase() : (r ?? "member"));
 
 /**
- * One line of a team's history (Platform → Trainers › Team): what changed, without the actor or
+ * One line of a team's history (Platform → Trainers › Team, Settings → Team): what changed, without the actor or
  * the time, which the row shows beside it. The member's name is the one stored with the event,
  * so a deleted invite still reads.
  */
@@ -31,5 +31,15 @@ export function teamEventText(e: TeamEvent): string {
       return `Made ${who} team-only`;
     case "member_only_cleared":
       return `Gave ${who} an account of their own`;
+    case "member_invited":
+      return `Invited ${who} as ${role(e.to)}`;
+    case "invite_accepted":
+      return `${who} joined as ${role(e.to)}`;
+    case "invite_declined":
+      return `${who} declined the invite`;
+    case "invite_cancelled":
+      return `Cancelled the invite to ${who}`;
+    case "member_left":
+      return `${who} left the team (${role(e.from)})`;
   }
 }

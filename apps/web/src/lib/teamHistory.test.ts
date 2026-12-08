@@ -29,6 +29,15 @@ describe("a team history line", () => {
     expect(teamEventText(ev({ action: "member_only_cleared" }))).toBe("Gave Mia Wong an account of their own");
   });
 
+  test("says the owner's invites and a member leaving (4c)", () => {
+    // an invite carries only the email the owner typed: nothing more until the person accepts
+    expect(teamEventText(ev({ action: "member_invited", memberName: null, to: "coach" }))).toBe("Invited mia@x.test as coach");
+    expect(teamEventText(ev({ action: "invite_accepted", to: "assistant" }))).toBe("Mia Wong joined as assistant");
+    expect(teamEventText(ev({ action: "invite_declined", memberName: null }))).toBe("mia@x.test declined the invite");
+    expect(teamEventText(ev({ action: "invite_cancelled", memberName: null, from: "coach" }))).toBe("Cancelled the invite to mia@x.test");
+    expect(teamEventText(ev({ action: "member_left", from: "coach" }))).toBe("Mia Wong left the team (coach)");
+  });
+
   test("a member with no stored name reads by email", () => {
     expect(teamEventText(ev({ memberName: null, to: "coach" }))).toBe("Added mia@x.test as coach");
   });
