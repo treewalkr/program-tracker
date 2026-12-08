@@ -27,6 +27,8 @@ export const portalLink = (token: string) => `${appUrl()}/me/link/${encodeURICom
  * queries stay one each): not killed by `CLIENT_PORTAL=off`, and their override, else the
  * global default. Off closes the portal without touching it: sessions and `portal_enabled_at`
  * stay, so turning the feature back on opens it again as it was. Needs `trainers` in the query.
+ * An unknown stored value counts as inherit, as `resolveFeature` reads it (only a direct DB edit
+ * can store one: the admin route checks values); features.test pins both paths.
  */
 function portalFeatureOn(): SQL {
   if (featureKilled("client_portal", process.env)) return sql`false`;

@@ -1,10 +1,29 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { Elysia } from "elysia";
 import { and, count, eq, inArray, like, ne } from "drizzle-orm";
-import { aiGenerations, appSettings, chatMessages, clientSessions, clients, db, llmFeedback, programs, trainerFeatures, trainers } from "@pt/db";
+import {
+  aiGenerations,
+  aiImports,
+  appSettings,
+  chatMessages,
+  clientMessages,
+  clientSessions,
+  clients,
+  coachingRules,
+  db,
+  llmCalls,
+  llmFeedback,
+  programs,
+  trainerFeatures,
+  trainerPreferences,
+  trainers,
+} from "@pt/db";
 import { featureGlobals, TRAINER_FEATURES, type TrainerFeature } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { claimTrainer, createSession, SESSION_COOKIE, type AuthConfig } from "./lib/auth";
-import { CLIENT_COOKIE } from "./lib/client-auth";
+import { claimClient, CLIENT_COOKIE } from "./lib/client-auth";
 import { setFlag } from "./lib/flags";
 import { declaredFeature, featureOffBody, featuresFor } from "./lib/features";
 import { getDefaultTrainerId, oldestTrainerId } from "./lib/trainer";
@@ -85,9 +104,38 @@ const AVAILABLE: Record<string, string> = {
   "DELETE /v1/clients/:id/portal": "turning a client's portal off works while the feature is off",
 };
 
-/** The routes whose feature is classified: everything under /v1/ai, the plan chat, client messages, the portal controls. */
+/** Routes classified by path: everything under /v1/ai, the plan chat, client messages, the portal controls. */
 const inArea = (path: string) =>
   /^\/v1\/(ai|plan|client-messages)(\/|$)/.test(path) || /^\/v1\/clients\/:id\/portal/.test(path);
+
+/**
+ * Routes classified by what they can reach: every route in a route file that imports, at any
+ * depth, the model-calling layer. ai/provider.ts is the one file that talks to a model API
+ * (pinned below by who calls fetch); ai/llm.ts is the wrapper every AI feature goes through.
+ */
+const SRC = import.meta.dir;
+const LLM_LAYER = new Set(["ai/llm.ts", "ai/provider.ts"].map((f) => join(SRC, f)));
+const transpiler = new Bun.Transpiler({ loader: "ts" });
+const resolveLocal = (from: string, spec: string): string | null => {
+  if (!spec.startsWith(".")) return null;
+  const base = resolve(dirname(from), spec);
+  return [`${base}.ts`, join(base, "index.ts"), base].find((c) => c.endsWith(".ts") && existsSync(c)) ?? null;
+};
+const reachesLlm = (file: string, seen = new Set<string>()): boolean => {
+  if (LLM_LAYER.has(file)) return true;
+  if (seen.has(file)) return false;
+  seen.add(file);
+  return transpiler.scanImports(readFileSync(file, "utf8")).some((i) => {
+    const next = resolveLocal(file, i.path);
+    return next !== null && reachesLlm(next, seen);
+  });
+};
+const sourceFiles = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? sourceFiles(join(dir, e.name)) : e.name.endsWith(".ts") && !e.name.includes(".test.") ? [join(dir, e.name)] : [],
+  );
+const ROUTE_FILES = sourceFiles(join(SRC, "routes"));
+const LLM_ROUTE_FILES = ROUTE_FILES.filter((f) => reachesLlm(f));
 
 describe("route features", () => {
   test("the declared features are exactly the expected map", () => {
@@ -101,8 +149,37 @@ describe("route features", () => {
     for (const f of Object.values(declared)) expect(TRAINER_FEATURES).toContain(f);
   });
 
-  test("every route in a feature area is classified: gated by a feature, or open for a reason", () => {
-    const area = app.routes.filter((r) => inArea(r.path)).map((r) => `${r.method} ${r.path}`);
+  test("only ai/provider.ts calls a model API (the other fetches are Google sign-in and mail)", () => {
+    const fetching = sourceFiles(SRC)
+      .filter((f) => /\bfetch\(/.test(readFileSync(f, "utf8")))
+      .map((f) => relative(SRC, f))
+      .sort();
+    expect(fetching).toEqual(["ai/provider.ts", "lib/auth.ts", "lib/mailer.ts"]);
+  });
+
+  test("the route files that reach the model-calling layer are exactly these", () => {
+    expect(LLM_ROUTE_FILES.map((f) => relative(SRC, f)).sort()).toEqual([
+      "routes/ai.ts",
+      "routes/chat.ts",
+      "routes/client-messages.ts",
+      "routes/coaching-rules.ts",
+      "routes/imports.ts",
+      "routes/llm-feedback.ts",
+      "routes/preferences.ts",
+    ]);
+  });
+
+  test("every route in a feature area or an AI route file is classified: gated by a feature, or open for a reason", async () => {
+    const mounted = new Set(app.routes.map((r) => `${r.method} ${r.path}`));
+    const fromLlmFiles: string[] = [];
+    for (const file of LLM_ROUTE_FILES) {
+      const plugins = Object.values(await import(file)).filter((v): v is Elysia => v instanceof Elysia);
+      expect(plugins.length, relative(SRC, file)).toBeGreaterThan(0);
+      for (const p of plugins) for (const r of p.routes) fromLlmFiles.push(`${r.method} ${r.path}`);
+    }
+    // the plugins' own paths are the app's: classifying them classifies what's served
+    for (const k of fromLlmFiles) expect(mounted.has(k), k).toBe(true);
+    const area = [...new Set([...app.routes.filter((r) => inArea(r.path)).map((r) => `${r.method} ${r.path}`), ...fromLlmFiles])];
     expect(area.length).toBeGreaterThan(20);
     const unclassified = area.filter((k) => !(k in EXPECTED) && !(k in AVAILABLE));
     expect(unclassified).toEqual([]);
@@ -198,6 +275,14 @@ describe.skipIf(!dbUp)("per-trainer features", () => {
     expect(signIn.status).toBe(200);
     return { linkToken, session: /pt_client=([^;]+)/.exec(signIn.setCookie ?? "")![1] };
   };
+  /** Rows of every table an AI start (or a paste import) writes. */
+  const WRITTEN = { aiGenerations, chatMessages, aiImports, clientMessages, trainerPreferences, coachingRules, llmCalls, llmFeedback };
+  const writtenCounts = async () =>
+    Object.fromEntries(
+      await Promise.all(
+        Object.entries(WRITTEN).map(async ([name, table]) => [name, (await db.select({ n: count() }).from(table as typeof aiGenerations))[0].n]),
+      ),
+    );
 
   beforeAll(async () => {
     for (const [k, v] of Object.entries(env)) {
@@ -463,6 +548,87 @@ describe.skipIf(!dbUp)("per-trainer features", () => {
     expect(killed.body.features.find((f: { feature: string }) => f.feature === "ai_drafts")).toMatchObject({ value: "off", killed: true, global: "on" });
   });
 
+  test("a refused start writes nothing: no draft, message, import, rule, preference or model call", async () => {
+    const kai = await tokenFor("kai");
+    await override("kai", "ai_drafts", "off");
+    await override("kai", "imports", "off");
+    const [msg] = await db.insert(chatMessages).values({ trainerId: ids.kai, clientId: clientOf.kai, role: "assistant", content: "ZZ" }).returning();
+    const [note] = await db
+      .insert(llmFeedback)
+      .values({ trainerId: ids.kai, clientId: clientOf.kai, subjectKind: "generation", subjectId: kaiGenId, signal: "note" })
+      .returning();
+    const before = await writtenCounts();
+    const refused: [string, string, TrainerFeature, unknown?][] = [
+      ["POST", "/v1/ai/generate", "ai_drafts", { clientId: clientOf.kai }],
+      ["POST", "/v1/ai/fill", "ai_drafts", { clientId: clientOf.kai, basedOnProgramId: kaiProgramId }],
+      ["POST", `/v1/ai/generations/${kaiGenId}/revise`, "ai_drafts", { message: "more squats" }],
+      ["POST", "/v1/ai/chat", "ai_drafts", { clientId: clientOf.kai, message: "how is she doing?" }],
+      ["POST", "/v1/ai/chat/turn", "ai_drafts", { clientId: clientOf.kai, message: "swap the bench" }],
+      ["POST", `/v1/ai/chat/proposals/${msg.id}/build`, "ai_drafts", {}],
+      ["POST", `/v1/ai/feedback/notes/${note.id}/apply`, "ai_drafts"],
+      ["POST", "/v1/client-messages/generate", "ai_drafts", { clientId: clientOf.kai, programId: kaiProgramId, week: 1 }],
+      ["POST", "/v1/ai/preferences/distill", "ai_drafts", { clientId: clientOf.kai }],
+      ["POST", "/v1/ai/rules/extract", "ai_drafts", { generationId: kaiGenId }],
+      ["POST", "/v1/ai/imports", "imports", { clientId: clientOf.kai, text: "Squat 3x5 100kg" }],
+    ];
+    for (const [method, path, feature, body] of refused) {
+      const r = await call(method, path, { token: kai, body });
+      expect(r.status, `${method} ${path}`).toBe(404);
+      expect(r.body, `${method} ${path}`).toEqual(featureOffBody(feature));
+    }
+    expect(await writtenCounts()).toEqual(before);
+  });
+
+  test("AI writing off: weekly messages, preferences and rules that exist still read, edit and approve", async () => {
+    const kai = await tokenFor("kai");
+    await override("kai", "ai_drafts", "off");
+    const [m] = await db
+      .insert(clientMessages)
+      .values({ trainerId: ids.kai, clientId: clientOf.kai, programId: kaiProgramId, week: 1, providerId: "mock", model: "mock", status: "pending" } as typeof clientMessages.$inferInsert)
+      .returning();
+    expect((await call("GET", `/v1/client-messages?clientId=${clientOf.kai}`, { token: kai })).status).toBe(200);
+    expect((await call("GET", `/v1/client-messages/${m.id}`, { token: kai })).status).toBe(200);
+    const approved = await call("POST", `/v1/client-messages/${m.id}/approve`, { token: kai, body: { text: "Great week!" } });
+    expect(approved.body).not.toEqual(featureOffBody("ai_drafts"));
+    expect((await call("GET", "/v1/ai/preferences", { token: kai })).status).toBe(200);
+    expect((await call("GET", "/v1/ai/rules", { token: kai })).status).toBe(200);
+    const rule = await call("POST", "/v1/ai/rules", { token: kai, body: { text: "No barbell back squats", scope: "trainer" } });
+    expect(rule.body).not.toEqual(featureOffBody("ai_drafts"));
+  });
+
+  test("one trainer's client portal off never closes another's: B's session and link still work", async () => {
+    const kaiPortal = await openPortal("kai");
+    const annPortal = await openPortal("ann");
+    await override("kai", "client_portal", "off");
+    expect((await call("GET", "/v1/portal/me", { client: kaiPortal.session })).status).toBe(401);
+    expect((await call("GET", `/v1/portal/link/${kaiPortal.linkToken}`)).status).toBe(404);
+    expect((await call("GET", "/v1/portal/me", { client: annPortal.session })).status).toBe(200);
+    expect((await call("GET", `/v1/portal/link/${annPortal.linkToken}`)).status).toBe(200);
+    expect((await call("POST", `/v1/portal/link/${annPortal.linkToken}`)).status).toBe(200);
+    expect((await call("GET", `/v1/clients/${clientOf.ann}/portal`, { token: await tokenFor("ann") })).status).toBe(200);
+  });
+
+  test("Google client sign-in is refused while the trainer's client portal is off, and works again after", async () => {
+    const email = "feat-kai-member@example.com";
+    await db.update(clients).set({ email, portalEnabledAt: new Date(), portalGoogleSub: null }).where(eq(clients.id, clientOf.kai));
+    const profile = { sub: "sub-feat-kai-member", email, emailVerified: true, name: "Kai's member", picture: null };
+    try {
+      // invited by email, not linked yet: refused while off, nothing linked
+      await override("kai", "client_portal", "off");
+      expect(await claimClient(profile)).toEqual({ rejection: "not_allowed" });
+      expect((await db.select().from(clients).where(eq(clients.id, clientOf.kai)))[0].portalGoogleSub).toBeNull();
+      await override("kai", "client_portal", null);
+      expect(await claimClient(profile)).toEqual({ clientId: clientOf.kai });
+      // linked by Google now: still refused while off
+      await override("kai", "client_portal", "off");
+      expect(await claimClient(profile)).toEqual({ rejection: "not_allowed" });
+      await override("kai", "client_portal", null);
+      expect(await claimClient(profile)).toEqual({ clientId: clientOf.kai });
+    } finally {
+      await db.update(clients).set({ email: null, portalGoogleSub: null }).where(eq(clients.id, clientOf.kai));
+    }
+  });
+
   test("the overview carries no portal link while the trainer's client portal is off", async () => {
     const kai = await tokenFor("kai");
     await openPortal("kai");
@@ -511,9 +677,21 @@ describe.skipIf(!dbUp)("per-trainer features", () => {
     }
   });
 
-  test("an unknown stored value reads as inherit", async () => {
+  test("an unknown stored value reads as inherit, in the resolver and in the portal's SQL alike", async () => {
+    // only a direct DB edit can store one: the admin route checks values
+    const kai = await tokenFor("kai");
     await override("kai", "imports", "sometimes");
-    expect((await imports("kai", await tokenFor("kai"))).status).toBe(200);
+    expect((await imports("kai", kai)).status).toBe(200);
     expect((await featuresFor(ids.kai)).imports).toBe("on");
+
+    // client_portal goes through both paths: resolveFeature (the controls, the overview, /auth/me)
+    // and client-auth's SQL (sessions, links, Google sign-in). They must agree.
+    const portal = await openPortal("kai");
+    await override("kai", "client_portal", "sometimes");
+    expect((await featuresFor(ids.kai)).client_portal).toBe("on");
+    expect((await me(kai)).features.clientPortal).toBe(true);
+    expect((await call("GET", `/v1/clients/${clientOf.kai}/portal`, { token: kai })).status).toBe(200);
+    expect((await call("GET", "/v1/portal/me", { client: portal.session })).status).toBe(200);
+    expect((await call("GET", `/v1/portal/link/${portal.linkToken}`)).status).toBe(200);
   });
 });
