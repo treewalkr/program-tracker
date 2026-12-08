@@ -118,11 +118,12 @@ export const teamRoutes = new Elysia({ prefix: "/v1/team", tags: ["team"] })
         if (problem) return problem;
         let [person] = await tx.select({ id: trainers.id, email: trainers.email }).from(trainers).where(eq(trainers.email, email));
         if (!person) {
-          // the env admin signs in through their own row (lib/auth claimTrainer): never make one for them
-          if (isAdminEmail(email)) return;
+          // the env admin's email gets the row their own first sign-in would make (a regular one,
+          // never team-only): they claim it then (lib/auth claimTrainer), and its invite, like any
+          // platform account's, is stored and never answerable
           [person] = await tx
             .insert(trainers)
-            .values({ name: nameFromEmail(email), email, memberOnly: true })
+            .values({ name: nameFromEmail(email), email, memberOnly: !isAdminEmail(email) })
             .onConflictDoNothing({ target: trainers.email })
             .returning({ id: trainers.id, email: trainers.email });
           // made by a parallel request a moment ago: invite that one

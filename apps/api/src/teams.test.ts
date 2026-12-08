@@ -1941,6 +1941,37 @@ describe.skipIf(!dbUp)("teams", () => {
       expect(await close.json()).toEqual({ error: "remove the team's members or invites first" });
     });
 
+    test("the env admin's email with no account yet: the same answer, an invite that never applies", async () => {
+      const ENV_ADMIN = "teams-envboss@example.com";
+      const saved = process.env.ADMIN_EMAIL;
+      process.env.ADMIN_EMAIL = ENV_ADMIN;
+      try {
+        await db.delete(trainers).where(eq(trainers.email, ENV_ADMIN));
+        const fresh = await kaiCall("POST", "/v1/team/members", { email: SAMPLE, role: "coach" });
+        const boss = await kaiCall("POST", "/v1/team/members", { email: ENV_ADMIN, role: "coach" });
+        expect([fresh.status, boss.status]).toEqual([201, 201]);
+        const view = (await boss.json()) as View;
+        const shape = (m: Member) => ({ ...m, id: "x", email: "x", since: "x" });
+        expect(shape(memberOf(view, ENV_ADMIN))).toEqual(shape(memberOf(view, SAMPLE)));
+        expect(view.events.filter((e) => e.action === "member_invited").map((e) => e.memberName)).toEqual([null, null]);
+        // the row their first sign-in would have made: regular, never team-only
+        const [row] = await db.select().from(trainers).where(eq(trainers.email, ENV_ADMIN));
+        expect(row).toMatchObject({ memberOnly: false, googleSub: null, platformRole: null });
+        const claim = await claimTrainer({ ...cfg, adminEmail: ENV_ADMIN }, { sub: "sub-teams-envboss", email: ENV_ADMIN, emailVerified: true, name: "Env Boss", picture: null });
+        expect(claim).toEqual({ trainerId: row.id });
+        // a platform account: the invite waits, unlisted, never accepted
+        const token = (await createSession(row.id)).token;
+        const me = await json(get("/v1/auth/me", token));
+        expect(me.workspace).toMatchObject({ id: row.id, own: true });
+        expect(me.invites).toEqual([]);
+        expect((await call("POST", `/v1/auth/invites/${id.kai}`, token)).status).toBe(404);
+        expect(await waitingFor(row.id)).toEqual(["kai:waiting"]);
+      } finally {
+        process.env.ADMIN_EMAIL = saved;
+        await db.delete(trainers).where(eq(trainers.email, ENV_ADMIN));
+      }
+    });
+
     test("a team holds 10 invites waiting and 50 people: one refusal each, whatever the email", async () => {
       const filler = (n: number, from = 0) =>
         Array.from({ length: n }, (_, i) => ({ name: `Cap ${from + i}`, email: `teams-cap-${from + i}@example.com`, memberOnly: true }));
