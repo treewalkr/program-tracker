@@ -177,3 +177,48 @@ export function linkedPick(
   const week = program.weeks.find((w) => w.sessions.some((s) => s.id === sessionId))?.week;
   return week == null ? null : { week, sessionId, why: "linked", date };
 }
+
+export interface WeekMismatch {
+  /** late: dated after its session's week (it counts for that week). early: dated before it
+   *  (the training week counts it for the dated week, F08). after-end: dated after the block's last day. */
+  kind: "late" | "early" | "after-end";
+  /** The block week the date falls in (not clamped: after the end it is past the last week). */
+  dateWeek: number;
+  /** The session's week window. */
+  start: string;
+  end: string;
+  /** The block's last day. */
+  endsOn: string;
+  /** A date inside the session's week to move to (its scheduled day, else the week's last day,
+   *  capped at today); null when the week hasn't started. */
+  dateIn: string | null;
+}
+
+/**
+ * A log dated outside its session's week, for the logger's warning; null when it fits, or the
+ * date is before Week 1 (a backfill, not a mistake). Same buckets as `blockWeekOfLog`.
+ */
+export function weekMismatch(
+  program: DateProgram,
+  logs: DateLog[],
+  week: number,
+  sessionId: string,
+  date: string,
+  today: string
+): WeekMismatch | null {
+  const length = program.weeks.length;
+  if (length === 0 || !date) return null;
+  const anchor = anchorDay(program, logs);
+  const days = dayNumber(date) - anchor;
+  if (!Number.isFinite(days) || days < 0) return null;
+  const dateWeek = Math.floor(days / 7) + 1;
+  if (dateWeek === week) return null;
+  const start = isoOfDay(anchor + 7 * (week - 1));
+  const end = isoOfDay(anchor + 7 * week - 1);
+  const endsOn = isoOfDay(anchor + 7 * length - 1);
+  const session = program.weeks.find((w) => w.week === week)?.sessions.find((s) => s.id === sessionId);
+  const inWeek = (session && scheduledDate(program, logs, week, session)) || end;
+  const dateIn = start > today ? null : inWeek > today ? today : inWeek;
+  const kind = dateWeek > length ? "after-end" : dateWeek > week ? "late" : "early";
+  return { kind, dateWeek, start, end, endsOn, dateIn };
+}

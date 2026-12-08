@@ -7,6 +7,7 @@ import {
   scheduledDate,
   sessionForDate,
   weekForDate,
+  weekMismatch,
   type DateLog,
   type DateProgram,
   type DateSession,
@@ -123,5 +124,51 @@ describe("linkedPick", () => {
     expect(linkedPick(program, "b1", "nope", "2026-11-09")).toBeNull();
     expect(linkedPick(program, "b2", "2026-11-11", "2026-11-09")).toBeNull();
     expect(linkedPick(program, null, null, "2026-11-09")).toBeNull();
+  });
+});
+
+describe("weekMismatch (#11)", () => {
+  // Week 1 = Nov 2–8, week 2 = Nov 9–15; the block's last day is Sun 15 Nov.
+  test("inside the session's week, or before Week 1 (a backfill): nothing to say", () => {
+    expect(weekMismatch(program, [], 1, "c1", "2026-11-06", "2026-11-20")).toBeNull();
+    expect(weekMismatch(program, [], 2, "d2", "2026-11-09", "2026-11-20")).toBeNull();
+    expect(weekMismatch(program, [], 1, "a1", "2026-10-30", "2026-11-20")).toBeNull();
+  });
+
+  test("late: a Week 1 session dated in Week 2 counts for Week 1", () => {
+    expect(weekMismatch(program, [], 1, "c1", "2026-11-10", "2026-11-12")).toEqual({
+      kind: "late",
+      dateWeek: 2,
+      start: "2026-11-02",
+      end: "2026-11-08",
+      endsOn: "2026-11-15",
+      dateIn: "2026-11-06",
+    });
+  });
+
+  test("an any-day session dated in another week moves to its week's last day", () => {
+    expect(weekMismatch(program, [], 1, "d1", "2026-11-11", "2026-11-12")).toMatchObject({ kind: "late", dateIn: "2026-11-08" });
+  });
+
+  test("early: a Week 2 session dated in Week 1; its week's day is capped at today", () => {
+    expect(weekMismatch(program, [], 2, "c2", "2026-11-04", "2026-11-10")).toMatchObject({
+      kind: "early",
+      dateWeek: 1,
+      start: "2026-11-09",
+      end: "2026-11-15",
+      dateIn: "2026-11-10",
+    });
+    // Week 2 hasn't started: no date in it to move to.
+    expect(weekMismatch(program, [], 2, "c2", "2026-11-04", "2026-11-05")?.dateIn).toBeNull();
+  });
+
+  test("after the block's last day: logs against the week it names", () => {
+    expect(weekMismatch(program, [], 2, "a2", "2026-11-17", "2026-11-17")).toMatchObject({ kind: "after-end", dateWeek: 3, endsOn: "2026-11-15" });
+  });
+
+  test("follows the same anchor as the other week windows (a backfilled log moves it)", () => {
+    const backfilled = [log("a1", "2026-10-26")];
+    // Week 1 now starts Mon 26 Oct, so 4 Nov is Week 2.
+    expect(weekMismatch(program, backfilled, 1, "b1", "2026-11-04", "2026-11-20")).toMatchObject({ kind: "late", dateWeek: 2, start: "2026-10-26" });
   });
 });
