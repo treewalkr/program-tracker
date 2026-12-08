@@ -283,6 +283,17 @@ describe.skipIf(!dbUp)("portal permissions", () => {
     await store(null);
   });
 
+  test("trainer: client rows never carry the stored permissions (the portal status does)", async () => {
+    await store({ log: false });
+    const list = await call("GET", "/v1/clients");
+    expect(list.body.find((c: any) => c.id === clientId)).not.toHaveProperty("portalPermissions");
+    const overview = await call("GET", "/v1/clients/overview");
+    expect(overview.text).not.toContain("portalPermissions");
+    const detail = await call("GET", `/v1/clients/${clientId}`);
+    expect(detail.body.client).not.toHaveProperty("portalPermissions");
+    await store(null);
+  });
+
   describe("during a view as trainer", () => {
     const saved = { AUTH_DISABLED: process.env.AUTH_DISABLED };
     let flagWas = false;
