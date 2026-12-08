@@ -119,14 +119,14 @@ const en: ProgramsGuide = {
               dt: "A session has a day, not a date",
               dd: "Each session sits on a weekday (or *Any day*) inside its week. When the member logs it, the log keeps the real date, so Thursday's session done on Friday is fine.",
             },
-            { dt: "A session belongs to its week", dd: "A Week 1 session is planned in Week 1's 7 days and always counts for Week 1. Done late, it can still be logged during the next week, but it never becomes a Week 2 session." },
+            { dt: "A session belongs to its week", dd: "A Week 1 session is planned in Week 1's 7 days and counts for Week 1. Done late, it can still be logged during the next week, but it never becomes a Week 2 session. A repeat, or a make-up more than a week after the block ends, counts on its date instead (see *Missed and late sessions*)." },
             {
               dt: "Length",
               dd: "A program holds 1 to 26 weeks. Four is only the default. The block is as long as the weeks written in it. Rows in the block plan beyond the last week don't make it longer.",
             },
             {
               dt: "Cardio target",
-              dd: "The weekly cardio total counts the same 7 days as the block week, so it lines up with the member's week. With no active program, or before Week 1 starts, it counts Monday to Sunday.",
+              dd: "The weekly cardio total counts the same 7 days as the block week, so it lines up with the member's week. With no active program, or before Week 1 starts, it counts Monday to Sunday. Cardio minutes always count on the day they were done, even from a session logged late.",
             },
           ],
         },
@@ -187,6 +187,14 @@ const en: ProgramsGuide = {
             {
               dt: "Done the day after the week ends",
               dd: `That day belongs to the next week, but the session still counts for its own week. The member logs it from "${portalEn["week.lastWeek"]}", your week grid ticks the session it was planned for, and the day itself shows it as an extra (\`Lower body (W2)\`). When you log it, the logger warns if the date is outside the session's week.`,
+            },
+            {
+              dt: "Done twice",
+              dd: "A second log of the same session is a repeat, not a make-up. The block pulse counts it in the week its date falls in.",
+            },
+            {
+              dt: "Made up after the block ends",
+              dd: "A missed session can still be made up within a week after the block's last day, and it counts for its own week. Logged later than that, it counts on its date, outside the block, and the logger says so.",
             },
             {
               dt: "Away for a week or more",
@@ -407,14 +415,14 @@ const th: ProgramsGuide = {
               dt: "เซสชันมีวัน แต่ไม่มีวันที่",
               dd: "แต่ละเซสชันกำหนดไว้เป็นวันของสัปดาห์ (หรือ *Any day*) พอเมมเบอร์บันทึก ระบบจะเก็บวันที่ที่ทำจริงไว้ เซสชันวันพฤหัสที่มาทำวันศุกร์ก็เลยไม่มีปัญหา",
             },
-            { dt: "เซสชันอยู่กับสัปดาห์ของตัวเอง", dd: "เซสชันของสัปดาห์ที่ 1 วางไว้ใน 7 วันของสัปดาห์ที่ 1 และนับเป็นของสัปดาห์ที่ 1 เสมอ ถ้าทำช้าก็ยังบันทึกได้ในสัปดาห์ถัดไป แต่ไม่กลายเป็นเซสชันของสัปดาห์ที่ 2 อยู่ดี" },
+            { dt: "เซสชันอยู่กับสัปดาห์ของตัวเอง", dd: "เซสชันของสัปดาห์ที่ 1 วางไว้ใน 7 วันของสัปดาห์ที่ 1 และนับเป็นของสัปดาห์ที่ 1 ถ้าทำช้าก็ยังบันทึกได้ในสัปดาห์ถัดไป แต่ไม่กลายเป็นเซสชันของสัปดาห์ที่ 2 อยู่ดี ยกเว้นการทำซ้ำ หรือการซ้อมชดเชยที่ช้าเกินหนึ่งสัปดาห์หลังบล็อกจบ สองกรณีนี้นับตามวันที่แทน (ดูหัวข้อ *ขาดซ้อมหรือซ้อมช้ากว่าแผน*)" },
             {
               dt: "ความยาว",
               dd: "โปรแกรมหนึ่งมีได้ 1 ถึง 26 สัปดาห์ ส่วน 4 สัปดาห์เป็นแค่ค่าเริ่มต้น บล็อกยาวเท่ากับจำนวนสัปดาห์ที่เขียนไว้จริง แถวในแผนบล็อกที่เกินสัปดาห์สุดท้ายไปไม่ได้ทำให้บล็อกยาวขึ้น",
             },
             {
               dt: "เป้าคาร์ดิโอ",
-              dd: "ยอดคาร์ดิโอรายสัปดาห์นับ 7 วันเดียวกับสัปดาห์ของบล็อก จึงตรงกับสัปดาห์ของเมมเบอร์พอดี ถ้าไม่มีโปรแกรมที่เปิดใช้อยู่ หรือสัปดาห์ที่ 1 ยังไม่เริ่ม ก็นับจันทร์ถึงอาทิตย์",
+              dd: "ยอดคาร์ดิโอรายสัปดาห์นับ 7 วันเดียวกับสัปดาห์ของบล็อก จึงตรงกับสัปดาห์ของเมมเบอร์พอดี ถ้าไม่มีโปรแกรมที่เปิดใช้อยู่ หรือสัปดาห์ที่ 1 ยังไม่เริ่ม ก็นับจันทร์ถึงอาทิตย์ นาทีคาร์ดิโอนับตามวันที่ทำจริงเสมอ แม้จะมาจากเซสชันที่บันทึกช้าก็ตาม",
             },
           ],
         },
@@ -475,6 +483,14 @@ const th: ProgramsGuide = {
             {
               dt: "ทำวันถัดจากวันสุดท้ายของสัปดาห์",
               dd: `วันนั้นเป็นของสัปดาห์ถัดไปแล้ว แต่เซสชันก็ยังนับเข้าสัปดาห์ของตัวเองอยู่ดี เมมเบอร์บันทึกได้จากหัวข้อ "${portalTh["week.lastWeek"]}" ตารางสัปดาห์ของคุณจะติ๊กเซสชันตามแผนเดิม ส่วนวันที่บันทึกจะขึ้นเป็นเซสชันเพิ่ม (\`Lower body (W2)\`) ถ้าคุณบันทึกเองแล้ววันที่อยู่นอกสัปดาห์ของเซสชัน หน้าบันทึกก็จะเตือนไว้ด้วย`,
+            },
+            {
+              dt: "ทำเซสชันเดิมซ้ำ",
+              dd: "บันทึกครั้งที่สองของเซสชันเดียวกันถือเป็นการทำซ้ำ ไม่ใช่การซ้อมชดเชย block pulse จึงนับไว้ในสัปดาห์ของวันที่บันทึก",
+            },
+            {
+              dt: "ซ้อมชดเชยหลังบล็อกจบ",
+              dd: "เซสชันที่ขาดไปยังซ้อมชดเชยได้ภายในหนึ่งสัปดาห์หลังวันสุดท้ายของบล็อก และยังนับเข้าสัปดาห์ของตัวเอง ถ้าบันทึกช้ากว่านั้นจะนับตามวันที่ ซึ่งอยู่นอกบล็อกไปแล้ว หน้าบันทึกจะบอกไว้ให้",
             },
             {
               dt: "หายไปหนึ่งสัปดาห์ขึ้นไป",
