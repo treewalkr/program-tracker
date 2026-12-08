@@ -1,5 +1,5 @@
-import type { PlatformRole } from "@pt/shared";
-import type { TrainerAccount } from "../admin";
+import { FEATURE_VALUES, TRAINER_FEATURES, featureGlobals, isFeatureValue, resolveFeature, type PlatformRole, type TrainerFeature } from "@pt/shared";
+import type { TrainerAccount, TrainerFeatures } from "../admin";
 
 /**
  * The demo's trainer accounts (Platform → Trainers), in memory for the tab: the
@@ -19,10 +19,34 @@ const seed = (): TrainerAccount[] => [
 
 let rows = seed();
 
+/** Each demo trainer's feature overrides, kept with the row. Kai starts with paste import off, so the panel has something to show. */
+const seedOverrides = (): Record<string, Partial<Record<TrainerFeature, string>>> => ({ "mock-t-kai": { imports: "off" } });
+let overrides = seedOverrides();
+/** The demo's global values: plan chat off, as on a fresh server; the others on. */
+const GLOBALS = featureGlobals("off");
+
 /** Tests: back to the seed list. */
 export const resetMockTrainers = () => {
   rows = seed();
+  overrides = seedOverrides();
 };
+
+function featuresOf(id: string): TrainerFeatures {
+  const row = find(id);
+  const own = overrides[id] ?? {};
+  return {
+    trainer: { id: row.id, name: row.name },
+    features: TRAINER_FEATURES.map((f) => ({
+      feature: f,
+      value: resolveFeature(f, { killed: false, override: own[f], global: GLOBALS[f] }),
+      override: own[f] ?? null,
+      global: GLOBALS[f],
+      killed: false,
+      values: [...FEATURE_VALUES[f]],
+      updatedAt: own[f] ? new Date().toISOString() : null,
+    })),
+  };
+}
 
 const find = (id: string) => {
   const row = rows.find((r) => r.id === id);
@@ -36,7 +60,17 @@ const put = (next: TrainerAccount) => {
 
 export const mockAdminApi = {
   async trainers(): Promise<TrainerAccount[]> {
-    return rows.map((r) => ({ ...r }));
+    return rows.map((r) => ({ ...r, featureOverrides: { ...overrides[r.id] } }));
+  },
+  async trainerFeatures(id: string): Promise<TrainerFeatures> {
+    return featuresOf(id);
+  },
+  async setTrainerFeature(id: string, feature: TrainerFeature, value: string | null): Promise<TrainerFeatures> {
+    find(id);
+    if (value !== null && !isFeatureValue(feature, value)) throw new Error(`${feature} takes ${FEATURE_VALUES[feature].join(", ")} (or null to inherit)`);
+    const { [feature]: _, ...rest } = overrides[id] ?? {};
+    overrides = { ...overrides, [id]: value === null ? rest : { ...rest, [feature]: value } };
+    return featuresOf(id);
   },
   async addTrainer(body: { name: string; email: string }): Promise<TrainerAccount> {
     const email = body.email.trim().toLowerCase();

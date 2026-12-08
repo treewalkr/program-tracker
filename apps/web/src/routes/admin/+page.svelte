@@ -23,6 +23,9 @@
   import ListToolbar from "$lib/ui/ListToolbar.svelte";
   import SelectPrefixed from "$lib/ui/SelectPrefixed.svelte";
   import { viewAs } from "$lib/viewAs.svelte";
+  import LinkButton from "$lib/ui/LinkButton.svelte";
+  import TrainerFeatures from "$lib/components/TrainerFeatures.svelte";
+  import type { TrainerFeatures as TrainerFeaturesDto } from "$lib/api/admin";
 
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const ACCESS = {
@@ -160,6 +163,17 @@
   const canMembers = $derived(sessionCan(page.data.session, "platform.settings"));
   /** Grant and clear platform roles (`roles.manage`). */
   const canRoles = $derived(sessionCan(page.data.session, "roles.manage"));
+  /** Each trainer's features (`flags.manage`): a row opens its Features panel. */
+  const canFeatures = $derived(sessionCan(page.data.session, "flags.manage"));
+  /** The row whose Features panel is open; one at a time, loaded when it opens. */
+  let featuresOpen = $state<string | null>(null);
+  /** "2 set" on a row: how many features this trainer has apart from everyone's default. */
+  const overrideCount = (t: TrainerAccount) => Object.keys(t.featureOverrides ?? {}).length;
+  /** A save in the panel: the row's count follows without reloading the list. */
+  function featuresSaved(f: TrainerFeaturesDto) {
+    const own = Object.fromEntries(f.features.filter((x) => x.override !== null).map((x) => [x.feature, x.override as string]));
+    trainers = trainers?.map((x) => (x.id === f.trainer.id ? { ...x, featureOverrides: own } : x)) ?? null;
+  }
   /** Who is signed in; their own role can't be changed here. */
   const meId = $derived(page.data.session?.kind === "signedIn" ? page.data.session.trainer.id : null);
   /** The view-as switch is on (Settings → Admin → Features) and this person may view. */
@@ -518,6 +532,15 @@
                     >
                   {:else}<span><span class="mono">{t.clientCount}</span> {t.clientCount === 1 ? "member" : "members"}</span>{/if}
                   {#if canManage}· <a class="log" href="/admin/trainers/{t.id}" aria-label="Access log for {t.name}">Access log</a>{/if}
+                  {#if canFeatures}·
+                    <LinkButton
+                      aria-expanded={featuresOpen === t.id}
+                      aria-controls="t-feat-{t.id}"
+                      aria-label="Features for {t.name}{overrideCount(t) ? `, ${overrideCount(t)} set apart` : ''}"
+                      onclick={() => (featuresOpen = featuresOpen === t.id ? null : t.id)}
+                      >Features{#if overrideCount(t)}&nbsp;<span class="mono">({overrideCount(t)} set)</span>{/if}</LinkButton
+                    >
+                  {/if}
                 </div>
                 {#if rowError?.id === t.id}<p class="err" role="alert" title={rowError.detail}>{rowError.text}</p>{/if}
                 {#if confirmingAdmin === t.id}
@@ -612,6 +635,17 @@
                   />
                 {/if}
               </div>
+              {#if canFeatures && featuresOpen === t.id}
+                <div class="featp" id="t-feat-{t.id}">
+                  <TrainerFeatures
+                    trainerId={t.id}
+                    trainerName={t.name}
+                    load={(id) => accounts.trainerFeatures(id)}
+                    save={(id, f, v) => accounts.setTrainerFeature(id, f, v)}
+                    onsaved={featuresSaved}
+                  />
+                </div>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -904,6 +938,11 @@
     width: 132px;
     flex: none;
   }
+  /* The open row's Features panel: under the trainer, across the row. */
+  .featp {
+    grid-column: 2 / -1;
+    min-width: 0;
+  }
   .grant {
     display: flex;
     flex-wrap: wrap;
@@ -952,6 +991,9 @@
     }
     .acts {
       grid-column: 2;
+    }
+    .featp {
+      grid-column: 1 / -1;
     }
   }
   @media (prefers-reduced-motion: reduce) {
