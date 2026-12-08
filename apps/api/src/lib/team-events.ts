@@ -4,7 +4,7 @@ import { db, teamMemberEvents, trainers } from "@pt/db";
 import type { TeamEventAction } from "@pt/shared";
 
 /**
- * A team's history (docs/teams-plan.md, 4b): every admin change to a team writes one row in the same
+ * A team's history (docs/teams-plan.md, 4b, 4c): every change to a team (the admin's, the owner's, a member's own) writes one row in the same
  * transaction as the change, so a refused or failed change writes none. The member's email and name
  * are copied onto the row so it still reads after the person is deleted.
  */
@@ -16,7 +16,7 @@ export interface TeamEvent {
   action: TeamEventAction;
   actorId: string;
   /** The member the change is about (none for a team-wide change). */
-  member?: { id: string; email: string; name: string };
+  member?: { id: string; email: string; name: string | null };
   from?: string | null;
   to?: string | null;
 }

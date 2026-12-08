@@ -9,6 +9,8 @@ import {
   db,
   feedbackComments,
   feedbackItems,
+  impersonationWrites,
+  impersonations,
   kineticChains,
   llmCalls,
   programs,
@@ -28,7 +30,7 @@ import * as teamEvents from "./lib/team-events";
 import { settleRequestLogs } from "./lib/request-log";
 import { Elysia } from "elysia";
 import { assertDeclared } from "./lib/permissions";
-import { trainerContext } from "./lib/trainer-context";
+import { settleImpersonationWrites, trainerContext } from "./lib/trainer-context";
 import { app } from "./app";
 
 /**
@@ -1440,6 +1442,214 @@ describe.skipIf(!dbUp)("teams", () => {
     expect(() => assertDeclared(plugin().get("/team-cap", () => "owners too", { requires: "workspace.manage" }))).toThrow(
       "platform routes may only require a platform capability: GET /v1/admin/team-cap",
     );
+  });
+
+  describe("the owner's team (4c)", () => {
+    const kaiCall = async (method: string, path: string, body?: unknown) => call(method, path, await tokenFor("kai"), body);
+    type Member = { id: string; name: string | null; email: string; role: string; status: string; memberOnly: boolean; since: string };
+    type View = { team: { id: string; name: string }; members: Member[]; events: { action: string; memberName: string | null; memberEmail: string | null; actorName: string | null; from: string | null; to: string | null }[] };
+    const memberOf = (view: View, email: string) => view.members.find((m) => m.email === email)!;
+    const lastEvent = async (workspaceId: string) =>
+      (
+        await db
+          .select({ action: teamMemberEvents.action, actor: teamMemberEvents.actorTrainerId, memberName: teamMemberEvents.memberName, memberEmail: teamMemberEvents.memberEmail, from: teamMemberEvents.fromValue, to: teamMemberEvents.toValue })
+          .from(teamMemberEvents)
+          .where(eq(teamMemberEvents.workspaceTrainerId, workspaceId))
+          .orderBy(desc(teamMemberEvents.createdAt))
+          .limit(1)
+      )[0];
+    const eventCount = async (workspaceId: string) =>
+      Number((await db.select({ n: count() }).from(teamMemberEvents).where(eq(teamMemberEvents.workspaceTrainerId, workspaceId)))[0].n);
+    const SAMPLE = "teams-ana@example.com";
+    beforeEach(async () => {
+      await db.delete(trainers).where(eq(trainers.email, SAMPLE));
+      await db.delete(teamMemberEvents).where(inArray(teamMemberEvents.workspaceTrainerId, [id.kai, id.bo]));
+    });
+
+    test("the owner reads the team in one call: name, members and history", async () => {
+      const res = await kaiCall("GET", "/v1/team");
+      expect(res.status).toBe(200);
+      const view = (await res.json()) as View;
+      expect(view.team).toEqual({ id: id.kai, name: "Kai's Studio" });
+      expect(view.members.map((m) => m.email).sort()).toEqual([EMAIL("lee"), EMAIL("mia")]);
+      expect(memberOf(view, EMAIL("mia"))).toMatchObject({ id: id.mia, name: "Mia Wong", role: "coach", status: "active", memberOnly: false });
+      expect(memberOf(view, EMAIL("lee"))).toMatchObject({ id: id.lee, name: "Lee Ong", status: "active", memberOnly: true });
+      expect(view.events).toEqual([]);
+    });
+
+    test("a coach or an assistant is refused every team route; teams off or a solo account is not found", async () => {
+      const mia = await tokenFor("mia");
+      await setWorkspace(mia, id.kai);
+      const routes: [string, string, unknown?][] = [
+        ["GET", "/v1/team"],
+        ["PUT", "/v1/team", { name: "Mia's now" }],
+        ["POST", "/v1/team/members", { email: SAMPLE, role: "coach" }],
+        ["PATCH", `/v1/team/members/${id.lee}`, { role: "assistant" }],
+        ["DELETE", `/v1/team/members/${id.lee}`],
+      ];
+      for (const role of ["coach", "assistant"] as const) {
+        await db.update(teamMembers).set({ role }).where(and(eq(teamMembers.workspaceTrainerId, id.kai), eq(teamMembers.memberTrainerId, id.mia)));
+        for (const [method, path, body] of routes) {
+          const res = await call(method, path, mia, body);
+          expect(`${role} ${method} ${path} ${res.status}`).toBe(`${role} ${method} ${path} 403`);
+          expect(await res.json()).toEqual({ error: "your role can't do that" });
+        }
+      }
+      // a solo trainer owns their account but it isn't a team: making one stays with the admin
+      const sol = await tokenFor("sol");
+      for (const [method, path, body] of routes) expect((await call(method, path, sol, body)).status).toBe(404);
+      // teams off: nothing here for anyone, owners included
+      await setFlag("teams", false, null);
+      for (const token of [sol, await tokenFor("kai")]) {
+        for (const [method, path, body] of routes) expect((await call(method, path, token, body)).status).toBe(404);
+      }
+      expect(await eventCount(id.kai)).toBe(0);
+      expect((await db.select().from(teamMembers).where(eq(teamMembers.workspaceTrainerId, id.kai))).length).toBe(2);
+      expect((await db.select({ name: trainers.teamName }).from(trainers).where(eq(trainers.id, id.kai)))[0].name).toBe("Kai's Studio");
+    });
+
+    test("an unknown email and an existing trainer's look the same to the owner until they answer", async () => {
+      const invite = (email: string) => kaiCall("POST", "/v1/team/members", { email, role: "coach" });
+      const fresh = await invite(SAMPLE.toUpperCase());
+      const known = await invite(EMAIL("sol"));
+      expect([fresh.status, known.status]).toEqual([201, 201]);
+      const view = (await known.json()) as View;
+      const shape = (m: Member) => ({ ...m, id: "x", email: "x", since: "x" });
+      const a = memberOf(view, SAMPLE);
+      const b = memberOf(view, EMAIL("sol"));
+      expect(shape(a)).toEqual(shape(b));
+      expect(a).toMatchObject({ name: null, role: "coach", status: "invited", memberOnly: false });
+      // the history names each by the email typed, nothing more
+      const lines = view.events.filter((e) => e.action === "member_invited");
+      const line = (e: (typeof lines)[number]) => ({ ...e, id: "x", memberId: "x", memberEmail: "x", at: "x" });
+      expect(lines.map(line)).toEqual([line(lines[0]), line(lines[0])]);
+      expect(lines.map((e) => e.memberName)).toEqual([null, null]);
+
+      // behind the scenes: the new email got a team-only account (it can sign in); Sol keeps his own
+      const [made] = await db.select().from(trainers).where(eq(trainers.email, SAMPLE));
+      expect(made).toMatchObject({ memberOnly: true, googleSub: null, teamName: null, platformRole: null });
+      expect((await db.select({ memberOnly: trainers.memberOnly }).from(trainers).where(eq(trainers.id, id.sol)))[0].memberOnly).toBe(false);
+      // neither is a member yet: Sol can't work in Kai's Studio
+      const sol = await tokenFor("sol");
+      expect((await json(get("/v1/auth/me", sol))).workspaces.map((w: { id: string }) => w.id)).toEqual([id.sol]);
+      expect((await call("POST", "/v1/auth/workspace", sol, { workspaceId: id.kai })).status).toBe(404);
+      const rows = await db.select().from(teamMembers).where(and(eq(teamMembers.workspaceTrainerId, id.kai), inArray(teamMembers.memberTrainerId, [made.id, id.sol])));
+      expect(rows.map((r) => ({ role: r.role, addedBy: r.addedBy, waiting: r.invitedAt !== null }))).toEqual([
+        { role: "coach", addedBy: id.kai, waiting: true },
+        { role: "coach", addedBy: id.kai, waiting: true },
+      ]);
+    });
+
+    test("a platform account's invite looks like any other and never becomes a membership", async () => {
+      await db.update(trainers).set({ platformRole: "support" }).where(eq(trainers.id, id.sol));
+      for (const email of [ADMIN, EMAIL("sol")]) {
+        const res = await kaiCall("POST", "/v1/team/members", { email, role: "assistant" });
+        expect(res.status).toBe(201);
+        expect(memberOf((await res.json()) as View, email)).toMatchObject({ name: null, role: "assistant", status: "invited", memberOnly: false });
+      }
+      for (const who of ["admin", "sol"] as const) {
+        const token = await tokenFor(who);
+        await setWorkspace(token, id.kai);
+        expect(await clientIds(token)).not.toContain(client.kai);
+        expect((await call("POST", "/v1/auth/workspace", token, { workspaceId: id.kai })).status).toBe(404);
+      }
+    });
+
+    test("refusals the owner can see anyway: their own email, someone already in, someone already invited", async () => {
+      const invite = (email: string) => kaiCall("POST", "/v1/team/members", { email, role: "coach" });
+      expect(await json(invite(EMAIL("kai")))).toEqual({ error: "that's your own email: you own this team" });
+      expect((await invite(EMAIL("mia"))).status).toBe(409);
+      expect((await invite(SAMPLE)).status).toBe(201);
+      const again = await invite(SAMPLE);
+      expect(again.status).toBe(409);
+      expect(await again.json()).toEqual({ error: `${SAMPLE} is already invited` });
+      expect((await kaiCall("POST", "/v1/team/members", { email: "not-an-email", role: "coach" })).status).toBe(422);
+      expect((await kaiCall("POST", "/v1/team/members", { email: SAMPLE, role: "owner" })).status).toBe(422);
+      // one invite, one line
+      expect(await eventCount(id.kai)).toBe(1);
+    });
+
+    test("the owner renames, changes roles and removes; each change writes one line with the owner as actor", async () => {
+      const renamed = await kaiCall("PUT", "/v1/team", { name: "  Kai's Gym " });
+      expect(renamed.status).toBe(200);
+      expect(((await renamed.json()) as View).team.name).toBe("Kai's Gym");
+      expect(await lastEvent(id.kai)).toMatchObject({ action: "team_renamed", actor: id.kai, from: "Kai's Studio", to: "Kai's Gym" });
+      // the same name again: no change, no line
+      expect((await kaiCall("PUT", "/v1/team", { name: "Kai's Gym" })).status).toBe(200);
+      expect((await kaiCall("PUT", "/v1/team", { name: "   " })).status).toBe(422);
+      expect(await eventCount(id.kai)).toBe(1);
+
+      const re = await kaiCall("PATCH", `/v1/team/members/${id.mia}`, { role: "assistant" });
+      expect(re.status).toBe(200);
+      expect(memberOf((await re.json()) as View, EMAIL("mia")).role).toBe("assistant");
+      expect(await lastEvent(id.kai)).toMatchObject({ action: "role_changed", actor: id.kai, memberName: "Mia Wong", from: "coach", to: "assistant" });
+      expect((await kaiCall("PATCH", `/v1/team/members/${id.mia}`, { role: "assistant" })).status).toBe(200);
+      expect(await eventCount(id.kai)).toBe(2);
+      // Mia works as an assistant from her next request
+      const mia = await tokenFor("mia");
+      await setWorkspace(mia, id.kai);
+      expect((await json(get("/v1/auth/me", mia))).workspace).toMatchObject({ id: id.kai, role: "assistant" });
+
+      const gone = await kaiCall("DELETE", `/v1/team/members/${id.mia}`);
+      expect(gone.status).toBe(200);
+      expect(((await gone.json()) as View).members.map((m) => m.email)).toEqual([EMAIL("lee")]);
+      expect(await lastEvent(id.kai)).toMatchObject({ action: "member_removed", actor: id.kai, memberName: "Mia Wong", from: "assistant" });
+      expect(await clientIds(mia)).not.toContain(client.kai);
+      // Mia keeps her own account and her place in Bo's Gym
+      expect(await db.select({ w: teamMembers.workspaceTrainerId }).from(teamMembers).where(eq(teamMembers.memberTrainerId, id.mia))).toEqual([{ w: id.bo }]);
+
+      // a waiting invite: its role and its taking back name only the typed email
+      await kaiCall("POST", "/v1/team/members", { email: EMAIL("sol"), role: "coach" });
+      await kaiCall("PATCH", `/v1/team/members/${id.sol}`, { role: "assistant" });
+      expect(await lastEvent(id.kai)).toMatchObject({ action: "role_changed", memberName: null, memberEmail: EMAIL("sol"), to: "assistant" });
+      expect((await kaiCall("DELETE", `/v1/team/members/${id.sol}`)).status).toBe(200);
+      expect(await lastEvent(id.kai)).toMatchObject({ action: "invite_cancelled", actor: id.kai, memberName: null, memberEmail: EMAIL("sol"), from: "assistant" });
+    });
+
+    test("an owner reaches only their own team: another team's member or any other id answers 404", async () => {
+      await db.insert(teamMembers).values({ workspaceTrainerId: id.bo, memberTrainerId: id.sol, role: "coach" });
+      for (const memberId of [id.sol, id.bo, id.kai, crypto.randomUUID()]) {
+        expect((await kaiCall("PATCH", `/v1/team/members/${memberId}`, { role: "assistant" })).status).toBe(404);
+        expect((await kaiCall("DELETE", `/v1/team/members/${memberId}`)).status).toBe(404);
+      }
+      expect((await kaiCall("DELETE", "/v1/team/members/not-a-uuid")).status).toBe(422);
+      // Bo removing Mia takes her out of Bo's Gym only
+      expect((await call("DELETE", `/v1/team/members/${id.mia}`, await tokenFor("bo"))).status).toBe(200);
+      expect(await db.select({ w: teamMembers.workspaceTrainerId }).from(teamMembers).where(eq(teamMembers.memberTrainerId, id.mia))).toEqual([{ w: id.kai }]);
+      expect(await eventCount(id.kai)).toBe(0);
+      expect(await db.select().from(teamMembers).where(eq(teamMembers.memberTrainerId, id.sol))).toHaveLength(1);
+    });
+
+    test("a stale tab changes nothing: the request names another account", async () => {
+      const kai = await tokenFor("kai");
+      const res = await call("DELETE", `/v1/team/members/${id.mia}`, kai, undefined, { "x-pt-workspace": id.bo });
+      expect(res.status).toBe(409);
+      expect(await db.select().from(teamMembers).where(eq(teamMembers.workspaceTrainerId, id.kai))).toHaveLength(2);
+    });
+
+    test("the admin viewing the owner: read-only refuses, Allow edits goes through, records the admin and the write", async () => {
+      await setFlag("impersonation", true, null);
+      try {
+        const admin = await tokenFor("admin");
+        expect((await call("POST", "/v1/admin/impersonate", admin, { trainerId: id.kai })).status).toBe(200);
+        expect((await call("GET", "/v1/team", admin)).status).toBe(200);
+        expect((await call("PATCH", `/v1/team/members/${id.mia}`, admin, { role: "assistant" })).status).toBe(403);
+        expect((await call("POST", "/v1/auth/impersonate/allow-edits", admin, { confirm: "Kai" })).status).toBe(200);
+        expect((await call("PATCH", `/v1/team/members/${id.mia}`, admin, { role: "assistant" })).status).toBe(200);
+        // the history says who was at the keyboard
+        expect(await lastEvent(id.kai)).toMatchObject({ action: "role_changed", actor: id.admin, memberName: "Mia Wong" });
+        await settleImpersonationWrites();
+        const writes = await db
+          .select({ method: impersonationWrites.method, route: impersonationWrites.route, status: impersonationWrites.status })
+          .from(impersonationWrites)
+          .innerJoin(impersonations, eq(impersonations.id, impersonationWrites.impersonationId))
+          .where(eq(impersonations.trainerId, id.kai));
+        expect(writes).toContainEqual({ method: "PATCH", route: "/v1/team/members/:memberId", status: 200 });
+        await call("POST", "/v1/auth/impersonate/stop", admin);
+      } finally {
+        await setFlag("impersonation", false, null);
+      }
+    });
   });
 
   describe("view as knows about teams", () => {

@@ -105,6 +105,11 @@ const WRITES: Record<string, Capability | "personal"> = {
   // account settings
   "PUT /v1/account/deload": "workspace.manage",
   "DELETE /v1/account/deload": "workspace.manage",
+  // the owner's own team (4c)
+  "PUT /v1/team/": "workspace.manage",
+  "POST /v1/team/members": "workspace.manage",
+  "PATCH /v1/team/members/:memberId": "workspace.manage",
+  "DELETE /v1/team/members/:memberId": "workspace.manage",
   // personal: the caller's own tickets, prefs and form memory
   "POST /v1/feedback/": "personal",
   "PATCH /v1/feedback/:id/content": "personal",
@@ -150,7 +155,7 @@ const writes = () => app.routes.filter((r) => isWrite(r.method) && r.path.starts
 /**
  * Reads behind a team capability. AI is the coach's workspace: every read under /v1/ai and
  * /v1/client-messages needs ai.use, so an assistant sees no chat, rule, template, draft or import.
- * Every other read is open to every role.
+ * Every other read is open to every role, but for TEAM_READS below.
  */
 const READS: Record<string, TeamCapability> = {
   "GET /v1/ai/providers": "ai.use",
@@ -168,6 +173,10 @@ const READS: Record<string, TeamCapability> = {
   "GET /v1/client-messages/": "ai.use",
   "GET /v1/client-messages/:id": "ai.use",
 };
+/** The one read outside AI behind a team capability: the owner's team page (members' emails, invites, history). */
+const TEAM_READS: Record<string, TeamCapability> = {
+  "GET /v1/team/": "workspace.manage",
+};
 const AI_PREFIXES = ["/v1/ai", "/v1/client-messages"];
 
 describe("team permissions: AI reads", () => {
@@ -178,7 +187,7 @@ describe("team permissions: AI reads", () => {
 
   test("every declared read is one of them: no other read is closed to a role", () => {
     const declared = app.routes.filter((r) => r.method === "GET" && underTrainerContext(r) && isTeamCapability(declaredCapability(r)));
-    expect(declared.map(key).sort()).toEqual(Object.keys(READS).sort());
+    expect(Object.fromEntries(declared.map((r) => [key(r), declaredCapability(r)]))).toEqual({ ...READS, ...TEAM_READS });
   });
 });
 

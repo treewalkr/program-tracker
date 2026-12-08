@@ -33,6 +33,7 @@ import { accountRoutes } from "./routes/account";
 import { authRoutes } from "./routes/auth";
 import { emailRoutes } from "./routes/email";
 import { adminRoutes } from "./routes/admin";
+import { teamRoutes } from "./routes/team";
 import { publicRoutes } from "./routes/public";
 import { portalRoutes } from "./routes/portal";
 import { portalPermissionRoutes } from "./routes/portal-permissions";
@@ -71,6 +72,7 @@ const TAGS = [
   { name: "preferences", description: "Distilled trainer/client style preferences" },
   { name: "email", description: "Public unsubscribe links from feedback emails (token in the link, no session)" },
   { name: "account", description: "The signed-in trainer's own settings (email notifications)" },
+  { name: "team", description: "The owner's own team (behind the teams flag): members, invites by email, roles, its history; a member leaving" },
   { name: "agent", description: "Feedback auto-reply agent — bearer FEEDBACK_AGENT_TOKEN, no session; reads tickets, writes AI notes and replies" },
   { name: "feedback", description: "Feedback mode — trainer comments pinned to UI elements, exported for coding agents" },
 ];
@@ -180,6 +182,7 @@ export const app = assertWritesDeclared(new Elysia({ serve: { idleTimeout: 255 }
   .use(promptTemplateRoutes)
   .use(notificationRoutes)
   .use(feedbackRoutes)
-  .use(accountRoutes));
+  .use(accountRoutes)
+  .use(teamRoutes));
 
 export type App = typeof app;
