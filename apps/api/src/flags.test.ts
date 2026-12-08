@@ -85,7 +85,7 @@ describe.skipIf(!dbUp)("flags over app_settings", () => {
     delete process.env.PLAN_CHAT;
     await clear();
     expect(await flagEnabled("plan_chat")).toBe(false);
-    expect((await listFlags()).map((f) => f.name)).toEqual(["impersonation", "plan_chat"]);
+    expect((await listFlags()).map((f) => f.name)).toEqual(["impersonation", "plan_chat", "teams"]);
     expect((await listFlags())[1]).toMatchObject({ enabled: false, stored: false, killed: false, updatedAt: null });
 
     await setFlag("plan_chat", true, null);

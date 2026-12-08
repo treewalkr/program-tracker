@@ -7,8 +7,9 @@
  * - ADMIN_EMAIL is always `admin`, whatever the column says (break-glass).
  * - During a "view as trainer" the session has no platform capabilities.
  *
- * Later (teams) adds workspace capabilities to the same `can()`; nothing here
- * models them yet.
+ * Teams (below) add team capabilities: what a member may do inside the account
+ * they work in. Both families go through the same `can()`; a session's
+ * `capabilities` list stays platform-only (it doubles as "has a platform role").
  */
 
 export const PLATFORM_ROLES = ["admin", "support"] as const;
@@ -42,6 +43,9 @@ export const ROLE_CAPABILITIES: Readonly<Record<PlatformRole, readonly PlatformC
   support: ["trainers.read", "impersonate.view", "feedback.answer"],
 };
 
+export const isPlatformCapability = (v: unknown): v is PlatformCapability =>
+  typeof v === "string" && (PLATFORM_CAPABILITIES as readonly string[]).includes(v);
+
 export const isPlatformRole = (v: unknown): v is PlatformRole =>
   typeof v === "string" && (PLATFORM_ROLES as readonly string[]).includes(v);
 
@@ -50,11 +54,70 @@ export const capabilitiesOf = (role: PlatformRole | string | null | undefined): 
   isPlatformRole(role) ? [...ROLE_CAPABILITIES[role]] : [];
 
 /** Whether a capability list includes `cap`. */
-export const can = (capabilities: readonly PlatformCapability[] | null | undefined, cap: PlatformCapability): boolean =>
+export const can = <C extends Capability>(capabilities: readonly C[] | null | undefined, cap: C): boolean =>
   capabilities?.includes(cap) ?? false;
 
 /** What each role is for, one line each — the role picker's descriptions. */
 export const PLATFORM_ROLE_INFO: Record<PlatformRole, { label: string; description: string }> = {
   admin: { label: "Admin", description: "Everything: trainers, roles, features, settings and feedback" },
   support: { label: "Support", description: "Answers feedback, reads the trainer list, views as a trainer (read-only)" },
+};
+
+// ---------------------------------------------------------------------------
+// Teams: what a person may do inside the account they work in
+// ---------------------------------------------------------------------------
+
+/**
+ * A person's role in the account a request works in. `owner` = their own account
+ * (every solo trainer); `coach` and `assistant` are stored on `team_members.role`.
+ * An unknown stored value counts as no membership (fail closed).
+ */
+export const TEAM_ROLES = ["owner", "coach", "assistant"] as const;
+export type TeamRole = (typeof TEAM_ROLES)[number];
+/** The roles a membership row may hold (the owner has no row). */
+export const MEMBER_ROLES = ["coach", "assistant"] as const satisfies readonly TeamRole[];
+export type MemberRole = (typeof MEMBER_ROLES)[number];
+
+export const TEAM_CAPABILITIES = [
+  /** Save, replace and delete a session log. */
+  "logs.write",
+  /** Add, edit and delete an assessment. */
+  "assessments.write",
+  /** The coach's side of a member: profile, status, deload override, HR zones, portal access, log reviews, snoozing a signal. */
+  "clients.write",
+  /** Programs and the example library. */
+  "programs.write",
+  /** Exercises, schemes, session types, modalities, cardio templates, chains, vocabulary. */
+  "library.write",
+  /** Everything under /v1/ai and /v1/client-messages. */
+  "ai.use",
+  /** Account settings (the default deload rule) and, later, the team itself. */
+  "workspace.manage",
+] as const;
+export type TeamCapability = (typeof TEAM_CAPABILITIES)[number];
+
+/** Either family: what `can()` takes. */
+export type Capability = PlatformCapability | TeamCapability;
+
+/** The fixed map: owner ⊇ coach ⊇ assistant. Reads need no capability. */
+export const TEAM_ROLE_CAPABILITIES: Readonly<Record<TeamRole, readonly TeamCapability[]>> = {
+  owner: TEAM_CAPABILITIES,
+  coach: ["logs.write", "assessments.write", "clients.write", "programs.write", "library.write", "ai.use"],
+  assistant: ["logs.write", "assessments.write"],
+};
+
+export const isTeamRole = (v: unknown): v is TeamRole => typeof v === "string" && (TEAM_ROLES as readonly string[]).includes(v);
+export const isMemberRole = (v: unknown): v is MemberRole =>
+  typeof v === "string" && (MEMBER_ROLES as readonly string[]).includes(v);
+export const isTeamCapability = (v: unknown): v is TeamCapability =>
+  typeof v === "string" && (TEAM_CAPABILITIES as readonly string[]).includes(v);
+
+/** A team role's capabilities, in TEAM_CAPABILITIES order; none for an unknown role. */
+export const teamCapabilitiesOf = (role: TeamRole | string | null | undefined): TeamCapability[] =>
+  isTeamRole(role) ? [...TEAM_ROLE_CAPABILITIES[role]] : [];
+
+/** What each member role is for, one line each — the role picker's descriptions. */
+export const MEMBER_ROLE_INFO: Record<MemberRole, { label: string; description: string }> = {
+  coach: { label: "Coach", description: "Works on every member: programs, logs, AI drafts and libraries" },
+  assistant: { label: "Assistant", description: "Reads everything; saves session logs and assessments" },
 };

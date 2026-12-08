@@ -144,6 +144,10 @@ export const trainers = pgTable("trainers", {
   displayUnits: jsonb("display_units").$type<DisplayUnits>(),
   /** Built-in cardio templates (CARDIO_TEMPLATE_PRESETS keys) this trainer has hidden. */
   hiddenCardioPresets: text("hidden_cardio_presets").array().notNull().default(sql`'{}'::text[]`),
+  /** Non-null = this account is a team (and its display name, "Kai's Studio"); null = a solo account. */
+  teamName: text("team_name"),
+  /** This person has no usable account of their own: they always work inside a team (docs/teams-plan.md). */
+  memberOnly: boolean("member_only").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -162,6 +166,12 @@ export const authSessions = pgTable("auth_sessions", {
   actingWritesUntil: timestamp("acting_writes_until", { withTimezone: true }),
   /** The open `impersonations` audit row for the current view. */
   impersonationId: uuid("impersonation_id").references((): AnyPgColumn => impersonations.id, { onDelete: "set null" }),
+  /**
+   * The account this session works in (a team the person is a member of); null = the default
+   * (their own account, or a member-only person's first team). Only applies while the
+   * membership is live — the resolver checks it on every request and never writes.
+   */
+  workspaceTrainerId: uuid("workspace_trainer_id").references(() => trainers.id, { onDelete: "set null" }),
 });
 
 export const clients = pgTable("clients", {
@@ -323,6 +333,8 @@ export const sessionLogs = pgTable("session_logs", {
   /** Coach review stamp; null = not reviewed. */
   reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
   reviewedBy: uuid("reviewed_by").references(() => trainers.id, { onDelete: "set null" }),
+  /** The person who saved it (a team member, or the owner); null on older rows and on logs the client saved in the portal. */
+  enteredBy: uuid("entered_by").references(() => trainers.id, { onDelete: "set null" }),
   /** The coach's note on this log, shown to the member in the portal. */
   trainerFeedback: text("trainer_feedback"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -807,6 +819,8 @@ export const feedbackItems = pgTable("feedback_items", {
   /** The fix agent's pull request (a GitHub URL) and when it was opened; admin-only. A closed-unmerged PR may be replaced. */
   fixPr: text("fix_pr"),
   fixPrAt: timestamp("fix_pr_at", { withTimezone: true }),
+  /** The team account the ticket was filed from; null = the reporter's own account. Stamped by the server. */
+  workspaceTrainerId: uuid("workspace_trainer_id").references(() => trainers.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
@@ -1196,3 +1210,33 @@ export const trainerFeatures = pgTable(
   (t) => [primaryKey({ columns: [t.trainerId, t.feature] })]
 );
 export type TrainerFeatureRow = typeof trainerFeatures.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Teams — a member works inside the owner's account (docs/teams-plan.md). The
+// owner's `trainers` row is the account (`team_name` set); the owner has no row here.
+// ---------------------------------------------------------------------------
+
+export const teamMembers = pgTable(
+  "team_members",
+  {
+    /** The owner's account. */
+    workspaceTrainerId: uuid("workspace_trainer_id")
+      .notNull()
+      .references(() => trainers.id, { onDelete: "cascade" }),
+    /** The person. */
+    memberTrainerId: uuid("member_trainer_id")
+      .notNull()
+      .references(() => trainers.id, { onDelete: "cascade" }),
+    /** `coach` or `assistant` (MEMBER_ROLES); an unknown value counts as no membership. */
+    role: text("role").notNull().default("coach"),
+    /** Who added them (the admin); null once that account is removed. */
+    addedBy: uuid("added_by").references(() => trainers.id, { onDelete: "set null" }),
+    /** Also the tie-break for a member-only person's first team. */
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceTrainerId, t.memberTrainerId] }),
+    index("team_members_member_idx").on(t.memberTrainerId),
+  ]
+);
+export type TeamMemberRow = typeof teamMembers.$inferSelect;

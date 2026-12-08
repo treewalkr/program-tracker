@@ -1,9 +1,10 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { authSessions, db, feedbackItems, impersonations, trainers } from "@pt/db";
+import { authSessions, db, feedbackItems, impersonations, teamMembers, trainers } from "@pt/db";
 import type { PlatformCapability, PlatformRole } from "@pt/shared";
 import { flagEnabled } from "./flags";
 import { capabilitiesOf, roleOf } from "./permissions";
+import { landingWorkspace, membershipProblem, ownWorkspace, type Workspace, type WorkspaceEnded } from "./workspace";
 
 /**
  * Google sign-in for invited trainers.
@@ -207,11 +208,22 @@ export async function claimTrainer(
   return { trainerId: created.id };
 }
 
-/** New session for a trainer; returns the raw cookie token. */
+/**
+ * New session for a trainer; returns the raw cookie token. A member-only person lands in
+ * their oldest live team, stored on the row (a write path anyway), so their requests skip
+ * the landing lookup; with none they still get a session (the web shows the dead end).
+ */
 export async function createSession(trainerId: string): Promise<{ token: string; expiresAt: Date }> {
   const token = randomToken();
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-  await db.insert(authSessions).values({ id: await sha256(token), trainerId, expiresAt });
+  const [person] = await db
+    .select({ memberOnly: trainers.memberOnly, email: trainers.email, platformRole: trainers.platformRole })
+    .from(trainers)
+    .where(eq(trainers.id, trainerId));
+  const platform = !!person && !!roleOf(isAdminEmail(person.email), person.platformRole);
+  const landing =
+    person?.memberOnly && !platform && (await flagEnabled("teams")) ? await landingWorkspace({ id: trainerId, platform }) : null;
+  await db.insert(authSessions).values({ id: await sha256(token), trainerId, expiresAt, workspaceTrainerId: landing?.id ?? null });
   return { token, expiresAt };
 }
 
@@ -238,6 +250,8 @@ export type ViewEnded = "expired" | "flag_off" | "disabled";
 export interface ActingView {
   impersonationId: string | null;
   trainer: { id: string; name: string; email: string; avatarUrl: string | null };
+  /** The viewed trainer's team name, when their account is a team: their own account goes by it. */
+  teamName: string | null;
   ticket: { id: string; number: number; route: string } | null;
   until: Date;
   /** Allow-edits unlock; writes go through while this is in the future. */
@@ -253,9 +267,21 @@ export interface ResolvedSession {
   view: ActingView | null;
   /** null while the view is live (or there is none); else why it stopped applying. */
   ended: ViewEnded | null;
+  /**
+   * Where this session works when not viewing: the person's own account (role owner), or a team
+   * they are a live member of. null = a member-only person with nowhere to work (every route 403s).
+   */
+  workspace: Workspace | null;
+  /** Why the stored workspace stopped applying (or, for a member-only person, why there is none); null when it applies. */
+  workspaceEnded: WorkspaceEnded | null;
+  /** The person has no usable account of their own: they only ever work inside a team. */
+  memberOnly: boolean;
+  /** The person's own account as a workspace (named by its team name when it is a team), whether or not they work in it. */
+  home: Workspace;
 }
 
 const actingTrainers = alias(trainers, "acting_trainer");
+const workspaceTrainers = alias(trainers, "workspace_trainer");
 
 /**
  * The session behind a cookie token, with any "view as trainer" on it, or null
@@ -264,6 +290,13 @@ const actingTrainers = alias(trainers, "acting_trainer");
  * who may no longer view as trainers (`impersonate.view`) just reports `ended`
  * and stops applying. The actor's role is read fresh on every request, so a
  * role granted or removed applies from the next one.
+ *
+ * The session's workspace (teams) is checked the same way, in the same query:
+ * a stored `workspace_trainer_id` applies only while the membership is live
+ * (lib/workspace) and the `teams` flag is on; otherwise it reports
+ * `workspaceEnded` and the session works in the person's own account — or, for a
+ * member-only person, in their oldest live team (one more read, never written),
+ * else nowhere (`workspace: null`). A solo trainer pays no extra read at all.
  */
 export async function resolveSession(token: string | undefined, now = new Date()): Promise<ResolvedSession | null> {
   if (!token) return null;
@@ -272,6 +305,16 @@ export async function resolveSession(token: string | undefined, now = new Date()
     .select({
       actor: { id: trainers.id, name: trainers.name, email: trainers.email, avatarUrl: trainers.avatarUrl },
       actorRole: trainers.platformRole,
+      actorTeamName: trainers.teamName,
+      actorMemberOnly: trainers.memberOnly,
+      workspaceId: authSessions.workspaceTrainerId,
+      workspace: {
+        id: workspaceTrainers.id,
+        name: workspaceTrainers.name,
+        teamName: workspaceTrainers.teamName,
+        disabledAt: workspaceTrainers.disabledAt,
+      },
+      memberRole: teamMembers.role,
       actingUntil: authSessions.actingUntil,
       actingWritesUntil: authSessions.actingWritesUntil,
       impersonationId: authSessions.impersonationId,
@@ -282,6 +325,7 @@ export async function resolveSession(token: string | undefined, now = new Date()
         avatarUrl: actingTrainers.avatarUrl,
         disabledAt: actingTrainers.disabledAt,
         platformRole: actingTrainers.platformRole,
+        teamName: actingTrainers.teamName,
       },
       ticket: { id: feedbackItems.id, number: feedbackItems.number, route: feedbackItems.route },
     })
@@ -290,21 +334,40 @@ export async function resolveSession(token: string | undefined, now = new Date()
     .leftJoin(actingTrainers, eq(actingTrainers.id, authSessions.actingAsTrainerId))
     .leftJoin(impersonations, eq(impersonations.id, authSessions.impersonationId))
     .leftJoin(feedbackItems, eq(feedbackItems.id, impersonations.ticketId))
+    .leftJoin(workspaceTrainers, eq(workspaceTrainers.id, authSessions.workspaceTrainerId))
+    .leftJoin(
+      teamMembers,
+      and(eq(teamMembers.workspaceTrainerId, authSessions.workspaceTrainerId), eq(teamMembers.memberTrainerId, authSessions.trainerId)),
+    )
     .where(and(eq(authSessions.id, sessionId), gt(authSessions.expiresAt, now), isNull(trainers.disabledAt)))
     .limit(1);
   if (!row) return null;
-  const platformRole = roleOf(isAdminEmail(row.actor.email), row.actorRole);
+  const envAdmin = isAdminEmail(row.actor.email);
+  const platformRole = roleOf(envAdmin, row.actorRole);
   const actor: SessionTrainer = {
     ...row.actor,
     isAdmin: platformRole === "admin",
     platformRole,
     capabilities: capabilitiesOf(platformRole),
   };
-  if (!row.acting?.id || !row.actingUntil) return { sessionId, actor, view: null, ended: null };
-  const { disabledAt, platformRole: actingRole, ...acting } = row.acting;
+  const place = await resolveWorkspace(
+    {
+      id: row.actor.id,
+      name: row.actor.name,
+      teamName: row.actorTeamName,
+      memberOnly: row.actorMemberOnly && !envAdmin,
+      platform: platformRole !== null,
+    },
+    row.workspaceId && row.workspace?.id
+      ? { id: row.workspace.id, teamName: row.workspace.teamName, ownerDisabledAt: row.workspace.disabledAt, role: row.memberRole }
+      : null,
+  );
+  if (!row.acting?.id || !row.actingUntil) return { sessionId, actor, view: null, ended: null, ...place };
+  const { disabledAt, platformRole: actingRole, teamName: actingTeamName, ...acting } = row.acting;
   const view: ActingView = {
     impersonationId: row.impersonationId,
     trainer: acting,
+    teamName: actingTeamName,
     ticket: row.ticket?.id ? row.ticket : null,
     until: row.actingUntil,
     // Allow edits holds only while the viewer may still edit: a demotion locks it from the next request
@@ -317,14 +380,47 @@ export async function resolveSession(token: string | undefined, now = new Date()
       : !actor.capabilities.includes("impersonate.view") || roleOf(isAdminEmail(acting.email), actingRole) || row.actingUntil <= now
         ? "expired"
         : null;
-  return { sessionId, actor, view, ended };
+  return { sessionId, actor, view, ended, ...place };
+}
+
+/**
+ * Where a session works, from what its one query read. Every invalid case falls back to the
+ * person's own account or to nowhere (member-only), never to the stored id.
+ */
+async function resolveWorkspace(
+  person: { id: string; name: string; teamName: string | null; memberOnly: boolean; platform: boolean },
+  stored: { id: string; teamName: string | null; ownerDisabledAt: Date | null; role: string | null } | null,
+): Promise<Pick<ResolvedSession, "workspace" | "workspaceEnded" | "memberOnly" | "home">> {
+  const { memberOnly } = person;
+  const home = ownWorkspace(person);
+  // a solo trainer: no stored workspace (or their own), not member-only — not even the flag is read
+  const team = stored && stored.id !== person.id ? stored : null;
+  if (!team && !memberOnly) return { workspace: home, workspaceEnded: null, memberOnly, home };
+  const flagOn = await flagEnabled("teams");
+  let ended: WorkspaceEnded | null = null;
+  if (team) {
+    ended = !flagOn ? "flag_off" : membershipProblem({ ...team, memberIsPlatform: person.platform });
+    if (!ended) {
+      return {
+        workspace: { id: team.id, name: team.teamName!.trim(), own: false, role: team.role as Workspace["role"] },
+        workspaceEnded: null,
+        memberOnly,
+        home,
+      };
+    }
+  }
+  if (!memberOnly) return { workspace: home, workspaceEnded: ended, memberOnly, home };
+  // member-only: their oldest live team, computed (never written), else nowhere
+  if (!flagOn) return { workspace: null, workspaceEnded: "flag_off", memberOnly, home };
+  const landing = await landingWorkspace(person);
+  return { workspace: landing, workspaceEnded: landing ? ended : (ended ?? "removed"), memberOnly, home };
 }
 
 /** Writes go through during a live view only while Allow edits is on. */
 export const viewWritable = (view: ActingView, now = new Date()) =>
   view.writesUntil !== null && view.writesUntil > now && view.until > now;
 
-/** The trainer whose account the session sees: the viewed trainer during a live view, else the signed-in one. */
+/** The person whose app this is: the viewed trainer during a live view, else the signed-in one (not the team account). */
 export async function trainerForToken(token: string | undefined): Promise<SessionTrainer | null> {
   const session = await resolveSession(token);
   if (!session) return null;

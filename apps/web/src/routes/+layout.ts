@@ -1,7 +1,8 @@
 import { redirect } from "@sveltejs/kit";
 import { apiMode } from "$lib/api";
 import { authApi, safeReturnTo, toLogin, type Session } from "$lib/api/auth";
-import { mockAccess, mockFeatures, mockFlags } from "$lib/api/mock/scenario";
+import { setWorkspaceId } from "$lib/api/workspace";
+import { mockAccess, mockFeatures, mockFlags, mockTeam } from "$lib/api/mock/scenario";
 import { isPortalPath } from "$lib/portal/gate";
 import { prefixed, rememberLang } from "$lib/portal/i18n.svelte";
 import { splitLang, withLang } from "$lib/portal/lang";
@@ -21,13 +22,30 @@ export const load = async ({ url }): Promise<{ session: Session }> => {
 
   // the client portal has its own gate (routes/me/+layout.ts) and never needs a trainer
   if (isPortalPath(path)) return { session: { kind: "open" } };
-  if (apiMode !== "live") return {
-      session: { kind: "open", flags: mockFlags(url.searchParams), features: mockFeatures(url.searchParams), ...mockAccess(url.searchParams) },
+  if (apiMode !== "live") {
+    // `?team=`: the demo inside a team (its switcher, its roster); teams on with it
+    const teams = mockTeam(url.searchParams);
+    const flags = mockFlags(url.searchParams);
+    return {
+      session: {
+        kind: "open",
+        flags: teams ? { ...flags, teams: true } : flags,
+        features: mockFeatures(url.searchParams),
+        ...mockAccess(url.searchParams),
+        ...teams,
+      },
     };
+  }
 
   const session = await authApi.session();
   const onLogin = path === "/login";
   if (session.kind === "signedOut" && !onLogin) redirect(307, toLogin(url));
   if (session.kind !== "signedOut" && onLogin) redirect(307, withLang(safeReturnTo(url.searchParams.get("returnTo")), lang));
+  // teams: every call says which account this tab works in (the stale-tab guard)
+  setWorkspaceId(session.kind === "signedIn" ? session.workspace?.id : null);
+  // a team-only person with no team has no account to show: the dead end, and only there
+  const noTeam = session.kind === "signedIn" && session.workspace === null;
+  if (noTeam && path !== "/no-team") redirect(307, withLang("/no-team", lang));
+  if (!noTeam && path === "/no-team") redirect(307, withLang("/", lang));
   return { session };
 };

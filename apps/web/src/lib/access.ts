@@ -1,4 +1,12 @@
-import { PLATFORM_CAPABILITIES, can, type PlatformCapability } from "@pt/shared";
+import {
+  PLATFORM_CAPABILITIES,
+  TEAM_CAPABILITIES,
+  can,
+  isTeamCapability,
+  type Capability,
+  type PlatformCapability,
+  type TeamCapability,
+} from "@pt/shared";
 import type { Session, SessionFeature } from "./api/auth";
 
 /**
@@ -19,8 +27,23 @@ export function sessionCapabilities(session: Session | undefined): readonly Plat
   return session.trainer.isAdmin ? PLATFORM_CAPABILITIES : [];
 }
 
-export const sessionCan = (session: Session | undefined, cap: PlatformCapability): boolean =>
-  can(sessionCapabilities(session), cap);
+/**
+ * What this session may do in the account it works in (teams). The API enforces every one.
+ *
+ * - signed in: `/auth/me`'s `workspace.capabilities`; null workspace (a team-only person with
+ *   no team) → none; an older API without the field → every one (the person's own account)
+ * - open (AUTH_DISABLED, or the demo): everything, unless the demo picked a team role (`?team=`)
+ * - signed out: nothing
+ */
+export function sessionTeamCapabilities(session: Session | undefined): readonly TeamCapability[] {
+  if (!session || session.kind === "signedOut") return [];
+  if (session.workspace === null) return [];
+  return session.workspace?.capabilities ?? TEAM_CAPABILITIES;
+}
+
+/** Either family: a platform capability looks in `capabilities`, a team one in the workspace's. */
+export const sessionCan = (session: Session | undefined, cap: Capability): boolean =>
+  isTeamCapability(cap) ? can(sessionTeamCapabilities(session), cap) : can(sessionCapabilities(session), cap);
 
 /** One sidebar entry under Platform, and the capability that shows it. */
 export type PlatformNavItem = { href: string; label: string; short?: string; icon: "lock" | "users" | "send"; cap: PlatformCapability };

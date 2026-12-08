@@ -68,7 +68,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
   .use(trainerContext)
   .post(
     "/generate",
-    async ({ body, status, trainerId }) => {
+    async ({ body, status, trainerId, personId }) => {
       try {
         if (body.targetWeek !== undefined && body.targetWeek !== null) {
           if (!body.basedOnProgramId) {
@@ -169,7 +169,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
           }
         }
 
-        const { code, row } = await startBlock(trainerId, body);
+        const { code, row } = await startBlock(trainerId, body, personId);
         return status(code, row);
       } catch (err) {
         if (err instanceof ContextError) return status(err.status, { error: err.message });

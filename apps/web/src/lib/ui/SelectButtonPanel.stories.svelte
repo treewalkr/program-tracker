@@ -73,3 +73,21 @@
     <SelectButtonPanel label="Programs" display="3" compact icon="layers" title="Maya's programs" options={[{ value: 'p1', label: 'Foundations' }]} />
   </div>
 </Story>
+<!-- The sidebar's team switcher: `block` fills its column (a long name ellipses), `fixed` puts the
+     panel at the button in the viewport so a narrow, scrolling sidebar never clips it. -->
+<Story name="Full width, fixed panel (the sidebar's team switcher)" asChild>
+  <div style="min-height: 200px; width: 220px; overflow: hidden; border-right: 1px solid var(--line-soft); padding: 8px">
+    <SelectButtonPanel
+      label="Team"
+      title="Switch team"
+      footer="Opens that account's home page. Members, programs and libraries are the account's own."
+      block
+      fixed
+      options={[
+        { value: 'own', label: 'Your account' },
+        { value: 'kai', label: "Kai's Strength & Conditioning Studio", hint: 'coach' },
+      ]}
+      value="kai"
+    />
+  </div>
+</Story>

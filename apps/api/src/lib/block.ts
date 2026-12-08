@@ -27,9 +27,10 @@ export interface BlockBody {
 /**
  * A new block draft (FB-013): the whole block, every week, in one call — the
  * trainer's length and Weeks choice, else the current program's. Throws
- * ContextError for an unknown provider, model or effort.
+ * ContextError for an unknown provider, model or effort. The Weeks choice is
+ * remembered for `personId` (form memory is the person's, not the account's).
  */
-export async function startBlock(trainerId: string, body: BlockBody): Promise<{ code: 200 | 201 | 502; row: AiGenerationRow }> {
+export async function startBlock(trainerId: string, body: BlockBody, personId: string = trainerId): Promise<{ code: 200 | 201 | 502; row: AiGenerationRow }> {
   const ctx = await loadContext(trainerId, body.clientId, body.basedOnProgramId ?? null);
   const rt = providerRuntime(body.providerId ?? DEFAULT_PROVIDER_ID, body.model);
   const effort = resolveEffort(rt, body.effort);
@@ -41,9 +42,9 @@ export async function startBlock(trainerId: string, body: BlockBody): Promise<{ 
     weeks: body.plannedWeeks ?? Math.min(MAX_AI_BLOCK_WEEKS, Math.max(2, current?.phasing?.plannedWeeks ?? current?.sessions.length ?? 4)),
     alternate: body.alternate ?? (current ? isAlternating(current.sessions) : false),
   };
-  // The generate page's choice becomes the trainer's default for the next block.
+  // The generate page's choice becomes this person's default for the next block.
   if (body.alternate !== undefined) {
-    await db.update(trainers).set({ lastWeeksChoice: body.alternate ? "alternate" : "same" }).where(eq(trainers.id, trainerId));
+    await db.update(trainers).set({ lastWeeksChoice: body.alternate ? "alternate" : "same" }).where(eq(trainers.id, personId));
   }
   const messages = buildGenerationMessages({
     ...ctx,

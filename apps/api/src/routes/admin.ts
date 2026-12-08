@@ -1,13 +1,14 @@
 import { MEMBER_NOT_FOUND } from "../lib/messages";
 import { Elysia, t } from "elysia";
 import { and, asc, count, desc, eq, inArray, isNull, max, min } from "drizzle-orm";
-import { clients, db, emailLog, feedbackItems, programs, sessionLogs, trainers, type ProgramRow } from "@pt/db";
+import { clients, db, emailLog, feedbackItems, programs, sessionLogs, teamMembers, trainers, type ProgramRow } from "@pt/db";
 import { FEATURE_VALUES, TRAINER_FEATURES, ageOn, isFeatureValue, localDateOf, weekOf, type ProgramWeek } from "@pt/shared";
 import { toSignalProgram } from "../lib/signals-service";
 import { SESSION_COOKIE, authDisabled, deleteTrainerSessions, isAdminEmail, resolveSession } from "../lib/auth";
 import { FLAGS, FLAG_VALUES, flagEnabled, isFlagValue, listFlags, setFlag } from "../lib/flags";
 import { featureStates, overridesFor, setFeatureOverride } from "../lib/features";
 import { accessLog, startView } from "../lib/impersonation";
+import { teamsOf } from "../lib/workspace";
 import { withExerciseNames } from "../lib/exercise-names";
 import { trainerContext } from "../lib/trainer-context";
 import { datasetStats } from "../lib/llm-dataset";
@@ -25,7 +26,10 @@ type TrainerRow = typeof trainers.$inferSelect;
 /** invited = added but never signed in; active = signed in at least once. */
 const accessOf = (row: TrainerRow) => (row.disabledAt ? "disabled" : row.googleSub ? "active" : "invited");
 
-const toDto = (row: TrainerRow, clientCount: number) => ({
+/** A trainer's memberships as the admin sees them: every row, live or not (the role as stored). */
+type TeamRef = { workspaceId: string; role: string };
+
+const toDto = (row: TrainerRow, clientCount: number, teams: TeamRef[] = []) => ({
   id: row.id,
   name: row.name,
   email: row.email,
@@ -40,7 +44,63 @@ const toDto = (row: TrainerRow, clientCount: number) => ({
   lastSignInAt: row.lastSignInAt?.toISOString() ?? null,
   /** When the admin turned access off; null while access is on. */
   disabledAt: row.disabledAt?.toISOString() ?? null,
+  /** Non-null = this account is a team, by this name. */
+  teamName: row.teamName,
+  /** Works only inside a team; has no account of their own. */
+  memberOnly: row.memberOnly,
+  /** The teams this person is a member of (the account and the stored role). */
+  teams,
 });
+
+/** Each listed person's memberships, `memberId → refs`, in one query (all of them when no ids are given). */
+async function teamsByMember(ids?: string[]): Promise<Map<string, TeamRef[]>> {
+  const out = new Map<string, TeamRef[]>();
+  if (ids && ids.length === 0) return out;
+  const rows = await db
+    .select({ memberId: teamMembers.memberTrainerId, workspaceId: teamMembers.workspaceTrainerId, role: teamMembers.role })
+    .from(teamMembers)
+    .where(ids ? inArray(teamMembers.memberTrainerId, ids) : undefined)
+    .orderBy(asc(teamMembers.createdAt));
+  for (const r of rows) out.set(r.memberId, [...(out.get(r.memberId) ?? []), { workspaceId: r.workspaceId, role: r.role }]);
+  return out;
+}
+
+/** One trainer's dto with their client count and memberships. */
+async function trainerDto(row: TrainerRow) {
+  const [counts, teams] = await Promise.all([clientCounts(), teamsByMember([row.id])]);
+  return toDto(row, counts.get(row.id) ?? 0, teams.get(row.id) ?? []);
+}
+
+/** The whole list, as GET /trainers answers it: what every team route answers, so the page swaps it in. */
+async function trainerList() {
+  const rows = await db.select().from(trainers).orderBy(trainers.createdAt);
+  // the overrides and memberships for the whole list in one query each
+  const [counts, overrides, teams] = await Promise.all([clientCounts(), overridesFor(rows.map((r) => r.id)), teamsByMember()]);
+  return {
+    trainers: rows.map((r) => ({
+      ...toDto(r, counts.get(r.id) ?? 0, teams.get(r.id) ?? []),
+      /** This trainer's feature overrides, `feature → value`; empty = every feature inherits. */
+      featureOverrides: overrides.get(r.id) ?? {},
+    })),
+  };
+}
+
+const TEAMS_OFF = { error: "not found" } as const;
+/** Platform accounts own teams but never join one: inside someone else's account they'd work with no View as record. */
+const PLATFORM_MEMBER = "a platform admin or support account can't join a team — use View as to look inside an account";
+
+/**
+ * Why `person` can't be member-only (work only inside a team), or null. Never the env admin or a
+ * platform role (they'd lose the console), never a team owner, never someone whose own account
+ * holds clients (that data would become unreachable). `inTeam` = they are (or are about to be) in one.
+ */
+async function memberOnlyProblem(person: TrainerRow, inTeam: boolean): Promise<string | null> {
+  if (isAdminEmail(person.email) || roleOf(false, person.platformRole)) return "a platform admin or support account can't be team-only";
+  if (person.teamName) return "a team owner can't be team-only";
+  if (!inTeam) return "add them to a team first";
+  if ((await clientCounts()).get(person.id)) return "they have clients of their own — their data would become unreachable";
+  return null;
+}
 
 /** `kai.tan@gmail.com` → `k•••@gmail.com`: enough to tell accounts apart, not to copy. */
 export const maskEmail = (email: string) => {
@@ -111,18 +171,7 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
   })
   .get(
     "/trainers",
-    async () => {
-      const rows = await db.select().from(trainers).orderBy(trainers.createdAt);
-      // the overrides for the whole list in one query: a row says which features it sets apart
-      const [counts, overrides] = await Promise.all([clientCounts(), overridesFor(rows.map((r) => r.id))]);
-      return {
-        trainers: rows.map((r) => ({
-          ...toDto(r, counts.get(r.id) ?? 0),
-          /** This trainer's feature overrides, `feature → value`; empty = every feature inherits. */
-          featureOverrides: overrides.get(r.id) ?? {},
-        })),
-      };
-    },
+    () => trainerList(),
     { requires: "trainers.read", detail: { summary: "List trainer accounts" } },
   )
   .post(
@@ -142,26 +191,35 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
   )
   .patch(
     "/trainers/:id",
-    async ({ params, body, status, trainerId }) => {
+    async ({ params, body, status, personId }) => {
       const [row] = await db.select().from(trainers).where(eq(trainers.id, params.id));
       if (!row) return status(404, { error: "trainer not found" });
       if (body.disabled && isAdminEmail(row.email)) return status(409, { error: "the admin account can't be disabled" });
-      if (body.disabled && row.id === trainerId) return status(409, { error: "you can't turn off your own access" });
+      if (body.disabled && row.id === personId) return status(409, { error: "you can't turn off your own access" });
+      // setting member-only needs teams on; clearing it always works (the way out of a lockout)
+      if (body.memberOnly === true && !row.memberOnly) {
+        if (!(await flagEnabled("teams"))) return status(409, { error: "teams are off" });
+        // a live team (the same check as the DELETE route's lockedOut): a row in a dead team would lock them out at once
+        const live = await teamsOf({ id: row.id, platform: !!roleOf(isAdminEmail(row.email), row.platformRole) });
+        const problem = await memberOnlyProblem(row, live.length > 0);
+        if (problem) return status(409, { error: problem });
+      }
 
       const patch: Partial<typeof trainers.$inferInsert> = {};
       if (body.name !== undefined) patch.name = body.name.trim();
       if (body.disabled !== undefined) patch.disabledAt = body.disabled ? (row.disabledAt ?? new Date()) : null;
+      if (body.memberOnly !== undefined) patch.memberOnly = body.memberOnly;
       const [updated] = Object.keys(patch).length
         ? await db.update(trainers).set(patch).where(eq(trainers.id, row.id)).returning()
         : [row];
       if (body.disabled) await deleteTrainerSessions(row.id);
-      return toDto(updated, (await clientCounts()).get(row.id) ?? 0);
+      return trainerDto(updated);
     },
     {
       params: t.Object({ id: t.String({ format: "uuid" }) }),
       requires: "trainers.manage",
       body: AdminModel.editTrainer,
-      detail: { summary: "Rename, disable or re-enable a trainer" },
+      detail: { summary: "Rename, disable or re-enable a trainer; set or clear team-only (memberOnly)" },
     },
   )
   /**
@@ -171,13 +229,19 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
    */
   .put(
     "/trainers/:id/role",
-    async ({ params, body, status, trainerId }) => {
+    async ({ params, body, status, personId }) => {
       const [row] = await db.select().from(trainers).where(eq(trainers.id, params.id));
       if (!row) return status(404, { error: "trainer not found" });
       if (isAdminEmail(row.email)) return status(409, { error: "the admin account's role can't be changed" });
-      if (row.id === trainerId) return status(409, { error: "you can't change your own role" });
+      if (row.id === personId) return status(409, { error: "you can't change your own role" });
+      if (body.role && row.memberOnly) return status(409, { error: "a team-only person can't hold a platform role" });
+      // platform accounts never work inside a team (they look in through View as, which leaves a record)
+      if (body.role) {
+        const [member] = await db.select({ id: teamMembers.memberTrainerId }).from(teamMembers).where(eq(teamMembers.memberTrainerId, row.id)).limit(1);
+        if (member) return status(409, { error: "they're in a team — remove them from the team first" });
+      }
       const [updated] = await db.update(trainers).set({ platformRole: body.role }).where(eq(trainers.id, row.id)).returning();
-      return toDto(updated, (await clientCounts()).get(row.id) ?? 0);
+      return trainerDto(updated);
     },
     {
       requires: "roles.manage",
@@ -186,8 +250,144 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
       detail: { summary: "Set or clear a trainer's platform role (admin, support)" },
     },
   )
+  /**
+   * Teams (docs/teams-plan.md §6). Make an account a team, rename it, or dissolve it (null; refused
+   * while it has members). Every team route answers 404 while the `teams` flag is off, and answers
+   * the whole trainer list so the page can swap it in.
+   */
+  .put(
+    "/trainers/:id/team",
+    async ({ params, body, status }) => {
+      if (!(await flagEnabled("teams"))) return status(404, TEAMS_OFF);
+      const [row] = await db.select().from(trainers).where(eq(trainers.id, params.id));
+      if (!row) return status(404, { error: "trainer not found" });
+      if (row.memberOnly) return status(409, { error: "a team-only person can't own a team" });
+      const name = body.name?.trim() || null;
+      if (!name) {
+        const [member] = await db
+          .select({ id: teamMembers.memberTrainerId })
+          .from(teamMembers)
+          .where(eq(teamMembers.workspaceTrainerId, row.id))
+          .limit(1);
+        if (member) return status(409, { error: "remove the team's members first" });
+      }
+      await db.update(trainers).set({ teamName: name }).where(eq(trainers.id, row.id));
+      return trainerList();
+    },
+    {
+      requires: "trainers.manage",
+      params: t.Object({ id: t.String({ format: "uuid" }) }),
+      body: AdminModel.setTeam,
+      detail: { summary: "Make an account a team, rename it, or dissolve it (null)" },
+    },
+  )
+  /**
+   * Add a member to a team: an existing trainer (`trainerId`), or a new email and name (creates the
+   * trainer and the membership in one transaction, like an invite). `memberOnly` = they work only
+   * in teams. Only coaches until role limits exist: `assistant` answers 422.
+   */
+  .post(
+    "/trainers/:id/team/members",
+    async ({ params, body, status, personId }) => {
+      if (!(await flagEnabled("teams"))) return status(404, TEAMS_OFF);
+      if (body.role !== "coach") return status(422, { error: "only coaches for now: assistants come with role limits" });
+      const [team] = await db.select().from(trainers).where(eq(trainers.id, params.id));
+      if (!team) return status(404, { error: "trainer not found" });
+      if (!team.teamName) return status(409, { error: "make this account a team first" });
+
+      const email = body.email?.trim().toLowerCase();
+      const name = body.name?.trim();
+      if (!body.trainerId && !(email && name)) return status(422, { error: "send trainerId, or email and name" });
+      let person: TrainerRow | undefined;
+      if (body.trainerId) {
+        [person] = await db.select().from(trainers).where(eq(trainers.id, body.trainerId));
+        if (!person) return status(404, { error: "trainer not found" });
+        if (person.id === team.id) return status(409, { error: "the owner is already in their own team" });
+        if (person.id === personId) return status(409, { error: "you can't add yourself to a team" });
+        if (isAdminEmail(person.email) || roleOf(false, person.platformRole)) return status(409, { error: PLATFORM_MEMBER });
+        const [already] = await db
+          .select({ id: teamMembers.memberTrainerId })
+          .from(teamMembers)
+          .where(and(eq(teamMembers.workspaceTrainerId, team.id), eq(teamMembers.memberTrainerId, person.id)));
+        if (already) return status(409, { error: `${person.name} is already in this team` });
+        if (body.memberOnly && !person.memberOnly) {
+          const problem = await memberOnlyProblem(person, true);
+          if (problem) return status(409, { error: problem });
+        }
+      } else {
+        const [taken] = await db.select({ id: trainers.id }).from(trainers).where(eq(trainers.email, email!)).limit(1);
+        if (taken) return status(409, { error: `${email} already has an account — add them from the list` });
+        if (isAdminEmail(email!)) return status(409, { error: PLATFORM_MEMBER });
+      }
+      await db.transaction(async (tx) => {
+        let memberId = person?.id;
+        if (!person) {
+          const [created] = await tx
+            .insert(trainers)
+            .values({ name: name!, email: email!, memberOnly: body.memberOnly ?? false })
+            .returning({ id: trainers.id });
+          memberId = created.id;
+        } else if (body.memberOnly && !person.memberOnly) {
+          await tx.update(trainers).set({ memberOnly: true }).where(eq(trainers.id, person.id));
+        }
+        await tx.insert(teamMembers).values({ workspaceTrainerId: team.id, memberTrainerId: memberId!, role: body.role, addedBy: personId });
+      });
+      return status(201, await trainerList());
+    },
+    {
+      requires: "trainers.manage",
+      params: t.Object({ id: t.String({ format: "uuid" }) }),
+      body: AdminModel.addMember,
+      detail: { summary: "Add a member to a team: an existing trainer, or a new email (team-only if asked)" },
+    },
+  )
+  .patch(
+    "/trainers/:id/team/members/:memberId",
+    async ({ params, body, status }) => {
+      if (!(await flagEnabled("teams"))) return status(404, TEAMS_OFF);
+      if (body.role !== "coach") return status(422, { error: "only coaches for now: assistants come with role limits" });
+      const [row] = await db
+        .update(teamMembers)
+        .set({ role: body.role })
+        .where(and(eq(teamMembers.workspaceTrainerId, params.id), eq(teamMembers.memberTrainerId, params.memberId)))
+        .returning({ id: teamMembers.memberTrainerId });
+      if (!row) return status(404, { error: "member not found" });
+      return trainerList();
+    },
+    {
+      requires: "trainers.manage",
+      params: t.Object({ id: t.String({ format: "uuid" }), memberId: t.String({ format: "uuid" }) }),
+      body: AdminModel.setMemberRole,
+      detail: { summary: "Change a team member's role" },
+    },
+  )
+  /** Remove a member. `lockedOut`: a team-only person who now has no live team (they can't work anywhere). */
+  .delete(
+    "/trainers/:id/team/members/:memberId",
+    async ({ params, status }) => {
+      if (!(await flagEnabled("teams"))) return status(404, TEAMS_OFF);
+      const [row] = await db
+        .delete(teamMembers)
+        .where(and(eq(teamMembers.workspaceTrainerId, params.id), eq(teamMembers.memberTrainerId, params.memberId)))
+        .returning({ id: teamMembers.memberTrainerId });
+      if (!row) return status(404, { error: "member not found" });
+      const [person] = await db
+        .select({ memberOnly: trainers.memberOnly, email: trainers.email, platformRole: trainers.platformRole })
+        .from(trainers)
+        .where(eq(trainers.id, row.id));
+      const lockedOut =
+        !!person?.memberOnly &&
+        (await teamsOf({ id: row.id, platform: !!roleOf(isAdminEmail(person.email), person.platformRole) })).length === 0;
+      return { ...(await trainerList()), lockedOut };
+    },
+    {
+      requires: "trainers.manage",
+      params: t.Object({ id: t.String({ format: "uuid" }), memberId: t.String({ format: "uuid" }) }),
+      detail: { summary: "Remove a member from a team (says when a team-only person is now locked out)" },
+    },
+  )
   /** The login page's layout and accent — read back by the public GET /v1/public/login-theme. */
-  .put("/login-theme", ({ body, trainerId }) => setLoginTheme(body, trainerId), {
+  .put("/login-theme", ({ body, personId }) => setLoginTheme(body, personId), {
     requires: "platform.settings",
     body: LoginThemeBody,
     response: LoginThemeBody,
@@ -358,13 +558,13 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
       const session = await resolveSession(cookie[SESSION_COOKIE].value as string | undefined);
       if (!session) return status(401, { error: "signed out" });
       const out = await startView(session, body);
-      if ("error" in out) return status(out.status, { error: out.error });
+      if ("error" in out) return status(out.status, { error: out.error, ...(out.ownerId ? { ownerId: out.ownerId } : {}) });
       return { returnTo: out.returnTo, until: out.until.toISOString() };
     },
     {
       requires: "impersonate.view",
       body: ImpersonationModel.start,
-      response: { 200: ImpersonationModel.started, 401: ErrorBody, 404: ErrorBody, 409: ErrorBody, 422: ErrorBody },
+      response: { 200: ImpersonationModel.started, 401: ErrorBody, 404: ErrorBody, 409: ImpersonationModel.refused, 422: ErrorBody },
       detail: { summary: "View the app as a trainer (read-only, 30 minutes, audited)" },
     },
   )
@@ -402,12 +602,12 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
   /** Set one trainer's override of a feature, or clear it (`value: null` = inherit the global value). */
   .put(
     "/trainers/:id/features/:feature",
-    async ({ params, body, status, trainerId }) => {
+    async ({ params, body, status, personId }) => {
       const [row] = await db.select({ id: trainers.id, name: trainers.name }).from(trainers).where(eq(trainers.id, params.id));
       if (!row) return status(404, { error: "trainer not found" });
       if (body.value !== null && !isFeatureValue(params.feature, body.value))
         return status(422, { error: `${params.feature} takes ${FEATURE_VALUES[params.feature].join(", ")} (or null to inherit)` });
-      await setFeatureOverride(row.id, params.feature, body.value, trainerId);
+      await setFeatureOverride(row.id, params.feature, body.value, personId);
       return { trainer: row, features: await featureStates(row.id) };
     },
     {
@@ -427,13 +627,13 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
   })
   .put(
     "/flags/:name",
-    ({ params, body, trainerId, status }) => {
+    ({ params, body, personId, status }) => {
       // `value` sets any flag's value (plan_chat: off, both, only); a plain `on` is its on/off, as before the mode.
       const value = body.value ?? body.on;
       if (value === undefined) return status(422, { error: "send value (or on)" });
       if (typeof value === "string" && !isFlagValue(params.name, value))
         return status(422, { error: `${params.name} takes ${FLAG_VALUES[params.name].join(", ")}` });
-      return setFlag(params.name, value, trainerId);
+      return setFlag(params.name, value, personId);
     },
     {
       params: t.Object({ name: t.UnionEnum(FLAGS) }),

@@ -41,6 +41,8 @@ export class RuntimeRecorder {
   role: string | null = null;
   /** Set by the root layout while the admin views the app as a trainer, so a ticket is never misattributed. */
   viewingAs: { actorId: string; trainerId: string } | null = null;
+  /** Set by the root layout inside a team: which account the ticket was filed from, and the person's role there. */
+  workspace: { id: string; role: string } | null = null;
 
   constructor(private now: () => number = () => Date.now()) {}
 
@@ -102,6 +104,7 @@ export class RuntimeRecorder {
         online: env.online,
         standalone: env.standalone,
         ...(this.viewingAs ? { viewingAs: this.viewingAs } : {}),
+        ...(this.workspace ? { workspace: this.workspace } : {}),
       },
     }) as FeedbackRuntime;
   }

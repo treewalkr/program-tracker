@@ -1,0 +1,945 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { and, eq, inArray, like } from "drizzle-orm";
+import { appSettings, authSessions, clients, db, feedbackComments, feedbackItems, requestLogs, sessionLogs, teamMembers, trainerFeatures, trainers } from "@pt/db";
+import { DEFAULT_DELOAD, TEAM_CAPABILITIES, unpinnedContext } from "@pt/shared";
+import { assertTestDatabaseUrl } from "./testing/test-db";
+import { createSession, resolveSession, sha256, SESSION_COOKIE } from "./lib/auth";
+import { setFlag } from "./lib/flags";
+import { settleRequestLogs } from "./lib/request-log";
+import { Elysia } from "elysia";
+import { assertDeclared } from "./lib/permissions";
+import { trainerContext } from "./lib/trainer-context";
+import { app } from "./app";
+
+/**
+ * Teams of trainers (docs/teams-plan.md, phase 4a). The one property that matters most:
+ * a session never reads or writes an account it isn't a live member of. Each leak case
+ * of §5 has its own test below.
+ */
+
+assertTestDatabaseUrl(process.env.DATABASE_URL);
+
+let dbUp = false;
+try {
+  await db.select({ id: trainers.id }).from(trainers).limit(1);
+  dbUp = true;
+} catch {
+  console.warn("Postgres unreachable — skipping teams DB tests");
+}
+
+const ADMIN = "teams-boss@example.com";
+const EMAIL = (k: string) => `teams-${k}@example.com`;
+
+const call = (method: string, path: string, token?: string, body?: unknown, headers: Record<string, string> = {}) =>
+  app.handle(
+    new Request(`http://localhost${path}`, {
+      method,
+      headers: {
+        ...(token ? { cookie: `${SESSION_COOKIE}=${token}` } : {}),
+        ...(body ? { "content-type": "application/json" } : {}),
+        ...headers,
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    }),
+  );
+const get = (path: string, token?: string) => call("GET", path, token);
+
+describe.skipIf(!dbUp)("teams", () => {
+  const env = {
+    AUTH_DISABLED: "false",
+    GOOGLE_CLIENT_ID: "cid",
+    GOOGLE_CLIENT_SECRET: "secret",
+    GOOGLE_REDIRECT_URI: "http://localhost:5173/v1/auth/google/callback",
+    ADMIN_EMAIL: ADMIN,
+    TEAMS: undefined as string | undefined,
+    IMPERSONATION: undefined as string | undefined,
+  };
+  const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+
+  /** People: Kai owns "Kai's Studio", Bo owns "Bo's Gym"; Mia coaches in both; Lee works only in Kai's; Sol is solo. */
+  const id = { admin: "", kai: "", bo: "", mia: "", lee: "", sol: "" };
+  /** One client per account. */
+  const client = { kai: "", bo: "", mia: "", sol: "" };
+
+  const tokenFor = async (who: keyof typeof id) => (await createSession(id[who])).token;
+  const sessionRow = async (token: string) =>
+    (await db.select().from(authSessions).where(eq(authSessions.id, await sha256(token))))[0];
+  const setWorkspace = async (token: string, workspaceId: string | null) =>
+    db.update(authSessions).set({ workspaceTrainerId: workspaceId }).where(eq(authSessions.id, await sha256(token)));
+  const clientIds = async (token: string) => ((await (await get("/v1/clients", token)).json()) as { id: string }[]).map((c) => c.id);
+  const json = async (res: Response | Promise<Response>) => (await res).json() as Promise<any>;
+  const ticketCtx = unpinnedContext("/clients", { viewport: { width: 1, height: 1, dpr: 1 }, userAgent: "t", appVersion: "t" });
+  /** Kai's active program for his client (made in his own account), and its one session's ids. */
+  const kaiProgram = { id: "", sessionId: crypto.randomUUID(), slotId: crypto.randomUUID(), exerciseId: "" };
+
+  beforeAll(async () => {
+    for (const [k, v] of Object.entries(env)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    await db.delete(trainers).where(like(trainers.email, "teams-%@example.com"));
+    const rows = await db
+      .insert(trainers)
+      .values([
+        { name: "The Boss", email: ADMIN, googleSub: "sub-teams-admin" },
+        { name: "Kai Tan", email: EMAIL("kai"), googleSub: "sub-teams-kai", teamName: "Kai's Studio" },
+        { name: "Bo Lim", email: EMAIL("bo"), googleSub: "sub-teams-bo", teamName: "Bo's Gym" },
+        { name: "Mia Wong", email: EMAIL("mia"), googleSub: "sub-teams-mia" },
+        { name: "Lee Ong", email: EMAIL("lee"), googleSub: "sub-teams-lee", memberOnly: true },
+        { name: "Sol Ray", email: EMAIL("sol"), googleSub: "sub-teams-sol" },
+      ])
+      .returning({ id: trainers.id, email: trainers.email });
+    const byEmail = new Map(rows.map((r) => [r.email, r.id]));
+    id.admin = byEmail.get(ADMIN)!;
+    for (const k of ["kai", "bo", "mia", "lee", "sol"] as const) id[k] = byEmail.get(EMAIL(k))!;
+    const made = await db
+      .insert(clients)
+      .values([
+        { trainerId: id.kai, name: "ZZ Kai's client" },
+        { trainerId: id.bo, name: "ZZ Bo's client" },
+        { trainerId: id.mia, name: "ZZ Mia's own client" },
+        { trainerId: id.sol, name: "ZZ Sol's client" },
+      ])
+      .returning({ id: clients.id, trainerId: clients.trainerId });
+    for (const c of made) {
+      const owner = (Object.keys(id) as (keyof typeof id)[]).find((k) => id[k] === c.trainerId) as keyof typeof client;
+      client[owner] = c.id;
+    }
+    const kai = await tokenFor("kai");
+    kaiProgram.exerciseId = (await json(get("/v1/exercises?q=squat", kai)))[0].id;
+    const made2 = await call("POST", "/v1/programs", kai, {
+      name: "ZZ Kai block",
+      clientId: client.kai,
+      weeks: [
+        {
+          week: 1,
+          sessions: [
+            {
+              id: kaiProgram.sessionId,
+              name: "Day A",
+              seq: 1,
+              order: 0,
+              kind: "exercises",
+              exercises: [
+                {
+                  id: kaiProgram.slotId,
+                  exerciseId: kaiProgram.exerciseId,
+                  order: 0,
+                  prescribedSets: [{ setNumber: 1, type: "working", reps: 5, amrap: false }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    if (made2.status !== 201) throw new Error(`program: ${made2.status} ${await made2.text()}`);
+    kaiProgram.id = (await json(made2)).id;
+    if ((await call("PATCH", `/v1/programs/${kaiProgram.id}/status`, kai, { status: "active" })).status !== 200) throw new Error("activate");
+  });
+  afterAll(async () => {
+    await db.delete(trainers).where(like(trainers.email, "teams-%@example.com"));
+    await db.delete(appSettings).where(like(appSettings.key, "flag:%"));
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+  beforeEach(async () => {
+    delete process.env.TEAMS;
+    delete process.env.IMPERSONATION;
+    await setFlag("teams", true, null);
+    await db.update(trainers).set({ disabledAt: null }).where(inArray(trainers.id, [id.kai, id.bo]));
+    await db.update(trainers).set({ teamName: "Kai's Studio" }).where(eq(trainers.id, id.kai));
+    await db.update(trainers).set({ teamName: "Bo's Gym" }).where(eq(trainers.id, id.bo));
+    await db.update(trainers).set({ teamName: null, memberOnly: false }).where(inArray(trainers.id, [id.sol, id.mia]));
+    await db.delete(trainers).where(inArray(trainers.email, [EMAIL("new"), EMAIL("loner")]));
+    await db.update(trainers).set({ memberOnly: true }).where(eq(trainers.id, id.lee));
+    await db.update(trainers).set({ platformRole: null }).where(inArray(trainers.id, [id.kai, id.bo, id.mia, id.lee, id.sol]));
+    await db.delete(teamMembers).where(inArray(teamMembers.workspaceTrainerId, [id.kai, id.bo, id.mia, id.lee, id.sol, id.admin]));
+    await db.insert(teamMembers).values([
+      { workspaceTrainerId: id.kai, memberTrainerId: id.mia, role: "coach", createdAt: new Date(Date.now() - 2000) },
+      { workspaceTrainerId: id.bo, memberTrainerId: id.mia, role: "coach", createdAt: new Date(Date.now() - 1000) },
+      { workspaceTrainerId: id.kai, memberTrainerId: id.lee, role: "coach", createdAt: new Date(Date.now() - 2000) },
+    ]);
+  });
+
+  describe("the resolver", () => {
+    test("a solo trainer resolves exactly as before: own account, owner, one query", async () => {
+      const token = await tokenFor("sol");
+      const select = spyOn(db, "select");
+      try {
+        const s = await resolveSession(token);
+        expect(select).toHaveBeenCalledTimes(1);
+        expect(s?.workspace).toEqual({ id: id.sol, name: "Sol Ray", own: true, role: "owner" });
+        expect(s?.workspaceEnded).toBeNull();
+        expect(s?.memberOnly).toBe(false);
+      } finally {
+        select.mockRestore();
+      }
+    });
+
+    test("an owner with no stored workspace is in their own account, named by the team", async () => {
+      const s = await resolveSession(await tokenFor("kai"));
+      expect(s?.workspace).toEqual({ id: id.kai, name: "Kai's Studio", own: true, role: "owner" });
+    });
+
+    test("a live membership applies, with the row's role; one more read (the flag)", async () => {
+      const token = await tokenFor("mia");
+      await setWorkspace(token, id.kai);
+      const select = spyOn(db, "select");
+      try {
+        const s = await resolveSession(token);
+        expect(select).toHaveBeenCalledTimes(2);
+        expect(s?.workspace).toEqual({ id: id.kai, name: "Kai's Studio", own: false, role: "coach" });
+        expect(s?.workspaceEnded).toBeNull();
+      } finally {
+        select.mockRestore();
+      }
+    });
+
+    test("every invalid stored workspace falls back to the person's own account, never written", async () => {
+      const token = await tokenFor("mia");
+      await setWorkspace(token, id.sol); // not a member
+      expect((await resolveSession(token))?.workspace?.id).toBe(id.mia);
+      expect((await resolveSession(token))?.workspaceEnded).toBe("removed");
+
+      await setWorkspace(token, id.kai);
+      await setFlag("teams", false, null);
+      expect((await resolveSession(token))?.workspaceEnded).toBe("flag_off");
+      await setFlag("teams", true, null);
+      process.env.TEAMS = "off";
+      expect((await resolveSession(token))?.workspaceEnded).toBe("flag_off");
+      delete process.env.TEAMS;
+
+      await db.update(trainers).set({ disabledAt: new Date() }).where(eq(trainers.id, id.kai));
+      expect((await resolveSession(token))?.workspaceEnded).toBe("disabled");
+      await db.update(trainers).set({ disabledAt: null }).where(eq(trainers.id, id.kai));
+
+      await db.update(trainers).set({ teamName: null }).where(eq(trainers.id, id.kai));
+      expect((await resolveSession(token))?.workspaceEnded).toBe("removed");
+      await db.update(trainers).set({ teamName: "Kai's Studio" }).where(eq(trainers.id, id.kai));
+
+      await db.update(teamMembers).set({ role: "owner" }).where(eq(teamMembers.memberTrainerId, id.mia));
+      expect((await resolveSession(token))?.workspace?.id).toBe(id.mia);
+      expect((await sessionRow(token)).workspaceTrainerId).toBe(id.kai);
+    });
+
+    test("a member-only person with nothing stored lands in their oldest live team; none → nowhere", async () => {
+      const token = await tokenFor("lee");
+      await setWorkspace(token, null);
+      expect((await resolveSession(token))?.workspace).toEqual({ id: id.kai, name: "Kai's Studio", own: false, role: "coach" });
+      expect((await sessionRow(token)).workspaceTrainerId).toBeNull();
+
+      await db.delete(teamMembers).where(eq(teamMembers.memberTrainerId, id.lee));
+      const gone = await resolveSession(token);
+      expect(gone?.workspace).toBeNull();
+      expect(gone?.workspaceEnded).toBe("removed");
+      expect(gone?.memberOnly).toBe(true);
+    });
+
+    test("the flag off leaves a member-only person nowhere, never in an account of their own", async () => {
+      const token = await tokenFor("lee");
+      await setFlag("teams", false, null);
+      const s = await resolveSession(token);
+      expect(s?.workspace).toBeNull();
+      expect(s?.workspaceEnded).toBe("flag_off");
+    });
+  });
+
+  describe("requests work in the session's workspace", () => {
+    /** Mia's session, inside Kai's Studio. */
+    const miaInKai = async () => {
+      const token = await tokenFor("mia");
+      await setWorkspace(token, id.kai);
+      return token;
+    };
+
+    test("a coach in a team reads and writes the owner's account", async () => {
+      const token = await miaInKai();
+      const ids = await clientIds(token);
+      expect(ids).toContain(client.kai);
+      expect(ids).not.toContain(client.mia);
+      expect((await get(`/v1/clients/${client.kai}`, token)).status).toBe(200);
+      expect((await get(`/v1/programs/${kaiProgram.id}`, token)).status).toBe(200);
+
+      const added = await call("POST", "/v1/clients", token, { name: "ZZ Added by Mia" });
+      expect(added.status).toBe(201);
+      const [row] = await db.select().from(clients).where(eq(clients.id, (await json(added)).id));
+      expect(row.trainerId).toBe(id.kai);
+
+      const log = await call("POST", "/v1/logs/sessions", token, {
+        clientId: client.kai,
+        programId: kaiProgram.id,
+        programSessionId: kaiProgram.sessionId,
+        date: new Date().toISOString().slice(0, 10),
+        onDuplicate: "add",
+        sets: [{ programExerciseId: kaiProgram.slotId, exerciseId: kaiProgram.exerciseId, setNumber: 1, type: "working", weightKg: 60, reps: 5 }],
+      });
+      expect(log.status).toBe(201);
+      const logId = (await json(log)).id;
+      const [saved] = await db.select().from(sessionLogs).where(eq(sessionLogs.id, logId));
+      expect(saved.enteredBy).toBe(id.mia);
+      expect(saved.clientId).toBe(client.kai);
+      await db.delete(sessionLogs).where(eq(sessionLogs.id, logId));
+    });
+
+    test("reviewed_by records the person, the log stays the account's", async () => {
+      const token = await miaInKai();
+      const kai = await tokenFor("kai");
+      const log = await call("POST", "/v1/logs/sessions", kai, {
+        clientId: client.kai,
+        programId: kaiProgram.id,
+        programSessionId: kaiProgram.sessionId,
+        date: new Date().toISOString().slice(0, 10),
+        onDuplicate: "add",
+        sets: [{ programExerciseId: kaiProgram.slotId, exerciseId: kaiProgram.exerciseId, setNumber: 1, type: "working", weightKg: 60, reps: 5 }],
+      });
+      expect(log.status).toBe(201);
+      const logId = (await json(log)).id;
+      try {
+        expect((await db.select().from(sessionLogs).where(eq(sessionLogs.id, logId)))[0].enteredBy).toBe(id.kai);
+        const reviewed = await call("PATCH", `/v1/logs/sessions/${logId}/review`, token, { reviewed: true, feedback: "nice" });
+        expect(reviewed.status).toBe(200);
+        const [row] = await db.select().from(sessionLogs).where(eq(sessionLogs.id, logId));
+        expect(row.reviewedBy).toBe(id.mia);
+        expect(row.clientId).toBe(client.kai);
+      } finally {
+        await db.delete(sessionLogs).where(eq(sessionLogs.id, logId));
+      }
+    });
+
+    test("leak 1: a non-member who sets a workspace sees their own account only", async () => {
+      const token = await tokenFor("sol");
+      await setWorkspace(token, id.kai);
+      const ids = await clientIds(token);
+      expect(ids).toContain(client.sol);
+      expect(ids).not.toContain(client.kai);
+      expect((await get(`/v1/clients/${client.kai}`, token)).status).toBe(404);
+      expect((await get(`/v1/programs/${kaiProgram.id}`, token)).status).toBe(404);
+      expect((await call("PATCH", `/v1/clients/${client.kai}`, token, { name: "pwned" })).status).toBe(404);
+      const created = await call("POST", "/v1/clients", token, { name: "ZZ Sol's new client" });
+      expect((await db.select().from(clients).where(eq(clients.id, (await json(created)).id)))[0].trainerId).toBe(id.sol);
+    });
+
+    test("leak 2: a removed member is in their own account on the very next request, nothing written", async () => {
+      const token = await miaInKai();
+      expect(await clientIds(token)).toContain(client.kai);
+      await db.delete(teamMembers).where(and(eq(teamMembers.workspaceTrainerId, id.kai), eq(teamMembers.memberTrainerId, id.mia)));
+      const ids = await clientIds(token);
+      expect(ids).toContain(client.mia);
+      expect(ids).not.toContain(client.kai);
+      expect((await get(`/v1/clients/${client.kai}`, token)).status).toBe(404);
+      expect((await get(`/v1/programs/${kaiProgram.id}`, token)).status).toBe(404);
+      expect((await sessionRow(token)).workspaceTrainerId).toBe(id.kai);
+    });
+
+    test("leak 3: with the flag off members are back in their own account; member-only gets 403", async () => {
+      const token = await miaInKai();
+      const lee = await tokenFor("lee");
+      expect(await clientIds(lee)).toContain(client.kai);
+
+      await setFlag("teams", false, null);
+      expect(await clientIds(token)).not.toContain(client.kai);
+      expect((await get(`/v1/clients/${client.kai}`, token)).status).toBe(404);
+      const locked = await get("/v1/clients", lee);
+      expect(locked.status).toBe(403);
+      expect(await locked.json()).toEqual({ error: "no team access" });
+
+      await setFlag("teams", true, null);
+      process.env.TEAMS = "off";
+      expect(await clientIds(token)).not.toContain(client.kai);
+      expect((await get("/v1/clients", lee)).status).toBe(403);
+      delete process.env.TEAMS;
+      expect(await clientIds(token)).toContain(client.kai);
+    });
+
+    test("leak 4: a disabled owner's workspace stops applying for every member", async () => {
+      const token = await miaInKai();
+      const lee = await tokenFor("lee");
+      await db.update(trainers).set({ disabledAt: new Date() }).where(eq(trainers.id, id.kai));
+      expect(await clientIds(token)).not.toContain(client.kai);
+      expect((await get(`/v1/clients/${client.kai}`, token)).status).toBe(404);
+      expect((await get("/v1/clients", lee)).status).toBe(403);
+    });
+
+    test("leak 5: a dissolved team (no name, rows left behind) stops applying", async () => {
+      const token = await miaInKai();
+      await db.update(trainers).set({ teamName: null }).where(eq(trainers.id, id.kai));
+      expect(await clientIds(token)).not.toContain(client.kai);
+      expect((await get(`/v1/clients/${client.kai}`, token)).status).toBe(404);
+    });
+
+    test("leak 6: a member of two teams sees one at a time", async () => {
+      const token = await miaInKai();
+      let ids = await clientIds(token);
+      expect(ids).toContain(client.kai);
+      expect(ids).not.toContain(client.bo);
+      expect((await get(`/v1/clients/${client.bo}`, token)).status).toBe(404);
+
+      await setWorkspace(token, id.bo);
+      ids = await clientIds(token);
+      expect(ids).toContain(client.bo);
+      expect(ids).not.toContain(client.kai);
+      expect((await get(`/v1/clients/${client.kai}`, token)).status).toBe(404);
+      expect((await get(`/v1/programs/${kaiProgram.id}`, token)).status).toBe(404);
+    });
+
+    test("leak 7: personal data stays personal inside a team", async () => {
+      const token = await miaInKai();
+      const kai = await tokenFor("kai");
+      const [kaiTicket] = await db
+        .insert(feedbackItems)
+        .values({ trainerId: id.kai, comment: "ZZ teams Kai's ticket", route: "/", context: ticketCtx })
+        .returning();
+      try {
+        const filed = await call("POST", "/v1/feedback", token, { comment: "ZZ teams Mia's ticket", context: ticketCtx });
+        expect(filed.status).toBe(200);
+        const miaTicket = (await json(filed)).id as string;
+        expect((await db.select().from(feedbackItems).where(eq(feedbackItems.id, miaTicket)))[0].trainerId).toBe(id.mia);
+
+        const mine = ((await json(get("/v1/feedback", token))) as { id: string }[]).map((i) => i.id);
+        expect(mine).toContain(miaTicket);
+        expect(mine).not.toContain(kaiTicket.id);
+        expect((await get(`/v1/feedback/${kaiTicket.id}`, token)).status).toBe(404);
+        const kais = ((await json(get("/v1/feedback", kai))) as { id: string }[]).map((i) => i.id);
+        expect(kais).toContain(kaiTicket.id);
+        expect(kais).not.toContain(miaTicket);
+
+        // a mute is the person's
+        expect((await call("PUT", `/v1/feedback/${miaTicket}/mute`, token)).status).toBeLessThan(300);
+        expect((await json(get("/v1/account/notifications", token))).muted.map((m: { itemId: string }) => m.itemId)).toEqual([miaTicket]);
+        expect((await json(get("/v1/account/notifications", kai))).muted).toEqual([]);
+
+        // the unread badge is the person's: Kai's ticket, answered, is unread for Kai only
+        await db.insert(feedbackComments).values({ itemId: kaiTicket.id, trainerId: id.admin, kind: "reply", body: "ZZ answered" });
+        expect((await json(get("/v1/feedback/unread", kai))).count).toBe(1);
+        expect((await json(get("/v1/feedback/unread", token))).count).toBe(0);
+
+        // so is the generate page's last Weeks choice
+        expect((await call("PUT", "/v1/account/weeks-choice", token, { choice: "alternate" })).status).toBe(200);
+        expect((await json(get("/v1/account/weeks-choice", token))).choice).toBe("alternate");
+        expect((await json(get("/v1/account/weeks-choice", kai))).choice).toBe("same");
+
+        // email prefs and units are the person's
+        await call("PATCH", "/v1/account/notifications", token, { feedbackEmails: false });
+        await call("PUT", "/v1/account/units", token, { weight: "lb", distance: "mi" });
+        const [miaRow] = await db.select().from(trainers).where(eq(trainers.id, id.mia));
+        const [kaiRow] = await db.select().from(trainers).where(eq(trainers.id, id.kai));
+        expect(miaRow.feedbackEmails).toBe(false);
+        expect(miaRow.displayUnits).toMatchObject({ weight: "lb" });
+        expect(kaiRow.feedbackEmails).toBe(true);
+        expect(kaiRow.displayUnits).toBeNull();
+        expect((await json(get("/v1/account/units", kai))).weight).toBe("kg");
+        await db.delete(feedbackItems).where(eq(feedbackItems.id, miaTicket));
+      } finally {
+        await db.delete(feedbackItems).where(eq(feedbackItems.id, kaiTicket.id));
+        await db.update(trainers).set({ feedbackEmails: true, displayUnits: null, lastWeeksChoice: null }).where(eq(trainers.id, id.mia));
+      }
+    });
+
+    test("leak 8: account settings stay with the account — a member reads the owner's deload rule and can't change it", async () => {
+      const rule = { ...DEFAULT_DELOAD, rpeCap: 7 };
+      await db.update(trainers).set({ deloadSettings: rule }).where(eq(trainers.id, id.kai));
+      try {
+        const token = await miaInKai();
+        expect(await json(get("/v1/account/deload", token))).toMatchObject({ rpeCap: 7 });
+        const put = await call("PUT", "/v1/account/deload", token, { ...rule, rpeCap: 4 });
+        expect(put.status).toBe(403);
+        expect(await put.json()).toEqual({ error: "your role can't do that" });
+        expect((await call("DELETE", "/v1/account/deload", token)).status).toBe(403);
+        expect((await db.select().from(trainers).where(eq(trainers.id, id.kai)))[0].deloadSettings).toMatchObject({ rpeCap: 7 });
+        expect((await db.select().from(trainers).where(eq(trainers.id, id.mia)))[0].deloadSettings).toBeNull();
+        // the owner still can
+        expect((await call("DELETE", "/v1/account/deload", await tokenFor("kai"))).status).toBe(200);
+      } finally {
+        await db.update(trainers).set({ deloadSettings: null }).where(eq(trainers.id, id.kai));
+      }
+    });
+
+    test("leak 10: a stale tab (x-pt-workspace names another account) answers 409 and writes nothing", async () => {
+      const token = await miaInKai();
+      const stale = await call("GET", "/v1/clients", token, undefined, { "x-pt-workspace": id.mia });
+      expect(stale.status).toBe(409);
+      expect(await stale.json()).toEqual({ error: "workspace changed", workspace: id.kai });
+      const write = await call("POST", "/v1/clients", token, { name: "ZZ Stale tab client" }, { "x-pt-workspace": id.mia });
+      expect(write.status).toBe(409);
+      expect(await db.select().from(clients).where(eq(clients.name, "ZZ Stale tab client"))).toEqual([]);
+      expect((await call("GET", "/v1/clients", token, undefined, { "x-pt-workspace": id.kai })).status).toBe(200);
+      expect((await get("/v1/clients", token)).status).toBe(200);
+    });
+
+    test("leak 11: a view wins over a stored workspace, and after Stop the admin is back in their own account", async () => {
+      await setFlag("impersonation", true, null);
+      // a row the admin routes now refuse (a platform account never joins a team), as left by a direct edit
+      await db.insert(teamMembers).values({ workspaceTrainerId: id.bo, memberTrainerId: id.admin, role: "coach" });
+      const token = await tokenFor("admin");
+      await setWorkspace(token, id.bo);
+      expect(await clientIds(token)).not.toContain(client.bo);
+
+      const started = await call("POST", "/v1/admin/impersonate", token, { trainerId: id.sol });
+      expect(started.status).toBe(200);
+      const ids = await clientIds(token);
+      expect(ids).toContain(client.sol);
+      expect(ids).not.toContain(client.bo);
+      expect((await get(`/v1/clients/${client.bo}`, token)).status).toBe(404);
+      // a tab still claiming the admin's own account during the view: refused
+      expect((await call("GET", "/v1/clients", token, undefined, { "x-pt-workspace": id.admin })).status).toBe(409);
+      expect((await call("GET", "/v1/clients", token, undefined, { "x-pt-workspace": id.sol })).status).toBe(200);
+      expect((await sessionRow(token)).workspaceTrainerId).toBe(id.bo);
+
+      expect((await call("POST", "/v1/auth/impersonate/stop", token)).status).toBe(200);
+      const after = await clientIds(token);
+      expect(after).not.toContain(client.bo);
+      expect(after).not.toContain(client.sol);
+      await setFlag("impersonation", false, null);
+    });
+
+    test("an assistant row is not live until role limits exist: no coach's reach for it", async () => {
+      // written by hand: the admin routes only write coaches in 4a
+      await db.insert(teamMembers).values({ workspaceTrainerId: id.kai, memberTrainerId: id.sol, role: "assistant" });
+      const sol = await tokenFor("sol");
+      await setWorkspace(sol, id.kai);
+      expect(await clientIds(sol)).not.toContain(client.kai);
+      expect((await call("PATCH", `/v1/clients/${client.kai}`, sol, { name: "ZZ assistant edit" })).status).toBe(404);
+      const me = await json(get("/v1/auth/me", sol));
+      expect(me.workspace).toMatchObject({ id: id.sol, own: true });
+      expect(me.workspaces.map((w: { id: string }) => w.id)).toEqual([id.sol]);
+      expect((await call("POST", "/v1/auth/workspace", sol, { workspaceId: id.kai })).status).toBe(404);
+      // a member-only person whose only row is an assistant's has nowhere to work
+      await db.update(teamMembers).set({ role: "assistant" }).where(eq(teamMembers.memberTrainerId, id.lee));
+      expect((await get("/v1/clients", await tokenFor("lee"))).status).toBe(403);
+    });
+
+    test("a member-only person never lands in their own account through a self-row", async () => {
+      await db.delete(teamMembers).where(eq(teamMembers.memberTrainerId, id.lee));
+      // a direct edit: Lee's account made a team, with Lee as its own member
+      await db.update(trainers).set({ teamName: "Lee's" }).where(eq(trainers.id, id.lee));
+      await db.insert(teamMembers).values({ workspaceTrainerId: id.lee, memberTrainerId: id.lee, role: "coach" });
+      try {
+        const lee = await tokenFor("lee");
+        expect((await sessionRow(lee)).workspaceTrainerId).toBeNull();
+        const res = await get("/v1/clients", lee);
+        expect(res.status).toBe(403);
+        expect(await res.json()).toEqual({ error: "no team access" });
+        const me = await json(get("/v1/auth/me", lee));
+        expect(me.workspace).toBeNull();
+        expect(me.workspaces).toEqual([]);
+      } finally {
+        await db.update(trainers).set({ teamName: null }).where(eq(trainers.id, id.lee));
+      }
+    });
+
+    test("a platform account never works inside a team as a member, even with a stored row", async () => {
+      await db.update(trainers).set({ platformRole: "support" }).where(eq(trainers.id, id.sol));
+      await db.insert(teamMembers).values([
+        { workspaceTrainerId: id.kai, memberTrainerId: id.sol, role: "coach" },
+        { workspaceTrainerId: id.kai, memberTrainerId: id.admin, role: "coach" },
+      ]);
+      for (const who of ["sol", "admin"] as const) {
+        const token = await tokenFor(who);
+        await setWorkspace(token, id.kai);
+        expect(await clientIds(token)).not.toContain(client.kai);
+        expect((await get(`/v1/clients/${client.kai}`, token)).status).toBe(404);
+        const me = await json(get("/v1/auth/me", token));
+        expect(me.workspace).toMatchObject({ id: id[who], own: true });
+        expect(me.workspaceEnded).toBe("removed");
+        expect(me.workspaces.map((w: { id: string }) => w.id)).toEqual([id[who]]);
+        expect((await call("POST", "/v1/auth/workspace", token, { workspaceId: id.kai })).status).toBe(404);
+      }
+    });
+
+    test("a member's failed request is logged with the account and the member", async () => {
+      await db.delete(requestLogs);
+      const token = await miaInKai();
+      const res = await call("PUT", "/v1/account/deload", token, { ...DEFAULT_DELOAD }, { "x-request-id": "teams-req-1" });
+      expect(res.status).toBe(403);
+      await settleRequestLogs();
+      const [row] = await db.select().from(requestLogs).where(eq(requestLogs.requestId, "teams-req-1"));
+      expect(row).toMatchObject({ trainerId: id.kai, actorId: id.mia, status: 403 });
+    });
+  });
+
+  describe("/auth/me and switching", () => {
+    const me = async (token: string) => json(get("/v1/auth/me", token));
+    const switchTo = (token: string, workspaceId: string | null) => call("POST", "/v1/auth/workspace", token, { workspaceId });
+
+    test("a solo trainer: one workspace, their own, as owner with every team capability", async () => {
+      const body = await me(await tokenFor("sol"));
+      expect(body.trainer.id).toBe(id.sol);
+      expect(body.workspace).toEqual({ id: id.sol, name: "Sol Ray", own: true, role: "owner", capabilities: [...TEAM_CAPABILITIES] });
+      expect(body.workspaces).toEqual([{ id: id.sol, name: "Sol Ray", own: true, role: "owner" }]);
+      expect(body.memberOnly).toBe(false);
+      expect(body.workspaceEnded).toBeNull();
+      expect(body.flags.teams).toBe(true);
+      expect(body.capabilities).toEqual([]);
+    });
+
+    test("a member sees their own account first, then their teams; trainer stays the person", async () => {
+      const token = await tokenFor("mia");
+      await setWorkspace(token, id.kai);
+      const body = await me(token);
+      expect(body.trainer.id).toBe(id.mia);
+      expect(body.workspace).toMatchObject({ id: id.kai, name: "Kai's Studio", own: false, role: "coach" });
+      expect(body.workspace.capabilities).not.toContain("workspace.manage");
+      expect(body.workspaces.map((w: { id: string }) => w.id)).toEqual([id.mia, id.kai, id.bo]);
+    });
+
+    test("a member in a team gets the owner account's features, not their own", async () => {
+      await db.insert(trainerFeatures).values([
+        { trainerId: id.mia, feature: "imports", value: "off" },
+        { trainerId: id.mia, feature: "client_portal", value: "off" },
+      ]);
+      try {
+        const token = await tokenFor("mia");
+        expect((await me(token)).features).toMatchObject({ imports: false, clientPortal: false });
+        await setWorkspace(token, id.kai);
+        expect((await me(token)).features).toMatchObject({ imports: true, clientPortal: true });
+        // a route behind a feature follows the account too
+        expect((await get(`/v1/clients/${client.kai}/portal`, token)).status).toBe(200);
+        await db.insert(trainerFeatures).values({ trainerId: id.kai, feature: "client_portal", value: "off" });
+        expect((await me(token)).features.clientPortal).toBe(false);
+        expect((await get(`/v1/clients/${client.kai}/portal`, token)).status).toBe(404);
+      } finally {
+        await db.delete(trainerFeatures).where(inArray(trainerFeatures.trainerId, [id.mia, id.kai]));
+      }
+    });
+
+    test("a member-only person lands in their team at sign-in", async () => {
+      const token = await tokenFor("lee");
+      expect((await sessionRow(token)).workspaceTrainerId).toBe(id.kai);
+      const body = await me(token);
+      expect(body.memberOnly).toBe(true);
+      expect(body.workspace).toMatchObject({ id: id.kai, own: false, role: "coach" });
+      expect(body.workspaces).toEqual([{ id: id.kai, name: "Kai's Studio", own: false, role: "coach" }]);
+      expect(await clientIds(token)).toContain(client.kai);
+    });
+
+    test("a member-only person is locked out, not given an account, when the team is gone or the flag is off", async () => {
+      const token = await tokenFor("lee");
+      await db.delete(teamMembers).where(eq(teamMembers.memberTrainerId, id.lee));
+      let body = await me(token);
+      expect(body.workspace).toBeNull();
+      expect(body.workspaceEnded).toBe("removed");
+      expect(body.workspaces).toEqual([]);
+      expect((await get("/v1/clients", token)).status).toBe(403);
+      expect((await get("/v1/account/units", token)).status).toBe(403);
+
+      await db.insert(teamMembers).values({ workspaceTrainerId: id.kai, memberTrainerId: id.lee, role: "coach" });
+      await setFlag("teams", false, null);
+      body = await me(token);
+      expect(body.workspace).toBeNull();
+      expect(body.workspaceEnded).toBe("flag_off");
+      expect((await get("/v1/clients", token)).status).toBe(403);
+      // signing in again with the flag off still lands nowhere
+      const fresh = await tokenFor("lee");
+      expect((await sessionRow(fresh)).workspaceTrainerId).toBeNull();
+      expect((await get("/v1/clients", fresh)).status).toBe(403);
+    });
+
+    test("switch: to a team, back to your own, and the row remembers it", async () => {
+      const token = await tokenFor("mia");
+      const res = await switchTo(token, id.bo);
+      expect(res.status).toBe(200);
+      expect((await json(res)).workspace).toMatchObject({ id: id.bo, name: "Bo's Gym", own: false, role: "coach" });
+      expect((await sessionRow(token)).workspaceTrainerId).toBe(id.bo);
+      expect(await clientIds(token)).toContain(client.bo);
+
+      const back = await switchTo(token, null);
+      expect((await json(back)).workspace).toMatchObject({ id: id.mia, own: true, role: "owner" });
+      expect((await sessionRow(token)).workspaceTrainerId).toBeNull();
+      expect(await clientIds(token)).toContain(client.mia);
+    });
+
+    test("switch: 404 for a team you're not in, 409 during a view, 409 to your own account when member-only", async () => {
+      const sol = await tokenFor("sol");
+      const notIn = await switchTo(sol, id.kai);
+      expect(notIn.status).toBe(404);
+      expect(await json(notIn)).toEqual({ error: "team not found" });
+      expect((await switchTo(sol, crypto.randomUUID())).status).toBe(404);
+      expect((await sessionRow(sol)).workspaceTrainerId).toBeNull();
+
+      // a team whose owner is disabled is no team to switch to
+      const mia = await tokenFor("mia");
+      await db.update(trainers).set({ disabledAt: new Date() }).where(eq(trainers.id, id.bo));
+      expect((await switchTo(mia, id.bo)).status).toBe(404);
+      expect((await sessionRow(mia)).workspaceTrainerId).toBeNull();
+
+      // leak 9: a member-only person can't reach an account of their own
+      const lee = await tokenFor("lee");
+      expect((await switchTo(lee, null)).status).toBe(409);
+      expect((await switchTo(lee, id.lee)).status).toBe(409);
+      expect((await sessionRow(lee)).workspaceTrainerId).toBe(id.kai);
+
+      await setFlag("impersonation", true, null);
+      const admin = await tokenFor("admin");
+      expect((await call("POST", "/v1/admin/impersonate", admin, { trainerId: id.sol })).status).toBe(200);
+      expect((await switchTo(admin, null)).status).toBe(409);
+      await call("POST", "/v1/auth/impersonate/stop", admin);
+      await setFlag("impersonation", false, null);
+    });
+
+    test("a dead stored workspace, once cleared, stays cleared: re-adding the member doesn't move the old session", async () => {
+      const token = await tokenFor("mia");
+      await setWorkspace(token, id.kai);
+      await db.delete(teamMembers).where(and(eq(teamMembers.workspaceTrainerId, id.kai), eq(teamMembers.memberTrainerId, id.mia)));
+      const me = await json(get("/v1/auth/me", token));
+      expect(me.workspace).toMatchObject({ id: id.mia, own: true });
+      expect(me.workspaceEnded).toBe("removed");
+      // what the web does on seeing workspaceEnded: switch to where it is now
+      expect((await switchTo(token, null)).status).toBe(200);
+      expect((await sessionRow(token)).workspaceTrainerId).toBeNull();
+      expect((await json(get("/v1/auth/me", token))).workspaceEnded).toBeNull();
+      // added back: the old session stays in Mia's own account until she switches
+      await db.insert(teamMembers).values({ workspaceTrainerId: id.kai, memberTrainerId: id.mia, role: "coach" });
+      expect(await clientIds(token)).not.toContain(client.kai);
+      expect((await json(get("/v1/auth/me", token))).workspace).toMatchObject({ id: id.mia, own: true });
+    });
+
+    test("switch with the flag off: a team answers 404, your own account still works", async () => {
+      const token = await tokenFor("mia");
+      await setWorkspace(token, id.kai);
+      await setFlag("teams", false, null);
+      expect((await switchTo(token, id.kai)).status).toBe(404);
+      expect((await switchTo(token, null)).status).toBe(200);
+      expect((await sessionRow(token)).workspaceTrainerId).toBeNull();
+    });
+  });
+
+  describe("the admin's team routes", () => {
+    type Row = { id: string; email: string; teamName: string | null; memberOnly: boolean; teams: { workspaceId: string; role: string }[] };
+    const rowOf = (body: { trainers: Row[] }, who: string) => body.trainers.find((t) => t.id === who)!;
+    const adminCall = async (method: string, path: string, body?: unknown) => call(method, path, await tokenFor("admin"), body);
+
+    test("the admin makes a team, adds a member by id and by email, changes a role, removes them", async () => {
+      const made = await adminCall("PUT", `/v1/admin/trainers/${id.sol}/team`, { name: "  Sol's Box " });
+      expect(made.status).toBe(200);
+      expect(rowOf(await json(made), id.sol).teamName).toBe("Sol's Box");
+
+      const byId = await adminCall("POST", `/v1/admin/trainers/${id.sol}/team/members`, { trainerId: id.mia, role: "coach" });
+      expect(byId.status).toBe(201);
+      expect(rowOf(await json(byId), id.mia).teams).toContainEqual({ workspaceId: id.sol, role: "coach" });
+      const [row] = await db
+        .select()
+        .from(teamMembers)
+        .where(and(eq(teamMembers.workspaceTrainerId, id.sol), eq(teamMembers.memberTrainerId, id.mia)));
+      expect(row.addedBy).toBe(id.admin);
+
+      const byEmail = await adminCall("POST", `/v1/admin/trainers/${id.sol}/team/members`, {
+        email: EMAIL("new"),
+        name: "New Person",
+        role: "coach",
+        memberOnly: true,
+      });
+      expect(byEmail.status).toBe(201);
+      const fresh = (await json(byEmail)).trainers.find((t: Row) => t.email === EMAIL("new")) as Row;
+      expect(fresh).toMatchObject({ memberOnly: true, teams: [{ workspaceId: id.sol, role: "coach" }] });
+
+      expect((await adminCall("PATCH", `/v1/admin/trainers/${id.sol}/team/members/${id.mia}`, { role: "coach" })).status).toBe(200);
+      expect((await adminCall("PATCH", `/v1/admin/trainers/${id.sol}/team/members/${id.mia}`, { role: "assistant" })).status).toBe(422);
+      expect((await adminCall("PATCH", `/v1/admin/trainers/${id.sol}/team/members/${id.kai}`, { role: "coach" })).status).toBe(404);
+
+      // a team with members can't be dissolved
+      expect((await adminCall("PUT", `/v1/admin/trainers/${id.sol}/team`, { name: null })).status).toBe(409);
+
+      const removed = await adminCall("DELETE", `/v1/admin/trainers/${id.sol}/team/members/${id.mia}`);
+      expect(removed.status).toBe(200);
+      expect((await json(removed)).lockedOut).toBe(false);
+      const gone = await adminCall("DELETE", `/v1/admin/trainers/${id.sol}/team/members/${fresh.id}`);
+      expect((await json(gone)).lockedOut).toBe(true);
+      expect((await adminCall("DELETE", `/v1/admin/trainers/${id.sol}/team/members/${fresh.id}`)).status).toBe(404);
+
+      const dissolved = await adminCall("PUT", `/v1/admin/trainers/${id.sol}/team`, { name: null });
+      expect(dissolved.status).toBe(200);
+      expect(rowOf(await json(dissolved), id.sol).teamName).toBeNull();
+    });
+
+    test("refusals: the owner, a repeat, no team yet, a team-only owner, an assistant, an email that exists", async () => {
+      const add = (team: string, body: unknown) => adminCall("POST", `/v1/admin/trainers/${team}/team/members`, body);
+      expect((await add(id.kai, { trainerId: id.kai, role: "coach" })).status).toBe(409);
+      expect((await add(id.kai, { trainerId: id.mia, role: "coach" })).status).toBe(409);
+      expect((await add(id.sol, { trainerId: id.mia, role: "coach" })).status).toBe(409);
+      expect((await add(id.kai, { trainerId: id.sol, role: "assistant" })).status).toBe(422);
+      expect((await add(id.kai, { role: "coach" })).status).toBe(422);
+      expect((await add(id.kai, { email: EMAIL("sol"), name: "Sol again", role: "coach" })).status).toBe(409);
+      expect((await adminCall("PUT", `/v1/admin/trainers/${id.lee}/team`, { name: "Lee's" })).status).toBe(409);
+      expect(await db.select().from(teamMembers).where(eq(teamMembers.memberTrainerId, id.sol))).toEqual([]);
+    });
+
+    test("member-only is refused for a platform role, a team owner and a trainer with clients", async () => {
+      await db.insert(teamMembers).values({ workspaceTrainerId: id.kai, memberTrainerId: id.sol, role: "coach" });
+      await db.update(trainers).set({ platformRole: "support" }).where(eq(trainers.id, id.bo));
+      try {
+        const patch = (who: string) => adminCall("PATCH", `/v1/admin/trainers/${who}`, { memberOnly: true });
+        // a trainer with clients of their own (Sol, in Kai's team)
+        expect((await patch(id.sol)).status).toBe(409);
+        // a team owner
+        expect((await patch(id.kai)).status).toBe(409);
+        // a platform role (Bo is support now) — also when added to a team
+        expect((await patch(id.bo)).status).toBe(409);
+        expect(
+          (await adminCall("POST", `/v1/admin/trainers/${id.kai}/team/members`, { trainerId: id.bo, role: "coach", memberOnly: true })).status,
+        ).toBe(409);
+        // the env admin
+        expect((await patch(id.admin)).status).toBe(409);
+        // someone in no team
+        const [loner] = await db.insert(trainers).values({ name: "Loner", email: EMAIL("loner") }).returning();
+        expect((await patch(loner.id)).status).toBe(409);
+        // and a team-only person can't be given a platform role
+        expect((await adminCall("PUT", `/v1/admin/trainers/${id.lee}/role`, { role: "support" })).status).toBe(409);
+        const rows = await db.select({ memberOnly: trainers.memberOnly }).from(trainers).where(inArray(trainers.id, [id.sol, id.kai, id.bo, id.admin, loner.id]));
+        expect(rows.every((r) => !r.memberOnly)).toBe(true);
+        // clearing it always works, even with the flag off: the way out of a lockout
+        await setFlag("teams", false, null);
+        const cleared = await adminCall("PATCH", `/v1/admin/trainers/${id.lee}`, { memberOnly: false });
+        expect(cleared.status).toBe(200);
+        expect((await json(cleared)).memberOnly).toBe(false);
+      } finally {
+        await db.update(trainers).set({ platformRole: null }).where(eq(trainers.id, id.bo));
+      }
+    });
+
+    test("support reads teams on the trainer list and is refused the rest", async () => {
+      await db.update(trainers).set({ platformRole: "support" }).where(eq(trainers.id, id.sol));
+      try {
+        const sol = await tokenFor("sol");
+        const list = await get("/v1/admin/trainers", sol);
+        expect(list.status).toBe(200);
+        const body = await json(list);
+        expect(rowOf(body, id.kai).teamName).toBe("Kai's Studio");
+        expect(rowOf(body, id.lee)).toMatchObject({ memberOnly: true, teams: [{ workspaceId: id.kai, role: "coach" }] });
+        expect(rowOf(body, id.mia).teams.map((t) => t.workspaceId)).toEqual([id.kai, id.bo]);
+        expect((await call("PUT", `/v1/admin/trainers/${id.mia}/team`, sol, { name: "Nope" })).status).toBe(403);
+        expect((await call("POST", `/v1/admin/trainers/${id.kai}/team/members`, sol, { trainerId: id.mia, role: "coach" })).status).toBe(403);
+        expect((await call("PATCH", `/v1/admin/trainers/${id.kai}/team/members/${id.mia}`, sol, { role: "coach" })).status).toBe(403);
+        expect((await call("DELETE", `/v1/admin/trainers/${id.kai}/team/members/${id.mia}`, sol)).status).toBe(403);
+        expect((await call("PATCH", `/v1/admin/trainers/${id.lee}`, sol, { memberOnly: false })).status).toBe(403);
+        // a team member without a platform role never gets past the admin floor
+        expect((await get("/v1/admin/trainers", await tokenFor("mia"))).status).toBe(403);
+      } finally {
+        await db.update(trainers).set({ platformRole: null }).where(eq(trainers.id, id.sol));
+      }
+    });
+
+    test("member-only needs a live team: a row in a team whose owner is disabled doesn't count", async () => {
+      await db.insert(teamMembers).values({ workspaceTrainerId: id.bo, memberTrainerId: id.sol, role: "coach" });
+      await db.delete(clients).where(eq(clients.trainerId, id.sol));
+      await db.update(trainers).set({ disabledAt: new Date() }).where(eq(trainers.id, id.bo));
+      try {
+        const res = await adminCall("PATCH", `/v1/admin/trainers/${id.sol}`, { memberOnly: true });
+        expect(res.status).toBe(409);
+        expect((await json(res)).error).toBe("add them to a team first");
+        expect((await db.select().from(trainers).where(eq(trainers.id, id.sol)))[0].memberOnly).toBe(false);
+        // the owner back: the same request goes through
+        await db.update(trainers).set({ disabledAt: null }).where(eq(trainers.id, id.bo));
+        expect((await adminCall("PATCH", `/v1/admin/trainers/${id.sol}`, { memberOnly: true })).status).toBe(200);
+      } finally {
+        await db.update(trainers).set({ memberOnly: false }).where(eq(trainers.id, id.sol));
+        const [again] = await db.insert(clients).values({ trainerId: id.sol, name: "ZZ Sol's client" }).returning({ id: clients.id });
+        client.sol = again.id;
+      }
+    });
+
+    test("platform accounts and teams don't mix: no adding yourself or a platform account, no role for a member", async () => {
+      const add = (team: string, body: unknown) => adminCall("POST", `/v1/admin/trainers/${team}/team/members`, body);
+      // yourself (the env admin here)
+      const self = await add(id.kai, { trainerId: id.admin, role: "coach" });
+      expect(self.status).toBe(409);
+      expect((await json(self)).error).toBe("you can't add yourself to a team");
+      // another platform account: support, and the env admin added by another admin
+      await db.update(trainers).set({ platformRole: "support" }).where(eq(trainers.id, id.sol));
+      await db.update(trainers).set({ platformRole: "admin" }).where(eq(trainers.id, id.bo));
+      const support = await add(id.kai, { trainerId: id.sol, role: "coach" });
+      expect(support.status).toBe(409);
+      expect((await json(support)).error).toContain("can't join a team");
+      expect((await call("POST", `/v1/admin/trainers/${id.kai}/team/members`, await tokenFor("bo"), { trainerId: id.admin, role: "coach" })).status).toBe(409);
+      expect(await db.select().from(teamMembers).where(inArray(teamMembers.memberTrainerId, [id.sol, id.admin]))).toEqual([]);
+      // a platform account may still own a team: the owner has no member row
+      expect((await adminCall("PUT", `/v1/admin/trainers/${id.sol}/team`, { name: "Sol's Box" })).status).toBe(200);
+      // the reverse door: no platform role for someone in a team
+      const role = await adminCall("PUT", `/v1/admin/trainers/${id.mia}/role`, { role: "support" });
+      expect(role.status).toBe(409);
+      expect((await json(role)).error).toContain("remove them from the team first");
+      expect((await db.select().from(trainers).where(eq(trainers.id, id.mia)))[0].platformRole).toBeNull();
+      // clearing a role is never refused
+      expect((await adminCall("PUT", `/v1/admin/trainers/${id.sol}/role`, { role: null })).status).toBe(200);
+    });
+
+    test("every team route answers 404 with the flag off", async () => {
+      await setFlag("teams", false, null);
+      expect((await adminCall("PUT", `/v1/admin/trainers/${id.sol}/team`, { name: "Off" })).status).toBe(404);
+      expect((await adminCall("POST", `/v1/admin/trainers/${id.kai}/team/members`, { trainerId: id.sol, role: "coach" })).status).toBe(404);
+      expect((await adminCall("PATCH", `/v1/admin/trainers/${id.kai}/team/members/${id.mia}`, { role: "coach" })).status).toBe(404);
+      expect((await adminCall("DELETE", `/v1/admin/trainers/${id.kai}/team/members/${id.mia}`)).status).toBe(404);
+      expect((await db.select().from(trainers).where(eq(trainers.id, id.sol)))[0].teamName).toBeNull();
+      expect(await db.select().from(teamMembers).where(eq(teamMembers.memberTrainerId, id.mia))).toHaveLength(2);
+    });
+  });
+
+  test("a platform route may not require a team capability: the API refuses to start", () => {
+    const plugin = () => new Elysia({ prefix: "/v1/admin" }).use(trainerContext).get("/declared", () => "ok", { requires: "trainers.read" });
+    expect(() => assertDeclared(plugin())).not.toThrow();
+    // every team owner holds workspace.manage: on an admin route it would open the console to them
+    expect(() => assertDeclared(plugin().get("/team-cap", () => "owners too", { requires: "workspace.manage" }))).toThrow(
+      "platform routes may only require a platform capability: GET /v1/admin/team-cap",
+    );
+  });
+
+  describe("view as knows about teams", () => {
+    test("viewing a team owner: /auth/me names their account by the team", async () => {
+      await setFlag("impersonation", true, null);
+      const admin = await tokenFor("admin");
+      expect((await call("POST", "/v1/admin/impersonate", admin, { trainerId: id.kai })).status).toBe(200);
+      const me = await json(get("/v1/auth/me", admin));
+      expect(me.trainer.id).toBe(id.kai);
+      expect(me.workspace).toMatchObject({ id: id.kai, name: "Kai's Studio", own: true, role: "owner" });
+      expect(me.workspaces).toEqual([{ id: id.kai, name: "Kai's Studio", own: true, role: "owner" }]);
+      expect((await call("POST", "/v1/auth/impersonate/stop", admin)).status).toBe(200);
+    });
+
+    test("nobody views as a member-only person; the error names the owner", async () => {
+      await setFlag("impersonation", true, null);
+      const res = await call("POST", "/v1/admin/impersonate", await tokenFor("admin"), { trainerId: id.lee });
+      expect(res.status).toBe(409);
+      expect(await json(res)).toEqual({ error: "Lee works only inside Kai's Studio — view Kai Tan instead", ownerId: id.kai });
+      expect((await db.select().from(authSessions).where(eq(authSessions.trainerId, id.admin))).every((r) => r.actingAsTrainerId === null)).toBe(true);
+    });
+
+    test("view as from a member's ticket filed in a team opens the owner's account on that page", async () => {
+      await setFlag("impersonation", true, null);
+      const mia = await tokenFor("mia");
+      await setWorkspace(mia, id.kai);
+      const route = `/clients/${client.kai}`;
+      const filed = await call("POST", "/v1/feedback", mia, { comment: "ZZ teams team ticket", context: { ...ticketCtx, route: { ...ticketCtx.route, path: route } } });
+      expect(filed.status).toBe(200);
+      const ticketId = (await json(filed)).id as string;
+      const own = await call("POST", "/v1/feedback", await tokenFor("mia"), { comment: "ZZ teams own ticket", context: ticketCtx });
+      const ownId = (await json(own)).id as string;
+      try {
+        const [row] = await db.select().from(feedbackItems).where(eq(feedbackItems.id, ticketId));
+        expect(row).toMatchObject({ trainerId: id.mia, workspaceTrainerId: id.kai });
+        expect((await db.select().from(feedbackItems).where(eq(feedbackItems.id, ownId)))[0].workspaceTrainerId).toBeNull();
+
+        const admin = await tokenFor("admin");
+        expect((await json(get(`/v1/feedback/${ticketId}`, admin))).workspaceId).toBe(id.kai);
+        // the member sees no team ids on their own ticket, and can open its page from inside the team
+        const mine = await json(get(`/v1/feedback/${ticketId}`, mia));
+        expect(mine.workspaceId).toBeNull();
+        expect(mine.reachable).toBe(true);
+
+        const started = await call("POST", "/v1/admin/impersonate", admin, { trainerId: id.kai, ticketId });
+        expect(started.status).toBe(200);
+        expect((await json(started)).returnTo).toBe(route);
+        expect(await clientIds(admin)).toContain(client.kai);
+        await call("POST", "/v1/auth/impersonate/stop", admin);
+
+        // the reporter's own account still opens from it; a ticket filed outside the team doesn't open Kai's
+        expect((await call("POST", "/v1/admin/impersonate", admin, { trainerId: id.mia, ticketId })).status).toBe(200);
+        await call("POST", "/v1/auth/impersonate/stop", admin);
+        expect((await call("POST", "/v1/admin/impersonate", admin, { trainerId: id.kai, ticketId: ownId })).status).toBe(422);
+      } finally {
+        await db.delete(feedbackItems).where(inArray(feedbackItems.id, [ticketId, ownId]));
+      }
+    });
+  });
+});

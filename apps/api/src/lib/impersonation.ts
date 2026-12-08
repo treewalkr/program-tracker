@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   authSessions,
@@ -7,6 +7,7 @@ import {
   feedbackItems,
   impersonationWrites,
   impersonations,
+  teamMembers,
   trainers,
   type ImpersonationEndReason,
 } from "@pt/db";
@@ -27,7 +28,8 @@ import { roleOf } from "./permissions";
 export const VIEW_MS = 30 * 60_000;
 export const EDITS_MS = 10 * 60_000;
 
-export type StartFailure = { status: 404 | 409 | 422; error: string };
+/** `ownerId`: viewing a team-only person is refused; this is the team owner to view instead. */
+export type StartFailure = { status: 404 | 409 | 422; error: string; ownerId?: string };
 
 /** Close the session's open view (if any): clear the columns, stamp the audit row. */
 async function closeView(session: ResolvedSession, by: ImpersonationEndReason, now = new Date()): Promise<void> {
@@ -55,15 +57,35 @@ export async function startView(
   // platform accounts (the env admin, admin or support) are never viewed as
   if (roleOf(isAdminEmail(target.email), target.platformRole)) return { status: 409, error: "you can't view a platform admin or support account" };
   if (target.disabledAt) return { status: 409, error: `${firstName(target.name)}'s account is disabled` };
+  // a view shows the viewed trainer's own account; a team-only person has none — view the owner
+  if (target.memberOnly) {
+    const [team] = await db
+      .select({ id: trainers.id, name: trainers.name, teamName: trainers.teamName })
+      .from(teamMembers)
+      .innerJoin(trainers, eq(trainers.id, teamMembers.workspaceTrainerId))
+      .where(eq(teamMembers.memberTrainerId, target.id))
+      .orderBy(asc(teamMembers.createdAt))
+      .limit(1);
+    const where = team ? ` inside ${team.teamName?.trim() || `${firstName(team.name)}'s team`} — view ${team.name} instead` : " inside a team";
+    return { status: 409, error: `${firstName(target.name)} works only${where}`, ...(team ? { ownerId: team.id } : {}) };
+  }
 
   let ticket: { id: string; route: string } | null = null;
   if (input.ticketId) {
     const [row] = await db
-      .select({ id: feedbackItems.id, route: feedbackItems.route, trainerId: feedbackItems.trainerId })
+      .select({ id: feedbackItems.id, route: feedbackItems.route })
       .from(feedbackItems)
-      .where(eq(feedbackItems.id, input.ticketId));
-    if (!row) return { status: 404, error: "ticket not found" };
-    if (row.trainerId !== target.id) return { status: 422, error: "that ticket isn't from this trainer" };
+      // the reporter's own account, or the team account they filed it from
+      .where(
+        and(
+          eq(feedbackItems.id, input.ticketId),
+          or(eq(feedbackItems.trainerId, target.id), eq(feedbackItems.workspaceTrainerId, target.id)),
+        ),
+      );
+    if (!row) {
+      const [exists] = await db.select({ id: feedbackItems.id }).from(feedbackItems).where(eq(feedbackItems.id, input.ticketId));
+      return exists ? { status: 422, error: "that ticket isn't from this trainer" } : { status: 404, error: "ticket not found" };
+    }
     ticket = row;
   }
 

@@ -45,6 +45,7 @@ const trainerFields = {
   email: as(t.String({ format: "email", maxLength: 254 })),
   feedbackAiMode: as(oneOf(FEEDBACK_AI_MODES)),
   lastWeeksChoice: as(oneOf(WEEKS_CHOICES)),
+  teamName: str({ minLength: 1, maxLength: 80 }),
 };
 export const TrainerInsert = createInsertSchema(trainers, trainerFields);
 export const TrainerUpdate = createUpdateSchema(trainers, trainerFields);

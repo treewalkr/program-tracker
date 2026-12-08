@@ -705,9 +705,11 @@
                   <button
                     type="button"
                     class="show-me linkish view-as"
-                    title="Open the app as {item.author.name}, read-only, on the page this was filed from"
+                    title={item.workspaceId
+                      ? `Open the team account ${item.author.name} filed this from, read-only, on that page`
+                      : `Open the app as ${item.author.name}, read-only, on the page this was filed from`}
                     disabled={viewAs.busy}
-                    onclick={() => viewAs.start(item.author!.id, item.id)}
+                    onclick={() => viewAs.start(item.workspaceId ?? item.author!.id, item.id)}
                     ><Icon name="eye" size={13} />View as {firstName(item.author.name)}</button
                   >
                 {/if}

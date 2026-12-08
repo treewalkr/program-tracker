@@ -526,6 +526,13 @@
       "when": 1799500000000,
       "tag": "0075_client_portal_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1799600000000,
+      "tag": "0076_teams",
+      "breakpoints": true
     }
   ]
 }

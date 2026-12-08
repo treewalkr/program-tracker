@@ -18,6 +18,8 @@ export const ImpersonationModel = {
     reason: t.Optional(nonNull(StartOptional.properties.reason)),
   }),
   started: t.Object({ returnTo: t.String(), until: t.String() }),
+  /** Refused; `ownerId` when the target works only inside a team (view that owner instead). */
+  refused: t.Object({ error: t.String(), ownerId: t.Optional(t.String()) }),
   stopped: t.Object({ returnTo: t.String() }),
   /** Allow edits: the viewed trainer's first name, typed back. */
   allowEdits: t.Object({ confirm: t.String({ minLength: 1, maxLength: 120 }) }),

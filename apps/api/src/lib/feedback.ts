@@ -50,6 +50,7 @@ const listColumns = {
   duplicateOfId: feedbackItems.duplicateOf,
   fixPrUrl: feedbackItems.fixPr,
   fixPrAt: feedbackItems.fixPrAt,
+  workspaceTrainerId: feedbackItems.workspaceTrainerId,
   createdAt: feedbackItems.createdAt,
   updatedAt: feedbackItems.updatedAt,
 };
@@ -129,7 +130,7 @@ async function duplicateLinks(rows: ListRow[]) {
  * Sent AI answers carry `aiPublic` for everyone: confidence and the reporter's 👍/👎 (one more query);
  * a release's shipped note carries `fixPublic`: the reporter's "Fixed for you?" rating (one more).
  */
-async function hydrate(rows: ListRow[], viewerId: string | null, admin: boolean): Promise<FeedbackItem[]> {
+async function hydrate(rows: ListRow[], viewerId: string | null, admin: boolean, accountId = viewerId): Promise<FeedbackItem[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
   const comments = await db
@@ -177,10 +178,10 @@ async function hydrate(rows: ListRow[], viewerId: string | null, admin: boolean)
     for (const m of mutes) muted.add(m.itemId);
   }
   // No viewer (the export): nobody is opening pages, so don't flag any.
-  const reachable = viewerId ? await reachableItems(rows, viewerId) : null;
+  const reachable = viewerId ? await reachableItems(rows, accountId ?? viewerId) : null;
   const links = await duplicateLinks(rows);
 
-  return rows.map(({ trainerId, editorId, duplicateOfId, fixPrUrl, fixPrAt, authorEmail, authorRole, ...r }) => {
+  return rows.map(({ trainerId, editorId, duplicateOfId, fixPrUrl, fixPrAt, authorEmail, authorRole, workspaceTrainerId, ...r }) => {
     const mine = comments.filter((c) => c.itemId === r.id);
     let last: Date | null = trainerId !== viewerId ? r.createdAt : null;
     if (r.editedAt && editorId !== viewerId && (!last || r.editedAt > last)) last = r.editedAt;
@@ -222,6 +223,8 @@ async function hydrate(rows: ListRow[], viewerId: string | null, admin: boolean)
       ...r,
       // For whoever sees every ticket: the reporter is an admin or support account, so nobody may view as them.
       authorIsPlatform: admin && !!authorEmail && roleOf(isAdminEmail(authorEmail), authorRole) !== null,
+      // For whoever sees every ticket: the team account it was filed from, so View as opens that account.
+      workspaceId: admin ? workspaceTrainerId : null,
       // Security boundary: the triage note is the admin's private memo to the agent.
       triageNote: admin ? r.triageNote : null,
       attachments: itemImages?.get("") ?? [],
@@ -248,11 +251,14 @@ export function parseStatuses(raw: string | undefined): FeedbackStatus[] | null 
 
 /**
  * Who is asking. `ownerId` scopes what they may see (null = everything, the
- * admin); `viewerId` is whose unread state to compute (null = none, e.g. export).
+ * admin); `viewerId` is whose unread state to compute (null = none, e.g. export);
+ * `accountId` is the account whose pages they can open (a team member's workspace),
+ * the viewer's own when missing.
  */
 export interface FeedbackViewer {
   ownerId: string | null;
   viewerId: string | null;
+  accountId?: string | null;
 }
 const EVERYTHING: FeedbackViewer = { ownerId: null, viewerId: null };
 
@@ -275,13 +281,13 @@ export async function listFeedback(
   const rows = await selectItems()
     .where(and(statuses ? inArray(feedbackItems.status, statuses) : undefined, visibleTo(who.ownerId)))
     .orderBy(order === "newest" ? desc(feedbackItems.number) : asc(feedbackItems.number));
-  return hydrate(rows, who.viewerId, who.ownerId === null);
+  return hydrate(rows, who.viewerId, who.ownerId === null, who.accountId ?? who.viewerId);
 }
 
 /** One item, or null when it does not exist or `who` may not see it. */
 export async function getFeedback(id: string, who: FeedbackViewer = EVERYTHING): Promise<FeedbackItem | null> {
   const [row] = await selectItems().where(and(eq(feedbackItems.id, id), visibleTo(who.ownerId)));
-  return row ? ((await hydrate([row], who.viewerId, who.ownerId === null))[0] ?? null) : null;
+  return row ? ((await hydrate([row], who.viewerId, who.ownerId === null, who.accountId ?? who.viewerId))[0] ?? null) : null;
 }
 
 /** How many visible items are unread for the viewer — the sidebar badge. */

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { and, eq, inArray, like, ne } from "drizzle-orm";
 import { appSettings, clients, db, feedbackComments, feedbackItems, trainers } from "@pt/db";
-import { PLATFORM_CAPABILITIES, unpinnedContext, type PlatformCapability } from "@pt/shared";
+import { PLATFORM_CAPABILITIES, isPlatformCapability, unpinnedContext, type PlatformCapability } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { claimTrainer, createSession, SESSION_COOKIE, type AuthConfig } from "./lib/auth";
 import { setFlag } from "./lib/flags";
@@ -29,6 +29,10 @@ const EXPECTED: Record<string, PlatformCapability> = {
   "GET /v1/admin/trainers/:id/access-log": "trainers.manage",
   "GET /v1/admin/trainers/:id/features": "flags.manage",
   "PUT /v1/admin/trainers/:id/features/:feature": "flags.manage",
+  "PUT /v1/admin/trainers/:id/team": "trainers.manage",
+  "POST /v1/admin/trainers/:id/team/members": "trainers.manage",
+  "PATCH /v1/admin/trainers/:id/team/members/:memberId": "trainers.manage",
+  "DELETE /v1/admin/trainers/:id/team/members/:memberId": "trainers.manage",
   "PUT /v1/admin/login-theme": "platform.settings",
   "GET /v1/admin/clients": "platform.settings",
   "GET /v1/admin/clients/:id": "platform.settings",
@@ -68,10 +72,11 @@ describe("route capabilities", () => {
   });
 
   test("the declared capabilities are exactly the expected map", () => {
+    // platform capabilities only: team ones (teams.test.ts) share the macro
     const declared = Object.fromEntries(
       app.routes.flatMap((r) => {
         const cap = declaredCapability(r);
-        return cap ? [[`${r.method} ${r.path}`, cap]] : [];
+        return isPlatformCapability(cap) ? [[`${r.method} ${r.path}`, cap]] : [];
       }),
     );
     expect(declared).toEqual(EXPECTED);

@@ -1,7 +1,16 @@
 import { Elysia, StatusMap } from "elysia";
 import { db, impersonationWrites } from "@pt/db";
 import { SESSION_COOKIE, authDisabled, resolveSession, viewWritable } from "./auth";
-import type { PlatformCapability, PlatformRole, TrainerFeature } from "@pt/shared";
+import {
+  TEAM_CAPABILITIES,
+  teamCapabilitiesOf,
+  type Capability,
+  type PlatformCapability,
+  type PlatformRole,
+  type TeamCapability,
+  type TeamRole,
+  type TrainerFeature,
+} from "@pt/shared";
 import { requireFeature } from "./features";
 import { foreignReference } from "./ownership";
 import { ALL_CAPABILITIES, canFrom, requireCapability } from "./permissions";
@@ -19,6 +28,9 @@ export interface Impersonating {
   writable: boolean;
 }
 
+/** The web's account id on every call; a mismatch = a tab left in another account (409, the web reloads). */
+export const WORKSPACE_HEADER = "x-pt-workspace";
+
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);
 export const isWrite = (method: string) => !READS.has(method.toUpperCase());
 
@@ -32,6 +44,17 @@ export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
  * Who is calling. Every route module `.use()`s this so handlers get a typed
  * `trainerId`; Elysia dedupes it, so it runs once per request.
  *
+ * - three ids: `trainerId` = the account the request reads and writes;
+ *   `personId` = whose app this is (the signed-in person, or the viewed trainer
+ *   during a view) — personal data (feedback, email prefs, units, "who did it"
+ *   stamps) uses it; `actorId` = the human at the keyboard (audit only). For a
+ *   solo trainer all three are equal.
+ * - teams: outside a view `trainerId` is the session's workspace (lib/workspace,
+ *   resolved in lib/auth) — the person's own account, or a team they are a live
+ *   member of. `teamRole` / `teamCapabilities` say what they may do there; a
+ *   member-only person with no live team gets 403 `no team access` everywhere.
+ *   A request whose `x-pt-workspace` header names another account answers 409
+ *   `workspace changed` (a stale tab); no header = no check.
  * - no live session → 401
  * - any id in the request owned by another trainer → 404
  * - platform rights: `can(cap)` and `capabilities` are the signed-in actor's
@@ -45,7 +68,9 @@ export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
  *   on — then each one is recorded in `impersonation_writes`. The view's stop /
  *   allow-edits / lock routes live under /v1/auth, outside this guard.
  *
- * AUTH_DISABLED=true (tests, local hacking) acts as the oldest trainer, as admin.
+ * AUTH_DISABLED=true (tests, local hacking) acts as the oldest trainer, as admin
+ * and owner. During a view the viewer is the viewed trainer's owner (Allow edits
+ * still gates writes): a view always shows that trainer's own account.
  */
 export const trainerContext = new Elysia({ name: "trainer-context" })
   .resolve({ as: "scoped" }, async ({ cookie, status, route, params, query, body, request }) => {
@@ -53,6 +78,8 @@ export const trainerContext = new Elysia({ name: "trainer-context" })
     let actorId: string;
     let platformRole: PlatformRole | null = null;
     let capabilities: readonly PlatformCapability[] = [];
+    let teamRole: TeamRole = "owner";
+    let teamCapabilities: readonly TeamCapability[] = TEAM_CAPABILITIES;
     let impersonating: Impersonating | null = null;
     if (authDisabled()) {
       trainerId = actorId = await getDefaultTrainerId();
@@ -78,18 +105,39 @@ export const trainerContext = new Elysia({ name: "trainer-context" })
           return status(403, { error: `read-only while viewing as ${firstName(view.trainer.name)}` });
         }
       } else {
-        trainerId = session.actor.id;
+        // a member-only person with no live team: no account to work in, and never one of their own
+        if (!session.workspace) return status(403, { error: "no team access" });
+        trainerId = session.workspace.id;
+        teamRole = session.workspace.role;
+        teamCapabilities = teamCapabilitiesOf(teamRole);
         platformRole = session.actor.platformRole;
         capabilities = session.actor.capabilities;
       }
+      // a tab still working in another account: refuse before anything lands in the wrong one
+      const claimed = request.headers.get(WORKSPACE_HEADER);
+      if (claimed && claimed !== trainerId) return status(409, { error: "workspace changed", workspace: trainerId });
     }
     const missing = await foreignReference(trainerId, { route, params, query, body });
     if (missing) return status(404, { error: missing });
     const isAdmin = platformRole === "admin";
-    return { trainerId, actorId, isAdmin, platformRole, capabilities, can: canFrom(capabilities), impersonating };
+    // whose app this is: the viewed trainer during a view, else the signed-in person
+    const personId = impersonating ? impersonating.trainerId : actorId;
+    return {
+      trainerId,
+      personId,
+      actorId,
+      isAdmin,
+      platformRole,
+      /** Platform capabilities only (the admin floor reads its length as "has a platform role"). */
+      capabilities,
+      teamRole,
+      teamCapabilities,
+      can: canFrom([...capabilities, ...teamCapabilities] as Capability[]),
+      impersonating,
+    };
   })
-  /** `{ requires: "trainers.manage" }` on a route: 403 unless this request `can` do that. */
-  .macro({ requires: (cap: PlatformCapability) => ({ beforeHandle: requireCapability(cap) }) })
+  /** `{ requires: "trainers.manage" }` (platform) or `{ requires: "workspace.manage" }` (team): 403 unless this request `can` do that. */
+  .macro({ requires: (cap: Capability) => ({ beforeHandle: requireCapability(cap) }) })
   /**
    * `{ feature: "imports" }` on a route: 404 while that feature is off for this
    * account (lib/features: env kill → the trainer's override → the global value).

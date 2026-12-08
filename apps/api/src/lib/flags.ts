@@ -18,13 +18,15 @@ import { appSettings, db } from "@pt/db";
  * the DB, for an incident. Reads are not cached: callers ask once per request at most.
  */
 
-export const FLAGS = ["impersonation", "plan_chat"] as const;
+export const FLAGS = ["impersonation", "plan_chat", "teams"] as const;
 export type FlagName = (typeof FLAGS)[number];
 
 /** Each flag's values, off first, then the value a stored `true` means. */
 export const FLAG_VALUES = {
   impersonation: ["off", "on"],
   plan_chat: ["off", "both", "only"],
+  /** Teams of trainers: members work inside an owner's account (docs/teams-plan.md). Kill: TEAMS=off. */
+  teams: ["off", "on"],
 } as const satisfies Record<FlagName, readonly ["off", string, ...string[]]>;
 export type FlagValue<N extends FlagName = FlagName> = (typeof FLAG_VALUES)[N][number];
 /** The plan chat's mode: old builder only, both side by side, or plan chat only. */

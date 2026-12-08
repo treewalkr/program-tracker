@@ -1,5 +1,13 @@
 import { Elysia, t } from "elysia";
-import { PLATFORM_CAPABILITIES, type PlatformCapability, type PlatformRole, type ResolvedFeatures } from "@pt/shared";
+import { eq } from "drizzle-orm";
+import { authSessions, db } from "@pt/db";
+import {
+  PLATFORM_CAPABILITIES,
+  teamCapabilitiesOf,
+  type PlatformCapability,
+  type PlatformRole,
+  type ResolvedFeatures,
+} from "@pt/shared";
 import {
   OAUTH_COOKIE,
   SESSION_COOKIE,
@@ -21,7 +29,9 @@ import { flagEnabled } from "../lib/flags";
 import { featuresFor } from "../lib/features";
 import { oldestTrainerId } from "../lib/trainer";
 import { allowEdits, impersonatorOf, lockEdits, stopView } from "../lib/impersonation";
+import { liveMembership, ownWorkspace, teamsOf, type Workspace } from "../lib/workspace";
 import { ImpersonationModel } from "../models/impersonation";
+import { WorkspaceModel } from "../models/workspace";
 import { CLIENT_COOKIE, claimClient, clientCookieSecure, createClientSession } from "../lib/client-auth";
 
 const OAUTH_TTL_S = 10 * 60;
@@ -50,6 +60,9 @@ const featureFlags = (f: ResolvedFeatures) => ({
   /** The client portal (its card, links and the portal itself). */
   clientPortal: f.client_portal === "on",
 });
+
+/** A workspace as the web sees it: with what the person may do there. */
+const withCapabilities = (w: Workspace) => ({ ...w, capabilities: teamCapabilitiesOf(w.role) });
 
 /** Who is signing in: a trainer (default) or a portal client. Rides in the OAuth cookie. */
 type SignInAs = "trainer" | "client";
@@ -82,9 +95,17 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
       const session = await resolveSession(cookie[SESSION_COOKIE].value as string | undefined);
       if (!session) return status(401, { error: "signed out" });
       const live = session.view && !session.ended ? session.view : null;
-      // features belong to the account: the viewed trainer's during a live view
-      const features = await featuresFor(live ? live.trainer.id : session.actor.id);
+      // where this session works: the viewed trainer's own account during a live view (as trainerContext)
+      const workspace: Workspace | null = live ? ownWorkspace({ ...live.trainer, teamName: live.teamName }) : session.workspace;
+      const teamsOn = await flagEnabled("teams");
+      // features belong to the account: the workspace's (the viewed trainer's during a live view);
+      // a member-only person with nowhere to work gets the global values
+      const [features, teams] = await Promise.all([
+        featuresFor(workspace?.id ?? null),
+        teamsOn && !live ? teamsOf({ id: session.actor.id, platform: session.actor.platformRole !== null }) : Promise.resolve([]),
+      ]);
       const planChatMode = features.plan_chat;
+      const own = live ? [] : session.memberOnly ? [] : [session.home];
       return {
         // the trainer whose app this is: the viewed one during a live view
         trainer: live ? { ...live.trainer, ...NO_PLATFORM } : session.actor,
@@ -103,12 +124,61 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
           planChat: planChatMode !== "off",
           /** This account's plan chat (its override, else the flag): off = old builder only; both = beside it; only = replaces the old builder screens. */
           planChatMode,
+          /** Teams of trainers are on (the switcher, the admin's team tools). */
+          teams: teamsOn,
         },
         /** This account's other features (env kill → its override → the default, on). */
         features: featureFlags(features),
+        /** Where this session works and what the person may do there; null = a member-only person with no team (dead end). */
+        workspace: workspace ? withCapabilities(workspace) : null,
+        /** Every place this person may work: their own account first (never for a member-only person), then their teams. */
+        workspaces: live ? [workspace!] : [...own, ...teams],
+        /** This person has no account of their own: they only ever work inside a team. */
+        memberOnly: session.memberOnly,
+        /** Why the stored team stopped applying (or why a member-only person has none); null when it applies. */
+        workspaceEnded: live ? null : session.workspaceEnded,
       };
     },
     { detail: { summary: "Current signed-in trainer (and who is viewing as them)" } },
+  )
+  /**
+   * Work in another account: a team the person is a live member of, or `null` for their own.
+   * Reads the raw session (like impersonate/stop), so it works in any state. 404 for a team the
+   * person isn't in right now (never 403: it can't be used to probe), 409 during a live view and
+   * for a member-only person's own account. With the flag off only `null` works (it clears a dead value).
+   */
+  .post(
+    "/workspace",
+    async ({ body, cookie, status }) => {
+      if (authDisabled()) return status(409, { error: "no sessions while AUTH_DISABLED is on" });
+      const session = await resolveSession(cookie[SESSION_COOKIE].value as string | undefined);
+      if (!session) return status(401, { error: "signed out" });
+      if (session.view && !session.ended) return status(409, { error: "stop viewing as a trainer first" });
+      const own = body.workspaceId === null || body.workspaceId === session.actor.id;
+      let next: Workspace | null;
+      if (own) {
+        if (session.memberOnly) return status(409, { error: "you work only inside a team" });
+        next = session.home;
+      } else {
+        next = (await flagEnabled("teams")) ? await liveMembership({ id: session.actor.id, platform: session.actor.platformRole !== null }, body.workspaceId!) : null;
+        if (!next) return status(404, { error: "team not found" });
+      }
+      await db
+        .update(authSessions)
+        .set({ workspaceTrainerId: next.own ? null : next.id })
+        .where(eq(authSessions.id, session.sessionId));
+      return { workspace: withCapabilities(next) };
+    },
+    {
+      body: WorkspaceModel.switch,
+      response: {
+        200: WorkspaceModel.switched,
+        401: t.Object({ error: t.String() }),
+        404: t.Object({ error: t.String() }),
+        409: t.Object({ error: t.String() }),
+      },
+      detail: { summary: "Work in a team's account, or back in your own (null)" },
+    },
   )
   /**
    * End a view as a trainer. Here, not under /v1/admin: it reads the raw session,

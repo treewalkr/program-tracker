@@ -1,4 +1,4 @@
-import type { ClientExperience, ClientSex, ClientStatus, PlatformRole, ProgramWeek, TrainerFeature } from "@pt/shared";
+import type { ClientExperience, ClientSex, ClientStatus, MemberRole, PlatformRole, ProgramWeek, TrainerFeature } from "@pt/shared";
 import { client } from "./treaty";
 import { apiErrorText } from "./errors";
 
@@ -20,7 +20,16 @@ export interface TrainerAccount {
   disabledAt: string | null;
   /** This trainer's feature overrides (`feature → value`); empty = every feature inherits. On the list only; missing from an older API. */
   featureOverrides?: Partial<Record<TrainerFeature, string>>;
+  /** Non-null = this account is a team, by this name. Missing from an older API. */
+  teamName?: string | null;
+  /** Works only inside a team: no account of their own. Missing from an older API. */
+  memberOnly?: boolean;
+  /** The teams this person is in: the owner's account id and the stored role. Missing from an older API. */
+  teams?: { workspaceId: string; role: string }[];
 }
+
+/** Add a team member: an existing trainer, or someone new by email and name. */
+export type AddMember = ({ trainerId: string } | { email: string; name: string }) & { role: MemberRole; memberOnly?: boolean };
 
 /** One feature for one trainer, as the admin sees it (Platform → Trainers › Features). */
 export interface TrainerFeatureState {
@@ -133,10 +142,12 @@ export interface SentEmail {
   feedbackNumber: number | null;
 }
 
-/** What each flag can be set to: impersonation is on/off, the plan chat a three-way mode. */
+/** What each flag can be set to: impersonation and teams are on/off, the plan chat a three-way mode. */
 export interface FeatureFlagValues {
   impersonation: "off" | "on";
   plan_chat: "off" | "both" | "only";
+  /** Missing from an API older than teams. */
+  teams: "off" | "on";
 }
 
 /**
@@ -191,7 +202,7 @@ export const adminApi = {
     if (error) throw new Error(message(error));
     return data;
   },
-  async updateTrainer(id: string, body: { name?: string; disabled?: boolean }): Promise<TrainerAccount> {
+  async updateTrainer(id: string, body: { name?: string; disabled?: boolean; memberOnly?: boolean }): Promise<TrainerAccount> {
     const { data, error } = await client.v1.admin.trainers({ id }).patch(body);
     if (error) throw new Error(message(error));
     return data;
@@ -278,6 +289,28 @@ export const adminApi = {
       if (error.status === 404) return null;
       throw new Error(message(error));
     }
+    return data;
+  },
+  /** Make the account a team (its name), rename it, or dissolve it (null). Answers the whole list. */
+  async setTeam(id: string, name: string | null): Promise<TrainerAccount[]> {
+    const { data, error } = await client.v1.admin.trainers({ id }).team.put({ name });
+    if (error) throw new Error(message(error));
+    return data.trainers;
+  },
+  async addMember(teamId: string, body: AddMember): Promise<TrainerAccount[]> {
+    const { data, error } = await client.v1.admin.trainers({ id: teamId }).team.members.post(body);
+    if (error) throw new Error(message(error));
+    return data.trainers;
+  },
+  async setMemberRole(teamId: string, memberId: string, role: MemberRole): Promise<TrainerAccount[]> {
+    const { data, error } = await client.v1.admin.trainers({ id: teamId }).team.members({ memberId }).patch({ role });
+    if (error) throw new Error(message(error));
+    return data.trainers;
+  },
+  /** `lockedOut`: a team-only person who now has no team to work in. */
+  async removeMember(teamId: string, memberId: string): Promise<{ trainers: TrainerAccount[]; lockedOut: boolean }> {
+    const { data, error } = await client.v1.admin.trainers({ id: teamId }).team.members({ memberId }).delete();
+    if (error) throw new Error(message(error));
     return data;
   },
   /** View the app as a trainer (read-only, 30 min); returns the in-app path to open. */
