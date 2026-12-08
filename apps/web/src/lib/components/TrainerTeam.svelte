@@ -23,18 +23,15 @@
    * again after each change it makes.
    */
   import { onMount, tick } from "svelte";
-  import { ago } from "$lib/draftReview";
-  import { teamEventText } from "$lib/teamHistory";
-  import { MEMBER_ROLE_INFO } from "@pt/shared";
-  import type { SelectOption } from "$lib/ui/select/options";
   import Button from "$lib/ui/Button.svelte";
   import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
   import InputField from "$lib/ui/InputField.svelte";
   import InputRename from "$lib/ui/InputRename.svelte";
   import SelectCombobox from "$lib/ui/SelectCombobox.svelte";
   import SelectDescribed from "$lib/ui/SelectDescribed.svelte";
-  import Avatar from "$lib/ui/Avatar.svelte";
   import Icon from "$lib/ui/Icon.svelte";
+  import TeamMemberList, { TEAM_ROLE_OPTIONS, type TeamListMember } from "./TeamMemberList.svelte";
+  import TeamHistory from "./TeamHistory.svelte";
 
   interface Props {
     /** The account: a team (its owner's row) or a solo one about to become a team. */
@@ -52,16 +49,26 @@
 
   let { team, trainers, calls, onlist, onsay, meId = null }: Props = $props();
 
-  const ROLE_OPTIONS: SelectOption<MemberRole>[] = [
-    { value: "coach", label: MEMBER_ROLE_INFO.coach.label, description: MEMBER_ROLE_INFO.coach.description },
-    { value: "assistant", label: MEMBER_ROLE_INFO.assistant.label, description: MEMBER_ROLE_INFO.assistant.description },
-  ];
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   const members = $derived(
     trainers
-      .flatMap((t) => (t.teams ?? []).filter((m) => m.workspaceId === team.id).map((m) => ({ person: t, role: m.role as MemberRole })))
+      .flatMap((t) =>
+        (t.teams ?? []).filter((m) => m.workspaceId === team.id).map((m) => ({ person: t, role: m.role as MemberRole, waiting: !!m.invited })),
+      )
       .sort((a, b) => a.person.name.localeCompare(b.person.name)),
+  );
+  /** The admin sees every name, an owner's invites still waiting included (tagged Invited). */
+  const rows = $derived<TeamListMember[]>(
+    members.map((m) => ({
+      id: m.person.id,
+      name: m.person.name,
+      email: m.person.email,
+      role: m.role,
+      memberOnly: m.person.memberOnly,
+      status: m.person.access,
+      waiting: m.waiting,
+    })),
   );
   /**
    * Who may join: not the owner, not whoever is already in, not yourself, and never a platform
@@ -83,8 +90,6 @@
   let memberOnly = $state(false);
   let addRole = $state<MemberRole>("coach");
   let addError = $state<string | null>(null);
-  /** Redraws a member's role picker on its stored role after a refused change. */
-  let rev = $state<Record<string, number>>({});
 
   /** The history: null while it loads; `historyError` when it couldn't. */
   let history = $state<TeamEvent[] | null>(null);
@@ -142,20 +147,23 @@
     }
   }
 
-  async function setRole(memberId: string, role: MemberRole) {
-    const list = await save(`role:${memberId}`, () => calls.setMemberRole(team.id, memberId, role));
+  async function setRole(member: TeamListMember, role: MemberRole): Promise<boolean> {
+    const list = await save(`role:${member.id}`, () => calls.setMemberRole(team.id, member.id, role));
     if (list) onlist(list);
-    else rev[memberId] = (rev[memberId] ?? 0) + 1;
+    return !!list;
   }
 
-  async function remove(person: TrainerAccount) {
-    const out = await save(`remove:${person.id}`, () => calls.removeMember(team.id, person.id));
+  async function remove(member: TeamListMember) {
+    const name = member.name ?? member.email;
+    const out = await save(`remove:${member.id}`, () => calls.removeMember(team.id, member.id));
     if (!out) return;
     onlist(out.trainers);
     onsay?.(
-      out.lockedOut
-        ? `Removed ${person.name}. They work only in teams and now have none: add them to a team or make them a regular trainer`
-        : `Removed ${person.name} from ${team.teamName}`,
+      member.waiting
+        ? `Cancelled the invite to ${name}`
+        : out.lockedOut
+          ? `Removed ${name}. They work only in teams and now have none: add them to a team or make them a regular trainer`
+          : `Removed ${name} from ${team.teamName}`,
     );
   }
 
@@ -234,45 +242,8 @@
       {/if}
     </div>
 
-    {#if members.length}
-      <ul class="members" aria-label="Members of {team.teamName}">
-        {#each members as m (m.person.id)}
-          <li>
-            <span class="face"><Avatar name={m.person.name} /></span>
-            <div class="who">
-              <div class="line">
-                <strong>{m.person.name}</strong>
-                {#if m.person.memberOnly}<span class="tag" title="Works only inside teams: no account of their own">Team only</span>{/if}
-              </div>
-              <div class="subtle mail">{m.person.email}</div>
-            </div>
-            <div class="acts">
-              <div class="rolepick">
-                {#key rev[m.person.id] ?? 0}
-                  <SelectDescribed
-                    label="Role for {m.person.name}"
-                    hideLabel
-                    compact
-                    maxWidth="140px"
-                    options={ROLE_OPTIONS}
-                    value={m.role}
-                    disabled={busy !== null}
-                    onchange={(v) => setRole(m.person.id, v)}
-                  />
-                {/key}
-              </div>
-              <ConfirmButton
-                small
-                label={busy === `remove:${m.person.id}` ? "Removing…" : "Remove"}
-                confirmLabel="Remove from team?"
-                subject={m.person.name}
-                disabled={busy !== null}
-                onconfirm={() => remove(m.person)}
-              />
-            </div>
-          </li>
-        {/each}
-      </ul>
+    {#if rows.length}
+      <TeamMemberList members={rows} label="Members of {team.teamName}" busyKey={busy} onrole={setRole} onremove={remove} />
     {/if}
 
     <form class="add" onsubmit={add} novalidate>
@@ -302,7 +273,7 @@
         />
       {/if}
       <div class="addrole">
-        <SelectDescribed label="Role" compact options={ROLE_OPTIONS} value={addRole} onchange={(v) => (addRole = v)} />
+        <SelectDescribed label="Role" compact options={TEAM_ROLE_OPTIONS} value={addRole} onchange={(v) => (addRole = v)} />
       </div>
       <label class="check">
         <input type="checkbox" bind:checked={memberOnly} />
@@ -320,21 +291,7 @@
   {/if}
   {#if error}<p class="err" role="alert">{error}</p>{/if}
 
-  {#if historyError}
-    <p class="subtle">Couldn't load the team's history — {historyError}</p>
-  {:else if history?.length}
-    <section class="history" aria-label="History of {team.teamName ?? team.name}'s team">
-      <div class="addhead">History</div>
-      <ol>
-        {#each history as e (e.id)}
-          <li>
-            <span class="what">{teamEventText(e)}</span>
-            <span class="subtle by">{e.actorName ?? "a deleted admin"} · <time datetime={e.at} title={new Date(e.at).toLocaleString()}>{ago(e.at)}</time></span>
-          </li>
-        {/each}
-      </ol>
-    </section>
-  {/if}
+  <TeamHistory events={history} error={historyError} label="History of {team.teamName ?? team.name}'s team" actorFallback="a deleted admin" />
 </div>
 
 <style>
@@ -345,24 +302,10 @@
   .head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
   .head :global(svg) { color: var(--muted); flex: none; }
   .dissolve { margin-left: auto; }
-  .members { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line-soft); }
-  .members li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); flex-wrap: wrap; }
-  .face { flex: none; }
-  .who { flex: 1 1 140px; min-width: 0; }
-  .line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .mail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .rolepick { width: 140px; }
-  .tag { font-size: 11px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); white-space: nowrap; }
   .add { display: flex; flex-direction: column; gap: 8px; }
   .addhead { font: 600 12px var(--font-ui); color: var(--muted); }
   .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
   .addrole { max-width: 260px; }
-  .history { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line-soft); padding-top: 10px; }
-  .history ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 240px; overflow-y: auto; }
-  .history li { display: flex; gap: 4px 10px; flex-wrap: wrap; align-items: baseline; font-size: 13px; min-width: 0; }
-  .what { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
-  .by { white-space: nowrap; }
   .check { display: flex; align-items: center; gap: 6px; font-size: 13px; }
   .foot { display: flex; gap: 8px; flex-wrap: wrap; }
   .subtle { color: var(--muted); font-size: 12px; }

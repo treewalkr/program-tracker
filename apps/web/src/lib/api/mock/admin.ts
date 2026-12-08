@@ -105,7 +105,7 @@ const list = (): TrainerAccount[] =>
   rows.map((r) => ({
     ...r,
     featureOverrides: { ...overrides[r.id] },
-    teams: members.filter(([, m]) => m === r.id).map(([w, , role]) => ({ workspaceId: w, role })),
+    teams: members.filter(([, m]) => m === r.id).map(([w, , role]) => ({ workspaceId: w, role, invited: false })),
   }));
 const withTeams = (r: TrainerAccount): TrainerAccount => list().find((x) => x.id === r.id) ?? r;
 

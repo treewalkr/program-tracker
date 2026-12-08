@@ -56,7 +56,7 @@ describe("demo teams", () => {
 
   test("Kai owns Kai's Studio; Mia coaches in it and Lee works only in it", async () => {
     expect(await row("mock-t-kai")).toMatchObject({ teamName: "Kai's Studio", memberOnly: false, teams: [] });
-    expect((await row("mock-t-mia")).teams).toEqual([{ workspaceId: "mock-t-kai", role: "coach" }]);
+    expect((await row("mock-t-mia")).teams).toEqual([{ workspaceId: "mock-t-kai", role: "coach", invited: false }]);
     expect(await row("mock-t-lee")).toMatchObject({ memberOnly: true, teams: [{ workspaceId: "mock-t-kai", role: "coach" }] });
   });
 
@@ -96,9 +96,9 @@ describe("demo teams", () => {
 
   test("an assistant joins and changes role like a coach", async () => {
     let rows = await mockAdminApi.addMember("mock-t-kai", { trainerId: "mock-t-mo", role: "assistant", memberOnly: false });
-    expect(rows.find((r) => r.id === "mock-t-mo")?.teams).toEqual([{ workspaceId: "mock-t-kai", role: "assistant" }]);
+    expect(rows.find((r) => r.id === "mock-t-mo")?.teams).toEqual([{ workspaceId: "mock-t-kai", role: "assistant", invited: false }]);
     rows = await mockAdminApi.setMemberRole("mock-t-kai", "mock-t-mia", "assistant");
-    expect(rows.find((r) => r.id === "mock-t-mia")?.teams).toEqual([{ workspaceId: "mock-t-kai", role: "assistant" }]);
+    expect(rows.find((r) => r.id === "mock-t-mia")?.teams).toEqual([{ workspaceId: "mock-t-kai", role: "assistant", invited: false }]);
   });
 });
 
