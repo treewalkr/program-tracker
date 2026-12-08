@@ -173,7 +173,7 @@ import {
   type StoredLog,
 } from "./data";
 import { bigRoster } from "./bigRoster";
-import { mockInTeam, mockScenarioName } from "./scenario";
+import { mockInTeam, mockScenarioName, mockTeamCan } from "./scenario";
 import { DuplicateLogError, type OverviewLogDto, type SessionLogDto } from "../types";
 
 import { uuid } from "$lib/uuid";
@@ -466,7 +466,8 @@ function portalDto(clientId: string): ClientPortalDto {
   const origin = typeof location === "undefined" ? "http://localhost:5173" : location.origin;
   return {
     enabled: !!p,
-    link: p ? `${origin}/me/link/${p.token}` : null,
+    // the link signs the member in: like the API, never for a team role without clients.write
+    link: p && mockTeamCan("clients.write") ? `${origin}/me/link/${p.token}` : null,
     googleLinked: false,
     email: state.clients.find((c) => c.id === clientId)?.email ?? null,
     lastSeenAt: p?.lastSeenAt ?? null,

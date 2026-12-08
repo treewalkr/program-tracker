@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mockAccess, mockFeatures, mockFlags, mockSwitchWorkspace, mockTeam } from "./scenario";
+import { mockAccess, mockFeatures, mockFlags, mockSwitchWorkspace, mockTeam, mockTeamCan } from "./scenario";
 
 const q = (s: string) => new URLSearchParams(s);
 
@@ -136,5 +136,28 @@ describe("mockTeam", () => {
   test("?flags=teams turns teams on alone", () => {
     expect(mockFlags(q("flags=teams")).teams).toBe(true);
     expect(mockFlags(q("")).teams).toBeUndefined();
+  });
+});
+
+describe("the demo team role's capabilities", () => {
+  const g = globalThis as { location?: unknown; sessionStorage?: unknown };
+  afterEach(() => {
+    delete g.location;
+    delete g.sessionStorage;
+  });
+  const at = (search: string) => {
+    g.location = { search };
+    const store = new Map<string, string>();
+    g.sessionStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) };
+  };
+
+  test("an assistant lacks clients.write; a coach, an owner and no team have it", () => {
+    at("?team=assistant");
+    expect(mockTeamCan("clients.write")).toBe(false);
+    expect(mockTeamCan("logs.write")).toBe(true);
+    for (const search of ["?team=coach", "?team=owner", ""]) {
+      at(search);
+      expect(mockTeamCan("clients.write")).toBe(true);
+    }
   });
 });

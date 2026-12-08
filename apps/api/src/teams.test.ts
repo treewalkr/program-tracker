@@ -761,6 +761,24 @@ describe.skipIf(!dbUp)("teams", () => {
       }
     });
 
+    test("an assistant never sees a member's portal link: it signs the member in", async () => {
+      const sol = await solAssistant();
+      const kai = await tokenFor("kai");
+      try {
+        const on = await json(call("POST", `/v1/clients/${client.kai}/portal`, kai));
+        expect(on.link).toContain("/me/link/");
+        const asst = await json(get(`/v1/clients/${client.kai}/portal`, sol));
+        expect(asst).toMatchObject({ enabled: true, link: null });
+        const linkOf = async (token: string) =>
+          ((await json(get("/v1/clients/overview", token))) as { client: { id: string }; portalLink: string | null }[]).find((r) => r.client.id === client.kai)!.portalLink;
+        expect(await linkOf(sol)).toBeNull();
+        expect(await linkOf(kai)).toBe(on.link);
+        expect((await json(get(`/v1/clients/${client.kai}/portal`, kai))).link).toBe(on.link);
+      } finally {
+        await call("DELETE", `/v1/clients/${client.kai}/portal`, kai);
+      }
+    });
+
     test("an assistant's reads don't seed the libraries", async () => {
       // Bo's Gym has never opened its chains, session types or modalities
       await db.insert(teamMembers).values({ workspaceTrainerId: id.bo, memberTrainerId: id.sol, role: "assistant" });
