@@ -1,5 +1,7 @@
 import { status } from "elysia";
-import type { PortalPermission, PortalPermissionSet } from "@pt/shared";
+import { PORTAL_REFUSED, type PortalPermission, type PortalPermissionSet } from "@pt/shared";
+
+export { PORTAL_REFUSED };
 
 /**
  * Per-client portal permissions, enforced. The trainer sets them per client
@@ -10,13 +12,6 @@ import type { PortalPermission, PortalPermissionSet } from "@pt/shared";
  * (`{ portal: "log" }`), the client-side twin of the trainer's `requires`.
  * `portal-permissions.test.ts` pins the route → permission map.
  */
-
-/** What a refused route says — short and plain, so the portal can show it as is. */
-export const PORTAL_REFUSED: Record<PortalPermission, string> = {
-  log: "your coach logs your sessions for you",
-  nextWeek: "your coach hasn't shared next week",
-  history: "your coach hasn't shared your progress",
-};
 
 /**
  * The `portal` macro's beforeHandle: 403 unless this client's permissions

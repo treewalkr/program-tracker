@@ -51,3 +51,18 @@ export function portalPermissionsOf(stored: unknown): PortalPermissionSet {
   }
   return out;
 }
+
+/** What the API says when it refuses a route the trainer turned off (403) — short and
+ *  plain; the portal shows its own translated line for each. */
+export const PORTAL_REFUSED: Readonly<Record<PortalPermission, string>> = {
+  log: "your coach logs your sessions for you",
+  nextWeek: "your coach hasn't shared next week",
+  history: "your coach hasn't shared your progress",
+};
+
+/** The permission a failed portal call was refused for (a 403 with one of the lines above), or null. */
+export function refusedPermission(err: unknown): PortalPermission | null {
+  const e = err as { status?: unknown; message?: unknown } | null;
+  if (e?.status !== 403) return null;
+  return PORTAL_PERMISSIONS.find((k) => PORTAL_REFUSED[k] === e.message) ?? null;
+}

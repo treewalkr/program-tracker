@@ -31,6 +31,8 @@ import {
   type ProgramSession,
   normalizeKind,
   carriedReview,
+  PORTAL_REFUSED,
+  type PortalPermission,
 } from "@pt/shared";
 import { uuid } from "$lib/uuid";
 import { mockExerciseName, mockLogPrescription, mockPrepDone, mockState } from "./api";
@@ -253,9 +255,8 @@ const RECENT_CARDIO = 12;
 const fail = (status: number, message: string) => Object.assign(new Error(message), { status });
 
 /** Like the API's `portal` macro: 403 with the same plain words when the trainer has turned it off. */
-const REFUSED = { log: "your coach logs your sessions for you", history: "your coach hasn't shared your progress" } as const;
-function allow(perm: keyof typeof REFUSED) {
-  if (!mockPortalPermissions(clientIdOf())[perm]) throw fail(403, REFUSED[perm]);
+function allow(perm: PortalPermission) {
+  if (!mockPortalPermissions(clientIdOf())[perm]) throw fail(403, PORTAL_REFUSED[perm]);
 }
 
 const rawMockPortalApi: PortalApi = {

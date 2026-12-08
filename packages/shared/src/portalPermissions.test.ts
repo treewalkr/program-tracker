@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_PORTAL_PERMISSIONS, PORTAL_PERMISSIONS, PortalPermissions, isPortalPermission, portalPermissionsOf } from "./portalPermissions";
+import { DEFAULT_PORTAL_PERMISSIONS, PORTAL_PERMISSIONS, PORTAL_REFUSED, PortalPermissions, isPortalPermission, portalPermissionsOf, refusedPermission } from "./portalPermissions";
 
 describe("portal permissions", () => {
   test("three permissions, all on by default", () => {
@@ -40,5 +40,13 @@ describe("portal permissions", () => {
   test("isPortalPermission", () => {
     expect(isPortalPermission("history")).toBe(true);
     expect(isPortalPermission("message")).toBe(false);
+  });
+
+  test("a 403 with a refusal line names its permission; anything else is not a refusal", () => {
+    for (const k of PORTAL_PERMISSIONS) expect(refusedPermission({ status: 403, message: PORTAL_REFUSED[k] })).toBe(k);
+    expect(refusedPermission({ status: 403, message: "read-only" })).toBeNull();
+    expect(refusedPermission({ status: 422, message: PORTAL_REFUSED.log })).toBeNull();
+    expect(refusedPermission(new TypeError("Failed to fetch"))).toBeNull();
+    expect(refusedPermission(null)).toBeNull();
   });
 });
