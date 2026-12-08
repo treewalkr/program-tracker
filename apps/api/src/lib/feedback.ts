@@ -54,7 +54,7 @@ const listColumns = {
   updatedAt: feedbackItems.updatedAt,
 };
 
-type ListRow = Omit<FeedbackItemRow, "editedBy" | "duplicateOf" | "fixPr" | "fixPrAt"> & {
+type ListRow = Omit<FeedbackItemRow, "editedBy" | "duplicateOf" | "fixPr" | "fixPrAt" | "workspaceTrainerId"> & {
   fixPrUrl: string | null;
   fixPrAt: Date | null;
   author: FeedbackItem["author"];
