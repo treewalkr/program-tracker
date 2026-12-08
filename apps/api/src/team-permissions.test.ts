@@ -143,7 +143,9 @@ const WRITES: Record<string, Capability | "personal"> = {
 const OUTSIDE = ["/v1/auth", "/v1/public", "/v1/email", "/v1/agent", "/v1/portal"];
 const isWrite = (method: string) => !["GET", "HEAD", "OPTIONS"].includes(method);
 const key = (r: { method: string; path: string }) => `${r.method} ${r.path}`;
-const writes = () => app.routes.filter((r) => isWrite(r.method) && r.path.startsWith("/v1/") && !OUTSIDE.some((p) => r.path.startsWith(p)));
+/** `path` is `prefix` or under it: "/v1/portal" covers "/v1/portal/x", never "/v1/portals". */
+const under = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
+const writes = () => app.routes.filter((r) => isWrite(r.method) && r.path.startsWith("/v1/") && !OUTSIDE.some((p) => under(r.path, p)));
 
 /**
  * Reads behind a team capability. AI is the coach's workspace: every read under /v1/ai and
@@ -170,7 +172,7 @@ const AI_PREFIXES = ["/v1/ai", "/v1/client-messages"];
 
 describe("team permissions: AI reads", () => {
   test("every read under the AI prefixes is listed and declares the capability the map expects", () => {
-    const reads = app.routes.filter((r) => r.method === "GET" && AI_PREFIXES.some((p) => r.path === p || r.path.startsWith(`${p}/`)));
+    const reads = app.routes.filter((r) => r.method === "GET" && AI_PREFIXES.some((p) => under(r.path, p)));
     expect(Object.fromEntries(reads.map((r) => [key(r), declaredCapability(r) ?? "none"]))).toEqual(READS);
   });
 
@@ -181,6 +183,13 @@ describe("team permissions: AI reads", () => {
 });
 
 describe("team permissions: every write route", () => {
+  test("a guarded prefix covers its own paths only", () => {
+    expect(under("/v1/portal", "/v1/portal")).toBe(true);
+    expect(under("/v1/portal/me", "/v1/portal")).toBe(true);
+    expect(under("/v1/portals", "/v1/portal")).toBe(false);
+    expect(under("/v1/authors/x", "/v1/auth")).toBe(false);
+  });
+
   test("every write route says who may call it", () => {
     expect(writes().map(key).sort()).toEqual(Object.keys(WRITES).sort());
   });

@@ -55,7 +55,7 @@ const EXPECTED: Record<string, PlatformCapability> = {
 
 describe("route capabilities", () => {
   test("every /v1/admin route declares the capability it needs", () => {
-    const admin = app.routes.filter((r) => r.path.startsWith("/v1/admin"));
+    const admin = app.routes.filter((r) => r.path === "/v1/admin" || r.path.startsWith("/v1/admin/"));
     expect(admin.length).toBeGreaterThan(10);
     const missing = admin.filter((r) => !declaredCapability(r)).map((r) => `${r.method} ${r.path}`);
     expect(missing).toEqual([]);
