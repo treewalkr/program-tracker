@@ -1170,3 +1170,26 @@ export const impersonationWrites = pgTable(
   (t) => [index("impersonation_writes_impersonation_id_idx").on(t.impersonationId)]
 );
 export type ImpersonationWriteRow = typeof impersonationWrites.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Trainer features — the platform admin's per-trainer overrides (see @pt/shared features).
+// No row = the trainer inherits the global value.
+// ---------------------------------------------------------------------------
+
+export const trainerFeatures = pgTable(
+  "trainer_features",
+  {
+    trainerId: uuid("trainer_id")
+      .notNull()
+      .references(() => trainers.id, { onDelete: "cascade" }),
+    /** A `TRAINER_FEATURES` name. */
+    feature: text("feature").notNull(),
+    /** One of that feature's `FEATURE_VALUES`; an unknown value reads as inherit. */
+    value: text("value").notNull(),
+    /** The admin who set it; null once that account is removed. */
+    updatedBy: uuid("updated_by").references(() => trainers.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.trainerId, t.feature] })]
+);
+export type TrainerFeatureRow = typeof trainerFeatures.$inferSelect;
