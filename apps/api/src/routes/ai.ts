@@ -12,6 +12,7 @@ import {
 } from "@pt/db";
 import {
   AiProgramDraft,
+  blockLength,
   blockPulse,
   chainBalanceText,
   chainSetCounts,
@@ -103,7 +104,8 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
           const targetPlan = basedProg.phasing?.weeks?.find((w) => w.week === body.targetWeek);
           const targetDirective = targetPlan?.directive ?? null;
           const target = targetPlan?.target ?? null;
-          const plannedWeeks = basedProg.phasing?.plannedWeeks ?? basedProg.sessions.length;
+          // The block's length is its written weeks: a longer block plan never makes it "week 4 of 8".
+          const plannedWeeks = blockLength({ weeks: basedProg.sessions, phasing: basedProg.phasing });
 
           const messages = buildWeekMessages({
             ...ctx,
