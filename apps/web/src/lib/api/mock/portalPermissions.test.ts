@@ -25,6 +25,20 @@ describe("mock portal permissions (trainer switch → member's portal)", () => {
     expect(s.kind === "signedIn" ? s.me.permissions : null).toEqual({ log: false, nextWeek: true, history: false });
   });
 
+  test("a partial value kept for the tab reaches the portal as the full set", async () => {
+    // the browser's tab storage, as a page reload leaves it
+    const kept = new Map([["pt.mock.portalPermissions", JSON.stringify({ [NAT]: { history: false } })]]);
+    const g = globalThis as { sessionStorage?: unknown };
+    g.sessionStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+    try {
+      const s = await mockPortalApi.session();
+      expect(s.kind === "signedIn" ? s.me.permissions : null).toEqual({ log: true, nextWeek: true, history: false });
+    } finally {
+      resetMockPortalPermissions();
+      delete g.sessionStorage;
+    }
+  });
+
   test("an invalid change is a 422 and an unknown member a 404", async () => {
     await expect(mockApi.setClientPortalPermissions(NAT, { message: true } as never)).rejects.toMatchObject({ status: 422 });
     await expect(mockApi.setClientPortalPermissions("cl-nobody", { log: false })).rejects.toMatchObject({ status: 404 });

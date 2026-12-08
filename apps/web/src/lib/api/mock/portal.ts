@@ -262,7 +262,7 @@ const rawMockPortalApi: PortalApi = {
   async session() {
     const c = demoClient();
     // like the API: permissions only once the trainer has set any
-    const permissions = mockStoredPermissions(c.id);
+    const permissions = mockStoredPermissions(c.id) ? mockPortalPermissions(c.id) : null;
     return { kind: "signedIn", me: { client: { id: c.id, name: c.name }, trainer: { name: MOCK_TRAINER_NAME }, ...(permissions ? { permissions } : {}) } };
   },
   async week() {

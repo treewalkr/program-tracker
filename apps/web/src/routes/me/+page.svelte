@@ -278,14 +278,16 @@
     <button type="button" role="tab" id="wk-this" aria-selected={tab === "this"} aria-controls="wk-panel" tabindex={tab === "this" ? 0 : -1} class:on={tab === "this"} onclick={() => (picked = "this")} onkeydown={onTabKey}>
       {t("week.this")}
     </button>
-    {#if next}
+    {#if tabs.includes("next")}
       <button type="button" role="tab" id="wk-next" aria-selected={tab === "next"} aria-controls="wk-panel" tabindex={tab === "next" ? 0 : -1} class:on={tab === "next"} onclick={() => (picked = "next")} onkeydown={onTabKey}>
         {t("week.next")}
       </button>
     {/if}
-    <button type="button" role="tab" id="wk-progress" aria-selected={tab === "progress"} aria-controls="wk-panel" tabindex={tab === "progress" ? 0 : -1} class:on={tab === "progress"} onclick={() => (picked = "progress")} onkeydown={onTabKey}>
-      {t("week.progressTab")}
-    </button>
+    {#if tabs.includes("progress")}
+      <button type="button" role="tab" id="wk-progress" aria-selected={tab === "progress"} aria-controls="wk-panel" tabindex={tab === "progress" ? 0 : -1} class:on={tab === "progress"} onclick={() => (picked = "progress")} onkeydown={onTabKey}>
+        {t("week.progressTab")}
+      </button>
+    {/if}
     {#if tab !== "progress"}
       <span class="range tnum">{t("week.range", { from: fmtShortDate(shown.startDate), to: fmtShortDate(shown.endDate) })}</span>
     {/if}
