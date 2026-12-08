@@ -32,6 +32,11 @@ export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
  * Who is calling. Every route module `.use()`s this so handlers get a typed
  * `trainerId`; Elysia dedupes it, so it runs once per request.
  *
+ * - three ids: `trainerId` = the account the request reads and writes;
+ *   `personId` = whose app this is (the signed-in person, or the viewed trainer
+ *   during a view) — personal data (feedback, email prefs, units, "who did it"
+ *   stamps) uses it; `actorId` = the human at the keyboard (audit only). For a
+ *   solo trainer all three are equal.
  * - no live session → 401
  * - any id in the request owned by another trainer → 404
  * - platform rights: `can(cap)` and `capabilities` are the signed-in actor's
@@ -86,7 +91,9 @@ export const trainerContext = new Elysia({ name: "trainer-context" })
     const missing = await foreignReference(trainerId, { route, params, query, body });
     if (missing) return status(404, { error: missing });
     const isAdmin = platformRole === "admin";
-    return { trainerId, actorId, isAdmin, platformRole, capabilities, can: canFrom(capabilities), impersonating };
+    // whose app this is: the viewed trainer during a view, else the signed-in person
+    const personId = impersonating ? impersonating.trainerId : actorId;
+    return { trainerId, personId, actorId, isAdmin, platformRole, capabilities, can: canFrom(capabilities), impersonating };
   })
   /** `{ requires: "trainers.manage" }` on a route: 403 unless this request `can` do that. */
   .macro({ requires: (cap: PlatformCapability) => ({ beforeHandle: requireCapability(cap) }) })
