@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { and, eq, inArray, like, ne } from "drizzle-orm";
+import { and, count, eq, inArray, like, ne } from "drizzle-orm";
 import { aiGenerations, appSettings, chatMessages, clientSessions, clients, db, llmFeedback, programs, trainerFeatures, trainers } from "@pt/db";
-import { TRAINER_FEATURES, type TrainerFeature } from "@pt/shared";
+import { featureGlobals, TRAINER_FEATURES, type TrainerFeature } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { claimTrainer, createSession, SESSION_COOKIE, type AuthConfig } from "./lib/auth";
 import { CLIENT_COOKIE } from "./lib/client-auth";
 import { setFlag } from "./lib/flags";
 import { declaredFeature, featureOffBody, featuresFor } from "./lib/features";
-import { getDefaultTrainerId } from "./lib/trainer";
+import { getDefaultTrainerId, oldestTrainerId } from "./lib/trainer";
 import { app } from "./app";
 
 assertTestDatabaseUrl(process.env.DATABASE_URL);
@@ -481,6 +481,34 @@ describe.skipIf(!dbUp)("per-trainer features", () => {
     delete process.env.CLIENT_PORTAL;
     await override("kai", "client_portal", null);
     expect(await linkOf("kai", kai)).toContain("/me/link/");
+  });
+
+  test("AUTH_DISABLED: /auth/me answers the oldest trainer's features in the usual shape, and never writes", async () => {
+    process.env.AUTH_DISABLED = "true";
+    try {
+      const oldest = (await oldestTrainerId())!;
+      expect(oldest).toBeTruthy();
+      const [{ n: trainersBefore }] = await db.select({ n: count() }).from(trainers);
+      await override("kai", "imports", "off"); // not the oldest: no effect
+      await db.insert(trainerFeatures).values({ trainerId: oldest, feature: "ai_drafts", value: "off" });
+      await setFlag("plan_chat", "both", null);
+      const r = await call("GET", "/v1/auth/me");
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual({
+        trainer: null,
+        authDisabled: true,
+        impersonator: null,
+        platformRole: "admin",
+        capabilities: expect.any(Array),
+        flags: { impersonation: false, planChat: true, planChatMode: "both" },
+        features: { aiDrafts: false, imports: true, clientPortal: true },
+      });
+      expect((await db.select({ n: count() }).from(trainers))[0].n).toBe(trainersBefore);
+      // no trainer at all (an empty database): the global values, without seeding one
+      expect(await featuresFor(null)).toEqual(featureGlobals("both"));
+    } finally {
+      process.env.AUTH_DISABLED = "false";
+    }
   });
 
   test("an unknown stored value reads as inherit", async () => {

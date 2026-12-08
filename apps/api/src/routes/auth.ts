@@ -19,7 +19,7 @@ import {
 } from "../lib/auth";
 import { flagEnabled } from "../lib/flags";
 import { featuresFor } from "../lib/features";
-import { getDefaultTrainerId } from "../lib/trainer";
+import { oldestTrainerId } from "../lib/trainer";
 import { allowEdits, impersonatorOf, lockEdits, stopView } from "../lib/impersonation";
 import { ImpersonationModel } from "../models/impersonation";
 import { CLIENT_COOKIE, claimClient, clientCookieSecure, createClientSession } from "../lib/client-auth";
@@ -64,8 +64,9 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
     "/me",
     async ({ cookie, status }) => {
       if (authDisabled()) {
-        // AUTH_DISABLED acts as the oldest trainer (trainerContext): their features
-        const features = await featuresFor(await getDefaultTrainerId());
+        // AUTH_DISABLED acts as the oldest trainer (trainerContext): their features. Read only — a GET
+        // never seeds a trainer; on an empty database that's the global values.
+        const features = await featuresFor(await oldestTrainerId());
         const planChatMode = features.plan_chat;
         return {
           trainer: null,

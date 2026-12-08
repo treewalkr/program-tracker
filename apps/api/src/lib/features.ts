@@ -44,9 +44,12 @@ async function overridesOf(trainerId: string): Promise<Record<string, string>> {
   return Object.fromEntries(rows.map((r) => [r.feature, r.value]));
 }
 
-/** Every feature's value for a trainer: one query for their overrides, plus the plan chat flag read. */
-export async function featuresFor(trainerId: string): Promise<ResolvedFeatures> {
-  const [overrides, planChat] = await Promise.all([overridesOf(trainerId), storedFlagValue("plan_chat")]);
+/**
+ * Every feature's value for a trainer: one query for their overrides, plus the plan chat flag read.
+ * null (no trainer yet, AUTH_DISABLED on an empty database) = the global values.
+ */
+export async function featuresFor(trainerId: string | null): Promise<ResolvedFeatures> {
+  const [overrides, planChat] = await Promise.all([trainerId ? overridesOf(trainerId) : {}, storedFlagValue("plan_chat")]);
   return resolveFeatures({ overrides, globals: featureGlobals(planChat), env: env() });
 }
 
