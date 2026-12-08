@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mockAccess, mockFeatures, mockFlags } from "./scenario";
+import { mockAccess, mockFeatures, mockFlags, mockSwitchWorkspace, mockTeam } from "./scenario";
 
 const q = (s: string) => new URLSearchParams(s);
 
@@ -76,5 +76,50 @@ describe("mockFeatures", () => {
     expect(mockFeatures(q("")).clientPortal).toBe(false);
     expect(mockFeatures(q("features=off")).clientPortal).toBe(true);
     expect(mockFeatures(q(""))).toEqual(ALL_ON);
+  });
+});
+
+describe("mockTeam", () => {
+  const g = globalThis as { sessionStorage?: unknown };
+  afterEach(() => delete g.sessionStorage);
+  const storage = () => {
+    const store = new Map<string, string>();
+    g.sessionStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+      removeItem: (k: string) => store.delete(k),
+    };
+  };
+
+  test("no team by default; each ?team= demo has two places, so the switcher shows", () => {
+    expect(mockTeam(q(""))).toBeNull();
+    expect(mockTeam(q("team=nope"))).toBeNull();
+    const coach = mockTeam(q("team=coach"))!;
+    expect(coach.workspaces?.map((w) => [w.name, w.own, w.role])).toEqual([
+      ["You (demo)", true, "owner"],
+      ["Kai's Studio", false, "coach"],
+    ]);
+    expect(coach.workspace).toMatchObject({ name: "Kai's Studio", role: "coach" });
+    expect(coach.workspace?.capabilities).not.toContain("workspace.manage");
+    expect(mockTeam(q("team=owner"))!.workspace).toMatchObject({ own: true, role: "owner" });
+    expect(mockTeam(q("team=assistant"))!.workspace?.capabilities).toEqual(["logs.write", "assessments.write"]);
+    const only = mockTeam(q("team=member-only"))!;
+    expect(only.memberOnly).toBe(true);
+    expect(only.workspaces?.some((w) => w.own)).toBe(false);
+  });
+
+  test("kept for the tab until ?team=off; a switch holds until the next ?team=", () => {
+    storage();
+    expect(mockTeam(q("team=coach"))!.workspace?.name).toBe("Kai's Studio");
+    mockSwitchWorkspace("mock-ws-own");
+    expect(mockTeam(q(""))!.workspace).toMatchObject({ own: true, role: "owner" });
+    expect(mockTeam(q("team=coach"))!.workspace?.name).toBe("Kai's Studio");
+    expect(mockTeam(q("team=off"))).toBeNull();
+    expect(mockTeam(q(""))).toBeNull();
+  });
+
+  test("?flags=teams turns teams on alone", () => {
+    expect(mockFlags(q("flags=teams")).teams).toBe(true);
+    expect(mockFlags(q("")).teams).toBeUndefined();
   });
 });

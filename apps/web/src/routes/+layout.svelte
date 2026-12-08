@@ -32,6 +32,7 @@
   import BackButton from "$lib/ui/BackButton.svelte";
   import ViewAsBanner from "$lib/components/ViewAsBanner.svelte";
   import WorkspaceSwitcher from "$lib/components/WorkspaceSwitcher.svelte";
+  import { mockSwitchWorkspace } from "$lib/api/mock/scenario";
   import { brandSubLabel, sessionWorkspaces, showSwitcher } from "$lib/workspaces";
   import type { SessionWorkspace } from "$lib/api/auth";
   import { viewAs } from "$lib/viewAs.svelte";
@@ -52,7 +53,9 @@
     switching = true;
     switchError = null;
     try {
-      await authApi.switchWorkspace(w.own ? null : w.id);
+      // the demo keeps its place for the tab; the reload reads it (and its roster)
+      if (apiMode === "live") await authApi.switchWorkspace(w.own ? null : w.id);
+      else mockSwitchWorkspace(w.id);
       clearAllNewClientDrafts();
       window.location.assign("/");
     } catch (err) {

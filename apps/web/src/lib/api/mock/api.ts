@@ -172,7 +172,7 @@ import {
   type StoredLog,
 } from "./data";
 import { bigRoster } from "./bigRoster";
-import { mockScenarioName } from "./scenario";
+import { mockInTeam, mockScenarioName } from "./scenario";
 import { DuplicateLogError, type OverviewLogDto, type SessionLogDto } from "../types";
 
 import { uuid } from "$lib/uuid";
@@ -322,8 +322,8 @@ const clientDto = (c: ClientDto): ClientDto => ({
   effectiveDeload: effectiveDeload(state.deload, c.deloadSettings),
 });
 
-/** `?mock=roster`: one trainer with 25 members instead of the three demo ones (bigRoster.ts). */
-const roster = mockScenarioName() === "roster" ? bigRoster() : null;
+/** `?mock=roster`: one trainer with 25 members instead of the three demo ones (bigRoster.ts); a team's account in the `?team=` demo too. */
+const roster = mockScenarioName() === "roster" || mockInTeam() ? bigRoster() : null;
 /** Demo exercise ids ("ex-squat") as uuids the draft-edit schema takes, and back. */
 const standIns = new Map<string, string>();
 const demoIds = new Map<string, string>();

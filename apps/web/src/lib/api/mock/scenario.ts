@@ -1,5 +1,5 @@
-import { capabilitiesOf, isPlatformRole } from "@pt/shared";
-import type { PlanChatMode, SessionAccess, SessionFeatures, SessionFlags } from "../auth";
+import { capabilitiesOf, isPlatformRole, teamCapabilitiesOf, type TeamRole } from "@pt/shared";
+import type { PlanChatMode, SessionAccess, SessionFeatures, SessionFlags, SessionTeams, SessionWorkspace } from "../auth";
 
 /**
  * The raw `?mock=` demo choice, kept for the tab in sessionStorage (its own key, apart from the
@@ -39,7 +39,8 @@ export function mockFlags(params: URLSearchParams): SessionFlags & { planChatMod
   }
   const names = on.split(",").map((s) => s.trim());
   const planChatMode: PlanChatMode = names.includes("plan_chat_only") ? "only" : names.includes("plan_chat") ? "both" : "off";
-  return { impersonation: false, planChat: planChatMode !== "off", planChatMode };
+  // `?flags=teams` turns teams on alone (the admin's team tools); `?team=` turns them on too
+  return { impersonation: false, planChat: planChatMode !== "off", planChatMode, ...(names.includes("teams") ? { teams: true } : {}) };
 }
 
 const FEATURES_KEY = "pt.mock.features";
@@ -95,4 +96,82 @@ export function mockAccess(params: URLSearchParams): SessionAccess {
   }
   if (role === "trainer") return { platformRole: null, capabilities: [] };
   return isPlatformRole(role) ? { platformRole: role, capabilities: capabilitiesOf(role) } : {};
+}
+
+const TEAM_KEY = "pt.mock.team";
+const PLACE_KEY = "pt.mock.workspace";
+export const MOCK_TEAMS = ["owner", "coach", "assistant", "member-only"] as const;
+export type MockTeam = (typeof MOCK_TEAMS)[number];
+
+/** The demo's places to work: your own account, Kai's Studio (Kai's account, a team) and Mia's Gym. */
+const OWN: SessionWorkspace = { id: "mock-ws-own", name: "You (demo)", own: true, role: "owner" };
+const team = (id: string, name: string, role: TeamRole): SessionWorkspace => ({ id, name, own: false, role });
+
+/** Each demo's places, the one it lands in first. Every demo has two, so the switcher shows. */
+function placesOf(demo: MockTeam): { all: SessionWorkspace[]; landing: string } {
+  switch (demo) {
+    // your account is a team (you own it); you also coach in Mia's Gym
+    case "owner":
+      return { all: [{ ...OWN, name: "Your Studio" }, team("mock-ws-mia", "Mia's Gym", "coach")], landing: OWN.id };
+    case "coach":
+    case "assistant":
+      return { all: [OWN, team("mock-ws-kai", "Kai's Studio", demo)], landing: "mock-ws-kai" };
+    // no account of your own: two teams, never "Your account"
+    case "member-only":
+      return { all: [team("mock-ws-kai", "Kai's Studio", "coach"), team("mock-ws-mia", "Mia's Gym", "coach")], landing: "mock-ws-kai" };
+  }
+}
+
+/**
+ * The demo's team, kept for the tab like the role: `?team=owner|coach|assistant|member-only` fills
+ * the session's workspace and workspaces (two places, so the switcher shows) and turns teams on;
+ * `?team=off` clears it. Composes with `?role=` (the platform role) and `?flags=`. Where the demo
+ * works now is kept apart (`mockSwitchWorkspace`), so a switch survives the reload.
+ */
+export function mockTeam(params: URLSearchParams): SessionTeams | null {
+  const asked = params.get("team");
+  let demo = asked && asked !== "off" ? asked : "";
+  try {
+    if (asked) {
+      sessionStorage.setItem(TEAM_KEY, demo);
+      sessionStorage.removeItem(PLACE_KEY);
+    }
+    demo = sessionStorage.getItem(TEAM_KEY) ?? "";
+  } catch {
+    // no storage: the URL alone decides
+  }
+  if (!(MOCK_TEAMS as readonly string[]).includes(demo)) return null;
+  const { all, landing } = placesOf(demo as MockTeam);
+  let at = landing;
+  try {
+    at = sessionStorage.getItem(PLACE_KEY) ?? landing;
+  } catch {
+    // no storage: where the demo lands
+  }
+  const current = all.find((w) => w.id === at) ?? all.find((w) => w.id === landing)!;
+  return {
+    workspace: { ...current, capabilities: [...teamCapabilitiesOf(current.role)] },
+    workspaces: all,
+    memberOnly: demo === "member-only",
+    workspaceEnded: null,
+  };
+}
+
+/** The demo switches place: kept for the tab, read on the reload that follows. */
+export function mockSwitchWorkspace(id: string): void {
+  try {
+    sessionStorage.setItem(PLACE_KEY, id);
+  } catch {
+    // no storage: the switch lasts until the reload
+  }
+}
+
+/**
+ * Whether the demo works inside someone else's team now: the trainer mock shows that team's
+ * 25-member roster (bigRoster.ts) instead of the three demo members. Read once, when the mock loads.
+ */
+export function mockInTeam(): boolean {
+  if (typeof location === "undefined") return false;
+  const teams = mockTeam(new URLSearchParams(location.search));
+  return !!teams?.workspace && !teams.workspace.own;
 }
