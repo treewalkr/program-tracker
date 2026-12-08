@@ -1050,7 +1050,7 @@ describe.skipIf(!dbUp)("teams", () => {
         await adminCall("POST", `/v1/admin/trainers/${invite.id}/team/members`, { trainerId: id.bo, role: "coach" });
         const full = await adminCall("DELETE", `/v1/admin/trainers/${invite.id}`);
         expect(full.status).toBe(409);
-        expect(await full.json()).toEqual({ error: "remove the team's members first" });
+        expect(await full.json()).toEqual({ error: "remove the team's members or invites first" });
         expect((await events(invite.id)).map((e) => e.action)).toEqual(["team_created", "member_added"]);
         expect((await db.select().from(trainers).where(eq(trainers.id, invite.id))).length).toBe(1);
       } finally {
@@ -1914,6 +1914,31 @@ describe.skipIf(!dbUp)("teams", () => {
       ]);
       expect(JSON.stringify(view)).not.toContain("Ana Secret");
       expect(JSON.stringify(view)).not.toContain("Sol Ray");
+    });
+
+    test("for the admin a waiting invite is an invite: adding them, viewing as them, dissolving the team", async () => {
+      const admin = await tokenFor("admin");
+      const adminCall = (method: string, path: string, body?: unknown) => call(method, path, admin, body);
+      // Bo invites first (the older row), then the admin adds the same person to Kai's Studio
+      const made = memberOf((await json(call("POST", "/v1/team/members", await tokenFor("bo"), { email: SAMPLE, role: "coach" }))) as View, SAMPLE).id;
+      const again = await adminCall("POST", `/v1/admin/trainers/${id.bo}/team/members`, { trainerId: made, role: "coach", memberOnly: true });
+      expect(again.status).toBe(409);
+      expect(await again.json()).toEqual({ error: "teams-ana is already invited — cancel the invite first" });
+      expect((await adminCall("POST", `/v1/admin/trainers/${id.kai}/team/members`, { trainerId: made, role: "coach", memberOnly: true })).status).toBe(201);
+      // view as names the team they work in, not the one that only invited them
+      await setFlag("impersonation", true, null);
+      try {
+        const view = await adminCall("POST", "/v1/admin/impersonate", { trainerId: made });
+        expect(view.status).toBe(409);
+        expect(await view.json()).toMatchObject({ ownerId: id.kai, error: expect.stringContaining("Kai's Studio") });
+      } finally {
+        await setFlag("impersonation", false, null);
+      }
+      // a team with only an invite left still has someone to take back before it closes
+      await db.delete(teamMembers).where(and(eq(teamMembers.workspaceTrainerId, id.bo), eq(teamMembers.memberTrainerId, id.mia)));
+      const close = await adminCall("PUT", `/v1/admin/trainers/${id.bo}/team`, { name: null });
+      expect(close.status).toBe(409);
+      expect(await close.json()).toEqual({ error: "remove the team's members or invites first" });
     });
 
     test("a team holds 10 invites waiting and 50 people: one refusal each, whatever the email", async () => {

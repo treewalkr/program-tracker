@@ -307,7 +307,7 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
           .from(teamMembers)
           .where(eq(teamMembers.workspaceTrainerId, row.id))
           .limit(1);
-        if (member) return status(409, { error: "remove the team's members first" });
+        if (member) return status(409, { error: "remove the team's members or invites first" });
       }
       const action = !row.teamName ? (name ? "team_created" : null) : !name ? "team_closed" : name !== row.teamName ? "team_renamed" : null;
       await db.transaction(async (tx) => {
@@ -347,10 +347,14 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
         if (person.id === personId) return status(409, { error: "you can't add yourself to a team" });
         if (isAdminEmail(person.email) || roleOf(false, person.platformRole)) return status(409, { error: PLATFORM_MEMBER });
         const [already] = await db
-          .select({ id: teamMembers.memberTrainerId })
+          .select({ invitedAt: teamMembers.invitedAt })
           .from(teamMembers)
           .where(and(eq(teamMembers.workspaceTrainerId, team.id), eq(teamMembers.memberTrainerId, person.id)));
-        if (already) return status(409, { error: `${person.name} is already in this team` });
+        if (already) {
+          return status(409, {
+            error: already.invitedAt ? `${person.name} is already invited — cancel the invite first` : `${person.name} is already in this team`,
+          });
+        }
         if (body.memberOnly && !person.memberOnly) {
           const problem = await memberOnlyProblem(person, true);
           if (problem) return status(409, { error: problem });
@@ -491,7 +495,7 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
       // an invite that owns a team: its members and history would go with it, unrecorded
       if (row.teamName) {
         const [member] = await db.select({ id: teamMembers.memberTrainerId }).from(teamMembers).where(eq(teamMembers.workspaceTrainerId, row.id)).limit(1);
-        return status(409, { error: member ? "remove the team's members first" : "dissolve the team first" });
+        return status(409, { error: member ? "remove the team's members or invites first" : "dissolve the team first" });
       }
       await db.transaction(async (tx) => {
         // an invite added to a team leaves it with them: each team's history says so (the row keeps their name)
