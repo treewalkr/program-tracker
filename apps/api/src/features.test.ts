@@ -189,6 +189,15 @@ describe.skipIf(!dbUp)("per-trainer features", () => {
       features: { aiDrafts: boolean; imports: boolean; clientPortal: boolean };
     };
   const imports = (who: "kai" | "ann", token: string) => call("GET", `/v1/ai/imports?clientId=${clientOf[who]}`, { token });
+  /** Turns the client's portal on and signs in from the link: the link token and the session cookie. */
+  const openPortal = async (who: "kai" | "ann") => {
+    const on = await call("POST", `/v1/clients/${clientOf[who]}/portal`, { token: await tokenFor(who) });
+    expect(on.status).toBe(200);
+    const linkToken = decodeURIComponent((on.body.link as string).split("/me/link/")[1]);
+    const signIn = await call("POST", `/v1/portal/link/${linkToken}`);
+    expect(signIn.status).toBe(200);
+    return { linkToken, session: /pt_client=([^;]+)/.exec(signIn.setCookie ?? "")![1] };
+  };
 
   beforeAll(async () => {
     for (const [k, v] of Object.entries(env)) {
@@ -452,6 +461,26 @@ describe.skipIf(!dbUp)("per-trainer features", () => {
     process.env.AI_DRAFTS = "off";
     const killed = await call("GET", path, { token: boss });
     expect(killed.body.features.find((f: { feature: string }) => f.feature === "ai_drafts")).toMatchObject({ value: "off", killed: true, global: "on" });
+  });
+
+  test("the overview carries no portal link while the trainer's client portal is off", async () => {
+    const kai = await tokenFor("kai");
+    await openPortal("kai");
+    await openPortal("ann");
+    const linkOf = async (who: "kai" | "ann", token: string) => {
+      const r = await call("GET", "/v1/clients/overview", { token });
+      expect(r.status).toBe(200);
+      return (r.body as { client: { id: string }; portalLink: string | null }[]).find((row) => row.client.id === clientOf[who])!.portalLink;
+    };
+    expect(await linkOf("kai", kai)).toContain("/me/link/");
+    await override("kai", "client_portal", "off");
+    expect(await linkOf("kai", kai)).toBeNull();
+    expect(await linkOf("ann", await tokenFor("ann"))).toContain("/me/link/");
+    process.env.CLIENT_PORTAL = "off";
+    expect(await linkOf("ann", await tokenFor("ann"))).toBeNull();
+    delete process.env.CLIENT_PORTAL;
+    await override("kai", "client_portal", null);
+    expect(await linkOf("kai", kai)).toContain("/me/link/");
   });
 
   test("an unknown stored value reads as inherit", async () => {
