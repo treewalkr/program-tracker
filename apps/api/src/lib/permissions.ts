@@ -2,6 +2,7 @@ import { status } from "elysia";
 import {
   PLATFORM_CAPABILITIES,
   capabilitiesOf,
+  isPlatformCapability,
   isPlatformRole,
   isTeamCapability,
   type Capability,
@@ -64,13 +65,16 @@ export function declaredCapability(route: { hooks: unknown }): Capability | null
 
 /**
  * Fails closed at boot: throws unless every route on `app` declares a
- * capability with `requires`. Wrap a plugin whose routes are all platform-only
- * (`/v1/admin`), so a new route without one stops the API from starting
+ * **platform** capability with `requires`. Wrap a plugin whose routes are all
+ * platform-only (`/v1/admin`), so a new route without one — or with a team
+ * capability, which every team owner holds — stops the API from starting
  * instead of serving it to every role.
  */
 export function assertDeclared<T extends { routes: { method: string; path: string; hooks: unknown }[] }>(app: T): T {
   const missing = app.routes.filter((r) => !declaredCapability(r)).map((r) => `${r.method} ${r.path}`);
   if (missing.length) throw new Error(`routes with no capability (add { requires: "…" }): ${missing.join(", ")}`);
+  const team = app.routes.filter((r) => !isPlatformCapability(declaredCapability(r))).map((r) => `${r.method} ${r.path}`);
+  if (team.length) throw new Error(`platform routes may only require a platform capability: ${team.join(", ")}`);
   return app;
 }
 

@@ -6,6 +6,9 @@ import { assertTestDatabaseUrl } from "./testing/test-db";
 import { createSession, resolveSession, sha256, SESSION_COOKIE } from "./lib/auth";
 import { setFlag } from "./lib/flags";
 import { settleRequestLogs } from "./lib/request-log";
+import { Elysia } from "elysia";
+import { assertDeclared } from "./lib/permissions";
+import { trainerContext } from "./lib/trainer-context";
 import { app } from "./app";
 
 /**
@@ -838,6 +841,15 @@ describe.skipIf(!dbUp)("teams", () => {
       expect((await db.select().from(trainers).where(eq(trainers.id, id.sol)))[0].teamName).toBeNull();
       expect(await db.select().from(teamMembers).where(eq(teamMembers.memberTrainerId, id.mia))).toHaveLength(2);
     });
+  });
+
+  test("a platform route may not require a team capability: the API refuses to start", () => {
+    const plugin = () => new Elysia({ prefix: "/v1/admin" }).use(trainerContext).get("/declared", () => "ok", { requires: "trainers.read" });
+    expect(() => assertDeclared(plugin())).not.toThrow();
+    // every team owner holds workspace.manage: on an admin route it would open the console to them
+    expect(() => assertDeclared(plugin().get("/team-cap", () => "owners too", { requires: "workspace.manage" }))).toThrow(
+      "platform routes may only require a platform capability: GET /v1/admin/team-cap",
+    );
   });
 
   describe("view as knows about teams", () => {
