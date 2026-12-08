@@ -3,7 +3,7 @@ import type { CardioTarget } from "./domain";
 import { DELOAD_RULES } from "./deload";
 import { shortDate } from "./autoreg";
 import { cardioDone, cardioUnitLabel, cardioWeekTotals, isoWeekStart, type CardioCountLog } from "./cardio";
-import { blockPosition, blockPulse, blockWeekOfLog, daysIntoBlock, daysTracked, localDateOf, mainLiftIds, pulseSummary, sessionWeeks, timedExerciseIds, trackingStartDate } from "./metrics";
+import { blockPosition, blockPulse, blockWeekOfDate, daysIntoBlock, daysTracked, localDateOf, mainLiftIds, pulseSummary, timedExerciseIds, trackingStartDate } from "./metrics";
 import type { SignalLog, SignalProgram } from "./metrics";
 
 /**
@@ -65,9 +65,10 @@ export function bySeverity(a: Pick<Signal, "severity">, b: Pick<Signal, "severit
  *  same load) from reading as fatigue. */
 function rpeCreep(program: SignalProgram, logs: SignalLog[], nameOf: (id: string) => string): Signal | null {
   const byWork = new Map<string, Map<number, { rpeSum: number; n: number }>>();
-  const weekOfSession = sessionWeeks(program);
+  // By date, not by session: RPE and e1RM trends follow when the work was done, so a
+  // make-up session carries the fatigue (or strength) of the week it was done in.
   for (const log of logs) {
-    const week = blockWeekOfLog(program, logs, log, weekOfSession);
+    const week = blockWeekOfDate(program, logs, log.date);
     for (const s of log.sets) {
       if (!s.weightKg || !s.rpe || !s.reps || s.asPlanned) continue;
       const key = `${s.exerciseId}@${s.weightKg}x${s.reps}`;
@@ -128,9 +129,10 @@ function prescribedLoad(program: SignalProgram, exerciseId: string, week: number
  *  lower) from the peak week on, the plateau is the plan and nothing fires. */
 function stall(program: SignalProgram, logs: SignalLog[], nameOf: (id: string) => string, timed: Set<string>): Signal | null {
   const weeklyBest = new Map<string, Map<number, number>>();
-  const weekOfSession = sessionWeeks(program);
+  // By date, not by session: RPE and e1RM trends follow when the work was done, so a
+  // make-up session carries the fatigue (or strength) of the week it was done in.
   for (const log of logs) {
-    const week = blockWeekOfLog(program, logs, log, weekOfSession);
+    const week = blockWeekOfDate(program, logs, log.date);
     for (const s of log.sets) {
       if (!s.weightKg || !s.reps || s.reps > 12 || s.asPlanned || timed.has(s.exerciseId)) continue;
       const e1rm = estimate1rm(s.weightKg, s.reps);

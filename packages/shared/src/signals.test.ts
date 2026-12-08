@@ -895,3 +895,70 @@ describe("cardio-behind counts the block week (#9)", () => {
     expect(cardioBehindSignal(owner, target, logs.slice(0, 1), new Date(2026, 11, 5, 12).getTime(), null, "2026-12-03")).toBeNull();
   });
 });
+
+describe("fatigue and stall read the week the work was done in (#11)", () => {
+  // Four written weeks from Mon 2 Nov 2026; three sessions a week, no load targets.
+  const program: SignalProgram = {
+    id: "pg-mk",
+    clientId: "cl-1",
+    name: "Base",
+    status: "active",
+    startsOn: "2026-11-02",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    weeks: [1, 2, 3, 4].map((week) => ({
+      week,
+      sessions: [1, 2, 3].map((n) => ({
+        id: `w${week}s${n}`, name: `S${n}`, seq: n, order: 0, kind: "exercises",
+        exercises: [{ id: `pe${week}${n}`, exerciseId: "ex-squat", order: 0, role: "primary", prescribedSets: [{ setNumber: 1, type: "working", reps: 5, amrap: false }] }],
+      })),
+    })) as unknown as SignalProgram["weeks"],
+  };
+  const L = (date: string, sid: string, sets: [number, number, number?][]): SignalLog => ({
+    programId: "pg-mk",
+    date,
+    programSessionId: sid,
+    sets: sets.map(([weightKg, reps, rpe]) => ({ exerciseId: "ex-squat", type: "working" as const, weightKg, reps, rpe: rpe ?? null })),
+  });
+
+  test("a Week 1 make-up done in Week 3 at a harder RPE raises the fatigue signal", () => {
+    const logs = [L("2026-11-03", "w1s1", [[100, 5, 7], [100, 5, 7]]), L("2026-11-16", "w1s3", [[100, 5, 9.5], [100, 5, 9.5]])];
+    const s = kinds(program, logs, new Date(2026, 10, 17, 12).getTime()).find((x) => x.kind === "rpe-creep");
+    expect(s?.evidence).toBe("100 kg × 5 rates +2.5 RPE in week 3 vs week 1 at the same load and reps.");
+  });
+
+  test("a heavier Week 1 make-up after the block isn't read as an early peak (no plateau)", () => {
+    const logs = [
+      ...["2026-11-03", "2026-11-10", "2026-11-17", "2026-11-24"].map((d, i) => L(d, `w${i + 1}s1`, [[80, 5]])),
+      L("2026-12-01", "w1s3", [[90, 5]]),
+    ];
+    expect(kinds(program, logs, new Date(2026, 11, 2, 12).getTime()).find((x) => x.kind === "stall")).toBeUndefined();
+  });
+});
+
+describe("the off-plan volume check quotes the pulse table (#11)", () => {
+  test("its numbers are the pulse rows', make-ups included where the pulse counts them", () => {
+    const program: SignalProgram = {
+      id: "pg-ov",
+      clientId: "cl-1",
+      name: "Base",
+      status: "active",
+      startsOn: "2026-11-02",
+      createdAt: "2026-10-01T00:00:00.000Z",
+      phasing: { plannedWeeks: 3, phase: "accumulation", weeks: [{ week: 1, directive: "base" }, { week: 2, directive: "+volume" }, { week: 3, directive: "base" }] },
+      weeks: [1, 2, 3].map((week) => ({
+        week,
+        sessions: [1, 2].map((n) => ({ id: `w${week}s${n}`, name: `S${n}`, seq: n, order: 0, kind: "exercises", exercises: [] })),
+      })) as unknown as SignalProgram["weeks"],
+    };
+    const L = (date: string, sid: string, kg: number): SignalLog => ({
+      programId: "pg-ov", date, programSessionId: sid, sets: [{ exerciseId: "ex-squat", type: "working", weightKg: kg, reps: 5 }],
+    });
+    // W1 Session 1 on time, W1 Session 2 made up on Mon 9 Nov (W2), W2 Session 1 on Tue 10 Nov.
+    const logs = [L("2026-11-03", "w1s1", 100), L("2026-11-09", "w1s2", 100), L("2026-11-10", "w2s1", 100)];
+    const now = new Date(2026, 10, 12, 12).getTime();
+    const rows = blockPulse(program, logs, now);
+    const t = (kg: number) => (kg >= 1000 ? `${(kg / 1000).toFixed(1)}t` : `${Math.round(kg)}kg`);
+    const flat = computeSignals(program, logs, () => "Squat", null, now).find((s) => s.id === "offplan-vol:pg-ov:w2");
+    expect(flat?.evidence).toContain(`logged overall volume is ${t(rows[1].overallVolume)} vs ${t(rows[0].overallVolume)} last week`);
+  });
+});
