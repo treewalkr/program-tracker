@@ -2,6 +2,7 @@ import { and, desc, eq, gt, isNotNull, isNull, ne, sql, type SQL } from "drizzle
 import { clientSessions, clients, db, trainers } from "@pt/db";
 import { authConfig, randomToken, secureCookies, sha256, type GoogleProfile } from "./auth";
 import { appUrl } from "./email-links";
+import { portalPermissionsOf, type PortalPermissionSet } from "@pt/shared";
 
 /**
  * Client portal sign-in. A trainer turns the portal on per client; the client
@@ -35,19 +36,21 @@ export async function createClientSession(clientId: string): Promise<{ token: st
 export interface SessionClient {
   clientId: string;
   trainerId: string;
+  /** The trainer's per-client portal permissions, merged over the defaults. */
+  permissions: PortalPermissionSet;
 }
 
 /** The signed-in client for a cookie token, or null when missing, expired, or the portal is closed to them. */
 export async function clientForToken(token: string | undefined): Promise<SessionClient | null> {
   if (!token) return null;
   const [row] = await db
-    .select({ clientId: clients.id, trainerId: clients.trainerId })
+    .select({ clientId: clients.id, trainerId: clients.trainerId, portalPermissions: clients.portalPermissions })
     .from(clientSessions)
     .innerJoin(clients, eq(clients.id, clientSessions.clientId))
     .innerJoin(trainers, eq(trainers.id, clients.trainerId))
     .where(and(eq(clientSessions.id, await sha256(token)), gt(clientSessions.expiresAt, new Date()), portalOpen))
     .limit(1);
-  return row ?? null;
+  return row ? { clientId: row.clientId, trainerId: row.trainerId, permissions: portalPermissionsOf(row.portalPermissions) } : null;
 }
 
 export async function deleteClientSession(token: string | undefined): Promise<void> {

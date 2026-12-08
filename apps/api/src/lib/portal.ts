@@ -85,8 +85,9 @@ export async function portalWeekContext(clientId: string, now = Date.now()): Pro
   };
 }
 
-/** `GET /v1/portal/week` — current + next week, projected through the client-safe allow-list. */
-export async function loadPortalWeek(clientId: string, now = Date.now()): Promise<PortalWeekDto> {
+/** `GET /v1/portal/week` — current + next week, projected through the client-safe allow-list.
+ *  `nextWeek: false` (the trainer hasn't shared it) leaves next week out; nothing else changes. */
+export async function loadPortalWeek(clientId: string, now = Date.now(), opts: { nextWeek?: boolean } = {}): Promise<PortalWeekDto> {
   const ctx = await portalWeekContext(clientId, now);
   if (!ctx) return { program: null, currentWeek: null, weeks: [] };
   const { program, currentWeek, startDate, started, lastWeekStart } = ctx;
@@ -132,7 +133,7 @@ export async function loadPortalWeek(clientId: string, now = Date.now()): Promis
   }
 
   const weeks: PortalWeek[] = [];
-  for (const week of [currentWeek, currentWeek + 1]) {
+  for (const week of opts.nextWeek === false ? [currentWeek] : [currentWeek, currentWeek + 1]) {
     const doc = program.sessions.find((w) => w.week === week);
     // next week shows only once it's planned; the current week always shows (possibly empty)
     if (!doc && week !== currentWeek) continue;
