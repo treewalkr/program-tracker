@@ -25,6 +25,7 @@
   import { viewAs } from "$lib/viewAs.svelte";
   import LinkButton from "$lib/ui/LinkButton.svelte";
   import TrainerFeatures from "$lib/components/TrainerFeatures.svelte";
+  import TrainerTeam from "$lib/components/TrainerTeam.svelte";
   import type { TrainerFeatures as TrainerFeaturesDto } from "$lib/api/admin";
 
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -41,8 +42,8 @@
     { value: "invited", label: "Invited" },
     { value: "disabled", label: "Disabled" },
   ];
-  type Act = "off" | "on" | "remove" | "role";
-  const WORKING: Record<Act, string> = { off: "Turning off…", on: "Turning on…", remove: "Removing…", role: "Saving role…" };
+  type Act = "off" | "on" | "remove" | "role" | "regular";
+  const WORKING: Record<Act, string> = { off: "Turning off…", on: "Turning on…", remove: "Removing…", role: "Saving role…", regular: "Saving…" };
   /** The trainer calls: the server's, or the demo's in-memory list (same refusals). */
   const accounts = apiMode === "live" ? adminApi : mockAdminApi;
 
@@ -65,7 +66,9 @@
     if (/own role/i.test(detail)) return "You can't change your own role — ask another admin.";
     if (/own access/i.test(detail)) return "You can't turn off your own access.";
     if (/admin only/i.test(detail)) return "Your role can't do that — ask an admin.";
+    if (/team-only|platform role/i.test(detail)) return "Someone who works only in a team can't hold a platform role — make them a regular trainer first.";
     if (act === "role") return "Couldn't change the role — check your connection and try again.";
+    if (act === "regular") return "Couldn't make them a regular trainer — check your connection and try again.";
     const what = act === "remove" ? "remove the invite" : `turn access ${act}`;
     return `Couldn't ${what} — check your connection and try again.`;
   }
@@ -174,6 +177,25 @@
     const own = Object.fromEntries(f.features.filter((x) => x.override !== null).map((x) => [x.feature, x.override as string]));
     trainers = trainers?.map((x) => (x.id === f.trainer.id ? { ...x, featureOverrides: own } : x)) ?? null;
   }
+  /** Teams are on (the global `teams` flag): rows show who owns and who is in a team. */
+  const teamsOn = $derived(page.data.session?.kind !== "signedOut" && page.data.session?.flags?.teams === true);
+  /** The row whose Team panel is open; one at a time. Making and managing a team is `trainers.manage`. */
+  let teamOpen = $state<string | null>(null);
+  /** Each team's name by its owner's id, for "in Kai's Studio". */
+  const teamNames = $derived(new Map((trainers ?? []).filter((t) => t.teamName).map((t) => [t.id, t.teamName as string])));
+  /** How many people are in each team, by its owner's id. */
+  const teamSizes = $derived.by(() => {
+    const n = new Map<string, number>();
+    for (const t of trainers ?? []) for (const m of t.teams ?? []) n.set(m.workspaceId, (n.get(m.workspaceId) ?? 0) + 1);
+    return n;
+  });
+  const ROLE_WORD: Record<string, string> = { coach: "coach", assistant: "assistant" };
+  /** Team-only and in no team: signed in, they meet the "no team" page. */
+  const strandedOf = (t: TrainerAccount) => !!t.memberOnly && !(t.teams ?? []).length;
+  /** Team-only back to an ordinary trainer with an account of their own. */
+  const makeRegular = (t: TrainerAccount) =>
+    run(t, "regular", () => accounts.updateTrainer(t.id, { memberOnly: false }), `${t.name} is a regular trainer now, with an account of their own`);
+
   /** Who is signed in; their own role can't be changed here. */
   const meId = $derived(page.data.session?.kind === "signedIn" ? page.data.session.trainer.id : null);
   /** The view-as switch is on (Settings → Admin → Features) and this person may view. */
@@ -516,6 +538,9 @@
                     >{:else if roleOf(t) === "support"}<span class="roletag" title="Support: answers feedback, views as trainers read-only"
                       ><Icon name="comment" size={12} />Support</span
                     >{/if}
+                  {#if teamsOn && t.memberOnly}<span class="roletag" title="Works only inside teams: no account of their own"
+                      ><Icon name="users" size={12} />Team only</span
+                    >{/if}
                 </div>
                 <div class="subtle">{t.email}</div>
                 <div class="meta">
@@ -532,7 +557,39 @@
                     >
                   {:else}<span><span class="mono">{t.clientCount}</span> {t.clientCount === 1 ? "member" : "members"}</span>{/if}
                   {#if canManage}· <a class="log" href="/admin/trainers/{t.id}" aria-label="Access log for {t.name}">Access log</a>{/if}
-                  {#if canFeatures}·
+                  {#if teamsOn}
+                    {#if t.teamName}·
+                      {#if canManage}
+                        <LinkButton
+                          aria-expanded={teamOpen === t.id}
+                          aria-controls="t-team-{t.id}"
+                          aria-label="Team {t.teamName}, {teamSizes.get(t.id) ?? 0} members"
+                          onclick={() => (teamOpen = teamOpen === t.id ? null : t.id)}
+                          >Team · {t.teamName} · <span class="mono">{teamSizes.get(t.id) ?? 0}</span></LinkButton
+                        >
+                      {:else}<span>Team · {t.teamName} · <span class="mono">{teamSizes.get(t.id) ?? 0}</span></span>{/if}
+                    {:else if canManage && !t.memberOnly}·
+                      <LinkButton
+                        aria-expanded={teamOpen === t.id}
+                        aria-controls="t-team-{t.id}"
+                        aria-label="Make a team of {t.name}'s account"
+                        onclick={() => (teamOpen = teamOpen === t.id ? null : t.id)}>Make a team</LinkButton
+                      >
+                    {/if}
+                    {#each t.teams ?? [] as m (m.workspaceId)}
+                      · <span class="inteam">in {teamNames.get(m.workspaceId) ?? "a team"} ({ROLE_WORD[m.role] ?? m.role})</span>
+                    {/each}
+                    {#if strandedOf(t)}· <span class="idle" title="Signed in, they see the no-team page">No team</span>{/if}
+                    {#if t.memberOnly && canManage}·
+                      <LinkButton
+                        disabled={busy?.id === t.id}
+                        aria-label="Make {t.name} a regular trainer"
+                        onclick={() => makeRegular(t)}
+                        >{busy?.id === t.id && busy.act === "regular" ? WORKING.regular : "Make a regular trainer"}</LinkButton
+                      >
+                    {/if}
+                  {/if}
+                  {#if canFeatures && !t.memberOnly}·
                     <LinkButton
                       aria-expanded={featuresOpen === t.id}
                       aria-controls="t-feat-{t.id}"
@@ -580,7 +637,7 @@
                     {/key}
                   </div>
                 {/if}
-                {#if canViewAs && !roleOf(t) && t.access !== "disabled"}
+                {#if canViewAs && !roleOf(t) && !t.memberOnly && t.access !== "disabled"}
                   <Button
                     small
                     variant="ghost"
@@ -644,6 +701,11 @@
                     save={(id, f, v) => accounts.setTrainerFeature(id, f, v)}
                     onsaved={featuresSaved}
                   />
+                </div>
+              {/if}
+              {#if teamsOn && canManage && teamOpen === t.id}
+                <div class="featp" id="t-team-{t.id}">
+                  <TrainerTeam team={t} trainers={trainers ?? []} calls={accounts} onlist={(list) => (trainers = list)} onsay={say} />
                 </div>
               {/if}
             </li>
