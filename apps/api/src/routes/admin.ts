@@ -542,13 +542,13 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
       const session = await resolveSession(cookie[SESSION_COOKIE].value as string | undefined);
       if (!session) return status(401, { error: "signed out" });
       const out = await startView(session, body);
-      if ("error" in out) return status(out.status, { error: out.error });
+      if ("error" in out) return status(out.status, { error: out.error, ...(out.ownerId ? { ownerId: out.ownerId } : {}) });
       return { returnTo: out.returnTo, until: out.until.toISOString() };
     },
     {
       requires: "impersonate.view",
       body: ImpersonationModel.start,
-      response: { 200: ImpersonationModel.started, 401: ErrorBody, 404: ErrorBody, 409: ErrorBody, 422: ErrorBody },
+      response: { 200: ImpersonationModel.started, 401: ErrorBody, 404: ErrorBody, 409: ImpersonationModel.refused, 422: ErrorBody },
       detail: { summary: "View the app as a trainer (read-only, 30 minutes, audited)" },
     },
   )

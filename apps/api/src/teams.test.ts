@@ -734,4 +734,51 @@ describe.skipIf(!dbUp)("teams", () => {
       expect(await db.select().from(teamMembers).where(eq(teamMembers.memberTrainerId, id.mia))).toHaveLength(2);
     });
   });
+
+  describe("view as knows about teams", () => {
+    test("nobody views as a member-only person; the error names the owner", async () => {
+      await setFlag("impersonation", true, null);
+      const res = await call("POST", "/v1/admin/impersonate", await tokenFor("admin"), { trainerId: id.lee });
+      expect(res.status).toBe(409);
+      expect(await json(res)).toEqual({ error: "Lee works only inside Kai's Studio — view Kai Tan instead", ownerId: id.kai });
+      expect((await db.select().from(authSessions).where(eq(authSessions.trainerId, id.admin))).every((r) => r.actingAsTrainerId === null)).toBe(true);
+    });
+
+    test("view as from a member's ticket filed in a team opens the owner's account on that page", async () => {
+      await setFlag("impersonation", true, null);
+      const mia = await tokenFor("mia");
+      await setWorkspace(mia, id.kai);
+      const route = `/clients/${client.kai}`;
+      const filed = await call("POST", "/v1/feedback", mia, { comment: "ZZ teams team ticket", context: { ...ticketCtx, route: { ...ticketCtx.route, path: route } } });
+      expect(filed.status).toBe(200);
+      const ticketId = (await json(filed)).id as string;
+      const own = await call("POST", "/v1/feedback", await tokenFor("mia"), { comment: "ZZ teams own ticket", context: ticketCtx });
+      const ownId = (await json(own)).id as string;
+      try {
+        const [row] = await db.select().from(feedbackItems).where(eq(feedbackItems.id, ticketId));
+        expect(row).toMatchObject({ trainerId: id.mia, workspaceTrainerId: id.kai });
+        expect((await db.select().from(feedbackItems).where(eq(feedbackItems.id, ownId)))[0].workspaceTrainerId).toBeNull();
+
+        const admin = await tokenFor("admin");
+        expect((await json(get(`/v1/feedback/${ticketId}`, admin))).workspaceId).toBe(id.kai);
+        // the member sees no team ids on their own ticket, and can open its page from inside the team
+        const mine = await json(get(`/v1/feedback/${ticketId}`, mia));
+        expect(mine.workspaceId).toBeNull();
+        expect(mine.reachable).toBe(true);
+
+        const started = await call("POST", "/v1/admin/impersonate", admin, { trainerId: id.kai, ticketId });
+        expect(started.status).toBe(200);
+        expect((await json(started)).returnTo).toBe(route);
+        expect(await clientIds(admin)).toContain(client.kai);
+        await call("POST", "/v1/auth/impersonate/stop", admin);
+
+        // the reporter's own account still opens from it; a ticket filed outside the team doesn't open Kai's
+        expect((await call("POST", "/v1/admin/impersonate", admin, { trainerId: id.mia, ticketId })).status).toBe(200);
+        await call("POST", "/v1/auth/impersonate/stop", admin);
+        expect((await call("POST", "/v1/admin/impersonate", admin, { trainerId: id.kai, ticketId: ownId })).status).toBe(422);
+      } finally {
+        await db.delete(feedbackItems).where(inArray(feedbackItems.id, [ticketId, ownId]));
+      }
+    });
+  });
 });

@@ -120,9 +120,9 @@ const NOT_FOUND = { error: "feedback not found" } as const;
  */
 export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedback"] })
   .use(trainerContext)
-  .resolve(({ personId, can, impersonating }) => ({
-    /** Query scope: whoever answers feedback (`feedback.answer`) sees everything, a trainer their own items. */
-    who: { ownerId: can("feedback.answer") ? null : personId, viewerId: personId } satisfies FeedbackViewer,
+  .resolve(({ personId, trainerId, can, impersonating }) => ({
+    /** Query scope: whoever answers feedback (`feedback.answer`) sees everything, a person their own items. */
+    who: { ownerId: can("feedback.answer") ? null : personId, viewerId: personId, accountId: trainerId } satisfies FeedbackViewer,
     /** Emails for a ticket event — never while the admin views as a trainer, even with edits allowed. */
     notify: (event: FeedbackEvent) => {
       if (!impersonating) notifyFeedback(event);
@@ -170,7 +170,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
    */
   .post(
     "/",
-    async ({ notify, body, status, personId }) => {
+    async ({ notify, body, status, personId, trainerId }) => {
       const { kinds, ...files } = body;
       if (body.context.runtime !== undefined) {
         const runtime = FeedbackRuntimeSchema.safeParse(body.context.runtime);
@@ -192,6 +192,8 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
           .insert(feedbackItems)
           .values({
             trainerId: personId,
+            // filed from inside a team: the account it was filed from (View as opens it)
+            workspaceTrainerId: trainerId !== personId ? trainerId : null,
             kind,
             comment: body.comment.trim(),
             route: context.route.path,

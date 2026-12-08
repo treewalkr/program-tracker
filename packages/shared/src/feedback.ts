@@ -580,6 +580,8 @@ export interface FeedbackItem {
   author: FeedbackAuthor | null;
   /** The reporter has a platform role (admin, support): no "view as" them. Only for whoever sees every ticket; missing from an older API. */
   authorIsPlatform?: boolean;
+  /** The team account it was filed from: View as opens that account. Only for whoever sees every ticket; null = the reporter's own, missing from an older API. */
+  workspaceId?: string | null;
   status: FeedbackStatus;
   /** What the reporter said it is; null on tickets filed before kinds. */
   kind: FeedbackKind | null;
