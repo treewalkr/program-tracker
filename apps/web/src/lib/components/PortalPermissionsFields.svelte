@@ -83,7 +83,6 @@
   li + li { border-top: 1px solid var(--line-soft); }
   .what { display: grid; gap: 2px; min-width: 0; font-size: 13px; }
   .muted { color: var(--muted); font-size: 12px; text-wrap: pretty; }
-  li :global([role="radio"]) { min-height: 32px; min-width: 44px; }
   /* a phone: the switch drops under its words */
   @media (max-width: 520px) {
     li { flex-direction: column; align-items: flex-start; gap: 8px; }
