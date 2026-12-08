@@ -351,11 +351,11 @@ export const realApi: TrainerApi = {
     unwrap<{ messages: ChatMessageDto[]; generation: GenerationDto }>(
       client.v1.ai.chat.proposals({ messageId }).build.post(opts)
     ),
-  clearChat: (clientId) => unwrap<void>(client.v1.ai.chat.delete(undefined, { query: { clientId } })),
+  clearChat: (clientId) => unwrap<void>(client.v1.ai.chat.delete({}, { query: { clientId } })),
 
   rateLlmOutput: (input) => unwrap<LlmVerdictDto & LearnedDto>(client.v1.ai.feedback.post(input)),
   clearLlmVerdict: async (subjectKind, subjectId) => {
-    await unwrap<unknown>(client.v1.ai.feedback.delete(undefined, { query: { subjectKind, subjectId } }));
+    await unwrap<unknown>(client.v1.ai.feedback.delete({}, { query: { subjectKind, subjectId } }));
   },
   llmVerdicts: async (subjectIds) =>
     subjectIds.length === 0
