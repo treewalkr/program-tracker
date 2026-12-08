@@ -40,7 +40,7 @@ describe("cardioBehindSignal", () => {
     expect(signal!.evidence).toBe("30 of 150 min logged this week — pace expects ≥ 65 by Fri.");
   });
 
-  test("silent before Thursday", () => {
+  test("silent before day 4 of the week (Thursday, from Monday)", () => {
     const logs = [cardioLog("2026-10-26", 30)];
     expect(cardioBehindSignal(owner, { unit: "minutes", value: 150 }, logs, MON)).toBeNull();
   });
@@ -874,5 +874,24 @@ describe("after the last written week the block has ended (#2)", () => {
     expect(after[0].evidence).toContain("(accumulation) ran its 2 weeks");
     // No week rule for a week that doesn't exist.
     expect(computeSignals(planned, logs, () => "Squat", 3, at(12, 5)).filter((s) => s.kind === "week-ending" || s.kind === "deload-week")).toEqual([]);
+  });
+});
+
+describe("cardio-behind counts the block week (#9)", () => {
+  // Block Week 1 starts Thu 3 Dec 2026; target 3 sessions; cardio on Thu 3, Sat 5, Tue 8 Dec.
+  const logs = [cardioLog("2026-12-03", 30), cardioLog("2026-12-05", 30), cardioLog("2026-12-08", 30)];
+  const target = { unit: "sessions" as const, value: 3 };
+
+  test("Thu 10 Dec is day 1 of block week 2: nothing is due yet", () => {
+    // Mon–Sun would count only Tue 8 (1 of 3) and fire.
+    expect(cardioBehindSignal(owner, target, logs, new Date(2026, 11, 10, 12).getTime())).not.toBeNull();
+    expect(cardioBehindSignal(owner, target, logs, new Date(2026, 11, 10, 12).getTime(), null, "2026-12-10")).toBeNull();
+  });
+
+  test("day 4 of the block week with one log fires, named by today's weekday", () => {
+    const s = cardioBehindSignal(owner, target, logs.slice(0, 1), new Date(2026, 11, 6, 12).getTime(), null, "2026-12-03");
+    expect(s?.evidence).toBe("1 of 3 sessions logged this week — pace expects ≥ 2 by Sun.");
+    // Day 3 (Sat) stays silent.
+    expect(cardioBehindSignal(owner, target, logs.slice(0, 1), new Date(2026, 11, 5, 12).getTime(), null, "2026-12-03")).toBeNull();
   });
 });

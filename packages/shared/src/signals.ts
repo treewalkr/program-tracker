@@ -392,21 +392,22 @@ export function computeSignals(
 
 /** Cardio pace check, merged by each signal caller next to computeSignals.
  *  The target is a weekly client attribute, so it runs with or without an
- *  active program (`owner.programId` null). Pace is pro-rated from the later of
- *  the ISO week's Monday and the client's creation day (today counts), and the
- *  rule fires when done < 0.6 × target × elapsed/7 — no rounding — on Thursday
- *  or later. Nothing is due on the day the client was created. */
+ *  active program (`owner.programId` null). The week is `weekStart`'s 7 days
+ *  (`cardioWeekStart`: the block week, else Mon–Sun; Monday by default). Pace is
+ *  pro-rated from the later of `weekStart` and the client's creation day (today
+ *  counts), and the rule fires when done < 0.6 × target × elapsed/7 — no rounding —
+ *  from day 4 of the week. Nothing is due on the day the client was created. */
 export function cardioBehindSignal(
   owner: { programId: string | null; clientId: string | null },
   target: CardioTarget,
   logs: CardioCountLog[],
   now: number = Date.now(),
-  clientCreatedAt?: string | null
+  clientCreatedAt?: string | null,
+  weekStart: string = isoWeekStart(new Date(now))
 ): Signal | null {
-  const isoWeekday = (new Date(now).getDay() + 6) % 7 + 1; // 1=Mon … 7=Sun
-  if (isoWeekday < 4) return null; // only Thu–Sun
   const today = localDateOf(now);
-  const weekStart = isoWeekStart(new Date(now));
+  const dayOfWeek = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${weekStart}T00:00:00Z`)) / 86_400_000) + 1;
+  if (dayOfWeek < 4) return null; // from day 4 of the week
   const created = clientCreatedAt ? localDateOf(Date.parse(clientCreatedAt)) : null;
   if (created === today) return null;
   const start = created && created > weekStart ? created : weekStart;
@@ -415,6 +416,7 @@ export function cardioBehindSignal(
   const done = cardioDone(target, cardioWeekTotals(logs, weekStart));
   const expected = 0.6 * target.value * (elapsedDays / 7);
   if (done >= expected) return null;
+  const isoWeekday = (new Date(now).getDay() + 6) % 7 + 1; // 1=Mon … 7=Sun
   const dayName = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][isoWeekday - 1];
   return {
     id: `cardio-behind:${owner.clientId}`,

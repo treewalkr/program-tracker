@@ -15,12 +15,27 @@ import {
   type CardioTargetUnit,
 } from "./domain";
 import { HrZones } from "./hr";
+import { addDays, isoWeekday } from "./importHistory";
+import { blockAnchorDate, blockWeekOfDate, type SignalLog, type SignalProgram } from "./metrics";
 
 /**
- * Weekly cardio math: ISO-week windows and target progress.
- * Pure functions over logs the client page / overview already hold —
- * same pattern as metrics.ts. No server round-trip for progress.
+ * Weekly cardio math: "this week" is the active program's block week (the same
+ * 7 days as the week tabs, pulse and portal), the calendar week (Mon–Sun) as the
+ * fallback; and target progress. Pure functions over logs the client page /
+ * overview already hold — same pattern as metrics.ts. No server round-trip.
  */
+
+/** First day (YYYY-MM-DD) of the 7 days "this week's cardio" counts: the active program's
+ *  block week containing `today` (same anchor as the week tabs, pulse and portal). Monday of
+ *  `today`'s calendar week when there is no active program or Week 1 hasn't started.
+ *  After the last written week the block's weekday keeps going. The one place this rule lives. */
+export function cardioWeekStart(program: SignalProgram | null | undefined, logs: SignalLog[], today: string): string {
+  if (program && program.status === "active") {
+    const anchor = blockAnchorDate(program, logs).slice(0, 10);
+    if (anchor <= today) return addDays(anchor, (blockWeekOfDate(program, logs, today) - 1) * 7);
+  }
+  return addDays(today, 1 - isoWeekday(today));
+}
 
 /** YYYY-MM-DD of the ISO week's Monday containing `now`. */
 export function isoWeekStart(now: Date): string {
