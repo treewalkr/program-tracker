@@ -315,6 +315,7 @@ export async function resolveSession(token: string | undefined, now = new Date()
         disabledAt: workspaceTrainers.disabledAt,
       },
       memberRole: teamMembers.role,
+      memberInvitedAt: teamMembers.invitedAt,
       actingUntil: authSessions.actingUntil,
       actingWritesUntil: authSessions.actingWritesUntil,
       impersonationId: authSessions.impersonationId,
@@ -359,7 +360,13 @@ export async function resolveSession(token: string | undefined, now = new Date()
       platform: platformRole !== null,
     },
     row.workspaceId && row.workspace?.id
-      ? { id: row.workspace.id, teamName: row.workspace.teamName, ownerDisabledAt: row.workspace.disabledAt, role: row.memberRole }
+      ? {
+          id: row.workspace.id,
+          teamName: row.workspace.teamName,
+          ownerDisabledAt: row.workspace.disabledAt,
+          role: row.memberRole,
+          invitedAt: row.memberInvitedAt,
+        }
       : null,
   );
   if (!row.acting?.id || !row.actingUntil) return { sessionId, actor, view: null, ended: null, ...place };
@@ -389,7 +396,7 @@ export async function resolveSession(token: string | undefined, now = new Date()
  */
 async function resolveWorkspace(
   person: { id: string; name: string; teamName: string | null; memberOnly: boolean; platform: boolean },
-  stored: { id: string; teamName: string | null; ownerDisabledAt: Date | null; role: string | null } | null,
+  stored: { id: string; teamName: string | null; ownerDisabledAt: Date | null; role: string | null; invitedAt: Date | null } | null,
 ): Promise<Pick<ResolvedSession, "workspace" | "workspaceEnded" | "memberOnly" | "home">> {
   const { memberOnly } = person;
   const home = ownWorkspace(person);

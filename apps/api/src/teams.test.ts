@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { and, count, eq, inArray, like } from "drizzle-orm";
+import { and, count, desc, eq, inArray, like } from "drizzle-orm";
 import {
   appSettings,
   assessments,
@@ -570,6 +570,43 @@ describe.skipIf(!dbUp)("teams", () => {
         expect(me.workspaces.map((w: { id: string }) => w.id)).toEqual([id[who]]);
         expect((await call("POST", "/v1/auth/workspace", token, { workspaceId: id.kai })).status).toBe(404);
       }
+    });
+
+    test("an invite still waiting (4c) is no membership: not stored, not landed in, not switched to", async () => {
+      const invitedAt = new Date("2026-12-01T09:00:00Z");
+      // Sol invited to Kai's Studio; Lee's only team is an invite to Bo's Gym
+      await db.insert(teamMembers).values({ workspaceTrainerId: id.kai, memberTrainerId: id.sol, role: "coach", invitedAt });
+      await db.delete(teamMembers).where(eq(teamMembers.memberTrainerId, id.lee));
+      await db.insert(teamMembers).values({ workspaceTrainerId: id.bo, memberTrainerId: id.lee, role: "coach", invitedAt });
+
+      const sol = await tokenFor("sol");
+      await setWorkspace(sol, id.kai);
+      expect(await clientIds(sol)).not.toContain(client.kai);
+      expect((await get(`/v1/clients/${client.kai}`, sol)).status).toBe(404);
+      const me = await json(get("/v1/auth/me", sol));
+      expect(me.workspace).toMatchObject({ id: id.sol, own: true });
+      expect(me.workspaceEnded).toBe("removed");
+      expect(me.workspaces.map((w: { id: string }) => w.id)).toEqual([id.sol]);
+      expect((await call("POST", "/v1/auth/workspace", sol, { workspaceId: id.kai })).status).toBe(404);
+
+      const lee = await tokenFor("lee");
+      expect((await sessionRow(lee)).workspaceTrainerId).toBeNull();
+      expect((await get("/v1/clients", lee)).status).toBe(403);
+
+      // the admin's list says so; a waiting invite doesn't stop a platform role (it can never be accepted)
+      const admin = await tokenFor("admin");
+      const list = await json(get("/v1/admin/trainers", admin));
+      expect(list.trainers.find((t: { id: string }) => t.id === id.sol).teams).toEqual([{ workspaceId: id.kai, role: "coach", invited: true }]);
+      expect((await call("PUT", `/v1/admin/trainers/${id.sol}/role`, admin, { role: "support" })).status).toBe(200);
+      // the admin taking one back cancels the invite: no member was ever removed
+      expect((await call("DELETE", `/v1/admin/trainers/${id.bo}/team/members/${id.lee}`, admin)).status).toBe(200);
+      const [last] = await db
+        .select({ action: teamMemberEvents.action, from: teamMemberEvents.fromValue })
+        .from(teamMemberEvents)
+        .where(eq(teamMemberEvents.workspaceTrainerId, id.bo))
+        .orderBy(desc(teamMemberEvents.createdAt))
+        .limit(1);
+      expect(last).toEqual({ action: "invite_cancelled", from: "coach" });
     });
 
     test("a member's failed request is logged with the account and the member", async () => {
@@ -1224,7 +1261,7 @@ describe.skipIf(!dbUp)("teams", () => {
   });
 
   describe("the admin's team routes", () => {
-    type Row = { id: string; email: string; teamName: string | null; memberOnly: boolean; teams: { workspaceId: string; role: string }[] };
+    type Row = { id: string; email: string; teamName: string | null; memberOnly: boolean; teams: { workspaceId: string; role: string; invited: boolean }[] };
     const rowOf = (body: { trainers: Row[] }, who: string) => body.trainers.find((t) => t.id === who)!;
     const adminCall = async (method: string, path: string, body?: unknown) => call(method, path, await tokenFor("admin"), body);
 
@@ -1235,7 +1272,7 @@ describe.skipIf(!dbUp)("teams", () => {
 
       const byId = await adminCall("POST", `/v1/admin/trainers/${id.sol}/team/members`, { trainerId: id.mia, role: "coach" });
       expect(byId.status).toBe(201);
-      expect(rowOf(await json(byId), id.mia).teams).toContainEqual({ workspaceId: id.sol, role: "coach" });
+      expect(rowOf(await json(byId), id.mia).teams).toContainEqual({ workspaceId: id.sol, role: "coach", invited: false });
       const [row] = await db
         .select()
         .from(teamMembers)
@@ -1255,7 +1292,7 @@ describe.skipIf(!dbUp)("teams", () => {
       expect((await adminCall("PATCH", `/v1/admin/trainers/${id.sol}/team/members/${id.mia}`, { role: "coach" })).status).toBe(200);
       const demoted = await adminCall("PATCH", `/v1/admin/trainers/${id.sol}/team/members/${id.mia}`, { role: "assistant" });
       expect(demoted.status).toBe(200);
-      expect(rowOf(await json(demoted), id.mia).teams).toContainEqual({ workspaceId: id.sol, role: "assistant" });
+      expect(rowOf(await json(demoted), id.mia).teams).toContainEqual({ workspaceId: id.sol, role: "assistant", invited: false });
       expect((await adminCall("PATCH", `/v1/admin/trainers/${id.sol}/team/members/${id.mia}`, { role: "owner" })).status).toBe(422);
       expect((await adminCall("PATCH", `/v1/admin/trainers/${id.sol}/team/members/${id.kai}`, { role: "coach" })).status).toBe(404);
 
