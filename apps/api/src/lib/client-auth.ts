@@ -1,5 +1,6 @@
-import { and, desc, eq, gt, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
-import { clientSessions, clients, db, trainers } from "@pt/db";
+import { and, desc, eq, exists, gt, isNotNull, isNull, ne, notExists, sql, type SQL } from "drizzle-orm";
+import { clientSessions, clients, db, trainerFeatures, trainers } from "@pt/db";
+import { FEATURE_DEFAULTS, featureKilled } from "@pt/shared";
 import { authConfig, randomToken, secureCookies, sha256, type GoogleProfile } from "./auth";
 import { appUrl } from "./email-links";
 
@@ -21,8 +22,25 @@ export const clientCookieSecure = () => secureCookies(authConfig()) || appUrl().
 /** The client's personal access link. */
 export const portalLink = (token: string) => `${appUrl()}/me/link/${encodeURIComponent(token)}`;
 
-/** A client can use the portal while it's on, they aren't archived, and their trainer isn't disabled. */
-const portalOpen = and(isNotNull(clients.portalEnabledAt), ne(clients.status, "archived"), isNull(trainers.disabledAt));
+/**
+ * The client's trainer has the `client_portal` feature (lib/features, in SQL so the portal's
+ * queries stay one each): not killed by `CLIENT_PORTAL=off`, and their override, else the
+ * global default. Off closes the portal without touching it: sessions and `portal_enabled_at`
+ * stay, so turning the feature back on opens it again as it was. Needs `trainers` in the query.
+ */
+function portalFeatureOn(): SQL {
+  if (featureKilled("client_portal", process.env)) return sql`false`;
+  const override = (value: "on" | "off") =>
+    db
+      .select({ one: sql`1` })
+      .from(trainerFeatures)
+      .where(and(eq(trainerFeatures.trainerId, trainers.id), eq(trainerFeatures.feature, "client_portal"), eq(trainerFeatures.value, value)));
+  return FEATURE_DEFAULTS.client_portal === "on" ? notExists(override("off")) : exists(override("on"));
+}
+
+/** A client can use the portal while it's on, they aren't archived, their trainer isn't disabled and has the portal feature. */
+const portalOpen = () =>
+  and(isNotNull(clients.portalEnabledAt), ne(clients.status, "archived"), isNull(trainers.disabledAt), portalFeatureOn());
 
 /** New portal session for a client; returns the raw cookie token. */
 export async function createClientSession(clientId: string): Promise<{ token: string; expiresAt: Date }> {
@@ -45,7 +63,7 @@ export async function clientForToken(token: string | undefined): Promise<Session
     .from(clientSessions)
     .innerJoin(clients, eq(clients.id, clientSessions.clientId))
     .innerJoin(trainers, eq(trainers.id, clients.trainerId))
-    .where(and(eq(clientSessions.id, await sha256(token)), gt(clientSessions.expiresAt, new Date()), portalOpen))
+    .where(and(eq(clientSessions.id, await sha256(token)), gt(clientSessions.expiresAt, new Date()), portalOpen()))
     .limit(1);
   return row ?? null;
 }
@@ -69,7 +87,7 @@ export async function clientForLink(
     .select({ clientId: clients.id, name: clients.name, trainerName: trainers.name })
     .from(clients)
     .innerJoin(trainers, eq(trainers.id, clients.trainerId))
-    .where(and(eq(clients.portalToken, token), portalOpen))
+    .where(and(eq(clients.portalToken, token), portalOpen()))
     .limit(1);
   return row ? { clientId: row.clientId, clientFirstName: firstName(row.name), trainerName: row.trainerName } : null;
 }
@@ -97,7 +115,7 @@ export async function claimClient(
       .select({ id: clients.id })
       .from(clients)
       .innerJoin(trainers, eq(trainers.id, clients.trainerId))
-      .where(and(where, portalOpen))
+      .where(and(where, portalOpen()))
       .orderBy(desc(clients.portalEnabledAt))
       .limit(1);
   const [linked] = await first(eq(clients.portalGoogleSub, profile.sub));
