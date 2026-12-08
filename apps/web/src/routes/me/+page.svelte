@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { goto } from "$app/navigation";
+  import { goto, invalidateAll } from "$app/navigation";
   import { apiMode } from "$lib/api";
   import { portalApi } from "$lib/api/portal";
   import type { PortalProgressDto, PortalWeekDto, Vo2Protocol } from "@pt/shared";
@@ -16,11 +16,15 @@
   import Note from "$lib/ui/Note.svelte";
   import { cachedWeekDto, PORTAL_WEEK_CACHE_KEY, PORTAL_WEEK_DTO_CACHE_KEY, portalWeekCacheJson, portalWeekDtoCacheJson, readPortalDraft } from "$lib/portal/logForm";
   import { clearPortalCopies } from "$lib/portal/offline";
+  import { logHrefOf, refusalKey, shownTab, weekTabs, type WeekTab } from "$lib/portal/permissions";
+  import { sessionPermissions } from "$lib/api/portalTypes";
 
   let { data } = $props();
 
   const me = $derived(data.portal.kind === "signedIn" ? data.portal.me : null);
   const firstName = $derived(me?.client.name.trim().split(/\s+/)[0] ?? "");
+  /** What the trainer lets this member see and do (the API enforces; this page only hides). */
+  const perms = $derived(sessionPermissions(data.portal));
 
   let dto = $state<PortalWeekDto | null>(null);
   let failed = $state(false);
@@ -28,17 +32,28 @@
   let offline = $state(false);
   /** Render cold starts take 30–50 s: after a few seconds say so, instead of looking broken. */
   let slow = $state(false);
-  let tab = $state<"this" | "next" | "progress">("this");
+  let picked = $state<WeekTab>("this");
   let progress = $state<PortalProgressDto | null>(null);
   let progressFailed = $state(false);
+  /** The coach turned something off while this page was open: its line, until the page reloads. */
+  let refusedLine = $state<"week.logOff" | "progress.off" | null>(null);
+
+  /** A call the coach's permissions refused: say why, then pick up the new permissions (the page hides the rest). */
+  function refused(e: unknown): boolean {
+    const key = refusalKey(e);
+    if (!key) return false;
+    refusedLine = key;
+    void invalidateAll();
+    return true;
+  }
 
   /** The Progress tab loads when first opened, and again for another field test. */
   async function loadProgress(protocol?: Vo2Protocol) {
     progressFailed = false;
     try {
       progress = await portalApi.progress(protocol ?? progress?.vo2.protocol ?? null);
-    } catch {
-      progressFailed = true;
+    } catch (e) {
+      if (!refused(e)) progressFailed = true;
     }
   }
   $effect(() => {
@@ -103,16 +118,20 @@
   /** Week 1's start date while it is still ahead: the page previews Week 1 under a banner. */
   const startsOn = $derived(dto?.program?.startsOn && today < dto.program.startsOn ? dto.program.startsOn : null);
   const current = $derived(dto?.weeks.find((w) => w.loggable) ?? (startsOn ? (dto?.weeks[0] ?? null) : null));
-  const next = $derived(dto?.weeks.find((w) => !w.loggable && w !== current) ?? null);
+  /** Logging off: the cards are read-only, and the page says why once. */
+  const readOnly = $derived(!perms.log && !!current?.loggable);
+  const next = $derived(perms.nextWeek ? (dto?.weeks.find((w) => !w.loggable && w !== current) ?? null) : null);
+  const tabs = $derived(weekTabs(!!next, perms));
+  /** A tab the trainer has since hidden falls back to this week. */
+  const tab = $derived(shownTab(picked, tabs));
   const shown = $derived(tab === "next" && next ? next : current);
-  const tabs = $derived<("this" | "next" | "progress")[]>(next ? ["this", "next", "progress"] : ["this", "progress"]);
   /** "Next up" leads the page: today's first open session, else the next one. */
   const nextUp = $derived(current?.loggable ? focusSession(current, today) : null);
   const nextUpDay = $derived(current && nextUp ? (dayGroups(current, today).find((g) => g.sessions.some((s) => s.id === nextUp.id)) ?? null) : null);
   const earlier = $derived(current?.loggable ? earlierOpen(current, today, nextUp?.id ?? null) : []);
   const earlierN = $derived(earlier.reduce((n, g) => n + g.sessions.length, 0));
   /** Last week's sessions that never got a log: a Sunday remembered on Monday can still be logged. */
-  const lastWeek = $derived(startsOn ? [] : lastWeekOpen(dto?.lastWeek, today));
+  const lastWeek = $derived(startsOn || !perms.log ? [] : lastWeekOpen(dto?.lastWeek, today));
   const lastWeekN = $derived(lastWeek.reduce((n, g) => n + g.sessions.length, 0));
   /** This week's calendar leaves out what "Next up" and "Earlier this week" already show. */
   const groups = $derived(
@@ -127,7 +146,12 @@
 
   /** Remove one of your own logs from this week, then show the week as it now stands. */
   async function removeLog(id: string) {
-    await portalApi.deleteLog(id);
+    try {
+      await portalApi.deleteLog(id);
+    } catch (e) {
+      if (refused(e)) return;
+      throw e;
+    }
     dto = await portalApi.week();
   }
 
@@ -150,8 +174,8 @@
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
     const i = tabs.indexOf(tab);
-    tab = tabs[(i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
-    document.getElementById(`wk-${tab}`)?.focus();
+    picked = tabs[(i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+    document.getElementById(`wk-${picked}`)?.focus();
   }
 </script>
 
@@ -216,6 +240,8 @@
       <p class="starts-hint">{t("week.startsOnHint")}</p>
     </section>
   {/if}
+  {#if readOnly || refusedLine === "week.logOff"}<p class="preview read-only">{t("week.logOff")}</p>
+  {:else if refusedLine}<p class="preview read-only" role="status">{t(refusedLine)}</p>{/if}
   {#if current && nextUp}
     <section class="next-up" aria-labelledby="next-up-h">
       <h2 id="next-up-h">
@@ -226,7 +252,7 @@
           </span>
         {/if}
       </h2>
-      <PortalSessionCard session={nextUp} draft={drafts.has(nextUp.id)} focus logHref={`/me/log/${nextUp.id}`} notLogged={pastOpen(nextUpDay?.date ?? null)} onremove={removeLog} />
+      <PortalSessionCard session={nextUp} draft={drafts.has(nextUp.id)} focus logHref={logHrefOf(nextUp.id, true, perms)} notLogged={pastOpen(nextUpDay?.date ?? null)} onremove={perms.log ? removeLog : undefined} />
     </section>
   {:else if current?.loggable && current.sessions.length > 0}
     {@const skippedN = skippedCount(current)}
@@ -253,7 +279,7 @@
             </h3>
             <div class="cards">
               {#each g.sessions as s (s.id)}
-                <PortalSessionCard session={s} draft={drafts.has(s.id)} notLogged logHref={`/me/log/${s.id}`} />
+                <PortalSessionCard session={s} draft={drafts.has(s.id)} notLogged logHref={logHrefOf(s.id, true, perms)} />
               {/each}
             </div>
           </section>
@@ -266,17 +292,19 @@
   {#if lastWeek.length > 0}{@render catchUp(t("week.lastWeek"), lastWeekN, lastWeek, "lw")}{/if}
 
   <div class="tabs wk" role="tablist" aria-label={t("app.title")}>
-    <button type="button" role="tab" id="wk-this" aria-selected={tab === "this"} aria-controls="wk-panel" tabindex={tab === "this" ? 0 : -1} class:on={tab === "this"} onclick={() => (tab = "this")} onkeydown={onTabKey}>
+    <button type="button" role="tab" id="wk-this" aria-selected={tab === "this"} aria-controls="wk-panel" tabindex={tab === "this" ? 0 : -1} class:on={tab === "this"} onclick={() => (picked = "this")} onkeydown={onTabKey}>
       {t("week.this")}
     </button>
-    {#if next}
-      <button type="button" role="tab" id="wk-next" aria-selected={tab === "next"} aria-controls="wk-panel" tabindex={tab === "next" ? 0 : -1} class:on={tab === "next"} onclick={() => (tab = "next")} onkeydown={onTabKey}>
+    {#if tabs.includes("next")}
+      <button type="button" role="tab" id="wk-next" aria-selected={tab === "next"} aria-controls="wk-panel" tabindex={tab === "next" ? 0 : -1} class:on={tab === "next"} onclick={() => (picked = "next")} onkeydown={onTabKey}>
         {t("week.next")}
       </button>
     {/if}
-    <button type="button" role="tab" id="wk-progress" aria-selected={tab === "progress"} aria-controls="wk-panel" tabindex={tab === "progress" ? 0 : -1} class:on={tab === "progress"} onclick={() => (tab = "progress")} onkeydown={onTabKey}>
-      {t("week.progressTab")}
-    </button>
+    {#if tabs.includes("progress")}
+      <button type="button" role="tab" id="wk-progress" aria-selected={tab === "progress"} aria-controls="wk-panel" tabindex={tab === "progress" ? 0 : -1} class:on={tab === "progress"} onclick={() => (picked = "progress")} onkeydown={onTabKey}>
+        {t("week.progressTab")}
+      </button>
+    {/if}
     {#if tab !== "progress"}
       <span class="range tnum">{t("week.range", { from: fmtShortDate(shown.startDate), to: fmtShortDate(shown.endDate) })}</span>
     {/if}
@@ -319,7 +347,7 @@
         </h2>
         <div class="cards">
           {#each g.sessions as s (s.id)}
-            <PortalSessionCard session={s} draft={drafts.has(s.id)} notLogged={pastOpen(g.date, shown.loggable)} logHref={shown.loggable ? `/me/log/${s.id}` : null} onremove={shown.loggable ? removeLog : undefined} />
+            <PortalSessionCard session={s} draft={drafts.has(s.id)} notLogged={pastOpen(g.date, shown.loggable)} logHref={logHrefOf(s.id, shown.loggable, perms)} onremove={shown.loggable && perms.log ? removeLog : undefined} />
           {/each}
         </div>
       </section>
@@ -416,6 +444,7 @@
 
   .days { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 16px; }
   .preview { margin: 0; font-size: 14px; color: var(--muted); }
+  .read-only { margin-bottom: 16px; }
   .week-label { margin: 10px 0 0; padding: 10px 12px; font-size: 14px; color: var(--ink); background: var(--well); border-radius: var(--radius); text-wrap: pretty; }
   .days > .week-label { margin: 0; }
   .cardio { display: grid; gap: 6px; margin-top: 12px; }

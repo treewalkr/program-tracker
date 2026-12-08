@@ -1,4 +1,5 @@
-import { PORTAL_LOGIN, isPortalPublic, type PortalSession } from "$lib/api/portalTypes";
+import { portalPermissionsOf } from "@pt/shared";
+import { PORTAL_LOGIN, isPortalPublic, sessionPermissions, type PortalSession } from "$lib/api/portalTypes";
 
 /** Client portal routes live under /me — their own gate, never the trainer's. */
 export const isPortalPath = (path: string) => path === "/me" || path.startsWith("/me/");
@@ -11,7 +12,8 @@ export const portalReturnTo = (v: string | null | undefined): string =>
  * Where the portal gate sends a visitor at `here` (path and query, no
  * language prefix), or null to let them through: signed out → the portal's
  * sign-in, remembering the page (its public pages excepted); signed in on the
- * sign-in page → the remembered page, else their week.
+ * sign-in page → the remembered page, else their week; a page their trainer
+ * has turned off (logging) → their week, never an error.
  */
 export function portalRedirect(here: string, session: PortalSession, returnTo?: string | null): string | null {
   const path = here.split("?")[0];
@@ -19,7 +21,8 @@ export function portalRedirect(here: string, session: PortalSession, returnTo?: 
     if (isPortalPublic(path)) return null;
     return path === "/me" ? PORTAL_LOGIN : `${PORTAL_LOGIN}?returnTo=${encodeURIComponent(here)}`;
   }
-  return path === PORTAL_LOGIN ? portalReturnTo(returnTo) : null;
+  if (path === PORTAL_LOGIN) return portalReturnTo(returnTo);
+  return !sessionPermissions(session).log && path.startsWith("/me/log/") ? "/me" : null;
 }
 
 /** The last session the gate saw signed in, on this phone: a dropped connection keeps the member in. */
@@ -29,10 +32,21 @@ export const PORTAL_SESSION_CACHE_KEY = "pt:portal-session";
 export function parseCachedSession(raw: string | null): PortalSession | null {
   if (!raw) return null;
   try {
-    const s = JSON.parse(raw) as { kind?: unknown; me?: { client?: { id?: unknown; name?: unknown }; trainer?: { name?: unknown } } };
+    const s = JSON.parse(raw) as {
+      kind?: unknown;
+      me?: { client?: { id?: unknown; name?: unknown }; trainer?: { name?: unknown }; permissions?: unknown };
+    };
     const me = s?.me;
     if (s?.kind !== "signedIn" || typeof me?.client?.id !== "string" || typeof me.client.name !== "string" || typeof me.trainer?.name !== "string") return null;
-    return { kind: "signedIn", me: { client: { id: me.client.id, name: me.client.name }, trainer: { name: me.trainer.name } } };
+    return {
+      kind: "signedIn",
+      me: {
+        client: { id: me.client.id, name: me.client.name },
+        trainer: { name: me.trainer.name },
+        // offline, the trainer's last known choice still holds
+        ...(me.permissions != null ? { permissions: portalPermissionsOf(me.permissions) } : {}),
+      },
+    };
   } catch {
     return null;
   }

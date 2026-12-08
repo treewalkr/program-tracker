@@ -45,7 +45,7 @@ import type {
   ModalityDto,
 } from "./types";
 import { DuplicateLogError } from "./types";
-import type { DeloadSettings, WeeksChoice } from "@pt/shared";
+import type { DeloadSettings, PortalPermissionSet, WeeksChoice } from "@pt/shared";
 import { browser } from "$app/environment";
 import { toLogin } from "./auth";
 import { client } from "./treaty";
@@ -214,6 +214,7 @@ export const realApi: TrainerApi = {
   enableClientPortal: (id) => unwrap<ClientPortalDto>(client.v1.clients({ id }).portal.post()),
   resetClientPortal: (id) => unwrap<ClientPortalDto>(client.v1.clients({ id }).portal.reset.post()),
   disableClientPortal: (id) => unwrap<ClientPortalDto>(client.v1.clients({ id }).portal.delete()),
+  setClientPortalPermissions: (id, patch) => unwrap<{ permissions: PortalPermissionSet }>(client.v1.clients({ id }).portal.permissions.patch(patch)),
 
   instructionTemplates: async () =>
     (await unwrap<{ templates: InstructionTemplateDto[] }>(client.v1.ai["prompt-templates"].get())).templates,

@@ -33,6 +33,7 @@ import type {
   CardioTarget,
   CardioTemplatePrescription,
   DisplayUnits,
+  PortalPermissions,
   HrZoneMethod,
   HrZones,
   LogPrescription,
@@ -207,6 +208,8 @@ export const clients = pgTable("clients", {
   portalLastSeenAt: timestamp("portal_last_seen_at", { withTimezone: true }),
   /** The member's own kg/lb and km/mi choice in the portal; null = metric. */
   displayUnits: jsonb("display_units").$type<DisplayUnits>(),
+  /** What this client may see and do in the portal (`PortalPermissions`, partial); null = everything on. */
+  portalPermissions: jsonb("portal_permissions").$type<PortalPermissions>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

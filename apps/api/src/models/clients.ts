@@ -65,7 +65,7 @@ export const ClientInsert = createInsertSchema(clients, clientFields);
 export const ClientUpdate = createUpdateSchema(clients, clientFields);
 const ClientSelectRow = createSelectSchema(clients, clientRow);
 /** Portal columns stay out of the client row; `/v1/clients/:id/portal` reports them. */
-const ClientSelect = t.Omit(ClientSelectRow, ["portalEnabledAt", "portalGoogleSub", "portalToken", "portalLastSeenAt"]);
+const ClientSelect = t.Omit(ClientSelectRow, ["portalEnabledAt", "portalGoogleSub", "portalToken", "portalLastSeenAt", "portalPermissions"]);
 
 // The home overview reads only what the week strips use — a log without its notes, flags,
 // readiness, prescription snapshot or review, a set without its ids.

@@ -81,7 +81,7 @@ const en: Guide = {
       ],
       never: "They never see",
       neverList: ["Drafts or archived programs", "AI rationale, program direction, phasing", "Limitations, goals, 1RMs", "Signals, your coaching rules, other members"],
-      after: "Next week is a preview: they can open it but log it only once that week starts. EN and ไทย are one tap in their header, and that browser keeps the choice.",
+      after: `Next week is a preview: they can open it but log it only once that week starts. EN and ไทย are one tap in their header, and that browser keeps the choice. In the Member portal box, **What (name) can do** has three switches, all on until you change them: *Log sessions*, *See next week* and *Progress tab*. A switch you turn off applies from their next tap, with no new link and no sign-out. With logging off their sessions are read-only under ${q("week.logOff")}`,
     },
     clientLogs: {
       h: "How your member logs",
@@ -191,7 +191,7 @@ const th: Guide = {
       ],
       never: "ไม่เห็นเด็ดขาด",
       neverList: ["ร่างโปรแกรม หรือโปรแกรมที่เก็บเข้าคลังแล้ว", "เหตุผลจาก AI ทิศทางโปรแกรม การแบ่งเฟส", "ข้อจำกัด เป้าหมาย 1RM", "สัญญาณเตือน กฎการโค้ช และเมมเบอร์คนอื่น"],
-      after: "สัปดาห์หน้าเป็นแบบดูล่วงหน้า เปิดดูได้ แต่ต้องรอให้สัปดาห์นั้นเริ่มก่อนถึงจะบันทึกได้ เมมเบอร์สลับ EN / ไทย ได้ในแถบบนด้วยการแตะครั้งเดียว และระบบจะจำค่าไว้บนเบราว์เซอร์นั้น",
+      after: `สัปดาห์หน้าเป็นแบบดูล่วงหน้า เปิดดูได้ แต่ต้องรอให้สัปดาห์นั้นเริ่มก่อนถึงจะบันทึกได้ เมมเบอร์สลับ EN / ไทย ได้ในแถบบนด้วยการแตะครั้งเดียว และระบบจะจำค่าไว้บนเบราว์เซอร์นั้น ในกล่อง Member portal มีสวิตช์ **What (name) can do** อยู่สามตัว เปิดไว้ทั้งหมดจนกว่าคุณจะเปลี่ยน ได้แก่ *Log sessions*, *See next week* และ *Progress tab* พอปิดตัวไหน เมมเบอร์ก็เห็นผลตั้งแต่แตะครั้งถัดไป ไม่ต้องส่งลิงก์ใหม่ และไม่ต้องเข้าระบบใหม่ ถ้าปิดการบันทึก เซสชันจะดูได้อย่างเดียว พร้อมข้อความ "${portalTh["week.logOff"]}"`,
     },
     clientLogs: {
       h: "เมมเบอร์บันทึกอย่างไร",

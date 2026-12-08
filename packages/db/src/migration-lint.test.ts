@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import {
+  JOURNAL_HELP,
+  journalOrderProblems,
   LAST_GRANDFATHERED,
   LAST_WITHOUT_RLS,
   LINT_HELP,
@@ -125,5 +127,41 @@ describe("drizzle migrations", () => {
         return missing.length ? [`${f}: ${missing.join(", ")}`] : [];
       });
     if (problems.length) throw new Error(`Table(s) without RLS:\n  ${problems.join("\n  ")}\n\n${RLS_HELP}`);
+  });
+
+  test("journal entries are in strictly increasing `when` order (else Drizzle skips one)", () => {
+    const { entries } = JSON.parse(readFileSync(dir + "meta/_journal.json", "utf8")) as { entries: { idx: number; when: number; tag: string }[] };
+    const problems = journalOrderProblems(entries);
+    if (problems.length) throw new Error(`Out-of-order journal entries:\n  ${problems.join("\n  ")}\n\n${JOURNAL_HELP}`);
+  });
+});
+
+describe("journalOrderProblems", () => {
+  const e = (idx: number, when: number) => ({ idx, when, tag: `${String(idx).padStart(4, "0")}_m` });
+
+  test("strictly increasing passes", () => {
+    expect(journalOrderProblems([e(20, 100), e(21, 200), e(22, 300)])).toEqual([]);
+  });
+
+  test("an entry below or equal to the one before it fails", () => {
+    expect(journalOrderProblems([e(20, 100), e(21, 300), e(22, 200)])).toEqual(["0022_m: when 200 is not after 0021_m's 300"]);
+    expect(journalOrderProblems([e(20, 100), e(21, 100)])).toHaveLength(1);
+  });
+
+  test("a gap in the numbers is fine; only `when` order counts", () => {
+    expect(journalOrderProblems([e(73, 1799300000000), e(75, 1799500000000)])).toEqual([]);
+  });
+
+  test("entries up to the grandfathered index are left alone", () => {
+    expect(journalOrderProblems([e(11, 300), e(12, 200), e(13, 400)])).toEqual([]);
+    expect(journalOrderProblems([e(11, 300), e(12, 200), e(13, 250)])).toEqual([]);
+    expect(journalOrderProblems([e(12, 300), e(13, 200)])).toHaveLength(1);
+  });
+
+  test("the real journal's one old out-of-order pair is 0011 → 0012", () => {
+    const { entries } = JSON.parse(readFileSync(new URL("../drizzle/meta/_journal.json", import.meta.url).pathname, "utf8")) as {
+      entries: { idx: number; when: number; tag: string }[];
+    };
+    expect(journalOrderProblems(entries, -1)).toEqual([expect.stringMatching(/^0012_client_messages: when \d+ is not after 0011_smart_the_hood's/)]);
   });
 });

@@ -2,6 +2,8 @@
  *  Domain shapes are re-exported from @pt/shared (single source of truth); the
  *  remaining interfaces are the seam contract both adapters are checked against. */
 import type {
+  PortalPermissionSet,
+  PortalPermissions,
   LoggedBy,
   CardioLog,
   DraftEditOp,
@@ -485,6 +487,8 @@ export interface ClientPortalDto {
   email: string | null;
   /** ISO; null = never opened. */
   lastSeenAt: string | null;
+  /** What the member may see and do in the portal, every key present (never set = all on). */
+  permissions: PortalPermissionSet;
 }
 
 /** The part of a log the week strips read; the overview sends no notes, flags, readiness, snapshot or review. */
@@ -870,6 +874,8 @@ export interface TrainerApi {
   resetClientPortal(clientId: string): Promise<ClientPortalDto>;
   /** Portal off: link and Google sign-in removed, client signed out. */
   disableClientPortal(clientId: string): Promise<ClientPortalDto>;
+  /** Change what the member may see and do in the portal (any of log, nextWeek, history); applies on their next request. */
+  setClientPortalPermissions(clientId: string, patch: PortalPermissions): Promise<{ permissions: PortalPermissionSet }>;
 
   generate(input: {
     clientId: string;

@@ -1,5 +1,6 @@
 import { carriedReview, DeloadSettings as DeloadSettingsSchema, normalizeKind, orderPatterns, primaryPattern, schemePreset, DEFAULT_PAGE_LIMIT, PAGE_LIMITS, isPageLimit, pageOf, weekOf, PENDING_GENERATIONS_LIMIT, STALE_PENDING_MS, startsOnIssue, localDateOf, planBlockPosition } from "@pt/shared";
 import { asRelease1, withKindAlias } from "./kindAlias";
+import { mockPortalPermissions, setMockPortalPermissions } from "./portalPermissions";
 import {
   AiProgramDraft as AiProgramDraftSchema,
   draftWeek,
@@ -461,6 +462,7 @@ function portalDto(clientId: string): ClientPortalDto {
     googleLinked: false,
     email: state.clients.find((c) => c.id === clientId)?.email ?? null,
     lastSeenAt: p?.lastSeenAt ?? null,
+    permissions: mockPortalPermissions(clientId),
   };
 }
 
@@ -1369,6 +1371,11 @@ const rawMockApi: TrainerApi = {
     await delay(250);
     delete state.portal[clientId];
     return portalDto(clientId);
+  },
+  async setClientPortalPermissions(clientId, patch) {
+    await delay(200);
+    if (!state.clients.some((c) => c.id === clientId)) throw Object.assign(new Error("client not found"), { status: 404 });
+    return { permissions: setMockPortalPermissions(clientId, patch) };
   },
 
   async deleteSessionLog(id: string) {

@@ -12,6 +12,8 @@ import { ErrorBody } from "../models/shared";
 import { deleteClientSessions, newPortalToken, portalLink } from "../lib/client-auth";
 import { loadLogsWithSets } from "../lib/log-service";
 import { featureFor } from "../lib/features";
+import { PortalPermissionsModel } from "../models/portal-permissions";
+import { portalPermissionsOf } from "@pt/shared";
 import {
   birthDateError,
   startedOnError,
@@ -52,6 +54,7 @@ const PortalStatus = t.Object({
   googleLinked: t.Boolean(),
   email: t.Nullable(t.String()),
   lastSeenAt: t.Nullable(t.Date()),
+  permissions: PortalPermissionsModel.dto,
 });
 
 const portalStatus = (c: ClientRow) => ({
@@ -60,6 +63,7 @@ const portalStatus = (c: ClientRow) => ({
   googleLinked: c.portalGoogleSub != null,
   email: c.email,
   lastSeenAt: c.portalLastSeenAt,
+  permissions: portalPermissionsOf(c.portalPermissions),
 });
 
 /** Everything that switches a client's portal off. `deleteClientSessions` signs them out as well. */

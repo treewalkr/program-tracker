@@ -61,6 +61,7 @@ const EXPECTED: Record<string, TrainerFeature> = {
   "GET /v1/clients/:id/portal": "client_portal",
   "POST /v1/clients/:id/portal": "client_portal",
   "POST /v1/clients/:id/portal/reset": "client_portal",
+  "PATCH /v1/clients/:id/portal/permissions": "client_portal",
 };
 
 /**
@@ -453,6 +454,7 @@ describe.skipIf(!dbUp)("per-trainer features", () => {
       ["GET", `/v1/clients/${clientOf.kai}/portal`],
       ["POST", `/v1/clients/${clientOf.kai}/portal`],
       ["POST", `/v1/clients/${clientOf.kai}/portal/reset`],
+      ["PATCH", `/v1/clients/${clientOf.kai}/portal/permissions`],
     ]) {
       const r = await call(method, path, { token: kai });
       expect(r.status, `${method} ${path}`).toBe(404);

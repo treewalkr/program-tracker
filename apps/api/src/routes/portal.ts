@@ -16,6 +16,7 @@ import { createSessionLog, deleteSessionLog, refineCardioLog, refineLogKind, Ses
 import { loadPortalProgress, loadPortalWeek, portalWeekContext } from "../lib/portal";
 import { ErrorBody, oneOf } from "../models/shared";
 import { UnitsModel } from "../models/account";
+import { PortalPermissionsModel } from "../models/portal-permissions";
 
 const SEEN_EVERY_MS = 60 * 60 * 1000;
 
@@ -95,9 +96,9 @@ export const portalRoutes = new Elysia({ prefix: "/v1/portal", tags: ["portal"] 
   /** The signed-in client and their trainer; stamps last seen (at most hourly). */
   .get(
     "/me",
-    async ({ clientId, status }) => {
+    async ({ clientId, permissions, status }) => {
       const [row] = await db
-        .select({ id: clients.id, name: clients.name, trainerName: trainers.name })
+        .select({ id: clients.id, name: clients.name, trainerName: trainers.name, portalPermissions: clients.portalPermissions })
         .from(clients)
         .innerJoin(trainers, eq(trainers.id, clients.trainerId))
         .where(eq(clients.id, clientId));
@@ -112,11 +113,21 @@ export const portalRoutes = new Elysia({ prefix: "/v1/portal", tags: ["portal"] 
             or(isNull(clients.portalLastSeenAt), lt(clients.portalLastSeenAt, new Date(now.getTime() - SEEN_EVERY_MS))),
           ),
         );
-      return { client: { id: row.id, name: row.name }, trainer: { name: row.trainerName } };
+      return {
+        client: { id: row.id, name: row.name },
+        trainer: { name: row.trainerName },
+        // only once the trainer has set any: null (every client until then) keeps today's answer
+        ...(row.portalPermissions != null ? { permissions } : {}),
+      };
     },
     {
       response: {
-        200: t.Object({ client: t.Object({ id: t.String(), name: t.String() }), trainer: t.Object({ name: t.String() }) }),
+        200: t.Object({
+          client: t.Object({ id: t.String(), name: t.String() }),
+          trainer: t.Object({ name: t.String() }),
+          /** What the trainer lets this client see and do; absent = everything on. */
+          permissions: t.Optional(PortalPermissionsModel.dto),
+        }),
         401: ErrorBody,
       },
       detail: { summary: "The signed-in portal client" },
@@ -151,10 +162,13 @@ export const portalRoutes = new Elysia({ prefix: "/v1/portal", tags: ["portal"] 
   /** The active program's current week (and next, when planned) — a client-safe projection. */
   .get(
     "/week",
-    async ({ clientId, query }) => {
-      // the phone's date drives the week rollover; one that's off by more than a day is ignored
+    async ({ clientId, permissions, query }) => {
+      // the phone's date drives the week rollover; one that's off by more than a day is ignored.
+      // Accepted: on the last day of a block week the phone's "tomorrow" (the ±1 day time-zone
+      // slack) already shows the next block week as this week, even with `nextWeek` off — never
+      // further (pinned in portal-permissions.test.ts)
       const today = portalToday(query.today, Date.now()) ?? portalToday(undefined, Date.now())!;
-      return PortalWeekDto.parse(await loadPortalWeek(clientId, nowOfDate(today)));
+      return PortalWeekDto.parse(await loadPortalWeek(clientId, nowOfDate(today), { nextWeek: permissions.nextWeek }));
     },
     {
       query: t.Object({ today: t.Optional(t.String({ maxLength: 10 })) }),
@@ -171,8 +185,9 @@ export const portalRoutes = new Elysia({ prefix: "/v1/portal", tags: ["portal"] 
       return PortalProgressDto.parse(await loadPortalProgress(clientId, nowOfDate(today), query.protocol));
     },
     {
+      portal: "history",
       query: t.Object({ today: t.Optional(t.String({ maxLength: 10 })), protocol: t.Optional(oneOf(VO2_PROTOCOLS)) }),
-      response: { 200: t.Unsafe<PortalProgressDto>(t.Any()), 401: ErrorBody },
+      response: { 200: t.Unsafe<PortalProgressDto>(t.Any()), 401: ErrorBody, 403: ErrorBody },
       detail: { summary: "This week's cardio, recent cardio and a VO₂max trend for the signed-in client" },
     },
   )
@@ -225,7 +240,7 @@ export const portalRoutes = new Elysia({ prefix: "/v1/portal", tags: ["portal"] 
         loggedBy: result.log.loggedBy,
       });
     },
-    { body: t.Any(), detail: { summary: "Log a session as the signed-in client" } },
+    { portal: "log", body: t.Any(), detail: { summary: "Log a session as the signed-in client" } },
   )
   /** Undo: delete one of the client's own logs, while its session is in this week or last week's grace window.
    *  A trainer's log, or anyone else's, is a 404; an older week's own log is a 409. */
@@ -250,6 +265,7 @@ export const portalRoutes = new Elysia({ prefix: "/v1/portal", tags: ["portal"] 
       return status(204);
     },
     {
+      portal: "log",
       params: t.Object({ id: t.String({ format: "uuid" }) }),
       query: t.Object({ today: t.Optional(t.String({ maxLength: 10 })) }),
       detail: { summary: "Delete one of the client's own logs from this week or last" },
