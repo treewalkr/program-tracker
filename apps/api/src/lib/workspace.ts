@@ -1,13 +1,14 @@
-import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import { db, teamMembers, trainers } from "@pt/db";
-import { MEMBER_ROLES, isMemberRole, type MemberRole, type TeamRole } from "@pt/shared";
+import type { MemberRole, TeamRole } from "@pt/shared";
 
 /**
  * Teams (docs/teams-plan.md): where a session works. The owner's account is the
  * workspace — `trainerId` in every query — and a member works inside it through a
  * `team_members` row. A membership is **live** only while the `teams` flag is on
  * (the caller checks), the owner's account isn't disabled, it is still a team
- * (`team_name` set) and the row's role is a known one. A platform account (a
+ * (`team_name` set), it is someone else's team, and the row's role is one that
+ * acts today (coach: an `assistant` row waits for 4b's role limits). A platform account (a
  * platform role, or the env admin) is never a live member of anyone's team: it
  * looks inside other accounts through View as, which leaves a record. Anything
  * else is no membership at all: the session falls back to the person's own
@@ -27,6 +28,14 @@ export interface Workspace {
 /** Why a stored workspace stopped applying. */
 export type WorkspaceEnded = "removed" | "flag_off" | "disabled";
 
+/**
+ * The member roles a stored row may act with today. Until role limits ship (phase 4b) every member
+ * acts as a coach, so an `assistant` row (written by hand, or by a later build) is not live: it
+ * must never act with a coach's reach. 4b widens this to MEMBER_ROLES.
+ */
+export const LIVE_MEMBER_ROLES = ["coach"] as const satisfies readonly MemberRole[];
+const isLiveRole = (role: string | null | undefined): role is MemberRole => (LIVE_MEMBER_ROLES as readonly string[]).includes(role ?? "");
+
 /** The person looking for their teams: `platform` = a platform role or the env admin. */
 export interface TeamPerson {
   id: string;
@@ -45,7 +54,7 @@ export interface MembershipFacts {
 /** Why a membership isn't live (flag aside), or null when it is. */
 export function membershipProblem(m: MembershipFacts): WorkspaceEnded | null {
   if (m.ownerDisabledAt) return "disabled";
-  if (m.memberIsPlatform || !m.teamName?.trim() || !isMemberRole(m.role)) return "removed";
+  if (m.memberIsPlatform || !m.teamName?.trim() || !isLiveRole(m.role)) return "removed";
   return null;
 }
 
@@ -70,10 +79,12 @@ async function liveRows(person: TeamPerson, opts: { workspaceId?: string; limit?
     .where(
       and(
         eq(teamMembers.memberTrainerId, person.id),
+        // never the person's own account (a self-row from a direct edit)
+        ne(teamMembers.workspaceTrainerId, person.id),
         opts.workspaceId ? eq(teamMembers.workspaceTrainerId, opts.workspaceId) : undefined,
         isNull(trainers.disabledAt),
         isNotNull(trainers.teamName),
-        inArray(teamMembers.role, [...MEMBER_ROLES]),
+        inArray(teamMembers.role, [...LIVE_MEMBER_ROLES]),
       ),
     )
     .orderBy(asc(teamMembers.createdAt), asc(teamMembers.workspaceTrainerId));
@@ -81,7 +92,7 @@ async function liveRows(person: TeamPerson, opts: { workspaceId?: string; limit?
 }
 
 const toWorkspace = (r: { id: string; teamName: string | null; role: string }): Workspace | null =>
-  r.teamName?.trim() && isMemberRole(r.role) ? { id: r.id, name: r.teamName.trim(), own: false, role: r.role as MemberRole } : null;
+  r.teamName?.trim() && isLiveRole(r.role) ? { id: r.id, name: r.teamName.trim(), own: false, role: r.role } : null;
 
 /** Every team the person is a live member of, oldest membership first. The caller has checked the flag. */
 export async function teamsOf(person: TeamPerson): Promise<Workspace[]> {

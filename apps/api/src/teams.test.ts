@@ -482,6 +482,41 @@ describe.skipIf(!dbUp)("teams", () => {
       await setFlag("impersonation", false, null);
     });
 
+    test("an assistant row is not live until role limits exist: no coach's reach for it", async () => {
+      // written by hand: the admin routes only write coaches in 4a
+      await db.insert(teamMembers).values({ workspaceTrainerId: id.kai, memberTrainerId: id.sol, role: "assistant" });
+      const sol = await tokenFor("sol");
+      await setWorkspace(sol, id.kai);
+      expect(await clientIds(sol)).not.toContain(client.kai);
+      expect((await call("PATCH", `/v1/clients/${client.kai}`, sol, { name: "ZZ assistant edit" })).status).toBe(404);
+      const me = await json(get("/v1/auth/me", sol));
+      expect(me.workspace).toMatchObject({ id: id.sol, own: true });
+      expect(me.workspaces.map((w: { id: string }) => w.id)).toEqual([id.sol]);
+      expect((await call("POST", "/v1/auth/workspace", sol, { workspaceId: id.kai })).status).toBe(404);
+      // a member-only person whose only row is an assistant's has nowhere to work
+      await db.update(teamMembers).set({ role: "assistant" }).where(eq(teamMembers.memberTrainerId, id.lee));
+      expect((await get("/v1/clients", await tokenFor("lee"))).status).toBe(403);
+    });
+
+    test("a member-only person never lands in their own account through a self-row", async () => {
+      await db.delete(teamMembers).where(eq(teamMembers.memberTrainerId, id.lee));
+      // a direct edit: Lee's account made a team, with Lee as its own member
+      await db.update(trainers).set({ teamName: "Lee's" }).where(eq(trainers.id, id.lee));
+      await db.insert(teamMembers).values({ workspaceTrainerId: id.lee, memberTrainerId: id.lee, role: "coach" });
+      try {
+        const lee = await tokenFor("lee");
+        expect((await sessionRow(lee)).workspaceTrainerId).toBeNull();
+        const res = await get("/v1/clients", lee);
+        expect(res.status).toBe(403);
+        expect(await res.json()).toEqual({ error: "no team access" });
+        const me = await json(get("/v1/auth/me", lee));
+        expect(me.workspace).toBeNull();
+        expect(me.workspaces).toEqual([]);
+      } finally {
+        await db.update(trainers).set({ teamName: null }).where(eq(trainers.id, id.lee));
+      }
+    });
+
     test("a platform account never works inside a team as a member, even with a stored row", async () => {
       await db.update(trainers).set({ platformRole: "support" }).where(eq(trainers.id, id.sol));
       await db.insert(teamMembers).values([
