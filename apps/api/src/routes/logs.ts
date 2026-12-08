@@ -28,9 +28,9 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
       // server (Thai time), so — like the portal for an app that sends no date — a day of slack.
       if (parsed.data.date > addDays(localDateOf(Date.now()), 1)) return status(422, { error: "date is in the future" });
       // the review is the coach's word to the member (clients.write): without it (an assistant) an
-      // Undo's review is ignored and a replace keeps the one the log had
-      const input = can("clients.write") ? parsed.data : { ...parsed.data, review: undefined };
-      const result = await createSessionLog({ trainerId, personId, input });
+      // Undo may only put back the review a log of this session carries now, never write a new one
+      const reviewPolicy = can("clients.write") ? "write" : "restore";
+      const result = await createSessionLog({ trainerId, personId, input: parsed.data, reviewPolicy });
       switch (result.outcome) {
         case "program_not_found":
           return status(404, { error: "program not found" });

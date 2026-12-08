@@ -20,7 +20,7 @@ import {
   trainerFeatures,
   trainers,
 } from "@pt/db";
-import { DEFAULT_DELOAD, TEAM_CAPABILITIES, unpinnedContext } from "@pt/shared";
+import { DEFAULT_DELOAD, TEAM_CAPABILITIES, logToInput, unpinnedContext } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { createSession, resolveSession, sha256, SESSION_COOKIE } from "./lib/auth";
 import { setFlag } from "./lib/flags";
@@ -702,6 +702,60 @@ describe.skipIf(!dbUp)("teams", () => {
         const byId = new Map(rows.map((r) => [r.id, r]));
         expect(byId.get(ids[0])).toMatchObject({ reviewedAt: null, reviewedBy: null, trainerFeedback: null });
         expect(byId.get(ids[1])).toMatchObject({ reviewedBy: id.mia, trainerFeedback: "ZZ well done" });
+      } finally {
+        await db.delete(sessionLogs).where(inArray(sessionLogs.id, ids));
+      }
+    });
+
+    test("an assistant's Replace then Undo keeps the coach's review, as it was", async () => {
+      const sol = await solAssistant();
+      const kai = await tokenFor("kai");
+      const ids: string[] = [];
+      try {
+        // the owner logs and reviews it
+        const first = await json(call("POST", "/v1/logs/sessions", kai, logBody()));
+        ids.push(first.id);
+        expect((await call("PATCH", `/v1/logs/sessions/${first.id}/review`, kai, { reviewed: true, feedback: "ZZ keep this" })).status).toBe(200);
+        const [reviewed] = await db.select().from(sessionLogs).where(eq(sessionLogs.id, first.id));
+        // the assistant replaces it: the review carries over
+        const replace = await call("POST", "/v1/logs/sessions", sol, logBody({ onDuplicate: "replace" }));
+        expect(replace.status).toBe(201);
+        const swapped = await json(replace);
+        ids.push(swapped.id);
+        expect(swapped.replaced.map((l: { id: string }) => l.id)).toEqual([first.id]);
+        // Undo, as the web does it: write the removed log back, then delete the new one
+        const restore = await call("POST", "/v1/logs/sessions", sol, logToInput(swapped.replaced[0]));
+        expect(restore.status).toBe(201);
+        const back = await json(restore);
+        ids.push(back.id);
+        expect((await call("DELETE", `/v1/logs/sessions/${swapped.id}`, sol)).status).toBe(204);
+        const [row] = await db.select().from(sessionLogs).where(eq(sessionLogs.id, back.id));
+        expect(row).toMatchObject({ trainerFeedback: "ZZ keep this", reviewedAt: reviewed.reviewedAt, reviewedBy: id.kai });
+      } finally {
+        await db.delete(sessionLogs).where(inArray(sessionLogs.id, ids));
+      }
+    });
+
+    test("an assistant can't forge a review: one no log of the session carries is dropped", async () => {
+      const sol = await solAssistant();
+      const kai = await tokenFor("kai");
+      const ids: string[] = [];
+      try {
+        const first = await json(call("POST", "/v1/logs/sessions", kai, logBody()));
+        ids.push(first.id);
+        await call("PATCH", `/v1/logs/sessions/${first.id}/review`, kai, { reviewed: true, feedback: "ZZ real note" });
+        const [real] = await db.select().from(sessionLogs).where(eq(sessionLogs.id, first.id));
+        // the real note at another time, and another note at the real time: neither is a restore
+        const forged = [
+          { reviewedAt: new Date(real.reviewedAt!.getTime() + 1000).toISOString(), trainerFeedback: "ZZ real note" },
+          { reviewedAt: real.reviewedAt!.toISOString(), trainerFeedback: "ZZ made up" },
+        ];
+        for (const review of forged) {
+          const res = await json(call("POST", "/v1/logs/sessions", sol, logBody({ review })));
+          ids.push(res.id);
+          const [row] = await db.select().from(sessionLogs).where(eq(sessionLogs.id, res.id));
+          expect(row).toMatchObject({ reviewedAt: null, reviewedBy: null, trainerFeedback: null });
+        }
       } finally {
         await db.delete(sessionLogs).where(inArray(sessionLogs.id, ids));
       }

@@ -246,6 +246,24 @@ type ReviewFields = ReviewFieldsOf<Date>;
 export type ReplacePolicy = "any" | "own";
 
 /**
+ * Whose word an input's `review` may carry: `write` (clients.write — the coach's, stamped with the
+ * person) or `restore` (an assistant): honoured only when a log of this client's same program
+ * session carries that exact review now — an Undo after a Replace putting it back, never a new
+ * one — and then kept as it was, reviewer and time included.
+ */
+export type ReviewPolicy = "write" | "restore";
+
+/** The review a `restore` may put back: one a log of this session carries now, identical. */
+function restoredReview(
+  input: NonNullable<SessionLogInput["review"]>,
+  logs: readonly ReviewFields[],
+): ReviewFields | null {
+  const at = input.reviewedAt ? new Date(input.reviewedAt).getTime() : null;
+  const same = logs.find((l) => (l.trainerFeedback ?? null) === input.trainerFeedback && (l.reviewedAt?.getTime() ?? null) === at);
+  return same ? { trainerFeedback: same.trainerFeedback, reviewedAt: same.reviewedAt, reviewedBy: same.reviewedBy } : null;
+}
+
+/**
  * Write a validated session log for a client of `trainerId`: checks the
  * program and exercises, takes the per-session lock, handles a duplicate per
  * `input.onDuplicate`, and queues signals once the write is committed.
@@ -258,12 +276,14 @@ export async function createSessionLog({
   input,
   loggedBy = "trainer",
   replacePolicy = "any",
+  reviewPolicy = "write",
 }: {
   trainerId: string;
   personId?: string | null;
   input: SessionLogInput;
   loggedBy?: LoggedBy;
   replacePolicy?: ReplacePolicy;
+  reviewPolicy?: ReviewPolicy;
 }): Promise<CreateSessionLogResult> {
   const [program] = await db.select().from(programs).where(eq(programs.id, input.programId));
   if (!program) return { outcome: "program_not_found" };
@@ -294,7 +314,14 @@ export async function createSessionLog({
     }
     const duplicates = programSessionId
       ? await tx
-          .select({ id: sessionLogs.id, date: sessionLogs.date, loggedBy: sessionLogs.loggedBy })
+          .select({
+            id: sessionLogs.id,
+            date: sessionLogs.date,
+            loggedBy: sessionLogs.loggedBy,
+            reviewedAt: sessionLogs.reviewedAt,
+            reviewedBy: sessionLogs.reviewedBy,
+            trainerFeedback: sessionLogs.trainerFeedback,
+          })
           .from(sessionLogs)
           .where(
             and(
@@ -327,14 +354,17 @@ export async function createSessionLog({
       replaced = removed.map((l) => ({ ...l, sets: removedSets.filter((st) => st.sessionLogId === l.id) }));
     }
     // A replace keeps the coach's review (D5); an Undo write-back (trainer only) restores it as it was.
+    // Without clients.write the write-back is a restore only: the same review must be on a log of
+    // this session right now (the log the Undo is about to remove), else it's dropped.
+    const restored = input.review && reviewPolicy === "restore" ? restoredReview(input.review, duplicates) : null;
     const review: ReviewFields =
-      input.review && loggedBy === "trainer"
+      input.review && loggedBy === "trainer" && reviewPolicy === "write"
         ? {
             trainerFeedback: input.review.trainerFeedback,
             reviewedAt: input.review.reviewedAt ? new Date(input.review.reviewedAt) : null,
             reviewedBy: input.review.reviewedAt ? (personId ?? trainerId) : null,
           }
-        : carriedReview<Date>(replaced, loggedBy);
+        : (restored ?? carriedReview<Date>(replaced, loggedBy));
     const [log] = await tx
       .insert(sessionLogs)
       .values({
