@@ -115,3 +115,35 @@ So a migration may only expand: add tables, nullable or defaulted columns, index
 Contract (drop, rename, retype, SET NOT NULL, new CHECK/UNIQUE) in a later release,
 once no live code depends on the old shape, and add a line saying why it's safe:
   -- contract: nothing reads element_shot since v0.1.20`;
+
+/**
+ * Journal entries at or before this index predate the ordering rule. 0012's `when` is below
+ * 0011's (both from 2026-11); every database had applied both long before, so it stays.
+ */
+export const LAST_UNORDERED_JOURNAL_IDX = 12;
+
+export interface JournalEntry {
+  idx: number;
+  when: number;
+  tag: string;
+}
+
+/**
+ * Journal entries whose `when` isn't strictly greater than the entry before them. Drizzle's
+ * migrator applies only migrations whose `when` is above the newest one a database already
+ * has, so an entry that sorts below it is silently never applied in production.
+ */
+export function journalOrderProblems(entries: readonly JournalEntry[], grandfathered = LAST_UNORDERED_JOURNAL_IDX): string[] {
+  const out: string[] = [];
+  for (let i = 1; i < entries.length; i++) {
+    const [prev, e] = [entries[i - 1], entries[i]];
+    if (e.idx <= grandfathered) continue;
+    if (!(e.when > prev.when)) out.push(`${e.tag}: when ${e.when} is not after ${prev.tag}'s ${prev.when}`);
+  }
+  return out;
+}
+
+export const JOURNAL_HELP = `Each new entry in drizzle/meta/_journal.json needs a \`when\` greater than the
+entry before it. Drizzle applies only migrations newer than the newest one a database
+already has, so an older \`when\` is skipped in production without any error.
+Give it the previous entry's \`when\` plus 100000000 (the hand-written convention).`;
