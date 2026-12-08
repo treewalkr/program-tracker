@@ -221,6 +221,36 @@ describe.skipIf(!dbUp)("trainer accounts", () => {
     }
   });
 
+  test("the directory's block length is the written weeks, not a longer block plan (#3)", async () => {
+    const admin = await adminToken();
+    const kai = (await (await call("POST", "/v1/admin/trainers", admin, { name: "Kai", email: "kai@example.com" })).json()) as { id: string };
+    const [client] = await db.insert(clients).values({ trainerId: kai.id, name: "ZZ Kai planned ahead" }).returning();
+    const week = (n: number): ProgramWeek => ({
+      week: n,
+      sessions: [{ id: crypto.randomUUID(), name: `Lower ${n}`, seq: 1, weekday: 1, order: 0, kind: "exercises", exercises: [] }],
+    });
+    // six written weeks, a block plan of eight, activated 15 days ago → week 3 of 6
+    const [program] = await db
+      .insert(programs)
+      .values({
+        trainerId: kai.id,
+        clientId: client.id,
+        name: "ZZ Planned ahead",
+        status: "active",
+        sessions: [1, 2, 3, 4, 5, 6].map(week),
+        phasing: { plannedWeeks: 8, phase: "accumulation", weeks: [] },
+        activatedAt: new Date(Date.now() - 15 * 86_400_000),
+      })
+      .returning();
+    try {
+      const { clients: rows } = (await (await get("/v1/admin/clients", admin)).json()) as { clients: Record<string, unknown>[] };
+      expect(rows.find((r) => r.id === client.id)?.programme).toEqual({ id: program.id, name: "ZZ Planned ahead", week: 3, of: 6, over: false });
+    } finally {
+      await db.delete(programs).where(eq(programs.id, program.id));
+      await db.delete(clients).where(eq(clients.id, client.id));
+    }
+  });
+
   test("disabling a trainer signs them out and blocks the next sign-in", async () => {
     const admin = await adminToken();
     const mo = (await (await call("POST", "/v1/admin/trainers", admin, { name: "Mo", email: "mo@example.com" })).json()) as { id: string };

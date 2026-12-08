@@ -2,7 +2,7 @@ import { MEMBER_NOT_FOUND } from "../lib/messages";
 import { Elysia, t } from "elysia";
 import { and, asc, count, desc, eq, inArray, isNull, max, min } from "drizzle-orm";
 import { clients, db, emailLog, feedbackItems, programs, sessionLogs, teamMembers, trainers, type ProgramRow } from "@pt/db";
-import { FEATURE_VALUES, TRAINER_FEATURES, ageOn, isFeatureValue, localDateOf, weekOf, type ProgramWeek } from "@pt/shared";
+import { FEATURE_VALUES, TRAINER_FEATURES, ageOn, blockLength, isFeatureValue, localDateOf, weekOf, type ProgramWeek } from "@pt/shared";
 import { toSignalProgram } from "../lib/signals-service";
 import { SESSION_COOKIE, authDisabled, deleteTrainerSessions, isAdminEmail, resolveSession } from "../lib/auth";
 import { FLAGS, FLAG_VALUES, flagEnabled, isFlagValue, listFlags, setFlag } from "../lib/flags";
@@ -149,7 +149,7 @@ async function activeProgrammes(clientIds?: string[]): Promise<Map<string, Activ
     if (!p.clientId) continue;
     const first = firstOf.get(p.id);
     const rawWeek = weekOf(toSignalProgram(p), first ? [{ programId: p.id, date: first, sets: [] }] : []);
-    const of = Math.max(1, p.phasing?.plannedWeeks ?? p.sessions.length);
+    const of = Math.max(1, blockLength({ weeks: p.sessions, phasing: p.phasing }));
     out.set(p.clientId, { row: p, week: Math.min(rawWeek, of), rawWeek, of });
   }
   return out;
