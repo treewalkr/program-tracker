@@ -56,7 +56,7 @@ describe("demo teams", () => {
 
   test("Kai owns Kai's Studio; Mia coaches in it and Lee works only in it", async () => {
     expect(await row("mock-t-kai")).toMatchObject({ teamName: "Kai's Studio", memberOnly: false, teams: [] });
-    expect((await row("mock-t-mia")).teams).toEqual([{ workspaceId: "mock-t-kai", role: "coach" }]);
+    expect((await row("mock-t-mia")).teams).toEqual([{ workspaceId: "mock-t-kai", role: "coach", invited: false }]);
     expect(await row("mock-t-lee")).toMatchObject({ memberOnly: true, teams: [{ workspaceId: "mock-t-kai", role: "coach" }] });
   });
 
@@ -67,7 +67,7 @@ describe("demo teams", () => {
     rows = await mockAdminApi.addMember("mock-t-mo", { name: "Ann Lim", email: "ann@demo.test", role: "coach", memberOnly: true });
     const ann = rows.find((r) => r.email === "ann@demo.test")!;
     expect(ann).toMatchObject({ memberOnly: true, access: "invited", teams: [{ workspaceId: "mock-t-mo", role: "coach" }] });
-    expect(mockAdminApi.setTeam("mock-t-mo", null)).rejects.toThrow("remove the team's members first");
+    expect(mockAdminApi.setTeam("mock-t-mo", null)).rejects.toThrow("remove the team's members or invites first");
     expect((await mockAdminApi.removeMember("mock-t-mo", "mock-t-mia")).lockedOut).toBe(false);
     // team-only and in no team now: locked out until added again or made a regular trainer
     expect((await mockAdminApi.removeMember("mock-t-mo", ann.id)).lockedOut).toBe(true);
@@ -96,9 +96,9 @@ describe("demo teams", () => {
 
   test("an assistant joins and changes role like a coach", async () => {
     let rows = await mockAdminApi.addMember("mock-t-kai", { trainerId: "mock-t-mo", role: "assistant", memberOnly: false });
-    expect(rows.find((r) => r.id === "mock-t-mo")?.teams).toEqual([{ workspaceId: "mock-t-kai", role: "assistant" }]);
+    expect(rows.find((r) => r.id === "mock-t-mo")?.teams).toEqual([{ workspaceId: "mock-t-kai", role: "assistant", invited: false }]);
     rows = await mockAdminApi.setMemberRole("mock-t-kai", "mock-t-mia", "assistant");
-    expect(rows.find((r) => r.id === "mock-t-mia")?.teams).toEqual([{ workspaceId: "mock-t-kai", role: "assistant" }]);
+    expect(rows.find((r) => r.id === "mock-t-mia")?.teams).toEqual([{ workspaceId: "mock-t-kai", role: "assistant", invited: false }]);
   });
 });
 
@@ -168,7 +168,7 @@ describe("demo team history", () => {
     await mockAdminApi.setTeam("mock-t-mo", "Mo's Gym");
     await expect(mockAdminApi.removeTrainer("mock-t-mo")).rejects.toThrow("dissolve the team first");
     await mockAdminApi.addMember("mock-t-mo", { trainerId: "mock-t-mia", role: "coach", memberOnly: false });
-    await expect(mockAdminApi.removeTrainer("mock-t-mo")).rejects.toThrow("remove the team's members first");
+    await expect(mockAdminApi.removeTrainer("mock-t-mo")).rejects.toThrow("remove the team's members or invites first");
     expect((await mockAdminApi.trainers()).some((r) => r.id === "mock-t-mo")).toBe(true);
   });
 });

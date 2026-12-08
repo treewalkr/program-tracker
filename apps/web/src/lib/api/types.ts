@@ -2,6 +2,7 @@
  *  Domain shapes are re-exported from @pt/shared (single source of truth); the
  *  remaining interfaces are the seam contract both adapters are checked against. */
 import type {
+  MemberRole,
   PortalPermissionSet,
   PortalPermissions,
   LoggedBy,
@@ -51,6 +52,7 @@ import type {
   LogReviewRestore,
 } from "@pt/shared";
 import type { Treaty } from "@elysiajs/eden";
+import type { TeamEvent } from "./admin";
 import type { client } from "./treaty";
 
 export type PrescribedSetDto = PrescribedSet;
@@ -736,6 +738,31 @@ export type CardioTemplatePatch = Partial<Pick<CardioTemplateInput, "name" | "pr
 
 export type DisplayUnitsDto = DisplayUnits;
 
+/**
+ * One person on the owner's team page (Settings → Team, teams 4c). While an invite waits, the
+ * owner sees only what they typed: `name` is null and `memberOnly` false, so whether that email
+ * already had an account never shows.
+ */
+export interface TeamMemberDto {
+  id: string;
+  name: string | null;
+  email: string;
+  role: MemberRole;
+  /** invited = the invite waits (or they never signed in); active; disabled = their access is off. */
+  status: "invited" | "active" | "disabled";
+  /** Works only in teams: no account of their own. */
+  memberOnly: boolean;
+  /** When they were added or invited (ISO). */
+  since: string;
+}
+
+/** The owner's team page in one read: the team, its people (invites too) and its history, newest first. */
+export interface TeamViewDto {
+  team: { id: string; name: string };
+  members: TeamMemberDto[];
+  events: TeamEvent[];
+}
+
 export interface TrainerApi {
   /** The API's build id ("0.1.3+42a93f5"); in demo mode, the web build. */
   apiBuild(): Promise<string>;
@@ -780,6 +807,17 @@ export interface TrainerApi {
   setClientDeload(id: string, settings: DeloadSettings): Promise<ClientDto>;
   /** The client follows the trainer's rule again. */
   resetClientDeload(id: string): Promise<ClientDto>;
+
+  /** The owner's team (Settings → Team): one read for the whole page. */
+  team(): Promise<TeamViewDto>;
+  renameTeam(name: string): Promise<TeamViewDto>;
+  /** Invite by email: someone new (team-only) or an existing trainer; the answer is the same either way. */
+  inviteToTeam(email: string, role: MemberRole): Promise<TeamViewDto>;
+  setTeamRole(memberId: string, role: MemberRole): Promise<TeamViewDto>;
+  /** Remove a member, or take back a waiting invite. */
+  removeFromTeam(memberId: string): Promise<TeamViewDto>;
+  /** Leave the team this session works in; `lockedOut` = a team-only person now has no team. */
+  leaveTeam(): Promise<{ lockedOut: boolean }>;
 
   program(id: string): Promise<ProgramDto>;
   programs(clientId: string): Promise<ProgramDto[]>;

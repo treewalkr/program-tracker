@@ -30,6 +30,7 @@ import { featuresFor } from "../lib/features";
 import { oldestTrainerId } from "../lib/trainer";
 import { allowEdits, impersonatorOf, lockEdits, stopView } from "../lib/impersonation";
 import { liveMembership, ownWorkspace, teamsOf, type Workspace } from "../lib/workspace";
+import { answerInvite, invitesOf } from "../lib/team";
 import { ImpersonationModel } from "../models/impersonation";
 import { WorkspaceModel } from "../models/workspace";
 import { CLIENT_COOKIE, claimClient, clientCookieSecure, createClientSession } from "../lib/client-auth";
@@ -100,9 +101,11 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
       const teamsOn = await flagEnabled("teams");
       // features belong to the account: the workspace's (the viewed trainer's during a live view);
       // a member-only person with nowhere to work gets the global values
-      const [features, teams] = await Promise.all([
+      const person = { id: session.actor.id, platform: session.actor.platformRole !== null };
+      const [features, teams, invites] = await Promise.all([
         featuresFor(workspace?.id ?? null),
-        teamsOn && !live ? teamsOf({ id: session.actor.id, platform: session.actor.platformRole !== null }) : Promise.resolve([]),
+        teamsOn && !live ? teamsOf(person) : Promise.resolve([]),
+        teamsOn && !live ? invitesOf(person) : Promise.resolve([]),
       ]);
       const planChatMode = features.plan_chat;
       const own = live ? [] : session.memberOnly ? [] : [session.home];
@@ -137,6 +140,10 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
         memberOnly: session.memberOnly,
         /** Why the stored team stopped applying (or why a member-only person has none); null when it applies. */
         workspaceEnded: live ? null : session.workspaceEnded,
+        /** Owners' invites waiting for this person to accept or decline (none during a view). */
+        invites,
+        /** The account this session works in is a team (Settings → Team shows): its owner's team, or one they work in. */
+        inTeam: !!workspace && (!workspace.own || (live ? !!live.teamName?.trim() : session.ownsTeam)),
       };
     },
     { detail: { summary: "Current signed-in trainer (and who is viewing as them)" } },
@@ -178,6 +185,55 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
         409: t.Object({ error: t.String() }),
       },
       detail: { summary: "Work in a team's account, or back in your own (null)" },
+    },
+  )
+  /**
+   * Answer an owner's invite (teams, 4c): accept → a member from now on, and this session works in
+   * the team; decline → the invite goes. Reads the raw session like the switch, so a team-only
+   * person with no team (every trainer route 403) can still join. 404 `invite not found` for any
+   * invite that isn't waiting for you in a live team (and for a platform account, always); 409
+   * during a view.
+   */
+  .post(
+    "/invites/:workspaceId",
+    async ({ params, cookie, status }) => {
+      if (authDisabled()) return status(409, { error: "no sessions while AUTH_DISABLED is on" });
+      const session = await resolveSession(cookie[SESSION_COOKIE].value as string | undefined);
+      if (!session) return status(401, { error: "signed out" });
+      if (session.view && !session.ended) return status(409, { error: "stop viewing as a trainer first" });
+      const person = { id: session.actor.id, platform: session.actor.platformRole !== null };
+      const [invite] = (await flagEnabled("teams")) ? await invitesOf(person, params.workspaceId) : [];
+      if (!invite || !(await answerInvite(person.id, invite.workspaceId, true))) return status(404, { error: "invite not found" });
+      const workspace: Workspace = { id: invite.workspaceId, name: invite.name, own: false, role: invite.role };
+      await db.update(authSessions).set({ workspaceTrainerId: workspace.id }).where(eq(authSessions.id, session.sessionId));
+      return { workspace: withCapabilities(workspace) };
+    },
+    {
+      params: t.Object({ workspaceId: t.String({ format: "uuid" }) }),
+      response: {
+        200: WorkspaceModel.switched,
+        401: t.Object({ error: t.String() }),
+        404: t.Object({ error: t.String() }),
+        409: t.Object({ error: t.String() }),
+      },
+      detail: { summary: "Accept a team's invite and start working in it" },
+    },
+  )
+  .delete(
+    "/invites/:workspaceId",
+    async ({ params, cookie, status }) => {
+      if (authDisabled()) return status(409, { error: "no sessions while AUTH_DISABLED is on" });
+      const session = await resolveSession(cookie[SESSION_COOKIE].value as string | undefined);
+      if (!session) return status(401, { error: "signed out" });
+      if (session.view && !session.ended) return status(409, { error: "stop viewing as a trainer first" });
+      const person = { id: session.actor.id, platform: session.actor.platformRole !== null };
+      const [invite] = (await flagEnabled("teams")) ? await invitesOf(person, params.workspaceId) : [];
+      if (!invite || !(await answerInvite(person.id, invite.workspaceId, false))) return status(404, { error: "invite not found" });
+      return { declined: true };
+    },
+    {
+      params: t.Object({ workspaceId: t.String({ format: "uuid" }) }),
+      detail: { summary: "Decline a team's invite" },
     },
   )
   /**

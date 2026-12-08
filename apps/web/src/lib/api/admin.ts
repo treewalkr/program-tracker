@@ -24,8 +24,11 @@ export interface TrainerAccount {
   teamName?: string | null;
   /** Works only inside a team: no account of their own. Missing from an older API. */
   memberOnly?: boolean;
-  /** The teams this person is in: the owner's account id and the stored role. Missing from an older API. */
-  teams?: { workspaceId: string; role: string }[];
+  /**
+   * The teams this person is in: the owner's account id and the stored role; `invited` = an owner's
+   * invite they haven't accepted yet (missing from an API before 4c). Missing from an older API.
+   */
+  teams?: { workspaceId: string; role: string; invited?: boolean }[];
 }
 
 /** One change in a team's history: who changed what, when. The member's name and email outlive the person. */

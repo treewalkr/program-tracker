@@ -1236,6 +1236,11 @@ export const teamMembers = pgTable(
     addedBy: uuid("added_by").references(() => trainers.id, { onDelete: "set null" }),
     /** Also the tie-break for a member-only person's first team. */
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * Set while an owner's invite waits for the person (4c): they accept it, or a new email's first
+     * sign-in does. Not a membership until then. null = a member (every admin add).
+     */
+    invitedAt: timestamp("invited_at", { withTimezone: true }),
   },
   (t) => [
     primaryKey({ columns: [t.workspaceTrainerId, t.memberTrainerId] }),

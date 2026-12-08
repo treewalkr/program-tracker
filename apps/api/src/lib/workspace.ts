@@ -8,7 +8,8 @@ import { MEMBER_ROLES, type MemberRole, type TeamRole } from "@pt/shared";
  * `team_members` row. A membership is **live** only while the `teams` flag is on
  * (the caller checks), the owner's account isn't disabled, it is still a team
  * (`team_name` set), it is someone else's team, and the row's role is a known
- * member role (coach or assistant; anything else fails closed). A platform account (a
+ * member role (coach or assistant; anything else fails closed), and the row is no longer an
+ * owner's invite waiting for the person (`invited_at`, 4c). A platform account (a
  * platform role, or the env admin) is never a live member of anyone's team: it
  * looks inside other accounts through View as, which leaves a record. Anything
  * else is no membership at all: the session falls back to the person's own
@@ -48,12 +49,14 @@ export interface MembershipFacts {
   ownerDisabledAt: Date | null | undefined;
   /** The member is a platform account: never live, whatever the row says (a row from a direct edit, or from before the rule). */
   memberIsPlatform: boolean;
+  /** An owner's invite the person hasn't accepted yet: not a membership. */
+  invitedAt?: Date | null;
 }
 
 /** Why a membership isn't live (flag aside), or null when it is. */
 export function membershipProblem(m: MembershipFacts): WorkspaceEnded | null {
   if (m.ownerDisabledAt) return "disabled";
-  if (m.memberIsPlatform || !m.teamName?.trim() || !isLiveRole(m.role)) return "removed";
+  if (m.memberIsPlatform || m.invitedAt || !m.teamName?.trim() || !isLiveRole(m.role)) return "removed";
   return null;
 }
 
@@ -84,6 +87,8 @@ async function liveRows(person: TeamPerson, opts: { workspaceId?: string; limit?
         isNull(trainers.disabledAt),
         isNotNull(trainers.teamName),
         inArray(teamMembers.role, [...LIVE_MEMBER_ROLES]),
+        // an invite still waiting for the person is no membership yet
+        isNull(teamMembers.invitedAt),
       ),
     )
     .orderBy(asc(teamMembers.createdAt), asc(teamMembers.workspaceTrainerId));

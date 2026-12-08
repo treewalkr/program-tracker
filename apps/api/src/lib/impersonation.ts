@@ -63,7 +63,8 @@ export async function startView(
       .select({ id: trainers.id, name: trainers.name, teamName: trainers.teamName })
       .from(teamMembers)
       .innerJoin(trainers, eq(trainers.id, teamMembers.workspaceTrainerId))
-      .where(eq(teamMembers.memberTrainerId, target.id))
+      // a team they work in, not one that only invited them
+      .where(and(eq(teamMembers.memberTrainerId, target.id), isNull(teamMembers.invitedAt)))
       .orderBy(asc(teamMembers.createdAt))
       .limit(1);
     const where = team ? ` inside ${team.teamName?.trim() || `${firstName(team.name)}'s team`} — view ${team.name} instead` : " inside a team";

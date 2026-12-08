@@ -10,6 +10,7 @@ import { featureStates, overridesFor, setFeatureOverride } from "../lib/features
 import { accessLog, startView } from "../lib/impersonation";
 import { teamsOf } from "../lib/workspace";
 import { recordTeamEvents, teamHistory } from "../lib/team-events";
+import { asInvited, teamLimitProblem } from "../lib/team";
 import { withExerciseNames } from "../lib/exercise-names";
 import { trainerContext } from "../lib/trainer-context";
 import { datasetStats } from "../lib/llm-dataset";
@@ -27,8 +28,11 @@ type TrainerRow = typeof trainers.$inferSelect;
 /** invited = added but never signed in; active = signed in at least once. */
 const accessOf = (row: TrainerRow) => (row.disabledAt ? "disabled" : row.googleSub ? "active" : "invited");
 
-/** A trainer's memberships as the admin sees them: every row, live or not (the role as stored). */
-type TeamRef = { workspaceId: string; role: string };
+/**
+ * A trainer's memberships as the admin sees them: every row, live or not (the role as stored).
+ * `invited`: an owner's invite they haven't accepted yet (4c) — no membership until they do.
+ */
+type TeamRef = { workspaceId: string; role: string; invited: boolean };
 
 const toDto = (row: TrainerRow, clientCount: number, teams: TeamRef[] = []) => ({
   id: row.id,
@@ -58,11 +62,18 @@ async function teamsByMember(ids?: string[]): Promise<Map<string, TeamRef[]>> {
   const out = new Map<string, TeamRef[]>();
   if (ids && ids.length === 0) return out;
   const rows = await db
-    .select({ memberId: teamMembers.memberTrainerId, workspaceId: teamMembers.workspaceTrainerId, role: teamMembers.role })
+    .select({
+      memberId: teamMembers.memberTrainerId,
+      workspaceId: teamMembers.workspaceTrainerId,
+      role: teamMembers.role,
+      invitedAt: teamMembers.invitedAt,
+    })
     .from(teamMembers)
     .where(ids ? inArray(teamMembers.memberTrainerId, ids) : undefined)
     .orderBy(asc(teamMembers.createdAt));
-  for (const r of rows) out.set(r.memberId, [...(out.get(r.memberId) ?? []), { workspaceId: r.workspaceId, role: r.role }]);
+  for (const r of rows) {
+    out.set(r.memberId, [...(out.get(r.memberId) ?? []), { workspaceId: r.workspaceId, role: r.role, invited: r.invitedAt !== null }]);
+  }
   return out;
 }
 
@@ -219,12 +230,13 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
             if (accessChanged && row.teamName) {
               await recordTeamEvents(tx, [{ workspaceId: row.id, action: body.disabled ? "team_paused" : "team_resumed", actorId, to: row.teamName }]);
             }
-            // team-only is the person's: each team they are in records it in its history
+            // team-only is the person's: each team they are in records it in its history — not a
+            // team that only invited them (its owner knows the email they typed, never this name)
             if (onlyChanged) {
               const teams = await tx
                 .select({ workspaceId: teamMembers.workspaceTrainerId })
                 .from(teamMembers)
-                .where(eq(teamMembers.memberTrainerId, row.id));
+                .where(and(eq(teamMembers.memberTrainerId, row.id), isNull(teamMembers.invitedAt)));
               await recordTeamEvents(
                 tx,
                 teams.map((t) => ({ workspaceId: t.workspaceId, action: body.memberOnly ? "member_only_set" : "member_only_cleared", actorId, member: row })),
@@ -256,9 +268,14 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
       if (isAdminEmail(row.email)) return status(409, { error: "the admin account's role can't be changed" });
       if (row.id === personId) return status(409, { error: "you can't change your own role" });
       if (body.role && row.memberOnly) return status(409, { error: "a team-only person can't hold a platform role" });
-      // platform accounts never work inside a team (they look in through View as, which leaves a record)
+      // platform accounts never work inside a team (they look in through View as, which leaves a record);
+      // an owner's invite still waiting doesn't count: a platform account can never accept it
       if (body.role) {
-        const [member] = await db.select({ id: teamMembers.memberTrainerId }).from(teamMembers).where(eq(teamMembers.memberTrainerId, row.id)).limit(1);
+        const [member] = await db
+          .select({ id: teamMembers.memberTrainerId })
+          .from(teamMembers)
+          .where(and(eq(teamMembers.memberTrainerId, row.id), isNull(teamMembers.invitedAt)))
+          .limit(1);
         if (member) return status(409, { error: "they're in a team — remove them from the team first" });
       }
       const [updated] = await db.update(trainers).set({ platformRole: body.role }).where(eq(trainers.id, row.id)).returning();
@@ -290,7 +307,7 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
           .from(teamMembers)
           .where(eq(teamMembers.workspaceTrainerId, row.id))
           .limit(1);
-        if (member) return status(409, { error: "remove the team's members first" });
+        if (member) return status(409, { error: "remove the team's members or invites first" });
       }
       const action = !row.teamName ? (name ? "team_created" : null) : !name ? "team_closed" : name !== row.teamName ? "team_renamed" : null;
       await db.transaction(async (tx) => {
@@ -330,10 +347,14 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
         if (person.id === personId) return status(409, { error: "you can't add yourself to a team" });
         if (isAdminEmail(person.email) || roleOf(false, person.platformRole)) return status(409, { error: PLATFORM_MEMBER });
         const [already] = await db
-          .select({ id: teamMembers.memberTrainerId })
+          .select({ invitedAt: teamMembers.invitedAt })
           .from(teamMembers)
           .where(and(eq(teamMembers.workspaceTrainerId, team.id), eq(teamMembers.memberTrainerId, person.id)));
-        if (already) return status(409, { error: `${person.name} is already in this team` });
+        if (already) {
+          return status(409, {
+            error: already.invitedAt ? `${person.name} is already invited — cancel the invite first` : `${person.name} is already in this team`,
+          });
+        }
         if (body.memberOnly && !person.memberOnly) {
           const problem = await memberOnlyProblem(person, true);
           if (problem) return status(409, { error: problem });
@@ -343,7 +364,10 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
         if (taken) return status(409, { error: `${email} already has an account — add them from the list` });
         if (isAdminEmail(email!)) return status(409, { error: PLATFORM_MEMBER });
       }
-      await db.transaction(async (tx) => {
+      const full = await db.transaction(async (tx) => {
+        // the owner's limit holds for the admin too
+        const problem = await teamLimitProblem(tx, team.id, false);
+        if (problem) return problem;
         let member = person;
         if (!member) {
           [member] = await tx
@@ -359,7 +383,9 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
           { workspaceId: team.id, action: "member_added", actorId, member, to: body.role },
           ...(madeTeamOnly ? [{ workspaceId: team.id, action: "member_only_set" as const, actorId, member }] : []),
         ]);
+        return null;
       });
+      if (full) return status(409, { error: full });
       return status(201, await trainerList());
     },
     {
@@ -376,7 +402,7 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
       const where = and(eq(teamMembers.workspaceTrainerId, params.id), eq(teamMembers.memberTrainerId, params.memberId));
       const found = await db.transaction(async (tx) => {
         const [current] = await tx
-          .select({ role: teamMembers.role, id: trainers.id, email: trainers.email, name: trainers.name })
+          .select({ role: teamMembers.role, invitedAt: teamMembers.invitedAt, id: trainers.id, email: trainers.email, name: trainers.name })
           .from(teamMembers)
           .innerJoin(trainers, eq(trainers.id, teamMembers.memberTrainerId))
           .where(where)
@@ -384,7 +410,9 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
         if (!current) return false;
         if (current.role !== body.role) {
           await tx.update(teamMembers).set({ role: body.role }).where(where);
-          await recordTeamEvents(tx, [{ workspaceId: params.id, action: "role_changed", actorId, member: current, from: current.role, to: body.role }]);
+          // a waiting invite's line names only the email the owner typed
+          const member = current.invitedAt ? asInvited(current) : current;
+          await recordTeamEvents(tx, [{ workspaceId: params.id, action: "role_changed", actorId, member, from: current.role, to: body.role }]);
         }
         return true;
       });
@@ -407,10 +435,13 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
         const [gone] = await tx
           .delete(teamMembers)
           .where(and(eq(teamMembers.workspaceTrainerId, params.id), eq(teamMembers.memberTrainerId, params.memberId)))
-          .returning({ id: teamMembers.memberTrainerId, role: teamMembers.role });
+          .returning({ id: teamMembers.memberTrainerId, role: teamMembers.role, invitedAt: teamMembers.invitedAt });
         if (!gone) return null;
-        const [member] = await tx.select({ id: trainers.id, email: trainers.email, name: trainers.name }).from(trainers).where(eq(trainers.id, gone.id));
-        await recordTeamEvents(tx, [{ workspaceId: params.id, action: "member_removed", actorId, member, from: gone.role }]);
+        const [person] = await tx.select({ id: trainers.id, email: trainers.email, name: trainers.name }).from(trainers).where(eq(trainers.id, gone.id));
+        // an owner's invite nobody accepted yet is taken back, not a member removed — named by the email alone
+        const action = gone.invitedAt ? "invite_cancelled" : "member_removed";
+        const member = gone.invitedAt ? asInvited(person) : person;
+        await recordTeamEvents(tx, [{ workspaceId: params.id, action, actorId, member, from: gone.role }]);
         return gone;
       });
       if (!row) return status(404, { error: "member not found" });
@@ -464,17 +495,22 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
       // an invite that owns a team: its members and history would go with it, unrecorded
       if (row.teamName) {
         const [member] = await db.select({ id: teamMembers.memberTrainerId }).from(teamMembers).where(eq(teamMembers.workspaceTrainerId, row.id)).limit(1);
-        return status(409, { error: member ? "remove the team's members first" : "dissolve the team first" });
+        return status(409, { error: member ? "remove the team's members or invites first" : "dissolve the team first" });
       }
       await db.transaction(async (tx) => {
         // an invite added to a team leaves it with them: each team's history says so (the row keeps their name)
+        // (an owner's invite still waiting is taken back, named by the email alone — not the name typed here)
         const teams = await tx
-          .select({ workspaceId: teamMembers.workspaceTrainerId, role: teamMembers.role })
+          .select({ workspaceId: teamMembers.workspaceTrainerId, role: teamMembers.role, invitedAt: teamMembers.invitedAt })
           .from(teamMembers)
           .where(eq(teamMembers.memberTrainerId, row.id));
         await recordTeamEvents(
           tx,
-          teams.map((t) => ({ workspaceId: t.workspaceId, action: "member_removed", actorId, member: row, from: t.role })),
+          teams.map((t) =>
+            t.invitedAt
+              ? { workspaceId: t.workspaceId, action: "invite_cancelled" as const, actorId, member: asInvited(row), from: t.role }
+              : { workspaceId: t.workspaceId, action: "member_removed" as const, actorId, member: row, from: t.role },
+          ),
         );
         await tx.delete(trainers).where(and(eq(trainers.id, row.id), isNull(trainers.googleSub)));
       });

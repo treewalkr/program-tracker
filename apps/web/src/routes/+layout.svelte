@@ -38,6 +38,8 @@
   import CloseButton from "$lib/ui/CloseButton.svelte";
   import type { SessionWorkspace } from "$lib/api/auth";
   import { viewAs } from "$lib/viewAs.svelte";
+  import TeamInvites from "$lib/components/TeamInvites.svelte";
+  import { answerTeamInvite } from "$lib/teamInvites";
 
   let { children, data } = $props();
 
@@ -84,6 +86,10 @@
       else if (here) mockSwitchWorkspace(here);
     });
   });
+  /** A team owner's invites waiting for this person (teams on): Join or Decline above every page. */
+  const invites = $derived(
+    data.session.kind !== "signedOut" && data.session.flags?.teams === true ? (data.session.invites ?? []) : [],
+  );
   /** The Platform entries this session may open (by capability); none = no Platform group. */
   const platform = $derived(platformNav(sessionCapabilities(data.session)));
 
@@ -536,6 +542,7 @@
         <CloseButton small label="Dismiss" onclick={() => (endedNote = null)} />
       </Note>
     {/if}
+    {#if invites.length}<div class="team-invites"><TeamInvites {invites} onanswer={answerTeamInvite} /></div>{/if}
     <!-- Pages without crumbs (menu pages) still get Back when reached from
          another page; a page's own crumbs Back takes over when it has one. -->
     {#if backNav.can && !planRoute}<p class="history-back"><BackButton fallback="/" /></p>{/if}
@@ -931,6 +938,9 @@
     margin-bottom: 22px;
     max-width: 100%;
   }
+
+  .team-invites { display: flex; flex-direction: column; gap: 8px; margin-bottom: 22px; }
+  .main.flush .team-invites { margin: 8px 12px 0; flex: none; }
 
   /* layout placement for the global note component */
   .main :global(.demo-banner) {

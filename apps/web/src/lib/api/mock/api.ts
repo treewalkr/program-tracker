@@ -1,3 +1,4 @@
+import { mockTeamApi } from "./team";
 import { carriedReview, DeloadSettings as DeloadSettingsSchema, normalizeKind, orderPatterns, primaryPattern, schemePreset, DEFAULT_PAGE_LIMIT, PAGE_LIMITS, isPageLimit, pageOf, weekOf, PENDING_GENERATIONS_LIMIT, STALE_PENDING_MS, startsOnIssue, localDateOf, planBlockPosition } from "@pt/shared";
 import { asRelease1, withKindAlias } from "./kindAlias";
 import { mockPortalPermissions, setMockPortalPermissions } from "./portalPermissions";
@@ -760,6 +761,8 @@ function cannedClientMessage(stats: NonNullable<ClientMessageDto["stats"]>): str
 }
 
 const rawMockApi: TrainerApi = {
+  // the owner's team (Settings → Team) and leaving one: lib/api/mock/team
+  ...mockTeamApi,
   async apiBuild() {
     return __APP_VERSION__; // no separate API in demo mode
   },

@@ -43,6 +43,7 @@ import type {
   HrProfileDto,
   LogReviewDto,
   ModalityDto,
+  TeamViewDto,
 } from "./types";
 import { DuplicateLogError } from "./types";
 import type { DeloadSettings, PortalPermissionSet, WeeksChoice } from "@pt/shared";
@@ -112,6 +113,12 @@ export const realApi: TrainerApi = {
   resetDeloadSettings: () => unwrap<DeloadSettings>(client.v1.account.deload.delete()),
   setClientDeload: (id, settings) => unwrap<ClientDto>(client.v1.clients({ id }).deload.put(settings)),
   resetClientDeload: (id) => unwrap<ClientDto>(client.v1.clients({ id }).deload.delete()),
+  team: () => unwrap<TeamViewDto>(client.v1.team.get()),
+  renameTeam: (name) => unwrap<TeamViewDto>(client.v1.team.put({ name })),
+  inviteToTeam: (email, role) => unwrap<TeamViewDto>(client.v1.team.members.post({ email, role })),
+  setTeamRole: (memberId, role) => unwrap<TeamViewDto>(client.v1.team.members({ memberId }).patch({ role })),
+  removeFromTeam: (memberId) => unwrap<TeamViewDto>(client.v1.team.members({ memberId }).delete()),
+  leaveTeam: () => unwrap<{ lockedOut: boolean }>(client.v1.team.membership.delete()),
 
   program: (id) => unwrap<ProgramDto>(client.v1.programs({ id }).get()),
   programs: (clientId) => unwrap<ProgramDto[]>(client.v1.programs.get({ query: { clientId } })),

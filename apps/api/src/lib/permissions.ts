@@ -92,7 +92,7 @@ const isWriteMethod = (method: string) => !["GET", "HEAD", "OPTIONS"].includes(m
 /**
  * Writes that need no capability because they touch only the caller's own things, never the
  * account's: their feedback tickets and comments, email prefs, units, the generate page's weeks
- * choice. Every role holds them, assistants included. Anything else that writes behind
+ * choice, their own place in a team (leaving it). Every role holds them, assistants included. Anything else that writes behind
  * `trainerContext` must declare a capability (`assertWritesDeclared`).
  */
 export const PERSONAL_WRITES: ReadonlySet<string> = new Set([
@@ -108,6 +108,8 @@ export const PERSONAL_WRITES: ReadonlySet<string> = new Set([
   "PATCH /v1/account/notifications",
   "PUT /v1/account/weeks-choice",
   "PUT /v1/account/units",
+  // the person leaving a team they work in (4c): their own membership
+  "DELETE /v1/team/membership",
 ]);
 
 /**

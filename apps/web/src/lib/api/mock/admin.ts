@@ -105,7 +105,7 @@ const list = (): TrainerAccount[] =>
   rows.map((r) => ({
     ...r,
     featureOverrides: { ...overrides[r.id] },
-    teams: members.filter(([, m]) => m === r.id).map(([w, , role]) => ({ workspaceId: w, role })),
+    teams: members.filter(([, m]) => m === r.id).map(([w, , role]) => ({ workspaceId: w, role, invited: false })),
   }));
 const withTeams = (r: TrainerAccount): TrainerAccount => list().find((x) => x.id === r.id) ?? r;
 
@@ -215,7 +215,7 @@ export const mockAdminApi = {
     const row = find(id);
     if (row.memberOnly) throw new Error("a team-only person can't own a team");
     const next = name?.trim() || null;
-    if (!next && members.some(([w]) => w === id)) throw new Error("remove the team's members first");
+    if (!next && members.some(([w]) => w === id)) throw new Error("remove the team's members or invites first");
     const action = !row.teamName ? (next ? "team_created" : null) : !next ? "team_closed" : next !== row.teamName ? "team_renamed" : null;
     if (action) record(event(id, action, 0, undefined, row.teamName ?? null, next));
     put({ ...row, teamName: next });
@@ -279,7 +279,7 @@ export const mockAdminApi = {
     const row = find(id);
     if (row.access !== "invited" || row.isAdmin) throw new Error("this trainer has signed in — disable them instead");
     // an invite that owns a team: like the API, its members and history would go unrecorded
-    if (row.teamName) throw new Error(members.some(([w]) => w === id) ? "remove the team's members first" : "dissolve the team first");
+    if (row.teamName) throw new Error(members.some(([w]) => w === id) ? "remove the team's members or invites first" : "dissolve the team first");
     // their teams' histories keep the name: the event holds it
     record(...members.filter(([, m]) => m === id).map(([w, , role]) => event(w, "member_removed", 0, who(id), role)));
     members = members.filter(([, m]) => m !== id);
