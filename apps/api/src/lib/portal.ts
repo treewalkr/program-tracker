@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
 import { assessments, clientHrProfiles, clients, db, exercises, programs, sessionLogs, setLogs, type ProgramRow } from "@pt/db";
 import {
   addDays,
-  blockAnchorDate,
+  blockPosition,
   blockWeekStart,
   lastSetsOf,
   lastWeightsOf,
@@ -19,7 +19,6 @@ import {
   cardioWeekTotals,
   profileOn,
   sessionDateIn,
-  weekOf,
   weekSessions,
   type CardioTarget,
   type Equipment,
@@ -62,6 +61,8 @@ export interface PortalWeekContext {
   lastWeekStart: string | null;
   /** Program session ids planned in the previous block week: still loggable as a grace window. */
   lastWeekSessionIds: Set<string>;
+  /** The block's last day once it has passed (after the last written week); null while it runs. */
+  endedOn: string | null;
 }
 
 /** Block-week math for the active program — the same anchor as signals and the client page. */
@@ -71,8 +72,10 @@ export async function portalWeekContext(clientId: string, now = Date.now()): Pro
   const logs = await db.select({ date: sessionLogs.date }).from(sessionLogs).where(eq(sessionLogs.programId, program.id));
   const signalLogs = logs.map((l) => ({ programId: program.id, date: l.date, sets: [] }));
   const sp = toSignalProgram(program);
-  const currentWeek = weekOf(sp, signalLogs, now);
-  const startDate = blockWeekStart(blockAnchorDate(sp, signalLogs).slice(0, 10), currentWeek);
+  // Not clamped: after the last written week the current week keeps counting (and is empty).
+  const pos = blockPosition(sp, signalLogs, now);
+  const currentWeek = pos.week;
+  const startDate = blockWeekStart(pos.startsOn, currentWeek);
   return {
     program,
     currentWeek,
@@ -82,6 +85,7 @@ export async function portalWeekContext(clientId: string, now = Date.now()): Pro
     currentSessionIds: new Set(weekSessions(program.sessions, currentWeek).map((s) => s.id)),
     lastWeekStart: currentWeek > 1 ? addDays(startDate, -7) : null,
     lastWeekSessionIds: new Set(currentWeek > 1 ? weekSessions(program.sessions, currentWeek - 1).map((s) => s.id) : []),
+    endedOn: pos.state === "ended" ? pos.endsOn : null,
   };
 }
 
@@ -90,7 +94,7 @@ export async function portalWeekContext(clientId: string, now = Date.now()): Pro
 export async function loadPortalWeek(clientId: string, now = Date.now(), opts: { nextWeek?: boolean } = {}): Promise<PortalWeekDto> {
   const ctx = await portalWeekContext(clientId, now);
   if (!ctx) return { program: null, currentWeek: null, weeks: [] };
-  const { program, currentWeek, startDate, started, lastWeekStart } = ctx;
+  const { program, currentWeek, startDate, started, lastWeekStart, endedOn } = ctx;
   const [client] = await db
     .select({ oneRepMaxes: clients.oneRepMaxes, cardioTarget: clients.cardioTarget })
     .from(clients)
@@ -155,7 +159,14 @@ export async function loadPortalWeek(clientId: string, now = Date.now(), opts: {
     });
   }
   const lastWeek = await lastWeekCatchUp();
-  return { program: { id: program.id, name: program.name, startsOn: program.startsOn ?? null }, currentWeek, weeks, lastWeek, cardio: await cardioThisWeek(clientId, client?.cardioTarget ?? null, now) };
+  return {
+    program: { id: program.id, name: program.name, startsOn: program.startsOn ?? null },
+    currentWeek,
+    weeks,
+    lastWeek,
+    cardio: await cardioThisWeek(clientId, client?.cardioTarget ?? null, now),
+    endedOn,
+  };
 }
 
 /** How many recent cardio logs the progress tab lists. */

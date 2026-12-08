@@ -708,6 +708,37 @@ describe.skipIf(!dbUp)("portal week and logs", () => {
         addDays(today, -14),
       ));
 
+    test("after the last written week: endedOn is the block's last day, the current week is empty, last week's open sessions are still offered", () =>
+      inWeekTwo(
+        async () => {
+          // Two written weeks, Week 1 started 14 days ago: the block ended yesterday.
+          const w = await call("GET", "/v1/portal/week", { token });
+          expect(w.body.endedOn).toBe(addDays(today, -1));
+          expect(w.body.currentWeek).toBe(3);
+          expect(w.body.weeks.map((x: any) => [x.week, x.sessions.length])).toEqual([[3, 0]]);
+          expect(w.body.lastWeek).toMatchObject({ week: 2, loggable: true });
+          expect(w.body.lastWeek.sessions.map((s: any) => s.id)).toEqual([next1]);
+        },
+        addDays(today, -14),
+      ));
+
+    test("a log for a session of the ended block's last week is still accepted during the following week", () =>
+      inWeekTwo(
+        async () => {
+          const r = await call("POST", "/v1/portal/logs", { token, body: logBody(next1, { date: today }) });
+          expect(r.status).toBe(201);
+          const w = await call("GET", "/v1/portal/week", { token });
+          expect(w.body.lastWeek ?? null).toBeNull();
+          expect(w.body.endedOn).toBe(addDays(today, -1));
+        },
+        addDays(today, -14),
+      ));
+
+    test("while the block runs endedOn is null", () =>
+      inWeekTwo(async () => {
+        expect((await call("GET", "/v1/portal/week", { token })).body.endedOn).toBeNull();
+      }));
+
     test("in Week 1 there is no last week", async () => {
       const w = await call("GET", "/v1/portal/week", { token });
       expect(w.body.lastWeek ?? null).toBeNull();

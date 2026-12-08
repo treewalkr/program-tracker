@@ -222,6 +222,9 @@ export const PortalWeekDto = z.object({
   lastWeek: PortalWeek.nullable().optional(),
   /** Null when the coach set no cardio target. */
   cardio: PortalCardio.nullable().optional(),
+  /** The block's last day, once it has passed (the block has ended); null while it runs.
+   *  Optional so an older web build ignores it. */
+  endedOn: z.string().nullable().optional(),
 });
 export type PortalWeekDto = z.infer<typeof PortalWeekDto>;
 
