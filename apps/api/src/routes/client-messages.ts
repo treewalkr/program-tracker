@@ -140,6 +140,7 @@ export const clientMessageRoutes = new Elysia({ prefix: "/v1/client-messages", t
     {
       body: ClientMessageModel.create,
       feature: "ai_drafts",
+      requires: "ai.use",
     }
   )
   .get(
@@ -195,6 +196,7 @@ export const clientMessageRoutes = new Elysia({ prefix: "/v1/client-messages", t
       return updated;
     },
     {
+      requires: "ai.use",
       params: t.Object({ id: t.String() }),
       body: ClientMessageModel.edit,
     }
@@ -218,5 +220,5 @@ export const clientMessageRoutes = new Elysia({ prefix: "/v1/client-messages", t
       });
       return updated;
     },
-    { params: t.Object({ id: t.String() }) }
+    { requires: "ai.use", params: t.Object({ id: t.String() }) }
   );

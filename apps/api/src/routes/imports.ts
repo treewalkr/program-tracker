@@ -59,6 +59,7 @@ export const importRoutes = new Elysia({ prefix: "/v1/ai/imports", tags: ["ai"] 
     },
     {
       feature: "imports",
+      requires: "ai.use",
       body: ImportModel.create,
     }
   )
@@ -93,7 +94,7 @@ export const importRoutes = new Elysia({ prefix: "/v1/ai/imports", tags: ["ai"] 
       abortGeneration(params.id);
       return cancelled;
     },
-    { feature: "imports", params: t.Object({ id: t.String() }) }
+    { feature: "imports", requires: "ai.use", params: t.Object({ id: t.String() }) }
   )
   /**
    * Save the import's logged numbers as archived programs + logs (history
@@ -112,6 +113,7 @@ export const importRoutes = new Elysia({ prefix: "/v1/ai/imports", tags: ["ai"] 
     },
     {
       feature: "imports",
+      requires: "ai.use",
       params: t.Object({ id: t.String() }),
       body: t.Object({
         /** One start date (YYYY-MM-DD) per week of the result. */
@@ -131,5 +133,5 @@ export const importRoutes = new Elysia({ prefix: "/v1/ai/imports", tags: ["ai"] 
       if (!undone) return status(409, { error: "no saved history to undo" });
       return undone;
     },
-    { feature: "imports", params: t.Object({ id: t.String() }) }
+    { feature: "imports", requires: "ai.use", params: t.Object({ id: t.String() }) }
   );
