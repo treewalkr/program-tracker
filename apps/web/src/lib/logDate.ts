@@ -135,12 +135,11 @@ export function dateForSession(
   return scheduled > today ? { date: today, scheduled, capped: true } : { date: scheduled, scheduled, capped: false };
 }
 
-/** How far back the page-open default looks for a missed session, today included: the
- *  Overview's look-back (the previous block week, up to 13 days before today) fits inside. */
-export const OPEN_LOOKBACK_DAYS = 14;
+/** How far back the page-open default looks for a missed session. */
+export const OPEN_LOOKBACK_DAYS = 7;
 
 /**
- * What the page opens on: the most recent session scheduled in the last two weeks
+ * What the page opens on: the most recent session scheduled in the last week
  * (today included) that isn't logged yet, on its scheduled day. With none,
  * whatever `sessionForDate` picks for today.
  */
