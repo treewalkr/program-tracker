@@ -551,3 +551,49 @@ describe("a late log counts for its own session (#11)", () => {
     expect(day(s, "2026-12-04").sessions[0]).toMatchObject({ id: "w2c", status: "logged" });
   });
 });
+
+describe("each day plans its own block week (#11)", () => {
+  test("a make-up ticks its session only in its own week, never the weeks before the block", () => {
+    // Block from Mon 23 Nov; Week 1's Friday Session 3 made up on Mon 30 Nov. Today Sat 5 Dec.
+    const s = buildClientStrip(client, multiWeek("2026-11-23T08:00:00.000Z"), [log("2026-11-30", "w1c")], stripWeeks(new Date(2026, 11, 5, 9)), "2026-12-05");
+    for (const d of ["2026-10-30", "2026-11-06", "2026-11-13", "2026-11-20"]) expect(day(s, d).sessions).toEqual([]);
+    expect(day(s, "2026-11-27").sessions[0]).toMatchObject({ id: "w1c", status: "logged", loggedOn: "2026-11-30" });
+  });
+
+  describe("a block that starts on a Thursday", () => {
+    // Thu 3 Dec: W1 3–9 Dec, W2 10–16 Dec. Sessions Mon, Wed, Fri. Today Tue 15 Dec.
+    const thu = multiWeek("2026-12-03T08:00:00.000Z");
+    const strip = stripWeeks(new Date(2026, 11, 15, 9));
+    const ids = (s: ClientStrip, d: string) => day(s, d).sessions.map((x) => [x.id, x.status]);
+
+    test("days before and after the start weekday plan their own block week", () => {
+      const s = buildClientStrip(client, thu, [], strip, "2026-12-15");
+      expect(ids(s, "2026-11-30")).toEqual([]); // before Week 1
+      expect(ids(s, "2026-12-04")).toEqual([["w1c", "missed"]]);
+      expect(ids(s, "2026-12-07")).toEqual([["w1a", "missed"]]);
+      expect(ids(s, "2026-12-09")).toEqual([["w1b", "missed"]]);
+      expect(ids(s, "2026-12-11")).toEqual([["w2c", "missed"]]);
+      expect(ids(s, "2026-12-14")).toEqual([["w2a", "unlogged"]]);
+      expect(ids(s, "2026-12-16")).toEqual([["w2b", "upcoming"]]);
+      expect(s.weeks.flat().filter((d) => d.date < "2026-12-03").every((d) => d.sessions.length === 0)).toBe(true);
+    });
+
+    test("Week 1's Friday made up on the next Friday: one tick on 4 Dec, one extra on 11 Dec", () => {
+      const s = buildClientStrip(client, thu, [log("2026-12-11", "w1c")], strip, "2026-12-15");
+      expect(day(s, "2026-12-04").sessions).toMatchObject([{ id: "w1c", status: "logged", loggedOn: "2026-12-11" }]);
+      expect(day(s, "2026-12-11").sessions.map((x) => [x.id, x.name, x.status, x.planned])).toEqual([
+        ["w2c", "Session 3", "missed", true],
+        ["w1c", "Session 3 (W1)", "logged", false],
+      ]);
+      const ticked = s.weeks.flat().filter((d) => d.sessions.some((x) => x.id === "w1c" && x.planned && x.status === "logged"));
+      expect(ticked.map((d) => d.date)).toEqual(["2026-12-04"]);
+    });
+
+    test("this week's own log of a slot on a weekday before the start ticks this block week's session", () => {
+      // Mon 14 Dec is in W2: W2's Monday session logged that day.
+      const s = buildClientStrip(client, thu, [log("2026-12-14", "w2a")], strip, "2026-12-15");
+      expect(ids(s, "2026-12-14")).toEqual([["w2a", "logged"]]);
+      expect(ids(s, "2026-12-07")).toEqual([["w1a", "missed"]]);
+    });
+  });
+});

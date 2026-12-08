@@ -1,6 +1,8 @@
 import {
   trackingStartDate,
   blockPosition,
+  blockAnchorDate,
+  blockDayOfDate,
   blockWeekOfDate,
   blockWeekOfLog,
   cardioDone,
@@ -139,13 +141,13 @@ const STATUS_RANK: SessionStatus[] = ["missed", "unlogged", "today", "upcoming",
  * One client's contributions strip: every day of `weeks`, its planned sessions
  * and what was logged, shaded by logged volume against the client's usual day.
  *
- * Planned sessions come from the current program week matching each calendar
- * week (same anchor as the logger). A session counts as logged when a log in
- * the same calendar week names its slot (kind + session number) in a program
- * week no earlier than the log's own (F08: the wrong week picked ahead still counts
- * by date). A late log — an earlier week's session, dated after that week — counts
- * for the session it names (`blockWeekOfLog`, #11) and shows on its own date as an
- * extra named with its week. Logs without a resolvable session satisfy their own date.
+ * Each day plans the sessions of its own block week (`blockWeekOfDate`, the anchor the
+ * logger, pulse and portal use), so blocks that don't start on a Monday read right. A
+ * session counts as logged when a log in the same block week names its slot (kind +
+ * session number; F08: the wrong week picked ahead still counts by date). A make-up — a
+ * session's first log, dated after its week (`blockWeekOfLog`, #11) — ticks only the
+ * session it names and shows on its own date as an extra named with its week. Logs
+ * without a resolvable session satisfy their own date.
  * Nothing before the block anchor or the client's creation is ever missed —
  * those days show logs only (F07). Nothing is planned after the block's last
  * written week, so nothing there is missed either. Logs from other programs show as logged.
@@ -158,7 +160,6 @@ export function buildClientStrip(
   weeks: string[][],
   today: string
 ): ClientStrip {
-  const currentWeek = weeks[weeks.length - 1];
   const graceFrom = addDays(today, -GRACE_DAYS);
   const strip: ClientStrip = { client, program: program?.name ?? null, weeks: [], unscheduled: 0, exception: "none" };
 
@@ -213,38 +214,51 @@ export function buildClientStrip(
     } else if (!lateLoggedOn.has(id)) lateLoggedOn.set(id, l.date.slice(0, 10));
   }
 
+  // Each day plans the sessions of its own block week (the same `blockWeekOfDate` as the pulse,
+  // the logger and the portal), so a block that starts on a Thursday reads right on every row.
+  // 0 = before Week 1, nothing planned; after the last written week, nothing either.
+  const anchor = program ? blockAnchorDate(program, programLogs).slice(0, 10) : null;
+  const weekOfDay = (d: string) => {
+    if (!program || !anchor || d < anchor) return 0;
+    return Math.floor(blockDayOfDate(program, programLogs, d) / 7) + 1;
+  };
+  const plannedByWeek = new Map<number, Map<number, NonNullable<ProgramDto["weeks"]>[number]["sessions"]>>();
+  const plannedOf = (n: number) => {
+    if (!hasPlan || !program || n < 1 || n > program.weeks.length) return null;
+    if (!plannedByWeek.has(n)) plannedByWeek.set(n, sessionsByWeekday(program.weeks.find((w) => w.week === n)?.sessions ?? []));
+    return plannedByWeek.get(n)!;
+  };
+  const todayWeek = weekOfDay(today);
+  strip.unscheduled = strip.ended ? 0 : (plannedOf(todayWeek)?.get(0)?.length ?? 0);
+
+  /** block week → slot → the date it was logged on in that week (a real log, not a skip; F08) */
+  const slotLoggedOn = new Map<number, Map<string, string>>();
+  /** block week → slot → why it was skipped, when that week has only skips for it */
+  const slotSkipped = new Map<number, Map<string, SkipReason>>();
+  for (const l of [...programLogs].sort((a, b) => a.date.localeCompare(b.date))) {
+    const sl = l.programSessionId ? slotById.get(l.programSessionId) : undefined;
+    const n = weekOfDay(l.date.slice(0, 10));
+    if (!sl || lateWeek.has(l) || n < 1) continue;
+    if (isSkippedCardio(l.cardio)) {
+      const m = slotSkipped.get(n) ?? new Map<string, SkipReason>();
+      if (!m.has(sl)) m.set(sl, l.cardio!.skipped!.reason);
+      slotSkipped.set(n, m);
+    } else {
+      const m = slotLoggedOn.get(n) ?? new Map<string, string>();
+      if (!m.has(sl)) m.set(sl, l.date.slice(0, 10));
+      slotLoggedOn.set(n, m);
+    }
+  }
+  /** date → kinds of the logs that name no planned session; "unknown" satisfies any kind */
+  const unresolvedKinds = new Map<string, Set<string>>();
+  for (const l of programLogs) {
+    if ((l.programSessionId && slotById.has(l.programSessionId)) || isSkippedCardio(l.cardio)) continue;
+    const d = l.date.slice(0, 10);
+    const k = l.cardio || l.kind === "cardio" ? "cardio" : l.kind === "exercises" ? "exercises" : "unknown";
+    unresolvedKinds.set(d, (unresolvedKinds.get(d) ?? new Set()).add(k));
+  }
+
   for (const dates of weeks) {
-    const inWeek = programLogs.filter((l) => l.date.slice(0, 10) >= dates[0] && l.date.slice(0, 10) <= dates[6]);
-    /** slot → the date it was logged on this week (a real log, not a skip) */
-    const slotLoggedOn = new Map<string, string>();
-    /** slot → why it was skipped, when this week has only skips for it */
-    const slotSkipped = new Map<string, SkipReason>();
-    for (const l of [...inWeek].sort((a, b) => a.date.localeCompare(b.date))) {
-      const sl = l.programSessionId ? slotById.get(l.programSessionId) : undefined;
-      if (!sl || lateWeek.has(l)) continue;
-      if (isSkippedCardio(l.cardio)) {
-        if (!slotSkipped.has(sl)) slotSkipped.set(sl, l.cardio!.skipped!.reason);
-      } else if (!slotLoggedOn.has(sl)) slotLoggedOn.set(sl, l.date.slice(0, 10));
-    }
-    /** date → kinds of the logs that name no planned session; "unknown" satisfies any kind */
-    const unresolvedKinds = new Map<string, Set<string>>();
-    for (const l of inWeek) {
-      if ((l.programSessionId && slotById.has(l.programSessionId)) || isSkippedCardio(l.cardio)) continue;
-      const d = l.date.slice(0, 10);
-      const k = l.cardio || l.kind === "cardio" ? "cardio" : l.kind === "exercises" ? "exercises" : "unknown";
-      unresolvedKinds.set(d, (unresolvedKinds.get(d) ?? new Set()).add(k));
-    }
-
-    let byDay = new Map<number, NonNullable<ProgramDto["weeks"]>[number]["sessions"]>();
-    if (hasPlan && program) {
-      // The block week this calendar week is "in", read on today's weekday — like the logger.
-      const probe = addDays(today, -7 * (weeks.length - 1 - weeks.indexOf(dates)));
-      const weekNum = Math.max(1, Math.min(blockWeekOfDate(program, programLogs, probe), program.weeks.length));
-      const week = program.weeks.find((w) => w.week === weekNum) ?? program.weeks[0];
-      byDay = sessionsByWeekday(week.sessions);
-      if (dates === currentWeek) strip.unscheduled = strip.ended ? 0 : (byDay.get(0)?.length ?? 0);
-    }
-
     strip.weeks.push(
       dates.map((date, i): StripDay => {
         const weekday = i + 1;
@@ -252,13 +266,14 @@ export function buildClientStrip(
         const due = !startDay || date >= startDay;
         const sessions: StripSession[] = [];
         const plannedSlots = new Set<string>();
-        const afterEnd = !!endsOn && date > endsOn;
-        for (const s of afterEnd ? [] : (byDay.get(weekday) ?? [])) {
-          const on = slotLoggedOn.get(slot(s)) ?? lateLoggedOn.get(s.id);
+        const n = weekOfDay(date);
+        // A make-up (lateLoggedOn) ticks only its own session, which is planned only in its own week.
+        for (const s of plannedOf(n)?.get(weekday) ?? []) {
+          const on = slotLoggedOn.get(n)?.get(slot(s)) ?? lateLoggedOn.get(s.id);
           const kinds = unresolvedKinds.get(date);
           const sKind = s.kind === "cardio" ? "cardio" : "exercises";
           const logged = on !== undefined || !!kinds?.has(sKind) || !!kinds?.has("unknown");
-          const skipReason = logged ? undefined : (slotSkipped.get(slot(s)) ?? lateSkipped.get(s.id));
+          const skipReason = logged ? undefined : (slotSkipped.get(n)?.get(slot(s)) ?? lateSkipped.get(s.id));
           if (!logged && !skipReason && !due) continue;
           plannedSlots.add(slot(s));
           const status: SessionStatus = logged
@@ -289,13 +304,17 @@ export function buildClientStrip(
           const sl = l.programId === program?.id && l.programSessionId ? slotById.get(l.programSessionId) : undefined;
           // An unlinked log is absorbed only by a planned session of its kind (any, when its kind is unknown).
           const lKind = l.cardio || l.kind === "cardio" ? "cardio" : l.kind === "exercises" ? "exercises" : null;
+          // A make-up never fills this day's slot, but never repeats a session already planned here either.
           const covers =
-            late === undefined &&
             l.programId === program?.id &&
-            (sl ? plannedSlots.has(sl) : sessions.some((x) => x.planned && (lKind === null || x.kind === lKind)));
+            (late !== undefined
+              ? sessions.some((x) => x.planned && x.id === l.programSessionId)
+              : sl
+                ? plannedSlots.has(sl)
+                : sessions.some((x) => x.planned && (lKind === null || x.kind === lKind)));
           const skipped = isSkippedCardio(l.cardio);
           // A skip of a session planned another day this week shows on that day, not as an extra here.
-          if (skipped && sl && slotSkipped.has(sl)) continue;
+          if (skipped && sl && slotSkipped.get(n)?.has(sl)) continue;
           if (!covers)
             sessions.push({
               id: (sl && l.programSessionId) || null,
