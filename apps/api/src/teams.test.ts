@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { and, eq, inArray, like } from "drizzle-orm";
-import { appSettings, authSessions, clients, db, feedbackItems, requestLogs, sessionLogs, teamMembers, trainerFeatures, trainers } from "@pt/db";
+import { appSettings, authSessions, clients, db, feedbackComments, feedbackItems, requestLogs, sessionLogs, teamMembers, trainerFeatures, trainers } from "@pt/db";
 import { DEFAULT_DELOAD, TEAM_CAPABILITIES, unpinnedContext } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { createSession, resolveSession, sha256, SESSION_COOKIE } from "./lib/auth";
@@ -411,6 +411,16 @@ describe.skipIf(!dbUp)("teams", () => {
         expect((await json(get("/v1/account/notifications", token))).muted.map((m: { itemId: string }) => m.itemId)).toEqual([miaTicket]);
         expect((await json(get("/v1/account/notifications", kai))).muted).toEqual([]);
 
+        // the unread badge is the person's: Kai's ticket, answered, is unread for Kai only
+        await db.insert(feedbackComments).values({ itemId: kaiTicket.id, trainerId: id.admin, kind: "reply", body: "ZZ answered" });
+        expect((await json(get("/v1/feedback/unread", kai))).count).toBe(1);
+        expect((await json(get("/v1/feedback/unread", token))).count).toBe(0);
+
+        // so is the generate page's last Weeks choice
+        expect((await call("PUT", "/v1/account/weeks-choice", token, { choice: "alternate" })).status).toBe(200);
+        expect((await json(get("/v1/account/weeks-choice", token))).choice).toBe("alternate");
+        expect((await json(get("/v1/account/weeks-choice", kai))).choice).toBe("same");
+
         // email prefs and units are the person's
         await call("PATCH", "/v1/account/notifications", token, { feedbackEmails: false });
         await call("PUT", "/v1/account/units", token, { weight: "lb", distance: "mi" });
@@ -424,7 +434,7 @@ describe.skipIf(!dbUp)("teams", () => {
         await db.delete(feedbackItems).where(eq(feedbackItems.id, miaTicket));
       } finally {
         await db.delete(feedbackItems).where(eq(feedbackItems.id, kaiTicket.id));
-        await db.update(trainers).set({ feedbackEmails: true, displayUnits: null }).where(eq(trainers.id, id.mia));
+        await db.update(trainers).set({ feedbackEmails: true, displayUnits: null, lastWeeksChoice: null }).where(eq(trainers.id, id.mia));
       }
     });
 
@@ -648,6 +658,12 @@ describe.skipIf(!dbUp)("teams", () => {
       expect(await json(notIn)).toEqual({ error: "team not found" });
       expect((await switchTo(sol, crypto.randomUUID())).status).toBe(404);
       expect((await sessionRow(sol)).workspaceTrainerId).toBeNull();
+
+      // a team whose owner is disabled is no team to switch to
+      const mia = await tokenFor("mia");
+      await db.update(trainers).set({ disabledAt: new Date() }).where(eq(trainers.id, id.bo));
+      expect((await switchTo(mia, id.bo)).status).toBe(404);
+      expect((await sessionRow(mia)).workspaceTrainerId).toBeNull();
 
       // leak 9: a member-only person can't reach an account of their own
       const lee = await tokenFor("lee");
