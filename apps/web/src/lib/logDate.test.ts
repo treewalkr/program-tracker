@@ -143,7 +143,13 @@ describe("weekMismatch (#11)", () => {
       end: "2026-11-08",
       endsOn: "2026-11-15",
       dateIn: "2026-11-06",
+      countsFor: 1,
+      repeat: false,
     });
+  });
+
+  test("a repeat of a session already logged counts on its date, like the pulse", () => {
+    expect(weekMismatch(program, [log("c1", "2026-11-06")], 1, "c1", "2026-11-10", "2026-11-12")).toMatchObject({ kind: "late", countsFor: 2, repeat: true });
   });
 
   test("an any-day session dated in another week moves to its week's last day", () => {
@@ -162,8 +168,10 @@ describe("weekMismatch (#11)", () => {
     expect(weekMismatch(program, [], 2, "c2", "2026-11-04", "2026-11-05")?.dateIn).toBeNull();
   });
 
-  test("after the block's last day: logs against the week it names", () => {
-    expect(weekMismatch(program, [], 2, "a2", "2026-11-17", "2026-11-17")).toMatchObject({ kind: "after-end", dateWeek: 3, endsOn: "2026-11-15" });
+  test("after the block's last day: a make-up within a week counts for its week, later ones on their date", () => {
+    expect(weekMismatch(program, [], 2, "a2", "2026-11-17", "2026-11-17")).toMatchObject({ kind: "after-end", dateWeek: 3, endsOn: "2026-11-15", countsFor: 2 });
+    expect(weekMismatch(program, [], 2, "a2", "2026-11-22", "2026-11-22")).toMatchObject({ kind: "after-end", countsFor: 2 });
+    expect(weekMismatch(program, [], 2, "a2", "2026-11-23", "2026-11-23")).toMatchObject({ kind: "after-end", dateWeek: 4, countsFor: 4 });
   });
 
   test("follows the same anchor as the other week windows (a backfilled log moves it)", () => {

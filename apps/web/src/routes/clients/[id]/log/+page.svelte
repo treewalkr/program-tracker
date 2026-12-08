@@ -1582,10 +1582,23 @@
             <Note tone="warn" role="note" class="week-note">
               <span>
                 {#if mismatch.kind === "after-end"}
-                  The block ended {weekdayDayMonth(mismatch.endsOn)}. This logs against Week {selectedWeekNumber}.
+                  The block ended {weekdayDayMonth(mismatch.endsOn)}.
+                  {#if mismatch.countsFor === selectedWeekNumber}
+                    This still counts for Week {selectedWeekNumber}, as a make-up.
+                  {:else if mismatch.repeat}
+                    This session is already logged, so this one counts on its date, after the block.
+                  {:else}
+                    More than a week later, this counts on its date, after the block, not for Week {selectedWeekNumber}.
+                  {/if}
                 {:else}
                   {weekdayDayMonth(date)} is in Week {mismatch.dateWeek}, but this is a Week {selectedWeekNumber} session ({weekRangeLabel(mismatch.start, mismatch.end)}).
-                  {mismatch.kind === "late" ? `It will count for Week ${selectedWeekNumber}.` : `On the training week it will count for Week ${mismatch.dateWeek}.`}
+                  {#if mismatch.kind === "early"}
+                    On the training week it will count for Week {mismatch.dateWeek}.
+                  {:else if mismatch.countsFor === selectedWeekNumber}
+                    It will count for Week {selectedWeekNumber}.
+                  {:else}
+                    This session is already logged, so this one counts on its date, in Week {mismatch.dateWeek}.
+                  {/if}
                 {/if}
               </span>
               {#if mismatch.kind !== "after-end" && (mismatch.dateIn || mismatchSlot)}

@@ -1,4 +1,4 @@
-import { blockAnchorDate, sessionsByWeekday, type SessionKind } from "@pt/shared";
+import { blockAnchorDate, blockWeekOfLog, logWeekIndex, sessionsByWeekday, type SessionKind, type SignalProgram } from "@pt/shared";
 
 /**
  * The log page's date ↔ session link. Week windows are the block's 7-day
@@ -192,11 +192,16 @@ export interface WeekMismatch {
   /** A date inside the session's week to move to (its scheduled day, else the week's last day,
    *  capped at today); null when the week hasn't started. */
   dateIn: string | null;
+  /** The week the log will count for (`blockWeekOfLog`): the session's week for a make-up,
+   *  else the date's week — a repeat, or a make-up more than a week after the block's end. */
+  countsFor: number;
+  /** The session already has a log: saving another one (keep both) counts on its date. */
+  repeat: boolean;
 }
 
 /**
  * A log dated outside its session's week, for the logger's warning; null when it fits, or the
- * date is before Week 1 (a backfill, not a mistake). Same buckets as `blockWeekOfLog`.
+ * date is before Week 1 (a backfill, not a mistake). `countsFor` is the pulse's own rule.
  */
 export function weekMismatch(
   program: DateProgram,
@@ -220,5 +225,12 @@ export function weekMismatch(
   const inWeek = (session && scheduledDate(program, logs, week, session)) || end;
   const dateIn = start > today ? null : inWeek > today ? today : inWeek;
   const kind = dateWeek > length ? "after-end" : dateWeek > week ? "late" : "early";
-  return { kind, dateWeek, start, end, endsOn, dateIn };
+  // The pulse's rule, with this log added after the ones already saved (a tie goes to those).
+  const sp = { id: program.id, activatedAt: program.activatedAt, startsOn: program.startsOn ?? null, createdAt: program.createdAt, clientId: null, name: "", status: "", weeks: program.weeks } as unknown as SignalProgram;
+  const mine = logs.filter((l) => l.programId === program.id).map((l) => ({ programId: l.programId, date: l.date, programSessionId: l.programSessionId ?? null, sets: [] }));
+  const candidate = { programId: program.id, date, programSessionId: sessionId, sets: [] };
+  const all = [...mine, candidate];
+  const countsFor = blockWeekOfLog(sp, all, candidate, logWeekIndex(sp, all));
+  const repeat = mine.some((l) => l.programSessionId === sessionId);
+  return { kind, dateWeek, start, end, endsOn, dateIn, countsFor, repeat };
 }
