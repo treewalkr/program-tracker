@@ -150,7 +150,8 @@ export type FillApply =
  * Runs in the approve transaction (`approveGeneration`): the program row is
  * locked, and a refusal rolls back every write.
  */
-export async function applyFill(tx: Tx, trainerId: string, gen: AiGenerationRow): Promise<FillApply> {
+/** `approvedBy`: the person approving the fill (stamped on the program as `approved_by`). */
+export async function applyFill(tx: Tx, trainerId: string, gen: AiGenerationRow, approvedBy: string | null = null): Promise<FillApply> {
   if (!gen.basedOnProgramId || !gen.draft) return { ok: false, status: 404, error: "program not found" };
   const [prog] = await tx.select().from(programs).where(eq(programs.id, gen.basedOnProgramId)).for("update");
   if (!prog) return { ok: false, status: 404, error: "program not found" };
@@ -194,7 +195,11 @@ export async function applyFill(tx: Tx, trainerId: string, gen: AiGenerationRow)
   }
   const doc = ProgramWeeksDocument.safeParse(bindPendingExercises(weeks, nameToId));
   if (!doc.success) return { ok: false, status: 422, error: "invalid weeks document" };
-  const [updated] = await tx.update(programs).set({ sessions: doc.data, version: prog.version + 1 }).where(eq(programs.id, prog.id)).returning();
+  const [updated] = await tx
+    .update(programs)
+    .set({ sessions: doc.data, version: prog.version + 1, ...(approvedBy ? { approvedBy } : {}) })
+    .where(eq(programs.id, prog.id))
+    .returning();
   await tx.update(aiGenerations).set({ status: "approved", approvedProgramId: prog.id }).where(eq(aiGenerations.id, gen.id));
   return { ok: true, program: updated, written, skipped };
 }

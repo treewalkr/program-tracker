@@ -1,7 +1,7 @@
 import { Elysia, t } from "elysia";
 import { and, count, desc, eq, ne, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
-import { db, programExamples, programs, sessionLogs } from "@pt/db";
+import { db, programExamples, programs, sessionLogs, trainers } from "@pt/db";
 import { localDateOf, Phasing, ProgramWeeksWrite, startsOnIssue } from "@pt/shared";
 import { trainerContext } from "../lib/trainer-context";
 import { recordProgramEdit } from "../lib/llm-feedback";
@@ -45,11 +45,16 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
   .get(
     "/:id",
     async ({ params, status }) => {
-      const [row] = await db.select().from(programs).where(eq(programs.id, params.id));
-      if (!row) return status(404, { error: "program not found" });
-      return toProgramDto(row);
+      // the approver's name rides along (teams: a teammate the web can't look up otherwise)
+      const [found] = await db
+        .select({ row: programs, approvedByName: trainers.name })
+        .from(programs)
+        .leftJoin(trainers, eq(trainers.id, programs.approvedBy))
+        .where(eq(programs.id, params.id));
+      if (!found) return status(404, { error: "program not found" });
+      return { ...toProgramDto(found.row), approvedByName: found.approvedByName };
     },
-    { params: t.Object({ id: t.String() }), response: { 200: ProgramModel.dto, 404: ErrorBody } }
+    { params: t.Object({ id: t.String() }), response: { 200: ProgramModel.detail, 404: ErrorBody } }
   )
   .post(
     "/",
@@ -157,7 +162,7 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
    *  and stamps activated_at on FIRST activation only (block-week anchor). */
   .patch(
     "/:id/status",
-    async ({ params, body, status }) => {
+    async ({ params, body, status, personId }) => {
       const [current] = await db.select().from(programs).where(eq(programs.id, params.id));
       if (!current) return status(404, { error: "program not found" });
       if (body.startsOn !== undefined) {
@@ -178,10 +183,12 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
         }
       }
       const stamp = body.status === "active" && !current.activatedAt ? { activatedAt: new Date() } : {};
+      // activating is the approval gate: who put this content live (teams: the person, not the account)
+      const approved = body.status === "active" ? { approvedBy: personId } : {};
       const start = body.startsOn !== undefined ? { startsOn: body.startsOn } : {};
       const [updated] = await db
         .update(programs)
-        .set({ status: body.status, ...stamp, ...start })
+        .set({ status: body.status, ...stamp, ...start, ...approved })
         .where(eq(programs.id, params.id))
         .returning();
       return toProgramDto(updated);

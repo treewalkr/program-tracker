@@ -722,6 +722,40 @@ describe.skipIf(!dbUp)("teams", () => {
       expect((await db.select().from(kineticChains).where(eq(kineticChains.trainerId, id.bo))).length).toBeGreaterThan(0);
     });
 
+    test("approved_by is the coach who activated, and stays when the owner edits", async () => {
+      const mia = await tokenFor("mia");
+      await setWorkspace(mia, id.kai);
+      const kai = await tokenFor("kai");
+      expect((await call("PATCH", `/v1/programs/${kaiProgram.id}/status`, mia, { status: "active" })).status).toBe(200);
+      const read = async () => (await db.select().from(programs).where(eq(programs.id, kaiProgram.id)))[0];
+      expect((await read()).approvedBy).toBe(id.mia);
+      // a hand edit by the owner doesn't stamp it
+      const before = await json(get(`/v1/programs/${kaiProgram.id}`, kai));
+      expect(before).toMatchObject({ approvedBy: id.mia, approvedByName: "Mia Wong" });
+      expect((await call("PUT", `/v1/programs/${kaiProgram.id}`, kai, { weeks: before.weeks })).status).toBe(200);
+      expect((await read()).approvedBy).toBe(id.mia);
+      // the owner activating again does
+      expect((await call("PATCH", `/v1/programs/${kaiProgram.id}/status`, kai, { status: "active" })).status).toBe(200);
+      expect((await read()).approvedBy).toBe(id.kai);
+    });
+
+    test("approving an AI draft records the coach who approved it", async () => {
+      const mia = await tokenFor("mia");
+      await setWorkspace(mia, id.kai);
+      const drafted = await call("POST", "/v1/ai/generate", mia, { clientId: client.kai, providerId: "mock" });
+      expect(drafted.status).toBe(201);
+      const gen = await json(drafted);
+      expect(gen.status).toBe("validated");
+      const approved = await call("POST", `/v1/ai/generations/${gen.id}/approve`, mia);
+      expect(approved.status).toBe(201);
+      const program = await json(approved);
+      try {
+        expect(program).toMatchObject({ trainerId: id.kai, approvedBy: id.mia, status: "draft" });
+      } finally {
+        await db.delete(programs).where(eq(programs.id, program.id));
+      }
+    });
+
     test("the admin adds an assistant and the row acts at once", async () => {
       const admin = await tokenFor("admin");
       const added = await call("POST", `/v1/admin/trainers/${id.kai}/team/members`, admin, { trainerId: id.sol, role: "assistant" });

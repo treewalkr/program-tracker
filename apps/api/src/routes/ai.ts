@@ -255,8 +255,8 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
    */
   .post(
     "/generations/:id/approve",
-    async ({ params, status, trainerId }) => {
-      const res = await approveGeneration(trainerId, params.id);
+    async ({ params, status, trainerId, personId }) => {
+      const res = await approveGeneration(trainerId, params.id, personId);
       if (!res.ok) return status(res.status, { error: res.error, ...(res.refs ? { refs: res.refs } : {}) });
       // After commit, so only the winning approve records feedback.
       await recordApproval(trainerId, res.gen, res.week, res.program.id);
