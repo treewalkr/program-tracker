@@ -36,7 +36,7 @@
   import { addDays, cardioTargetEnded, cardioUnitLabel, cardioWeekStart, nowOfDate, placedWeekdays, portalCardio, sessionTag, sessionsByWeekday } from "@pt/shared";
   import { fmtDate, weekOptions } from "$lib/format";
   import { chainPanel } from "$lib/chainPanel";
-  import { localIso } from "$lib/overview";
+  import { cardioDoneLabel, localIso } from "$lib/overview";
   import StatusPill from "$lib/components/StatusPill.svelte";
   import SessionCard from "$lib/components/SessionCard.svelte";
   import SignalRow from "$lib/components/SignalRow.svelte";
@@ -778,7 +778,7 @@
             <div class="panel cardio-box">
               {#if cardioWeek.ended}
                 <!-- The block has ended: no target, just what was done. -->
-                <p class="cardio-line">{cardioWeek.done} {cardioLabel} done</p>
+                <p class="cardio-line">{cardioDoneLabel({ sessions: cardioWeek.sessions ?? 0, minutes: cardioWeek.minutes ?? 0 })}</p>
               {:else}
                 <p class="cardio-line">
                   {cardioWeek.done} / {cardioWeek.target} {cardioLabel} · {cardioPct}%

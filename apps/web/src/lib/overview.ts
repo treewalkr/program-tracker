@@ -79,9 +79,9 @@ export interface ClientStrip {
   unscheduled: number;
   /** This week's cardio progress vs the client target — hidden when unset. `since` is the
    *  week's first day: the block week (`cardioWeekStart`), else this row's Monday. After the
-   *  block has ended (`ended`) there is no target: only what was done, hidden when nothing was
-   *  (the portal's rule, `portalCardio`). */
-  cardio?: { done: number; target: number; unitLabel: string; since: string; ended?: true } | null;
+   *  block has ended (`ended`) there is no target: only what was done (`cardioDoneLabel`), hidden
+   *  when nothing was (the portal's rule, `portalCardio`). */
+  cardio?: { done: number; target: number; unitLabel: string; since: string; sessions: number; minutes: number; ended?: true } | null;
   exception: ClientException;
   /** First day of the look-back (`carriedFromDate`): missed / not-logged days from here to
    *  yesterday count for the exception, the counter and "From last week". */
@@ -120,6 +120,10 @@ export function weekRangeLabel(weekDates: string[]): string {
 }
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** After the block has ended, the week's cardio as done, no target (the portal's wording):
+ *  "1 session · 30 min". */
+export const cardioDoneLabel = (c: { sessions: number; minutes: number }) => `${plural(c.sessions, "session")} · ${Math.round(c.minutes)} min`;
 
 /** Days after its date a planned session stays `unlogged` before it reads as `missed`. */
 export const GRACE_DAYS = 2;
@@ -194,7 +198,15 @@ export function buildClientStrip(
     const since = cardioWeekStart(program, programLogs, today);
     const c = portalCardio(client.cardioTarget, logs, nowOfDate(today), since, cardioTargetEnded(program, programLogs, today));
     strip.cardio = c
-      ? { done: c.done, target: c.target, unitLabel: cardioUnitLabel(client.cardioTarget.unit), since, ...(c.ended ? { ended: true as const } : {}) }
+      ? {
+          done: c.done,
+          target: c.target,
+          unitLabel: cardioUnitLabel(client.cardioTarget.unit),
+          since,
+          sessions: c.sessions ?? 0,
+          minutes: c.minutes ?? 0,
+          ...(c.ended ? { ended: true as const } : {}),
+        }
       : null;
   }
   // After the last written week's last day the block has ended: no planned sessions there.

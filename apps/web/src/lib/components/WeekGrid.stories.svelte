@@ -135,7 +135,7 @@
   }
 
   const three = exceptionOrder([
-    strip({ id: 'maya', name: 'Maya Chen', plan: { 1: ['Upper'], 2: ['Lower'], 4: ['Full body', 'Zone 2 bike'] }, unscheduled: 1, cardio: { done: 40, target: 120, unitLabel: 'min', since: '2026-10-12' } }),
+    strip({ id: 'maya', name: 'Maya Chen', plan: { 1: ['Upper'], 2: ['Lower'], 4: ['Full body', 'Zone 2 bike'] }, unscheduled: 1, cardio: { done: 40, target: 120, unitLabel: 'min', since: '2026-10-12', sessions: 1, minutes: 40 } }),
     strip({ id: 'jonas', name: 'Jonas Berg', program: 'Hypertrophy Wave', plan: { 1: ['Push'], 3: ['Pull'], 5: ['Legs'], 6: ['Conditioning'] }, all: undefined, skip: 0.3, seed: 3 }),
     strip({ id: 'priya', name: 'Priya Nair', program: null, status: 'paused' }),
   ]);
@@ -200,9 +200,9 @@
   ]);
 
   const multi = exceptionOrder([
-    strip({ id: 'nat', name: 'Nattapong W.', plan: { 1: ['Back / Biceps', 'Zone 2 run'], 2: ['Core / VO2max', 'Mobility'], 4: ['Chest / Triceps', 'Intervals', 'Stretch'] }, cardio: { done: 35, target: 180, unitLabel: 'min', since: '2026-10-15' } }),
+    strip({ id: 'nat', name: 'Nattapong W.', plan: { 1: ['Back / Biceps', 'Zone 2 run'], 2: ['Core / VO2max', 'Mobility'], 4: ['Chest / Triceps', 'Intervals', 'Stretch'] }, cardio: { done: 35, target: 180, unitLabel: 'min', since: '2026-10-15', sessions: 1, minutes: 35 } }),
     strip({ id: 'maya', name: 'Maya Chen', plan: { 3: ['Full body', 'Zone 2 bike'], 5: ['Upper', 'Lower'] }, seed: 5 }),
-    strip({ id: 'kofi', name: 'Kofi Mensah', plan: { 2: ['Long ride', 'Strength A', 'Intervals', 'Core', 'Mobility'], 6: ['Zone 2 run', 'Zone 2 bike'] }, seed: 2, cardio: { done: 2, target: 4, unitLabel: 'sessions', since: '2026-10-12' } }),
+    strip({ id: 'kofi', name: 'Kofi Mensah', plan: { 2: ['Long ride', 'Strength A', 'Intervals', 'Core', 'Mobility'], 6: ['Zone 2 run', 'Zone 2 bike'] }, seed: 2, cardio: { done: 2, target: 4, unitLabel: 'sessions', since: '2026-10-12', sessions: 2, minutes: 75 } }),
   ]);
 
   /** Cardio the client skipped ("not done · No time"): a neutral dashed cell, never "done". */
