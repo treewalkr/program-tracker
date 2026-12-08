@@ -1,19 +1,19 @@
-import { blockAnchorDate, blockWeekOfLog, sessionWeeks, type SignalLog, type SignalProgram } from "@pt/shared";
+import { blockAnchorDate, blockWeekOfLog, logWeekIndex, type SignalLog, type SignalProgram } from "@pt/shared";
 
 /**
  * Block weeks (1-indexed) of `program` that have at least one logged session —
- * the same week each log counts for in the week summary (`blockWeekOfLog`: a late
- * log counts for its session's week). Log dates arrive as `YYYY-MM-DD` or as full
+ * the same week each log counts for in the week summary (`blockWeekOfLog`: a make-up
+ * counts for its session's week). Log dates arrive as `YYYY-MM-DD` or as full
  * ISO timestamps (Eden revives date strings), so compare calendar days only;
  * unparseable dates are skipped rather than becoming NaN keys.
  */
 export function loggedBlockWeeks(program: SignalProgram, logs: SignalLog[]): number[] {
   const anchorDay = blockAnchorDate(program, logs).slice(0, 10);
-  const weekOfSession = sessionWeeks(program);
+  const index = logWeekIndex(program, logs);
   const weeks = new Set<number>();
   for (const l of logs) {
     if (l.programId !== program.id || l.date.slice(0, 10) < anchorDay) continue;
-    const week = blockWeekOfLog(program, logs, l, weekOfSession);
+    const week = blockWeekOfLog(program, logs, l, index);
     if (Number.isFinite(week)) weeks.add(week);
   }
   return [...weeks].sort((a, b) => a - b);

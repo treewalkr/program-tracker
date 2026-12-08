@@ -147,22 +147,53 @@ export function sessionWeeks(program: Pick<SignalProgram, "weeks">): Map<string,
   return new Map((program.weeks ?? []).flatMap((w) => (w.sessions ?? []).map((s) => [s.id, w.week] as const)));
 }
 
+type WeekLog = Pick<SignalLog, "programId" | "date" | "programSessionId" | "id">;
+
+/** What `blockWeekOfLog` reads about a program's logs — build it once per call site. */
+export interface LogWeekIndex {
+  /** Session id → its week (`sessionWeeks`). */
+  weekOfSession: Map<string, number>;
+  /** Session id → its earliest log in this program (by date, then list order). */
+  firstLog: Map<string, WeekLog>;
+  /** The last day a make-up still counts for its session's week: the block's last day plus
+   *  one grace week. Null when the block's length is unknown. */
+  lastMakeUpDay: string | null;
+}
+
+export function logWeekIndex(program: SignalProgram, logs: readonly WeekLog[]): LogWeekIndex {
+  const firstLog = new Map<string, WeekLog>();
+  for (const l of logs) {
+    if (l.programId !== program.id || !l.programSessionId) continue;
+    const seen = firstLog.get(l.programSessionId);
+    if (!seen || l.date.slice(0, 10) < seen.date.slice(0, 10)) firstLog.set(l.programSessionId, l);
+  }
+  const length = blockLength(program);
+  const anchor = blockAnchorDate(program, logs as SignalLog[]).slice(0, 10);
+  return { weekOfSession: sessionWeeks(program), firstLog, lastMakeUpDay: length > 0 ? addDaysIso(anchor, 7 * (length + 1) - 1) : null };
+}
+
 /**
- * The block week a log counts for: the block week of its date, except a late log — one
- * that names an earlier week's session of this program (Week 1's session done in Week 2,
- * or logged after the block ended) — counts for that session's week. A log naming a
- * later week's session (the wrong week picked) stays on its date's week (F08).
- * Pass `weekOfSession` (`sessionWeeks(program)`) when calling it in a loop.
+ * The block week a log counts for: the block week of its date, except a make-up — the first
+ * log of an earlier week's session (Week 1's Friday done on Monday of Week 2), dated no later
+ * than one week after the block's last day — counts for that session's week. Everything else
+ * counts by date: a repeat of a session already logged, a make-up later than that, a log naming
+ * a later week's session (the wrong week picked, F08), freestyle logs. Pass `index`
+ * (`logWeekIndex(program, logs)`, from the same list `log` comes from) when calling it in a loop.
  */
 export function blockWeekOfLog(
   program: SignalProgram,
   logs: SignalLog[],
-  log: Pick<SignalLog, "programId" | "date" | "programSessionId">,
-  weekOfSession: Map<string, number> = sessionWeeks(program),
+  log: WeekLog,
+  index: LogWeekIndex = logWeekIndex(program, logs),
 ): number {
   const dated = blockWeekOfDate(program, logs, log.date);
-  const own = log.programId === program.id && log.programSessionId ? weekOfSession.get(log.programSessionId) : undefined;
-  return own !== undefined && own < dated ? own : dated;
+  const sid = log.programId === program.id ? log.programSessionId : null;
+  const own = sid ? index.weekOfSession.get(sid) : undefined;
+  if (own === undefined || own >= dated) return dated;
+  const first = index.firstLog.get(sid!);
+  const isFirst = first === log || (log.id != null && first?.id === log.id);
+  const inGrace = index.lastMakeUpDay != null && log.date.slice(0, 10) <= index.lastMakeUpDay;
+  return isFirst && inGrace ? own : dated;
 }
 
 /** Whole calendar days since the block anchor, up to today (runtime-local). */
@@ -288,10 +319,10 @@ export function blockPulse(
   const timed = timedExerciseIds(program);
   const weeks = new Map<number, { overallVolume: number; sets: number; reps: number; rpeSum: number; rpeN: number; byEx: Record<string, number> }>();
 
-  const weekOfSession = sessionWeeks(program);
+  const index = logWeekIndex(program, logs);
   for (const log of logs) {
     if (log.programId !== program.id) continue;
-    const week = blockWeekOfLog(program, logs, log, weekOfSession);
+    const week = blockWeekOfLog(program, logs, log, index);
     const entry = weeks.get(week) ?? { overallVolume: 0, sets: 0, reps: 0, rpeSum: 0, rpeN: 0, byEx: {} };
     for (const s of log.sets) {
       entry.sets += 1;
@@ -309,8 +340,8 @@ export function blockPulse(
     weeks.set(week, entry);
   }
 
-  // One row per written week, then only the later weeks that have logs: a late log adds its
-  // own week, not the empty weeks between the block's end and it.
+  // One row per written week, then only the later weeks that have logs (a repeat, or a make-up
+  // more than a week after the block's end, counts on its date): never the empty weeks between.
   const length = blockLength(program);
   const rows = [
     ...Array.from({ length }, (_, i) => i + 1),
@@ -404,9 +435,9 @@ export function pulseCellSets(
   cell: PulseCell
 ): PulseCellSet[] {
   const timedIds = timedExerciseIds(program);
-  const weekOfSession = sessionWeeks(program);
+  const index = logWeekIndex(program, logs);
   const programLogs = logs
-    .filter((l) => l.programId === program.id && blockWeekOfLog(program, logs, l, weekOfSession) === week)
+    .filter((l) => l.programId === program.id && blockWeekOfLog(program, logs, l, index) === week)
     .sort((a, b) => a.date.localeCompare(b.date));
   const rows: PulseCellSet[] = programLogs.flatMap((log) =>
     log.sets.map((s) => {
@@ -517,8 +548,8 @@ export function weekSummary(input: WeekSummaryInput): WeekSummaryStats | null {
   const weekStart = addDaysIso(anchor, (week - 1) * 7);
 
   const programLogs = logs.filter((l) => l.programId === program.id);
-  const weekOfSession = sessionWeeks(program);
-  const weekOfLog = (l: SignalLog) => blockWeekOfLog(program, programLogs, l, weekOfSession);
+  const index = logWeekIndex(program, programLogs);
+  const weekOfLog = (l: SignalLog) => blockWeekOfLog(program, programLogs, l, index);
   const inWindow = programLogs.filter((l) => weekOfLog(l) === week);
   if (inWindow.length === 0) return null;
   const timed = timedExerciseIds(program);

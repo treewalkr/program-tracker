@@ -8,7 +8,7 @@ import {
   cardioWeekStart,
   cardioWeekTotals,
   dayIntensityLevels,
-  sessionWeeks,
+  logWeekIndex,
   dayVolume,
   isSkippedCardio,
   sessionsByWeekday,
@@ -196,10 +196,10 @@ export function buildClientStrip(
   const extraName = (l: OverviewLogDto) =>
     (l.programSessionId && nameById.get(l.programSessionId)) || (l.kind === "cardio" ? "Logged cardio" : "Logged session");
   // A late log counts for the session it names, wherever that session's week sits in the strip.
-  const weekOfSession = program ? sessionWeeks(program) : new Map<string, number>();
+  const index = program ? logWeekIndex(program, programLogs) : null;
   const lateWeek = new Map<OverviewLogDto, number>();
   for (const l of programLogs) {
-    const w = blockWeekOfLog(program!, programLogs, l, weekOfSession);
+    const w = blockWeekOfLog(program!, programLogs, l, index!);
     if (w < blockWeekOfDate(program!, programLogs, l.date)) lateWeek.set(l, w);
   }
   /** session id → the date a late log was logged on (a real log, not a skip) */

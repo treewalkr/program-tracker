@@ -866,18 +866,43 @@ describe("blockWeekOfLog (#11)", () => {
   };
   const log = (date: string, programSessionId: string | null, programId = "pg-late"): SignalLog => ({ programId, date, programSessionId, sets: [] });
 
-  test("a late log counts for its own session's week", () => {
-    expect(blockWeekOfLog(program, [], log("2026-11-30", "w1s3"))).toBe(1);
-    // After the block's last week: still the last week's session.
-    expect(blockWeekOfLog(program, [], log("2026-12-15", "w3s3"))).toBe(3);
+  /** The week `l` counts for, among `logs` (just itself by default). */
+  const weekOf1 = (l: SignalLog, logs: SignalLog[] = [l]) => blockWeekOfLog(program, logs, l);
+
+  test("a make-up counts for its own session's week", () => {
+    expect(weekOf1(log("2026-11-30", "w1s3"))).toBe(1);
+    // Within a week after the block's last day (Sun 13 Dec): still the last week's session.
+    expect(weekOf1(log("2026-12-15", "w3s3"))).toBe(3);
+    expect(weekOf1(log("2026-12-20", "w3s3"))).toBe(3);
   });
 
   test("on time, picked ahead (F08), freestyle or another program's: its date's week", () => {
-    expect(blockWeekOfLog(program, [], log("2026-11-27", "w1s3"))).toBe(1);
-    expect(blockWeekOfLog(program, [], log("2026-11-27", "w3s3"))).toBe(1);
-    expect(blockWeekOfLog(program, [], log("2026-12-02", null))).toBe(2);
-    expect(blockWeekOfLog(program, [], log("2026-12-02", "w1s3", "other"))).toBe(2);
-    expect(blockWeekOfLog(program, [], log("2026-12-02", "gone"))).toBe(2);
+    expect(weekOf1(log("2026-11-27", "w1s3"))).toBe(1);
+    expect(weekOf1(log("2026-11-27", "w3s3"))).toBe(1);
+    expect(weekOf1(log("2026-12-02", null))).toBe(2);
+    expect(weekOf1(log("2026-12-02", "w1s3", "other"))).toBe(2);
+    expect(weekOf1(log("2026-12-02", "gone"))).toBe(2);
+  });
+
+  test("a repeat counts on its date: the session's first log owns its week", () => {
+    const onTime = log("2026-11-27", "w1s3");
+    const again = log("2026-11-30", "w1s3");
+    expect(weekOf1(onTime, [again, onTime])).toBe(1);
+    expect(weekOf1(again, [again, onTime])).toBe(2);
+  });
+
+  test("a make-up more than a week after the block's end counts on its date", () => {
+    // The block's last day is Sun 13 Dec; Mon 21 Dec is past the grace week.
+    expect(weekOf1(log("2026-12-21", "w3s3"))).toBe(5);
+    expect(weekOf1(log("2026-12-21", "w1s3"))).toBe(5);
+  });
+
+  test("the same session logged every week after the block: one row per week, not piled into W3", () => {
+    const ww = (d: string): SignalLog => ({ ...log(d, "w3s3"), sets: [{ exerciseId: "sq", type: "working", weightKg: 100, reps: 5 }] });
+    const logs = ["2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28"].map(ww);
+    const planned = { ...program, phasing: { plannedWeeks: 3, phase: "accumulation", weeks: [] } } as SignalProgram;
+    const rows = blockPulse(planned, logs, new Date(2026, 11, 29, 12).getTime());
+    expect(rows.map((w) => [w.week, w.overallVolume])).toEqual([[1, 0], [2, 0], [3, 500], [4, 500], [5, 500], [6, 500]]);
   });
 
   // Fri 27 Nov (W1) missed, logged Mon 30 Nov (W2); W2's own session done Fri 4 Dec.
