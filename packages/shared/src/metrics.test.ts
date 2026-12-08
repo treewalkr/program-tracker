@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   blockAnchorDate,
+  blockLength,
+  blockPosition,
   trackingStartDate,
   startsOnIssue,
   startsOnWindow,
@@ -605,9 +607,10 @@ describe("one block-week model (F05)", () => {
 
   test("weekOf uses the same calendar-day buckets as the logs", () => {
     const logs = [L("2026-10-19")];
-    // Sunday evening of week 3 — still week 3, not a fractional-day rollover.
-    expect(weekOf(program, logs, Date.parse("2026-11-08T22:00:00Z"))).toBe(3);
-    expect(weekOf(program, logs, Date.parse("2026-11-09T00:30:00Z"))).toBe(4);
+    // Sunday evening of week 3 — still week 3, not a fractional-day rollover. Local clock
+    // times: weekOf buckets by the local day, so a UTC instant would be Monday in Bangkok.
+    expect(weekOf(program, logs, new Date(2026, 10, 8, 22).getTime())).toBe(3);
+    expect(weekOf(program, logs, new Date(2026, 10, 9, 0, 30).getTime())).toBe(4);
   });
 
   test("pulse counts logs dated before activation", () => {
@@ -756,5 +759,94 @@ describe("startsOnIssue", () => {
     expect(startsOnIssue("2026-13-01", 6, "2026-11-19")).toContain("must be a date");
     expect(startsOnIssue("2026-10-08", 6, "2026-11-19")).toContain("no earlier than 2026-10-09");
     expect(startsOnIssue("2027-01-15", 6, "2026-11-19")).toContain("at most 8 weeks ahead");
+  });
+});
+
+describe("blockLength", () => {
+  const wk = (week: number) => ({ week, sessions: [] });
+  test("is the written weeks when the plan says more", () => {
+    expect(blockLength({ weeks: [1, 2, 3, 4, 5, 6].map(wk), phasing: { plannedWeeks: 8 } })).toBe(6);
+    expect(blockLength({ weeks: [1, 2, 3].map(wk), phasing: { plannedWeeks: 2 } })).toBe(3);
+  });
+  test("falls back to the plan when no weeks are loaded", () => {
+    expect(blockLength({ weeks: [], phasing: { plannedWeeks: 8 } })).toBe(8);
+    expect(blockLength({ weeks: [] })).toBe(0);
+  });
+});
+
+describe("blockPosition", () => {
+  // 8 written weeks, Week 1 on Mon 12 Oct 2026, last day Sun 6 Dec 2026.
+  const program: SignalProgram = {
+    id: "pg-pos",
+    clientId: "c1",
+    name: "Strength Base A",
+    status: "active",
+    weeks: [1, 2, 3, 4, 5, 6, 7, 8].map((week) => ({ week, sessions: [] })),
+    startsOn: "2026-10-12",
+    createdAt: "2026-10-01T00:00:00.000Z",
+  };
+  const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12).getTime();
+
+  test("upcoming before Week 1", () => {
+    const pos = blockPosition(program, [], at(2026, 10, 11));
+    expect(pos.state).toBe("upcoming");
+    expect(pos.shownWeek).toBe(1);
+    expect(pos.startsOn).toBe("2026-10-12");
+    expect(pos.endsOn).toBe("2026-12-06");
+  });
+
+  test("running in the last week, on its last day", () => {
+    const pos = blockPosition(program, [], at(2026, 12, 6));
+    expect(pos).toMatchObject({ week: 8, weeks: 8, state: "running", shownWeek: 8 });
+  });
+
+  test("ended the day after the last week", () => {
+    expect(blockPosition(program, [], at(2026, 12, 7))).toMatchObject({ week: 9, weeks: 8, state: "ended", shownWeek: 8, endsOn: "2026-12-06" });
+    expect(blockPosition(program, [], at(2026, 12, 22))).toMatchObject({ week: 11, state: "ended", shownWeek: 8 });
+  });
+
+  test("the plan's row count doesn't make the block longer", () => {
+    const planned = { ...program, phasing: { plannedWeeks: 10, phase: "base" } };
+    expect(blockPosition(planned, [], at(2026, 12, 7)).state).toBe("ended");
+  });
+
+  test("ended is never reported when no weeks are known", () => {
+    const pos = blockPosition({ ...program, weeks: [], phasing: null }, [], at(2027, 6, 1));
+    expect(pos.state).toBe("running");
+    expect(pos.weeks).toBe(0);
+    expect(pos.endsOn).toBeNull();
+  });
+});
+
+describe("pulse rows follow the written weeks (#3)", () => {
+  const program: SignalProgram = {
+    id: "pg-rows",
+    clientId: "c1",
+    name: "Base",
+    status: "active",
+    weeks: [1, 2, 3, 4, 5, 6].map((week) => ({ week, sessions: [] })),
+    startsOn: "2026-11-02",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    phasing: { plannedWeeks: 8, phase: "accumulation", weeks: [] },
+  };
+  const L = (date: string): SignalLog => ({ programId: "pg-rows", date, sets: [{ exerciseId: "sq", type: "working", weightKg: 100, reps: 5 }] });
+
+  test("pulse has one row per written week, plus later weeks that have logs", () => {
+    // Today is week 11: no empty rows after week 6.
+    const now = new Date(2027, 0, 12, 12).getTime();
+    expect(blockPulse(program, [L("2026-11-03")], now).map((w) => w.week)).toEqual([1, 2, 3, 4, 5, 6]);
+    // A log dated in week 8 (the trainer kept logging) adds week 8's row, not an empty week 7.
+    const rows = blockPulse(program, [L("2026-11-03"), L("2026-12-22")], now);
+    expect(rows.map((w) => w.week)).toEqual([1, 2, 3, 4, 5, 6, 8]);
+    expect(rows[6].plannedOnly).toBe(false);
+  });
+
+  test("a 2-week block with one log far later has 3 rows, not 9", () => {
+    const short: SignalProgram = { ...program, weeks: program.weeks!.slice(0, 2), phasing: { plannedWeeks: 2, phase: "accumulation", weeks: [] } };
+    const now = new Date(2027, 0, 12, 12).getTime();
+    // 2026-12-29 is week 9 of a block that started 2026-11-02
+    const rows = blockPulse(short, [L("2026-11-03"), L("2026-12-29")], now);
+    expect(rows.map((w) => w.week)).toEqual([1, 2, 9]);
+    expect(rows[2].overallVolume).toBe(500);
   });
 });

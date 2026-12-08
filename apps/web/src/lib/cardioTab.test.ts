@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { computeHrZones, type CardioLog, type LogPrescription, type ProgramSession } from "@pt/shared";
-import { cardioLogRows, cardioTiles, cardioWeeks, dayLabel, distanceByModality, hoursMinutes, planSource, repResults, reviewRows } from "./cardioTab";
+import { cardioLogRows, cardioTiles, cardioWeeks, dayLabel, distanceByModality, hoursMinutes, planSource, plannedCardio, repResults, reviewRows } from "./cardioTab";
 
-const monday = "2026-11-16";
+const weekStart = "2026-11-16"; // the block (Mon 9 Nov) starts on a Monday
 const log = (id: string, date: string, cardio: CardioLog, extra: Record<string, unknown> = {}) => ({
   id,
   date,
@@ -42,8 +42,8 @@ describe("cardio tab", () => {
     log("d", "2026-11-19", { modality: "Cycling", durationSec: 3600, rpe: 3, distanceKm: 24 }),
   ];
 
-  test("weeks: load per calendar week, oldest first; skipped logs add nothing", () => {
-    const w = cardioWeeks(logs, monday, 3);
+  test("weeks: load per week, oldest first; skipped logs add nothing", () => {
+    const w = cardioWeeks(logs, weekStart, 3);
     expect(w.map((x) => [x.label, x.load, x.sessions])).toEqual([
       ["2 Nov", 0, 0],
       ["9 Nov", 160, 1],
@@ -52,7 +52,7 @@ describe("cardio tab", () => {
   });
 
   test("tiles: this week's sessions and minutes against the plan, completion over four weeks", () => {
-    const t = cardioTiles(logs, program, monday, "2026-11-22");
+    const t = cardioTiles(logs, program, weekStart, "2026-11-22");
     expect(t.sessions).toEqual({ done: 2, planned: 2 });
     expect(t.minutes).toEqual({ done: 100, planned: 40 + 33 });
     expect(t.load).toBe(300);
@@ -61,7 +61,7 @@ describe("cardio tab", () => {
   });
 
   test("distance stays per modality", () => {
-    expect(distanceByModality(logs, monday)).toEqual([
+    expect(distanceByModality(logs, weekStart)).toEqual([
       { modality: "Cycling", sessions: 1, distanceKm: 24 },
       { modality: "Running", sessions: 1, distanceKm: 6.2 },
     ]);
@@ -151,4 +151,23 @@ test("the Time tile reads hours and minutes in words, not h:mm", () => {
   expect(hoursMinutes(42)).toBe("42 min");
   expect(hoursMinutes(120)).toBe("2 h");
   expect(hoursMinutes(119.6)).toBe("2 h");
+});
+
+describe("cardio in a block that starts mid-week (#9)", () => {
+  // Week 1 starts Thu 3 Dec 2026: its 7 days are Thu 3 – Wed 9 Dec.
+  const mon: ProgramSession = { ...run, id: "ps-mon", weekday: 1 };
+  const anyDay: ProgramSession = { ...run, id: "ps-any", weekday: null };
+  const thursday = { id: "pg", startsOn: "2026-12-03", weeks: [1, 2].map((week) => ({ week, sessions: [mon, anyDay] })) };
+
+  test("a Monday session in a block that starts on Thursday is dated the Monday after", () => {
+    expect(plannedCardio(thursday, "2026-12-03", "2026-12-09").map((p) => [p.session.id, p.date])).toEqual([
+      ["ps-mon", "2026-12-07"],
+      ["ps-any", null],
+    ]);
+  });
+
+  test("an any-day cardio session is planned once in the week", () => {
+    const t = cardioTiles([], thursday, "2026-12-10", "2026-12-12");
+    expect(t.sessions).toEqual({ done: 0, planned: 2 });
+  });
 });

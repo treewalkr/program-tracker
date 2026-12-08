@@ -159,6 +159,53 @@ export function weekOf(program: SignalProgram, logs: SignalLog[], now = Date.now
   return blockWeekOfDate(program, logs, localDateOf(now));
 }
 
+/** How a block-plan line names a block that has ended, in the AI prompt and the trainer's
+ *  Generate / plan pages alike — never "week 9 of 8". */
+export function blockEndedWords(weeks: number): string {
+  return `block ended (ran ${weeks} weeks)`;
+}
+
+/** The block's length in weeks: the weeks written in the program. The block plan's
+ *  `plannedWeeks` is only its own row count. A program read without its weeks (a thin
+ *  projection, some tests) falls back to the plan's count; 0 = unknown. */
+export function blockLength(p: { weeks?: readonly unknown[] | null; phasing?: { plannedWeeks: number } | null }): number {
+  const written = p.weeks?.length ?? 0;
+  return written > 0 ? written : (p.phasing?.plannedWeeks ?? 0);
+}
+
+export type BlockState = "upcoming" | "running" | "ended";
+
+export interface BlockPosition {
+  /** Block week containing today, 1-based, not clamped: keeps counting after the last week. */
+  week: number;
+  /** blockLength(program). */
+  weeks: number;
+  /** upcoming: Week 1 hasn't started. ended: today is after the last written week's last day. */
+  state: BlockState;
+  /** `week` clamped to 1..weeks: the week to show when one must be shown. */
+  shownWeek: number;
+  /** Week 1's first day (the anchor) and the last written week's last day; endsOn null when weeks is 0. */
+  startsOn: string;
+  endsOn: string | null;
+}
+
+/** Where today falls in the block: the one place that decides "upcoming / running / ended". */
+export function blockPosition(program: SignalProgram, logs: SignalLog[], now = Date.now()): BlockPosition {
+  const weeks = blockLength(program);
+  const startsOn = blockAnchorDate(program, logs).slice(0, 10);
+  const day = daysIntoBlock(program, logs, now);
+  const week = weekOf(program, logs, now);
+  const state: BlockState = day < 0 ? "upcoming" : weeks > 0 && week > weeks ? "ended" : "running";
+  return {
+    week,
+    weeks,
+    state,
+    shownWeek: weeks > 0 ? Math.min(week, weeks) : week,
+    startsOn,
+    endsOn: weeks > 0 ? addDaysIso(startsOn, 7 * weeks - 1) : null,
+  };
+}
+
 /** Exercises the program marks as its main lifts (role power or primary, in
  *  main work); null when no exercise carries one of those roles. */
 export function mainLiftIds(program: Pick<SignalProgram, "weeks">): Set<string> | null {
@@ -204,10 +251,12 @@ export function timedSlotIds(program: Pick<SignalProgram, "weeks">): Set<string>
   return ids;
 }
 
+/** One row per written week (blockLength), plus any later week that has logs. `_now` is
+ *  kept for callers: the rows no longer grow with today's week, so an ended block stops. */
 export function blockPulse(
   program: SignalProgram,
   logs: SignalLog[],
-  now = Date.now()
+  _now = Date.now()
 ): WeekMetrics[] {
   const ph = program.phasing;
   if (!ph) return [];
@@ -234,13 +283,19 @@ export function blockPulse(
     weeks.set(week, entry);
   }
 
-  const totalWeeks = Math.max(ph.plannedWeeks, weekOf(program, logs, now));
+  // One row per written week, then only the later weeks that have logs: a late log adds its
+  // own week, not the empty weeks between the block's end and it.
+  const length = blockLength(program);
+  const rows = [
+    ...Array.from({ length }, (_, i) => i + 1),
+    ...[...weeks.keys()].filter((w) => w > length).sort((a, b) => a - b),
+  ];
   const out: WeekMetrics[] = [];
   let prev: WeekMetrics | null = null;
   // A/B blocks compare each week with the last logged week of the same letter.
   const letterOf = (n: number) => program.weeks?.find((x) => x.week === n)?.rotation;
   const lastByLetter = new Map<string, WeekMetrics>();
-  for (let w = 1; w <= totalWeeks; w++) {
+  for (const w of rows) {
     const e = weeks.get(w);
     const weekPlan = ph.weeks?.find((x) => x.week === w);
     const directive = weekPlan?.directive ?? null;

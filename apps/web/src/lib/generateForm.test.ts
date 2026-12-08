@@ -315,6 +315,11 @@ describe("block length and Weeks (FB-013)", () => {
     expect(defaultBlockWeeks(prog(6))).toBe(6);
     expect(defaultBlockWeeks(prog(16))).toBe(12);
   });
+  test("length is the longer of the planned count and the written weeks", () => {
+    const planned = (n: number, written: number) => ({ ...(prog(written) as object), phasing: { plannedWeeks: n, weeks: [] } }) as never;
+    expect(defaultBlockWeeks(planned(8, 3))).toBe(8);
+    expect(defaultBlockWeeks(planned(4, 6))).toBe(6);
+  });
   test("Weeks follows the current program, else the trainer's last choice", () => {
     expect(defaultWeeksChoice(prog(4, true), "same")).toBe("alternate");
     expect(defaultWeeksChoice(prog(4), "alternate")).toBe("same");

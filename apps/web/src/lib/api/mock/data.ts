@@ -151,7 +151,7 @@ export const planScenarioClient: ClientDto = {
   sex: "female",
   bodyweightKg: 54,
   heightCm: 158,
-  startedOn: new Date().toISOString().slice(0, 10),
+  startedOn: localDateOf(Date.now()),
 };
 
 const S = (setNumber: number, reps: number, extra: Partial<ProgramExerciseDto["prescribedSets"][0]> = {}) => ({
@@ -245,7 +245,7 @@ export const programs: ProgramDto[] = [
     direction: null,
     createdAt: "2026-07-14T09:00:00Z",
     activatedAt: new Date(Date.now() - 35 * 86400_000).toISOString(),
-    startsOn: new Date(Date.now() - 35 * 86400_000).toISOString().slice(0, 10),
+    startsOn: localDateOf(Date.now() - 35 * 86400_000),
     phasing: {
       plannedWeeks: 6,
       phase: "accumulation",
@@ -382,7 +382,7 @@ export const programs: ProgramDto[] = [
     createdFromProgramId: "pg-jonas-0",
     createdAt: "2026-08-02T09:00:00Z",
     activatedAt: new Date(Date.now() - 12 * 86400_000).toISOString(),
-    startsOn: new Date(Date.now() - 12 * 86400_000).toISOString().slice(0, 10),
+    startsOn: localDateOf(Date.now() - 12 * 86400_000),
     phasing: {
       plannedWeeks: 6,
       phase: "hypertrophy",
@@ -518,7 +518,7 @@ export interface StoredLog {
 }
 
 const day = (offset: number) =>
-  new Date(Date.now() - offset * 86400_000).toISOString().slice(0, 10);
+  localDateOf(Date.now() - offset * 86400_000);
 
 /** 8 weeks of Maya's squat/landmine/pulldown/chin/RDL progress — the AI's fuel. */
 export const logs: StoredLog[] = [
@@ -692,7 +692,7 @@ export const trainerProgram: ProgramDto = {
   createdFromProgramId: null,
   direction: null,
   activatedAt: new Date(Date.now() - 6 * 86400_000).toISOString(),
-  startsOn: new Date(Date.now() - 6 * 86400_000).toISOString().slice(0, 10),
+  startsOn: localDateOf(Date.now() - 6 * 86400_000),
   phasing: {
     plannedWeeks: 6,
     phase: "Sarcoplasmic hypertrophy",

@@ -28,11 +28,12 @@
   import { draftState } from "$lib/draftState";
   import DraftBanner from "$lib/components/DraftBanner.svelte";
   import StartDateDialog from "$lib/components/StartDateDialog.svelte";
-  import { blockPulse, weekOf, type WeekMetrics } from "$lib/metrics";
-  import { FEED_ONLY_KINDS, oneRepMaxKg, plannedVolume, profileOn, pulseCellSets, type PulseCell, type SignalProgram } from "@pt/shared";
+  import { blockPulse, type WeekMetrics } from "$lib/metrics";
+  import { weekdayDayMonth, weekRangeLabel } from "$lib/programEdit";
+  import { blockPosition, FEED_ONLY_KINDS, oneRepMaxKg, type BlockPosition, plannedVolume, profileOn, pulseCellSets, type PulseCell, type SignalProgram } from "@pt/shared";
   import { maxHrUntested } from "$lib/hrProfile";
   import PulseDrill from "$lib/components/PulseDrill.svelte";
-  import { cardioDone, cardioUnitLabel, cardioWeekTotals, isoWeekStart, placedWeekdays, sessionTag, sessionsByWeekday } from "@pt/shared";
+  import { addDays, cardioDone, cardioUnitLabel, cardioWeekStart, cardioWeekTotals, placedWeekdays, sessionTag, sessionsByWeekday } from "@pt/shared";
   import { fmtDate, weekOptions } from "$lib/format";
   import { chainPanel } from "$lib/chainPanel";
   import { localIso } from "$lib/overview";
@@ -116,6 +117,8 @@
   let signals = $state<SignalDto[]>([]);
   let pulse = $state<WeekMetrics[]>([]);
   let pulseWeek = $state(0);
+  /** Where today sits in the current block (upcoming / running / ended); null without one. */
+  let pos = $state<BlockPosition | null>(null);
   /** The Pulse cell whose sets are open below the table. */
   let drill = $state<{ week: number; cell: PulseCell } | null>(null);
   const drillRows = $derived(drill && current ? pulseCellSets(current, sessionLogRows, drill.week, drill.cell) : []);
@@ -239,7 +242,7 @@
   const activeWeekNumber = $derived.by(() => {
     if (!current?.weeks || current.weeks.length === 0) return 1;
     if (selectedWeekNumber != null) return selectedWeekNumber;
-    const opts = weekOptions(current.weeks, pulseWeek);
+    const opts = weekOptions(current.weeks, pos?.shownWeek ?? pulseWeek);
     return opts.find((o) => o.isCurrent)?.week ?? 1;
   });
 
@@ -259,7 +262,10 @@
   const weekCardio = $derived(currentWeek ? currentWeek.sessions.filter((s) => s.kind === "cardio").length : 0);
   const weekDays = $derived(currentWeek ? placedWeekdays(currentWeek.sessions) : []);
 
-  const cardioTotals = $derived(cardioWeekTotals(sessionLogRows, isoWeekStart(new Date())));
+  /** "This week's cardio": the active block's week containing today, else Mon–Sun (one rule, `cardioWeekStart`). */
+  const cardioSince = $derived(cardioWeekStart(current, sessionLogRows, todayStr));
+  const cardioRange = $derived(weekRangeLabel(cardioSince, addDays(cardioSince, 6)));
+  const cardioTotals = $derived(cardioWeekTotals(sessionLogRows, cardioSince));
   const cardioDoneVal = $derived(
     client?.cardioTarget ? cardioDone(client.cardioTarget, cardioTotals) : 0
   );
@@ -284,10 +290,13 @@
     drill = null;
     if (cur) {
       pulse = blockPulse(cur, logs);
-      pulseWeek = weekOf(cur, logs);
+      pos = blockPosition(cur, logs);
+      // An ended block has no "now" row in the pulse.
+      pulseWeek = pos.state === "ended" ? 0 : pos.week;
       loggedDates = new Set(logs.filter((l) => l.programId === cur.id).map((l) => l.date.slice(0, 10)));
     } else {
       pulse = [];
+      pos = null;
       pulseWeek = 0;
     }
     directionText = cur?.direction ?? "";
@@ -302,12 +311,12 @@
   }
 
   // ---- Cardio tab ----
-  const thisMonday = isoWeekStart(new Date());
   const cardioRows = $derived(cardioLogRows(sessionLogRows));
   const cardioToReview = $derived(cardioRows.filter((r) => r.state === "to_review").length);
-  const cardioWeekBars = $derived(cardioWeeks(sessionLogRows, thisMonday, 6));
-  const cardioTile = $derived(cardioTiles(sessionLogRows, current, thisMonday, todayStr));
-  const cardioDistance = $derived(distanceByModality(sessionLogRows, thisMonday));
+  // past bars are re-cut to the same weekday, so the last bar is "this week"
+  const cardioWeekBars = $derived(cardioWeeks(sessionLogRows, cardioSince, 6));
+  const cardioTile = $derived(cardioTiles(sessionLogRows, current, cardioSince, todayStr));
+  const cardioDistance = $derived(distanceByModality(sessionLogRows, cardioSince));
   let cardioModalities = $state<ModalityDto[]>([]);
   let reviewing = $state<string | null>(null);
   let allCardioLogs = $state(false);
@@ -648,13 +657,20 @@
             count={`v${prog.version}`}
           >
             {#snippet act()}
-              {#if entries.aiDraft && prog.status === "active" && prog.phasing && pulseWeek < Math.min(prog.phasing.plannedWeeks, prog.weeks.length)}
+              {#if entries.aiDraft && prog.status === "active" && prog.phasing && pos?.state === "running" && pos.week < pos.weeks}
                 <Button small href={generateHref(planMode, id, { ...member, week: pulseWeek + 1 })}>Generate week {pulseWeek + 1}</Button>
               {/if}
               <a class="act" href={programHref(planMode, prog, member)}>Open program →</a>
             {/snippet}
+            {#if prog.status === "active" && pos?.state === "ended" && pos.endsOn}
+              <Note tone="warn" class="ended-note">
+                Ended {weekdayDayMonth(pos.endsOn)} · {pos.weeks} {pos.weeks === 1 ? "week" : "weeks"}. Add a week on the
+                <a href={programHref(planMode, prog, member)}>program page</a> to keep it going, or
+                <a href={entries.aiDraft ? generateHref(planMode, id, member) : newProgramHref(planMode, id, member)}>plan the next block</a>.
+              </Note>
+            {/if}
             <div class="week-chips x-scroll" role="group" aria-label="Program week">
-              {#each weekOptions(prog.weeks, pulseWeek) as opt (opt.week)}
+              {#each weekOptions(prog.weeks, pos?.shownWeek ?? pulseWeek) as opt (opt.week)}
                 <button
                   type="button"
                   class="tchip"
@@ -673,7 +689,7 @@
               {#each weekGroups as g (g.day)}
                 <div class="day-h" class:any={g.day === 0}>
                   <span class="day-name">{g.day === 0 ? "Any day" : DAY_NAMES[g.day - 1]}</span>
-                  {#if g.day === todayNum && !loggedDates.has(todayStr)}<span class="due">due today</span>{/if}
+                  {#if g.day === todayNum && pos?.state !== "ended" && !loggedDates.has(todayStr)}<span class="due">due today</span>{/if}
                   {#if g.day === 0}<span class="day-note">not placed on the calendar</span>{/if}
                   {#if g.sessions.length > 1}<span class="day-count"><span class="num">{g.sessions.length}</span> sessions</span>{/if}
                 </div>
@@ -749,7 +765,7 @@
         </div>
         {#if client.cardioTarget}
           <div>
-            <h3 class="side-h">Cardio this week</h3>
+            <h3 class="side-h">Cardio this week <span class="side-range">{cardioRange}</span></h3>
             <div class="panel cardio-box">
               <p class="cardio-line">
                 {cardioDoneVal} / {client.cardioTarget.value} {cardioLabel} · {cardioPct}%
@@ -1037,7 +1053,7 @@
             <p class="cardio-foot">Session load = session RPE × minutes. It measures training load, not fitness gained.</p>
           </div>
         </Panel>
-        <Panel title="Distance by modality" count="this week">
+        <Panel title="Distance by modality" count={`this week · ${cardioRange}`}>
           {#if cardioDistance.length}
             <table class="dist">
               <thead><tr><th>Modality</th><th class="r">Sessions</th><th class="r">Distance</th></tr></thead>
@@ -1221,6 +1237,7 @@
     letter-spacing: 0.04em;
     margin: 0 0 8px;
   }
+  .side-range { margin-left: 6px; font-weight: 500; text-transform: none; letter-spacing: 0; }
   .prog-box { padding: 4px 14px; }
   .prog-meta { display: inline-flex; align-items: center; gap: 8px; }
   .prog-row {
@@ -1439,6 +1456,7 @@
   }
 
   /* One line that scrolls sideways, like the draft's week tabs. */
+  #panel-program :global(.ended-note) { margin: 12px 16px 0; }
   .week-chips { display: flex; gap: 6px; padding: 12px 16px 4px; overflow-x: auto; }
   .week-chips > :global(*) { flex: none; }
   .dir-panel { padding: 12px 14px; }

@@ -1,4 +1,5 @@
 import {
+  blockEndedWords,
   BUILTIN_ROLE_LABELS,
   isPrep,
   isRetiredRole,
@@ -1180,10 +1181,12 @@ function historyToText(h: ExerciseHistoryEntry[]): string {
     .join("\n");
 }
 
+/** `weeks` is the block's length: its written weeks (the plan's row count only as a fallback). */
 export function periodizationContext(
   ph: Phasing,
   week: number,
-  summary: string | null
+  summary: string | null,
+  weeks: number = ph.plannedWeeks
 ): string {
   const currentPlan = ph.weeks?.find((w) => w.week === week);
   const directivePart = currentPlan?.directive ? ` · this week's directive: ${currentPlan.directive}` : "";
@@ -1199,7 +1202,8 @@ export function periodizationContext(
     targetPart = ` · target ${label} ${sign}${currentPlan.target.deltaPercent}%`;
   }
   const summaryPart = summary ? ` · ${summary}` : "";
-  return `week ${week} of ${ph.plannedWeeks} · ${ph.phase}${directivePart}${targetPart}${summaryPart}`;
+  if (weeks > 0 && week > weeks) return `${blockEndedWords(weeks)} · ${ph.phase}${summaryPart}`;
+  return `week ${week} of ${weeks} · ${ph.phase}${directivePart}${targetPart}${summaryPart}`;
 }
 
 export interface DistillContext {

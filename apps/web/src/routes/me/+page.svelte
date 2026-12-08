@@ -117,6 +117,8 @@
 
   /** Week 1's start date while it is still ahead: the page previews Week 1 under a banner. */
   const startsOn = $derived(dto?.program?.startsOn && today < dto.program.startsOn ? dto.program.startsOn : null);
+  /** The block's last day once it has passed: the page says the member has finished, not "nothing planned". */
+  const ended = $derived(dto?.endedOn && today > dto.endedOn ? dto.endedOn : null);
   const current = $derived(dto?.weeks.find((w) => w.loggable) ?? (startsOn ? (dto?.weeks[0] ?? null) : null));
   /** Logging off: the cards are read-only, and the page says why once. */
   const readOnly = $derived(!perms.log && !!current?.loggable);
@@ -188,9 +190,11 @@
   {#if dto?.program && current}
     <p class="sub">
       <span lang={latinLang(dto.program.name)}>{dto.program.name}</span>
-      <span aria-hidden="true">·</span>
-      <span>{t("header.week", { n: current.week })}</span>
-      <span class="tnum progress">{t("week.progress", { done: doneCount(current), total: current.sessions.length })}</span>
+      {#if !ended}
+        <span aria-hidden="true">·</span>
+        <span>{t("header.week", { n: current.week })}</span>
+        <span class="tnum progress">{t("week.progress", { done: doneCount(current), total: current.sessions.length })}</span>
+      {/if}
     </p>
     {#if current.weekLabel}<p class="week-label">{t(`week.label.${current.weekLabel}`)}</p>{/if}
     {#if dto.cardio}
@@ -198,7 +202,7 @@
       {@const sum = cardioSummary(c, t)}
       <div class="cardio">
         <p><span>{t("week.cardio")}</span> <strong class="tnum">{sum.lead}</strong></p>
-        <div class="cbar" aria-hidden="true"><span style:width={`${Math.min(100, (c.done / Math.max(1, c.target)) * 100)}%`}></span></div>
+        {#if !c.ended}<div class="cbar" aria-hidden="true"><span style:width={`${Math.min(100, (c.done / Math.max(1, c.target)) * 100)}%`}></span></div>{/if}
         {#if sum.second}<p class="second tnum">{sum.second}</p>{/if}
       </div>
     {/if}
@@ -235,9 +239,14 @@
     <div class="offline"><Note tone="warn" role="status">{t("week.offline")}</Note></div>
   {/if}
   {#if startsOn}
-    <section class="starts" role="status">
-      <p class="starts-title">{t("week.startsOn", { date: fmtDay(startsOn) })}</p>
-      <p class="starts-hint">{t("week.startsOnHint")}</p>
+    <section class="banner" role="status">
+      <p class="banner-title">{t("week.startsOn", { date: fmtDay(startsOn) })}</p>
+      <p class="banner-hint">{t("week.startsOnHint")}</p>
+    </section>
+  {:else if ended && dto?.program}
+    <section class="banner" role="status">
+      <p class="banner-title">{t("week.ended", { name: dto.program.name })}</p>
+      <p class="banner-hint">{t("week.endedHint")}{#if lastWeek.length > 0}{" "}{t("week.endedCatchUp")}{/if}</p>
     </section>
   {/if}
   {#if readOnly || refusedLine === "week.logOff"}<p class="preview read-only">{t("week.logOff")}</p>
@@ -293,7 +302,8 @@
 
   <div class="tabs wk" role="tablist" aria-label={t("app.title")}>
     <button type="button" role="tab" id="wk-this" aria-selected={tab === "this"} aria-controls="wk-panel" tabindex={tab === "this" ? 0 : -1} class:on={tab === "this"} onclick={() => (picked = "this")} onkeydown={onTabKey}>
-      {t("week.this")}
+      <!-- before the start date the first tab previews Week 1: call it by its name, not "this week" -->
+      {startsOn ? t("week.first") : t("week.this")}
     </button>
     {#if tabs.includes("next")}
       <button type="button" role="tab" id="wk-next" aria-selected={tab === "next"} aria-controls="wk-panel" tabindex={tab === "next" ? 0 : -1} class:on={tab === "next"} onclick={() => (picked = "next")} onkeydown={onTabKey}>
@@ -332,7 +342,9 @@
     {#if !shown.loggable && !(startsOn && shown === current)}<p class="preview">{t("week.nextPreview")}</p>{/if}
     {#if !shown.loggable && shown.weekLabel}<p class="week-label">{t(`week.label.${shown.weekLabel}`)}</p>{/if}
     {#if groups.length === 0 && shown.sessions.length === 0}
-      <div class="empty"><p class="empty-title">{t("week.emptyWeek")}</p></div>
+      <!-- after the end the finished card above says it all: one quiet line, not the empty box -->
+      {#if ended && shown === current}<p class="preview">{t("week.emptyWeek")}</p>
+      {:else}<div class="empty"><p class="empty-title">{t("week.emptyWeek")}</p></div>{/if}
     {/if}
     {#each groups as g (g.weekday)}
       <section class="day" class:today={g.isToday && shown.loggable} aria-labelledby={`d-${g.weekday}`}>
@@ -413,15 +425,15 @@
     font-weight: 500;
   }
   .all-done :global(svg) { flex: none; width: 16px; height: 16px; color: var(--good); }
-  .starts {
+  .banner {
     margin: 0 0 20px;
     padding: 14px 16px;
     border: 1px solid var(--line);
     border-radius: var(--radius);
     background: var(--pulse-now-bg);
   }
-  .starts-title { margin: 0; font: 600 17px/1.3 var(--font-ui); text-wrap: balance; }
-  .starts-hint { margin: 4px 0 0; font-size: 14px; color: var(--muted); text-wrap: pretty; }
+  .banner-title { margin: 0; font: 600 17px/1.3 var(--font-ui); text-wrap: balance; }
+  .banner-hint { margin: 4px 0 0; font-size: 14px; color: var(--muted); text-wrap: pretty; }
 
   .earlier { margin-bottom: 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
   .earlier summary {

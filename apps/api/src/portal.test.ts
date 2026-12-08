@@ -587,7 +587,7 @@ describe.skipIf(!dbUp)("portal week and logs", () => {
       body: { programSessionId: cardio1, date: today, kind: "cardio", cardio: { modality: "Run", durationSec: 1800, rpe: 4 }, sets: [] },
     });
     expect(run.status).toBe(201);
-    expect((await call("GET", "/v1/portal/week", { token })).body.cardio).toEqual({ unit: "minutes", target: 120, done: 30, sessions: 1, minutes: 30 });
+    expect((await call("GET", "/v1/portal/week", { token })).body.cardio).toEqual({ unit: "minutes", target: 120, done: 30, sessions: 1, minutes: 30, since: today });
     expect((await call("DELETE", `/v1/portal/logs/${run.body.id}`, { token })).status).toBe(204);
     await db.update(clients).set({ cardioTarget: null }).where(eq(clients.id, clientId));
   });
@@ -707,6 +707,37 @@ describe.skipIf(!dbUp)("portal week and logs", () => {
         },
         addDays(today, -14),
       ));
+
+    test("after the last written week: endedOn is the block's last day, the current week is empty, last week's open sessions are still offered", () =>
+      inWeekTwo(
+        async () => {
+          // Two written weeks, Week 1 started 14 days ago: the block ended yesterday.
+          const w = await call("GET", "/v1/portal/week", { token });
+          expect(w.body.endedOn).toBe(addDays(today, -1));
+          expect(w.body.currentWeek).toBe(3);
+          expect(w.body.weeks.map((x: any) => [x.week, x.sessions.length])).toEqual([[3, 0]]);
+          expect(w.body.lastWeek).toMatchObject({ week: 2, loggable: true });
+          expect(w.body.lastWeek.sessions.map((s: any) => s.id)).toEqual([next1]);
+        },
+        addDays(today, -14),
+      ));
+
+    test("a log for a session of the ended block's last week is still accepted during the following week", () =>
+      inWeekTwo(
+        async () => {
+          const r = await call("POST", "/v1/portal/logs", { token, body: logBody(next1, { date: today }) });
+          expect(r.status).toBe(201);
+          const w = await call("GET", "/v1/portal/week", { token });
+          expect(w.body.lastWeek ?? null).toBeNull();
+          expect(w.body.endedOn).toBe(addDays(today, -1));
+        },
+        addDays(today, -14),
+      ));
+
+    test("while the block runs endedOn is null", () =>
+      inWeekTwo(async () => {
+        expect((await call("GET", "/v1/portal/week", { token })).body.endedOn).toBeNull();
+      }));
 
     test("in Week 1 there is no last week", async () => {
       const w = await call("GET", "/v1/portal/week", { token });

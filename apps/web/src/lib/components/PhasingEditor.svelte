@@ -5,6 +5,7 @@
   import { phasingToRows, progressionPreview, rowsToPhasing, type PhasingRow } from "$lib/phasing";
   import WeekPlanRows from "./WeekPlanRows.svelte";
   import InputField from "$lib/ui/InputField.svelte";
+  import Note from "$lib/ui/Note.svelte";
 
   let {
     phasing = $bindable(),
@@ -38,6 +39,8 @@
   );
 
   const plannedWeeks = $derived(Math.max(rows.length, weeksCount));
+  /** Plan rows past the last written week: they don't make the block longer (blockLength). */
+  const unwritten = $derived(rows.length > weeksCount ? { from: weeksCount + 1, to: rows.length } : null);
 
   const hasRules = $derived(rows.some((r, i) => i > 0 && r.progKind && r.progAmount));
   let previewOpen = $state(false);
@@ -73,8 +76,13 @@
     </div>
 
     <div class="meta-row">
-      <span class="derived-val">Planned: {plannedWeeks} weeks</span>
+      <span class="derived-val">Planned: {plannedWeeks} weeks{#if unwritten}{` · ${weeksCount} written`}{/if}</span>
     </div>
+    {#if unwritten}
+      <Note tone="warn" class="unwritten-note">
+        {unwritten.from === unwritten.to ? `Week ${unwritten.from} isn't` : `Weeks ${unwritten.from}–${unwritten.to} aren't`} written yet. The block ends after week {weeksCount} until you add them (Preview progression, or add a week).
+      </Note>
+    {/if}
 
     <WeekPlanRows bind:rows>
       {#snippet actions()}
@@ -153,6 +161,7 @@
     grid-template-columns: 1fr 1fr;
     gap: 12px;
   }
+  .phasing-editor :global(.unwritten-note) { margin: 0; }
   .meta-row {
     display: flex;
     align-items: center;
