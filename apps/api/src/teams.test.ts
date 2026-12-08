@@ -149,6 +149,8 @@ describe.skipIf(!dbUp)("teams", () => {
     await db.update(trainers).set({ disabledAt: null }).where(inArray(trainers.id, [id.kai, id.bo]));
     await db.update(trainers).set({ teamName: "Kai's Studio" }).where(eq(trainers.id, id.kai));
     await db.update(trainers).set({ teamName: "Bo's Gym" }).where(eq(trainers.id, id.bo));
+    await db.update(trainers).set({ teamName: null, memberOnly: false }).where(inArray(trainers.id, [id.sol, id.mia]));
+    await db.delete(trainers).where(inArray(trainers.email, [EMAIL("new"), EMAIL("loner")]));
     await db.update(trainers).set({ memberOnly: true }).where(eq(trainers.id, id.lee));
     await db.delete(teamMembers).where(inArray(teamMembers.workspaceTrainerId, [id.kai, id.bo, id.mia, id.sol]));
     await db.insert(teamMembers).values([
@@ -604,6 +606,132 @@ describe.skipIf(!dbUp)("teams", () => {
       expect((await switchTo(token, id.kai)).status).toBe(404);
       expect((await switchTo(token, null)).status).toBe(200);
       expect((await sessionRow(token)).workspaceTrainerId).toBeNull();
+    });
+  });
+
+  describe("the admin's team routes", () => {
+    type Row = { id: string; email: string; teamName: string | null; memberOnly: boolean; teams: { workspaceId: string; role: string }[] };
+    const rowOf = (body: { trainers: Row[] }, who: string) => body.trainers.find((t) => t.id === who)!;
+    const adminCall = async (method: string, path: string, body?: unknown) => call(method, path, await tokenFor("admin"), body);
+
+    test("the admin makes a team, adds a member by id and by email, changes a role, removes them", async () => {
+      const made = await adminCall("PUT", `/v1/admin/trainers/${id.sol}/team`, { name: "  Sol's Box " });
+      expect(made.status).toBe(200);
+      expect(rowOf(await json(made), id.sol).teamName).toBe("Sol's Box");
+
+      const byId = await adminCall("POST", `/v1/admin/trainers/${id.sol}/team/members`, { trainerId: id.mia, role: "coach" });
+      expect(byId.status).toBe(201);
+      expect(rowOf(await json(byId), id.mia).teams).toContainEqual({ workspaceId: id.sol, role: "coach" });
+      const [row] = await db
+        .select()
+        .from(teamMembers)
+        .where(and(eq(teamMembers.workspaceTrainerId, id.sol), eq(teamMembers.memberTrainerId, id.mia)));
+      expect(row.addedBy).toBe(id.admin);
+
+      const byEmail = await adminCall("POST", `/v1/admin/trainers/${id.sol}/team/members`, {
+        email: EMAIL("new"),
+        name: "New Person",
+        role: "coach",
+        memberOnly: true,
+      });
+      expect(byEmail.status).toBe(201);
+      const fresh = (await json(byEmail)).trainers.find((t: Row) => t.email === EMAIL("new")) as Row;
+      expect(fresh).toMatchObject({ memberOnly: true, teams: [{ workspaceId: id.sol, role: "coach" }] });
+
+      expect((await adminCall("PATCH", `/v1/admin/trainers/${id.sol}/team/members/${id.mia}`, { role: "coach" })).status).toBe(200);
+      expect((await adminCall("PATCH", `/v1/admin/trainers/${id.sol}/team/members/${id.mia}`, { role: "assistant" })).status).toBe(422);
+      expect((await adminCall("PATCH", `/v1/admin/trainers/${id.sol}/team/members/${id.kai}`, { role: "coach" })).status).toBe(404);
+
+      // a team with members can't be dissolved
+      expect((await adminCall("PUT", `/v1/admin/trainers/${id.sol}/team`, { name: null })).status).toBe(409);
+
+      const removed = await adminCall("DELETE", `/v1/admin/trainers/${id.sol}/team/members/${id.mia}`);
+      expect(removed.status).toBe(200);
+      expect((await json(removed)).lockedOut).toBe(false);
+      const gone = await adminCall("DELETE", `/v1/admin/trainers/${id.sol}/team/members/${fresh.id}`);
+      expect((await json(gone)).lockedOut).toBe(true);
+      expect((await adminCall("DELETE", `/v1/admin/trainers/${id.sol}/team/members/${fresh.id}`)).status).toBe(404);
+
+      const dissolved = await adminCall("PUT", `/v1/admin/trainers/${id.sol}/team`, { name: null });
+      expect(dissolved.status).toBe(200);
+      expect(rowOf(await json(dissolved), id.sol).teamName).toBeNull();
+    });
+
+    test("refusals: the owner, a repeat, no team yet, a team-only owner, an assistant, an email that exists", async () => {
+      const add = (team: string, body: unknown) => adminCall("POST", `/v1/admin/trainers/${team}/team/members`, body);
+      expect((await add(id.kai, { trainerId: id.kai, role: "coach" })).status).toBe(409);
+      expect((await add(id.kai, { trainerId: id.mia, role: "coach" })).status).toBe(409);
+      expect((await add(id.sol, { trainerId: id.mia, role: "coach" })).status).toBe(409);
+      expect((await add(id.kai, { trainerId: id.sol, role: "assistant" })).status).toBe(422);
+      expect((await add(id.kai, { role: "coach" })).status).toBe(422);
+      expect((await add(id.kai, { email: EMAIL("sol"), name: "Sol again", role: "coach" })).status).toBe(409);
+      expect((await adminCall("PUT", `/v1/admin/trainers/${id.lee}/team`, { name: "Lee's" })).status).toBe(409);
+      expect(await db.select().from(teamMembers).where(eq(teamMembers.memberTrainerId, id.sol))).toEqual([]);
+    });
+
+    test("member-only is refused for a platform role, a team owner and a trainer with clients", async () => {
+      await db.insert(teamMembers).values({ workspaceTrainerId: id.kai, memberTrainerId: id.sol, role: "coach" });
+      await db.update(trainers).set({ platformRole: "support" }).where(eq(trainers.id, id.bo));
+      try {
+        const patch = (who: string) => adminCall("PATCH", `/v1/admin/trainers/${who}`, { memberOnly: true });
+        // a trainer with clients of their own (Sol, in Kai's team)
+        expect((await patch(id.sol)).status).toBe(409);
+        // a team owner
+        expect((await patch(id.kai)).status).toBe(409);
+        // a platform role (Bo is support now) — also when added to a team
+        expect((await patch(id.bo)).status).toBe(409);
+        expect(
+          (await adminCall("POST", `/v1/admin/trainers/${id.kai}/team/members`, { trainerId: id.bo, role: "coach", memberOnly: true })).status,
+        ).toBe(409);
+        // the env admin
+        expect((await patch(id.admin)).status).toBe(409);
+        // someone in no team
+        const [loner] = await db.insert(trainers).values({ name: "Loner", email: EMAIL("loner") }).returning();
+        expect((await patch(loner.id)).status).toBe(409);
+        // and a team-only person can't be given a platform role
+        expect((await adminCall("PUT", `/v1/admin/trainers/${id.lee}/role`, { role: "support" })).status).toBe(409);
+        const rows = await db.select({ memberOnly: trainers.memberOnly }).from(trainers).where(inArray(trainers.id, [id.sol, id.kai, id.bo, id.admin, loner.id]));
+        expect(rows.every((r) => !r.memberOnly)).toBe(true);
+        // clearing it always works, even with the flag off: the way out of a lockout
+        await setFlag("teams", false, null);
+        const cleared = await adminCall("PATCH", `/v1/admin/trainers/${id.lee}`, { memberOnly: false });
+        expect(cleared.status).toBe(200);
+        expect((await json(cleared)).memberOnly).toBe(false);
+      } finally {
+        await db.update(trainers).set({ platformRole: null }).where(eq(trainers.id, id.bo));
+      }
+    });
+
+    test("support reads teams on the trainer list and is refused the rest", async () => {
+      await db.update(trainers).set({ platformRole: "support" }).where(eq(trainers.id, id.sol));
+      try {
+        const sol = await tokenFor("sol");
+        const list = await get("/v1/admin/trainers", sol);
+        expect(list.status).toBe(200);
+        const body = await json(list);
+        expect(rowOf(body, id.kai).teamName).toBe("Kai's Studio");
+        expect(rowOf(body, id.lee)).toMatchObject({ memberOnly: true, teams: [{ workspaceId: id.kai, role: "coach" }] });
+        expect(rowOf(body, id.mia).teams.map((t) => t.workspaceId)).toEqual([id.kai, id.bo]);
+        expect((await call("PUT", `/v1/admin/trainers/${id.mia}/team`, sol, { name: "Nope" })).status).toBe(403);
+        expect((await call("POST", `/v1/admin/trainers/${id.kai}/team/members`, sol, { trainerId: id.mia, role: "coach" })).status).toBe(403);
+        expect((await call("PATCH", `/v1/admin/trainers/${id.kai}/team/members/${id.mia}`, sol, { role: "coach" })).status).toBe(403);
+        expect((await call("DELETE", `/v1/admin/trainers/${id.kai}/team/members/${id.mia}`, sol)).status).toBe(403);
+        expect((await call("PATCH", `/v1/admin/trainers/${id.lee}`, sol, { memberOnly: false })).status).toBe(403);
+        // a team member without a platform role never gets past the admin floor
+        expect((await get("/v1/admin/trainers", await tokenFor("mia"))).status).toBe(403);
+      } finally {
+        await db.update(trainers).set({ platformRole: null }).where(eq(trainers.id, id.sol));
+      }
+    });
+
+    test("every team route answers 404 with the flag off", async () => {
+      await setFlag("teams", false, null);
+      expect((await adminCall("PUT", `/v1/admin/trainers/${id.sol}/team`, { name: "Off" })).status).toBe(404);
+      expect((await adminCall("POST", `/v1/admin/trainers/${id.kai}/team/members`, { trainerId: id.sol, role: "coach" })).status).toBe(404);
+      expect((await adminCall("PATCH", `/v1/admin/trainers/${id.kai}/team/members/${id.mia}`, { role: "coach" })).status).toBe(404);
+      expect((await adminCall("DELETE", `/v1/admin/trainers/${id.kai}/team/members/${id.mia}`)).status).toBe(404);
+      expect((await db.select().from(trainers).where(eq(trainers.id, id.sol)))[0].teamName).toBeNull();
+      expect(await db.select().from(teamMembers).where(eq(teamMembers.memberTrainerId, id.mia))).toHaveLength(2);
     });
   });
 });
