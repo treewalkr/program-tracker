@@ -1,0 +1,51 @@
+import { featureOn } from "$lib/access";
+import type { Session } from "$lib/api/auth";
+import { splitLang, withLang } from "$lib/portal/lang";
+
+/**
+ * Which entry points this account's features show (lib/access `featureOn`). A feature that is off
+ * is hidden, not shown locked, and the API 404s its routes. What stays whatever the features say:
+ * reviewing and approving a draft that already exists, writing a program by hand, turning a
+ * member's portal off (the API keeps that route open).
+ */
+export interface FeatureEntries {
+  /** Starting AI drafting: Ask AI (Draft chat), Generate / Draft next block / Generate week N, Fill with AI, Draft again. */
+  aiDraft: boolean;
+  /** Paste notes: Write program's Paste tab, the plan chat's paste start. */
+  paste: boolean;
+  /** The member's portal card and the Overview's portal column. */
+  portal: boolean;
+}
+
+export const featureEntries = (session: Session | undefined): FeatureEntries => ({
+  aiDraft: featureOn(session, "aiDrafts"),
+  paste: featureOn(session, "imports"),
+  portal: featureOn(session, "clientPortal"),
+});
+
+/**
+ * The member page's primary draft button: review a ready draft (always — it already exists),
+ * else start one, which needs AI drafts. null = no button.
+ */
+export function draftAction(aiDraft: boolean, state: { draftReady: boolean; hasProgram: boolean }): "review" | "next" | "first" | null {
+  if (state.draftReady) return "review";
+  if (!aiDraft) return null;
+  return state.hasProgram ? "next" : "first";
+}
+
+/** Where a direct visit to an AI screen goes while AI drafts are off: the member's page. null = the screen shows. */
+export const aiScreenRedirect = (session: Session | undefined, clientId: string): string | null =>
+  featureOn(session, "aiDrafts") ? null : `/clients/${clientId}`;
+
+/**
+ * An old screen's load (lib/oldScreenLoad): Draft chat only starts AI drafting, so with AI drafts off
+ * a visit lands on the member's page, in the page's language. AI Generate also reviews drafts that
+ * exist, so it decides on the page once it knows (null here). null = the screen shows.
+ */
+export function aiScreenLoadRedirect(screen: string, session: Session | undefined, clientId: string | undefined, url: URL): string | null {
+  if (screen !== "chat" || !clientId) return null;
+  const to = aiScreenRedirect(session, clientId);
+  if (!to) return null;
+  const { lang } = splitLang(url.pathname);
+  return lang ? withLang(to, lang) : to;
+}

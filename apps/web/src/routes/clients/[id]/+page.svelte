@@ -63,6 +63,7 @@
   import { SvelteSet } from "svelte/reactivity";
   import { planChatModeOf } from "$lib/api/auth";
   import { draftChatHref, generateHref, newProgramHref, programHref } from "$lib/planRoutes";
+  import { draftAction, featureEntries } from "$lib/featureGates";
 
   const id = $derived(page.params.id ?? "");
 
@@ -70,6 +71,8 @@
   /** Plan chat only sends the program-building links to the plan chat (not for an archived member: see planRoutes). */
   const planMode = $derived(planChatModeOf(page.data.session));
   const member = $derived({ archived: client?.status === "archived" });
+  /** This account's features: AI drafting, paste import and the portal card hide while off. */
+  const entries = $derived(featureEntries(page.data.session));
   /** HR profile versions, oldest first; null while loading. */
   let hrVersions = $state<HrProfileDto[] | null>(null);
   /** First load failed before the client arrived (e.g. 404): show that, not an endless skeleton. */
@@ -84,6 +87,8 @@
   const latestGen = $derived(gens[0] ?? null);
   /** A draft waiting for review, or an approved block not yet active — what the generate form also shows. */
   const drafts = $derived(draftState(gens, programs ?? []));
+  /** The header's primary button: review a ready draft, else generate (AI drafts only). */
+  const primaryDraft = $derived(draftAction(entries.aiDraft, { draftReady: !!drafts.ready, hasProgram: !!current }));
   let activateOpen = $state(false);
   /** Make the approved-but-inactive block live from `startsOn` (an error shows in the dialog), then reload around it. */
   async function activateApproved(startsOn: string) {
@@ -481,9 +486,9 @@
       <div class="head-actions">
         <Button href={`/clients/${id}/log`}>Log session</Button>
         <!-- Not known yet whether the member is archived: the old screens, whose load sends a live member on to the plan chat. -->
-        <Button href={draftChatHref("off", id)}>Ask AI</Button>
+        {#if entries.aiDraft}<Button href={draftChatHref("off", id)}>Ask AI</Button>{/if}
         <Button href={newProgramHref("off", id)}>Write program</Button>
-        <Skeleton h="26px" w="188px" />
+        {#if entries.aiDraft}<Skeleton h="26px" w="188px" />{/if}
       </div>
     </div>
   </div>
@@ -537,12 +542,14 @@
     </div>
     <div class="head-actions">
       <Button href={`/clients/${id}/log`}>Log session</Button>
-      <Button href={draftChatHref(planMode, id, member)}>Ask AI</Button>
+      {#if entries.aiDraft}<Button href={draftChatHref(planMode, id, member)}>Ask AI</Button>{/if}
       <Button href={newProgramHref(planMode, id, member)}>Write program</Button>
-      <Button variant="primary" href={generateHref(planMode, id, { ...member, draft: drafts.ready?.gen.id })}>
-        {#snippet icon()}<Icon name="sparkle" />{/snippet}
-        {drafts.ready ? "Review draft" : current ? "Generate next block" : "Generate first program"}
-      </Button>
+      {#if primaryDraft}
+        <Button variant="primary" href={generateHref(planMode, id, { ...member, draft: drafts.ready?.gen.id })}>
+          {#snippet icon()}<Icon name="sparkle" />{/snippet}
+          {primaryDraft === "review" ? "Review draft" : primaryDraft === "next" ? "Generate next block" : "Generate first program"}
+        </Button>
+      {/if}
     </div>
   </div>
 
@@ -587,7 +594,9 @@
           error={snoozeErrors[signal.id] ? `Couldn't snooze — ${snoozeErrors[signal.id]}` : undefined}
         >
           {#snippet actions()}
-            {#if signal.targetWeek}
+            {#if !entries.aiDraft}
+              <!-- AI drafts are off for this account: the signal stays, its draft buttons go -->
+            {:else if signal.targetWeek}
               <Button
                 variant="primary"
                 small
@@ -639,7 +648,7 @@
             count={`v${prog.version}`}
           >
             {#snippet act()}
-              {#if prog.status === "active" && prog.phasing && pulseWeek < Math.min(prog.phasing.plannedWeeks, prog.weeks.length)}
+              {#if entries.aiDraft && prog.status === "active" && prog.phasing && pulseWeek < Math.min(prog.phasing.plannedWeeks, prog.weeks.length)}
                 <Button small href={generateHref(planMode, id, { ...member, week: pulseWeek + 1 })}>Generate week {pulseWeek + 1}</Button>
               {/if}
               <a class="act" href={programHref(planMode, prog, member)}>Open program →</a>
@@ -692,13 +701,15 @@
         {:else}
           <section class="panel">
             <EmptyState>
-              No active program. Generate one with AI or build it manually.
+              {entries.aiDraft ? "No active program. Generate one with AI or build it manually." : "No active program. Write one to get started."}
               {#snippet actions()}
-                <Button variant="primary" href={generateHref(planMode, id, member)}>
-                  {#snippet icon()}<Icon name="sparkle" />{/snippet}
-                  Generate first program
-                </Button>
-                <Button href={newProgramHref(planMode, id, member)}>Write program</Button>
+                {#if entries.aiDraft}
+                  <Button variant="primary" href={generateHref(planMode, id, member)}>
+                    {#snippet icon()}<Icon name="sparkle" />{/snippet}
+                    Generate first program
+                  </Button>
+                {/if}
+                <Button variant={entries.aiDraft ? "default" : "primary"} href={newProgramHref(planMode, id, member)}>Write program</Button>
               {/snippet}
             </EmptyState>
           </section>
@@ -1094,10 +1105,12 @@
     </div>
   {:else}
     <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings">
-    <!-- First: the link a trainer comes here to copy. Saves on its own, outside the profile form. -->
-    <div class="pf portal-pf">
-      <ClientPortalPanel {client} />
-    </div>
+    <!-- First: the link a trainer comes here to copy. Saves on its own, outside the profile form. Hidden while the portal feature is off. -->
+    {#if entries.portal}
+      <div class="pf portal-pf">
+        <ClientPortalPanel {client} />
+      </div>
+    {/if}
     <!-- Saves on its own; archiving also turns the portal off, which the panel above reloads to show. -->
     <div class="pf portal-pf">
       <ClientStatusPanel {client} onchange={(c) => (client = c)} />

@@ -7,6 +7,7 @@
   import LeaveGuard from "$lib/ui/LeaveGuard.svelte";
   import { appPath } from "$lib/portal/lang";
   import { page } from "$app/state";
+  import { featureOn } from "$lib/access";
   import { planChatModeOf } from "$lib/api/auth";
   import { BRIEF_PARAMS, programHref, readBriefLink, type BriefLink } from "$lib/planRoutes";
   import { api } from "$lib/api";
@@ -594,7 +595,12 @@
   /* ---------------- the hand-built draft (`?hand=blank|paste`) ---------------- */
 
   /** A draft built by hand in the canvas, kept on this device until it is saved; reload-safe. */
-  const handParam = $derived(loading ? null : (page.url.searchParams.get("hand") as "blank" | "paste" | null));
+  /** Paste notes needs paste import (this account's features): off, every paste start opens a blank draft instead. */
+  const pasteOn = $derived(featureOn(page.data.session, "imports"));
+  const handParam = $derived.by(() => {
+    const hand = loading ? null : (page.url.searchParams.get("hand") as "blank" | "paste" | null);
+    return hand === "paste" && !pasteOn ? "blank" : hand;
+  });
   let handScheme = $state<string | null>(null);
   let handOpener: HTMLElement | null = null;
   /** The hand draft as its chat cards show it (the canvas reports it), and what became of each card's draft. */
@@ -611,7 +617,8 @@
     handKept = !!id && !handParam && !!readDraft(handDraftKey(id));
   });
   /** Open the hand draft in the canvas (a draft or program there closes); `scheme` starts a new blank one on it. */
-  async function openHand(start: "blank" | "paste", scheme: string | null = null) {
+  async function openHand(asked: "blank" | "paste", scheme: string | null = null) {
+    const start = asked === "paste" && !pasteOn ? "blank" : asked;
     const at = document.activeElement;
     if (!(at instanceof HTMLElement && at.closest("#hand-draft"))) handOpener = at instanceof HTMLElement && at !== document.body ? at : null;
     handScheme = scheme;
@@ -1599,7 +1606,7 @@
         }
       : null,
   );
-  const chips = $derived(ctx ? landingChips(ctx) : []);
+  const chips = $derived(ctx ? landingChips(ctx).filter((c) => pasteOn || c.key !== "paste") : []);
   const greeting = $derived(ctx ? landingGreeting(ctx) : "");
   const starters = $derived(ctx ? landingStarters(ctx) : []);
   const placeholder = $derived(revising ? "Ask about the draft, or describe a change" : `Ask about ${firstName}, or say what to plan`);
@@ -1713,7 +1720,7 @@
     onsend={(t) => send(t)}
     attachLabel="Paste notes"
     attachTitle="Paste notes: turn a plan you wrote into a draft"
-    onattach={() => openHand("paste")}
+    onattach={pasteOn ? () => openHand("paste") : undefined}
   >
     {#snippet tools()}
       {#if providers.length}<ModelMenu

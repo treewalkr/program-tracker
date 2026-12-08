@@ -42,9 +42,12 @@
   } from "$lib/needsReview";
   import { planChatModeOf } from "$lib/api/auth";
   import { generateHref } from "$lib/planRoutes";
+  import { featureEntries } from "$lib/featureGates";
 
   /** Plan chat only: the Generate links open the member's plan chat. */
   const planMode = $derived(planChatModeOf(page.data.session));
+  /** This account's features: no AI drafts → signals link to the member; no portal → no Portal column. */
+  const entries = $derived(featureEntries(page.data.session));
   let clients = $state<ClientDto[] | null>(null);
   let providers = $state<ProviderDto[]>([]);
   let loadError = $state<string | null>(null);
@@ -212,7 +215,7 @@
                   {#snippet body()}
                     <ul class="week-links">
                       {#each row.signals as w (w.id)}
-                        <li><a href={generateWeekHref(w, planMode)}>{clientName(w.clientId) ?? "Member"} · wk {w.targetWeek}</a></li>
+                        <li><a href={entries.aiDraft ? generateWeekHref(w, planMode) : `/clients/${w.clientId}`}>{clientName(w.clientId) ?? "Member"} · wk {w.targetWeek}</a></li>
                       {/each}
                     </ul>
                   {/snippet}
@@ -229,12 +232,12 @@
                       {signal.title} — <a class="client-link" href={clientHref}>{name}</a>
                     {/snippet}
                     {#snippet actions()}
-                      {#if signal.targetWeek}
+                      {#if signal.targetWeek && entries.aiDraft}
                         <Button variant={lead} small href={generateWeekHref(signal, planMode)}>
                           {#snippet icon()}<Icon name="sparkle" />{/snippet}
                           Generate week {signal.targetWeek}
                         </Button>
-                      {:else if signal.prefillNote}
+                      {:else if signal.prefillNote && entries.aiDraft}
                         <Button
                           variant={lead}
                           small
@@ -246,7 +249,7 @@
                       {:else if signal.altHref}
                         <Button small href={signal.altHref}>{signal.altLabel}</Button>
                       {/if}
-                      {#if signal.altHref !== clientHref || signal.targetWeek || signal.prefillNote}
+                      {#if signal.altHref !== clientHref || signal.targetWeek || signal.prefillNote || !entries.aiDraft}
                         <Button variant="ghost" small href={clientHref}>Open member</Button>
                       {/if}
                       {@render hideButton()}
@@ -300,7 +303,7 @@
                 <th>Member</th>
                 <th>Status</th>
                 <th class="r sess-col">Sessions</th>
-                <th class="portal-col">Portal</th>
+                {#if entries.portal}<th class="portal-col">Portal</th>{/if}
               </tr>
             </thead>
             <tbody>
@@ -312,13 +315,13 @@
                   </td>
                   <td><StatusPill status={c.status} /></td>
                   <td class="r sess-col">{c.sessionsPerWeek ?? "—"} / wk</td>
-                  <td class="portal-col">
+                  {#if entries.portal}<td class="portal-col">
                     {#if portals[c.id]}
                       <CopyButton text={portals[c.id] ?? ""} label="Copy link" quiet ariaLabel={`Copy link for ${c.name}`} />
                     {:else if portals[c.id] === null}
                       <a class="portal-on" href={`/clients/${c.id}#settings`} aria-label={`Turn on the portal for ${c.name}`}>Turn on…</a>
                     {/if}
-                  </td>
+                  </td>{/if}
                 </tr>
               {/each}
             </tbody>

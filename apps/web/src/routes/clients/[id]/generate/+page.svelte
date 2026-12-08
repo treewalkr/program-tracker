@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import { page } from "$app/state";
+  import { goto } from "$app/navigation";
+  import { featureOn } from "$lib/access";
+  import { aiScreenRedirect } from "$lib/featureGates";
   import { api } from "$lib/api";
   import { DEFAULT_PROVIDER_ID, INSTRUCTION_PRESETS, MAX_AI_BLOCK_WEEKS, MIN_BLOCK_WEEKS, NOTE_MAX, fillLockedWeeks, localDateOf, loggedWeeks, mentionsAlternating, profileOn, selectExamples, weekRangeLabel, type HrZone, type SignalProgram, type WeeksChoice } from "@pt/shared";
   import type { ClientDto, DraftEditResultDto, ExerciseDto, GenerationDto, InstructionTemplateDto, ProgramDto, ProgramExampleDto, ProgramPhasingDto, ProviderDto, SessionLogDto } from "$lib/api/types";
@@ -585,6 +588,14 @@
   onMount(() => {
     firstLoad().catch(onLoadError);
   });
+
+  /** AI drafts off for this account: a draft that exists still opens for review; the form to start one sends a direct visit to the member's page. */
+  const aiDraft = $derived(featureOn(page.data.session, "aiDrafts"));
+  $effect(() => {
+    if (aiDraft || client === null || phase !== "form") return;
+    const to = aiScreenRedirect(page.data.session, id);
+    if (to) void goto(to, { replaceState: true });
+  });
 </script>
 
 <svelte:head><title>Generate program{client ? ` · ${client.name}` : ""} · Program Tracker</title></svelte:head>
@@ -939,6 +950,7 @@
     onsaveplan={savePlan}
     onrevised={showRevision}
     oneditsaved={showEdit}
+    aiDrafts={aiDraft}
   />
 {/if}
 

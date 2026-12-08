@@ -2,6 +2,7 @@ import type { PlatformCapability, PlatformRole } from "@pt/shared";
 import { client } from "./treaty";
 import { apiErrorText } from "./errors";
 import { splitLang, withLang } from "../portal/lang";
+import { featureOn } from "../access";
 
 export interface SessionTrainer {
   id: string;
@@ -71,10 +72,6 @@ export type Session =
   | ({ kind: "signedIn"; trainer: SessionTrainer; impersonator?: Impersonator | null; flags?: SessionFlags; features?: SessionFeatures } & SessionAccess)
   | { kind: "signedOut" }
   | ({ kind: "open"; flags?: SessionFlags; features?: SessionFeatures } & SessionAccess);
-
-/** Whether one of this account's features is on: on unless the session says off (an older API sends none). */
-export const featureOn = (session: Session | undefined, feature: SessionFeature): boolean =>
-  !!session && session.kind !== "signedOut" && session.features?.[feature] !== false;
 
 /**
  * Whether the /plan chat is switched on for this session: this account's plan chat (its override,

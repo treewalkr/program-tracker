@@ -2,8 +2,9 @@ import { describe, expect, mock, test } from "bun:test";
 
 // the Eden client reads SvelteKit env modules; these helpers never call it
 mock.module("./treaty", () => ({ client: {} }));
-const { featureOn, planChatModeOf, planChatOn, planChatOnly, safeReturnTo, toLogin } = await import("./auth");
+const { planChatModeOf, planChatOn, planChatOnly, safeReturnTo, toLogin } = await import("./auth");
 import type { Session, SessionFeatures } from "./auth";
+import { featureOn } from "../access";
 
 const u = (s: string) => new URL(s, "https://pt.test");
 

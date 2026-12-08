@@ -4,6 +4,7 @@
   import { afterNavigate, goto } from "$app/navigation";
   import { planChatModeOf } from "$lib/api/auth";
   import { generateHref } from "$lib/planRoutes";
+  import { featureOn } from "$lib/access";
   import { api, apiMode } from "$lib/api";
   import { memberCount } from "$lib/memberCount.svelte";
   import type { ExerciseDto } from "$lib/api/types";
@@ -24,6 +25,8 @@
 
   /** Which add button is running: "page" opens the client, "generate" goes on to draft their first program. */
   let saving = $state<"page" | "generate" | null>(null);
+  /** Add & generate needs AI drafts (this account's features). */
+  const aiDraft = $derived(featureOn(page.data.session, "aiDrafts"));
   let name = $state("");
   let email = $state("");
   let phone = $state("");
@@ -190,14 +193,16 @@
         {#if createError}<span class="err">Couldn't add the member — {createError}. Your entries are kept; try again.</span>
         {:else if attempted && missing}<span class="err">Add {missing} to continue</span>
         {:else if attempted && badBasics.length}<span class="err">Fix {badBasics.join(", ")} above to continue</span>
-        {:else}<span class="addbar-hint">Add member opens their page · Add &amp; generate drafts their first program</span>{/if}
+        {:else if aiDraft}<span class="addbar-hint">Add member opens their page · Add &amp; generate drafts their first program</span>{/if}
       </span>
       <span class="addbar-actions">
         <Button small variant="ghost" type="button" onclick={cancel}>Cancel</Button>
-        <Button small type="submit" name="then" value="page" disabled={saving != null}>{saving === "page" ? "Adding…" : "Add member"}</Button>
-        <Button small variant="primary" type="submit" name="then" value="generate" disabled={saving != null}>
-          {saving === "generate" ? "Adding…" : "Add & generate program"}
-        </Button>
+        <Button small variant={aiDraft ? "default" : "primary"} type="submit" name="then" value="page" disabled={saving != null}>{saving === "page" ? "Adding…" : "Add member"}</Button>
+        {#if aiDraft}
+          <Button small variant="primary" type="submit" name="then" value="generate" disabled={saving != null}>
+            {saving === "generate" ? "Adding…" : "Add & generate program"}
+          </Button>
+        {/if}
       </span>
     </div>
   </form>
