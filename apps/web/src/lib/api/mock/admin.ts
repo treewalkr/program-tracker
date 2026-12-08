@@ -192,6 +192,10 @@ export const mockAdminApi = {
       if (problem) throw new Error(problem);
     }
     const disabledAt = body.disabled === undefined ? row.disabledAt : body.disabled ? (row.disabledAt ?? new Date().toISOString()) : null;
+    // a team owner's access is the team's: off pauses it, on resumes it
+    if (body.disabled !== undefined && body.disabled !== !!row.disabledAt && row.teamName) {
+      record(event(id, body.disabled ? "team_paused" : "team_resumed", 0, undefined, null, row.teamName));
+    }
     // team-only is the person's: each team they are in records it
     if (body.memberOnly !== undefined && body.memberOnly !== !!row.memberOnly) {
       const action = body.memberOnly ? "member_only_set" : "member_only_cleared";
@@ -274,6 +278,8 @@ export const mockAdminApi = {
   async removeTrainer(id: string): Promise<void> {
     const row = find(id);
     if (row.access !== "invited" || row.isAdmin) throw new Error("this trainer has signed in — disable them instead");
+    // an invite that owns a team: like the API, its members and history would go unrecorded
+    if (row.teamName) throw new Error(members.some(([w]) => w === id) ? "remove the team's members first" : "dissolve the team first");
     // their teams' histories keep the name: the event holds it
     record(...members.filter(([, m]) => m === id).map(([w, , role]) => event(w, "member_removed", 0, who(id), role)));
     members = members.filter(([, m]) => m !== id);

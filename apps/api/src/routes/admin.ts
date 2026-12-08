@@ -211,9 +211,14 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
       if (body.disabled !== undefined) patch.disabledAt = body.disabled ? (row.disabledAt ?? new Date()) : null;
       if (body.memberOnly !== undefined) patch.memberOnly = body.memberOnly;
       const onlyChanged = body.memberOnly !== undefined && body.memberOnly !== row.memberOnly;
+      // a team owner's access is the team's: turning it off pauses the team for every member
+      const accessChanged = body.disabled !== undefined && body.disabled !== (row.disabledAt != null);
       const [updated] = Object.keys(patch).length
         ? await db.transaction(async (tx) => {
             const out = await tx.update(trainers).set(patch).where(eq(trainers.id, row.id)).returning();
+            if (accessChanged && row.teamName) {
+              await recordTeamEvents(tx, [{ workspaceId: row.id, action: body.disabled ? "team_paused" : "team_resumed", actorId, to: row.teamName }]);
+            }
             // team-only is the person's: each team they are in records it in its history
             if (onlyChanged) {
               const teams = await tx
@@ -456,6 +461,11 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
         return status(409, { error: "this trainer has signed in — disable them instead" });
       }
       if ((await clientCounts()).get(row.id)) return status(409, { error: "this trainer has clients — disable them instead" });
+      // an invite that owns a team: its members and history would go with it, unrecorded
+      if (row.teamName) {
+        const [member] = await db.select({ id: teamMembers.memberTrainerId }).from(teamMembers).where(eq(teamMembers.workspaceTrainerId, row.id)).limit(1);
+        return status(409, { error: member ? "remove the team's members first" : "dissolve the team first" });
+      }
       await db.transaction(async (tx) => {
         // an invite added to a team leaves it with them: each team's history says so (the row keeps their name)
         const teams = await tx

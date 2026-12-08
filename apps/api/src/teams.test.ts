@@ -984,6 +984,41 @@ describe.skipIf(!dbUp)("teams", () => {
       expect((await events(id.kai)).map((e) => e.action)).toEqual(["member_added", "member_only_set"]);
     });
 
+    test("turning a team owner's access off and on pauses and resumes the team in its history", async () => {
+      try {
+        expect((await adminCall("PATCH", `/v1/admin/trainers/${id.kai}`, { disabled: true })).status).toBe(200);
+        expect((await adminCall("PATCH", `/v1/admin/trainers/${id.kai}`, { disabled: true })).status).toBe(200); // already off
+        expect((await adminCall("PATCH", `/v1/admin/trainers/${id.mia}`, { disabled: true })).status).toBe(200); // a member, not the owner
+        expect((await adminCall("PATCH", `/v1/admin/trainers/${id.kai}`, { disabled: false })).status).toBe(200);
+        expect((await events(id.kai)).map((e) => [e.action, e.toValue, e.actorTrainerId])).toEqual([
+          ["team_paused", "Kai's Studio", id.admin],
+          ["team_resumed", "Kai's Studio", id.admin],
+        ]);
+      } finally {
+        await db.update(trainers).set({ disabledAt: null }).where(inArray(trainers.id, [id.kai, id.mia]));
+      }
+    });
+
+    test("an unused invite that owns a team can't be deleted: its members and history would go unrecorded", async () => {
+      const made = await adminCall("POST", "/v1/admin/trainers", { name: "Owner Invite", email: EMAIL("owner-invite") });
+      expect(made.status).toBeLessThan(300);
+      const [invite] = await db.select().from(trainers).where(eq(trainers.email, EMAIL("owner-invite")));
+      try {
+        await adminCall("PUT", `/v1/admin/trainers/${invite.id}/team`, { name: "Invite's Team" });
+        const empty = await adminCall("DELETE", `/v1/admin/trainers/${invite.id}`);
+        expect(empty.status).toBe(409);
+        expect(await empty.json()).toEqual({ error: "dissolve the team first" });
+        await adminCall("POST", `/v1/admin/trainers/${invite.id}/team/members`, { trainerId: id.bo, role: "coach" });
+        const full = await adminCall("DELETE", `/v1/admin/trainers/${invite.id}`);
+        expect(full.status).toBe(409);
+        expect(await full.json()).toEqual({ error: "remove the team's members first" });
+        expect((await events(invite.id)).map((e) => e.action)).toEqual(["team_created", "member_added"]);
+        expect((await db.select().from(trainers).where(eq(trainers.id, invite.id))).length).toBe(1);
+      } finally {
+        await db.delete(trainers).where(eq(trainers.id, invite.id));
+      }
+    });
+
     test("a refused or failed change writes none", async () => {
       const before = await events(id.kai);
       const kaiMembers = `/v1/admin/trainers/${id.kai}/team/members`;

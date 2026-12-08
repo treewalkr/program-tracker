@@ -127,6 +127,9 @@ export const TEAM_EVENT_ACTIONS = [
   "team_created",
   "team_renamed",
   "team_closed",
+  /** The owner's access turned off: the team stops applying for every member. */
+  "team_paused",
+  "team_resumed",
   "member_added",
   "member_removed",
   "role_changed",

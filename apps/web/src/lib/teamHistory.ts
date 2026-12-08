@@ -17,6 +17,10 @@ export function teamEventText(e: TeamEvent): string {
       return `Renamed the team from ${e.from ?? "?"} to ${e.to ?? "?"}`;
     case "team_closed":
       return `Dissolved ${e.from ?? "the team"}`;
+    case "team_paused":
+      return "Turned the owner's access off: the team is paused";
+    case "team_resumed":
+      return "Turned the owner's access back on: the team works again";
     case "member_added":
       return `Added ${who} as ${role(e.to)}`;
     case "member_removed":

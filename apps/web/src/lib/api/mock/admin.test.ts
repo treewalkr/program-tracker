@@ -120,8 +120,8 @@ describe("demo team history", () => {
     await mockAdminApi.setMemberRole("mock-t-kai", "mock-t-mia", "assistant");
     await mockAdminApi.setMemberRole("mock-t-kai", "mock-t-mia", "assistant"); // no change
     await mockAdminApi.setTeam("mock-t-kai", "Kai's Studio"); // same name
-    expect(mockAdminApi.setMemberRole("mock-t-kai", "mock-t-mia", "owner" as never)).rejects.toThrow();
-    expect(mockAdminApi.addMember("mock-t-kai", { trainerId: "mock-t-mia", role: "coach", memberOnly: false })).rejects.toThrow();
+    await expect(mockAdminApi.setMemberRole("mock-t-kai", "mock-t-mia", "owner" as never)).rejects.toThrow();
+    await expect(mockAdminApi.addMember("mock-t-kai", { trainerId: "mock-t-mia", role: "coach", memberOnly: false })).rejects.toThrow();
     await mockAdminApi.setTeam("mock-t-kai", "Kai Tan Studio");
     await mockAdminApi.removeMember("mock-t-kai", "mock-t-mia");
     const after = await mockAdminApi.teamHistory("mock-t-kai");
@@ -150,5 +150,25 @@ describe("demo team history", () => {
     expect(await history("mock-t-mo")).toEqual([["team_created", null, null, "Mo's Gym"]]);
     await mockAdminApi.updateTrainer("mock-t-lee", { memberOnly: false });
     expect((await history())[0]).toEqual(["member_only_cleared", "Lee Ong", null, null]);
+  });
+
+  test("turning a team owner's access off and on pauses and resumes the team", async () => {
+    await mockAdminApi.updateTrainer("mock-t-kai", { disabled: true });
+    await mockAdminApi.updateTrainer("mock-t-kai", { disabled: true }); // already off
+    await mockAdminApi.updateTrainer("mock-t-mia", { disabled: true }); // a member, not the owner
+    await mockAdminApi.updateTrainer("mock-t-kai", { disabled: false });
+    expect((await history()).slice(0, 2)).toEqual([
+      ["team_resumed", null, null, "Kai's Studio"],
+      ["team_paused", null, null, "Kai's Studio"],
+    ]);
+    expect((await history())[2][0]).toBe("member_only_set");
+  });
+
+  test("an unused invite that owns a team isn't deleted", async () => {
+    await mockAdminApi.setTeam("mock-t-mo", "Mo's Gym");
+    await expect(mockAdminApi.removeTrainer("mock-t-mo")).rejects.toThrow("dissolve the team first");
+    await mockAdminApi.addMember("mock-t-mo", { trainerId: "mock-t-mia", role: "coach", memberOnly: false });
+    await expect(mockAdminApi.removeTrainer("mock-t-mo")).rejects.toThrow("remove the team's members first");
+    expect((await mockAdminApi.trainers()).some((r) => r.id === "mock-t-mo")).toBe(true);
   });
 });
