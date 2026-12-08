@@ -4,7 +4,7 @@ import type { TeamMemberDto, TeamViewDto } from "../types";
 import { mockLeaveTeam } from "./scenario";
 
 /**
- * The demo's own team (Settings → Team with `?team=owner`), in memory for the tab: the same calls
+ * The demo's own team (Settings → Team with `?team=owner`), in memory until a reload: the same calls
  * as the API's `/v1/team`, with its refusals. "Your Studio" has Mia (coach), Lee (an assistant who
  * works only in teams) and an invite to sam@demo.test still waiting. As on the API, a waiting
  * invite shows only the email typed — whether it had an account never shows — and every change

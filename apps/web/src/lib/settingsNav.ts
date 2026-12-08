@@ -7,7 +7,16 @@ import { sessionCan, sessionCapabilities, sessionTeamCapabilities } from "./acce
  * One settings page: its rail entry and the line under the Settings title; `cap` = the platform
  * capability that shows it, `team` = the team one (account settings, which a team's coach can't change).
  */
-export type SettingsSection = { href: string; label: string; icon: IconName; sub: string; cap?: PlatformCapability; team?: TeamCapability };
+export type SettingsSection = {
+  href: string;
+  label: string;
+  icon: IconName;
+  sub: string;
+  cap?: PlatformCapability;
+  team?: TeamCapability;
+  /** Shown only while the session works in a team (teams on): Settings → Team. */
+  inTeam?: true;
+};
 /** A rail group; `label: null` is the unlabelled foot (About). */
 export type SettingsGroup = { label: string | null; note?: string; items: SettingsSection[] };
 
@@ -30,6 +39,8 @@ const YOU: SettingsGroup = {
       team: "workspace.manage",
     },
     { href: "/settings/units", label: "Units", icon: "swap", sub: "kg or lb, km or mi — what you see and type" },
+    // teams on and working in one: the owner manages it, a member can leave it
+    { href: "/settings/team", label: "Team", icon: "users", sub: "Who works in this team and what each of them can do", inTeam: true },
   ],
 };
 
@@ -84,16 +95,21 @@ export const canOpenWorkspaceSettings = (session: Session): boolean =>
 export function settingsGroups(
   access: boolean | readonly PlatformCapability[],
   team: readonly TeamCapability[] = TEAM_CAPABILITIES,
+  inTeam = false,
 ): SettingsGroup[] {
   const caps = access === true ? PLATFORM_CAPABILITIES : access === false ? [] : access;
   const items = WORKSPACE.items.filter((s) => !s.cap || can(caps, s.cap));
-  const you = { ...YOU, items: YOU.items.filter((s) => !s.team || can(team, s.team)) };
+  const you = { ...YOU, items: YOU.items.filter((s) => (!s.team || can(team, s.team)) && (!s.inTeam || inTeam)) };
   return [you, ...(items.length ? [{ ...WORKSPACE, items }] : []), ABOUT];
 }
 
+/** Settings → Team shows: teams are on and this session works in a team (its owner's, or one they're in). */
+export const teamPageOn = (session: Session | undefined): boolean =>
+  !!session && session.kind !== "signedOut" && session.flags?.teams === true && session.inTeam === true;
+
 /** The rail's groups for a session. */
 export const settingsGroupsFor = (session: Session): SettingsGroup[] =>
-  settingsGroups(sessionCapabilities(session), sessionTeamCapabilities(session));
+  settingsGroups(sessionCapabilities(session), sessionTeamCapabilities(session), teamPageOn(session));
 
 /** The section the path is on; unknown paths fall back to the first one. */
 export function activeSection(groups: SettingsGroup[], pathname: string): SettingsSection {

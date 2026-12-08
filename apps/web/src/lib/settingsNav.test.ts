@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Session } from "$lib/api/auth";
 import { capabilitiesOf } from "@pt/shared";
-import { activeSection, canOpenWorkspaceSettings, isAdminSession, settingsGroups, settingsGroupsFor } from "./settingsNav";
+import { activeSection, canOpenWorkspaceSettings, isAdminSession, settingsGroups, settingsGroupsFor, teamPageOn } from "./settingsNav";
 
 const trainer = (isAdmin: boolean): Session =>
   ({ kind: "signedIn", trainer: { id: "t1", name: "Kai", email: "kai@x.test", avatarUrl: null, isAdmin } }) as Session;
@@ -61,5 +61,27 @@ describe("settings nav by capability", () => {
     expect(only(["flags.manage"])).not.toContain("/settings/ai");
     expect(only(["feedback.manage"])).toContain("/settings/ai");
     expect(only(["platform.settings"])).toContain("/settings/email-templates");
+  });
+});
+
+describe("Settings → Team (teams 4c)", () => {
+  const hrefs = (s: Session) => settingsGroupsFor(s).flatMap((g) => g.items.map((i) => i.href));
+  const signedIn = (extra: Partial<Extract<Session, { kind: "signedIn" }>>): Session => ({ ...trainer(false), ...extra }) as Session;
+
+  test("shows only with teams on and the session in a team", () => {
+    expect(hrefs(signedIn({ flags: { teams: true }, inTeam: true }))).toContain("/settings/team");
+    expect(teamPageOn(signedIn({ flags: { teams: true }, inTeam: true }))).toBe(true);
+  });
+
+  test("a solo trainer, or teams off, keeps the rail as it was", () => {
+    for (const s of [
+      trainer(false),
+      signedIn({ flags: { teams: true }, inTeam: false }),
+      signedIn({ flags: { teams: false }, inTeam: true }),
+      { kind: "signedOut" } as Session,
+    ]) {
+      expect(hrefs(s)).not.toContain("/settings/team");
+      expect(teamPageOn(s)).toBe(false);
+    }
   });
 });

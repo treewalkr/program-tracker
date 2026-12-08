@@ -185,3 +185,8 @@ export async function loadPlanProgram(api: TrainerApi, clientId: string, program
   ]);
   return { program, detail, logs, exercises, sessionTypes, modalities, cardioTemplates, hrProfiles, example: examples[0] ?? null };
 }
+
+/** Settings → Team (the owner): the team, its people and its history come back in one call, however many are in it. */
+export function loadTeamPage(api: TrainerApi) {
+  return api.team();
+}

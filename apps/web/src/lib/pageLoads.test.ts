@@ -3,7 +3,7 @@ import { mockApi, mockState, mockUseBigRoster } from "$lib/api/mock/api";
 import { BIG_ROSTER_SIZE } from "$lib/api/mock/bigRoster";
 import type { TrainerApi } from "$lib/api/types";
 import { localIso } from "$lib/overview";
-import { loadDraftEditing, loadLogPage, loadMember, loadOverview, loadPlanBrief, loadPlanCanvas, loadPlanChat, loadPlanHand, loadPlanProgram, loadPlanStarts, loadPlanThreads, loadWhosNext } from "./pageLoads";
+import { loadDraftEditing, loadLogPage, loadMember, loadOverview, loadPlanBrief, loadPlanCanvas, loadPlanChat, loadPlanHand, loadPlanProgram, loadPlanStarts, loadPlanThreads, loadTeamPage, loadWhosNext } from "./pageLoads";
 
 /**
  * No N+1 from the web (AGENTS.md): each page's opening reads run against the demo roster and the
@@ -70,6 +70,8 @@ const pages: Page[] = [
   // A hand-built draft opened in the plan chat (blank or pasted notes), and the hand starts' cards.
   { name: "Plan hand draft", open: (api, id) => loadPlanHand(api, id) },
   { name: "Plan hand starts", open: (api) => loadPlanStarts(api) },
+  // The owner's Settings → Team: members, invites and the history in one read.
+  { name: "Team settings", open: (api) => loadTeamPage(api) },
   // The member's live program opened in the plan chat's program panel: its logs come in one call.
   {
     name: "Plan chat, live program",
