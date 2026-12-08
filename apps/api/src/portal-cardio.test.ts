@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 import { assessments, clientHrProfiles, clients, db, programs, sessionLogs, trainers } from "@pt/db";
-import { computeHrZones, localDateOf } from "@pt/shared";
+import { addDays, computeHrZones, localDateOf } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { CLIENT_COOKIE, createClientSession } from "./lib/client-auth";
 import { app } from "./app";
@@ -210,5 +210,54 @@ describe.skipIf(!dbUp)("portal cardio", () => {
     expect(cross.status).toBe(422);
     const mine = await db.select().from(sessionLogs).where(eq(sessionLogs.clientId, otherId));
     expect(mine).toHaveLength(0);
+  });
+});
+
+describe.skipIf(!dbUp)("this week's cardio follows the block week (#9)", () => {
+  let trainerId = "";
+  let token = "";
+  const today = localDateOf(Date.now());
+  // Week 1 began six days ago, so today is its last day; on any day but Sunday that start
+  // is before this calendar week's Monday, so Mon–Sun would miss the first run.
+  const blockStart = addDays(today, -6);
+
+  beforeAll(async () => {
+    const [tr] = await db.insert(trainers).values({ name: "Coach Block", email: `${RUN}-block@coach.dev` }).returning();
+    trainerId = tr.id;
+    const [c] = await db
+      .insert(clients)
+      .values({ trainerId, name: "Pim", portalEnabledAt: new Date(), cardioTarget: { unit: "sessions", value: 3 } })
+      .returning();
+    const sessionId = crypto.randomUUID();
+    const [p] = await db
+      .insert(programs)
+      .values({
+        trainerId,
+        clientId: c.id,
+        name: "Pim block",
+        status: "active",
+        activatedAt: new Date(),
+        startsOn: blockStart,
+        sessions: [{ week: 1, sessions: [{ id: sessionId, name: "Run", seq: 1, order: 0, weekday: null, kind: "cardio", exercises: [], cardio: { modality: "Running", durationMin: 30 } }] }] as never,
+      })
+      .returning();
+    const run = (date: string) => ({ clientId: c.id, programId: p.id, date, kind: "cardio" as const, cardio: { modality: "Running", durationSec: 1800 } });
+    // the day before the block week (not counted), its first day, and today
+    await db.insert(sessionLogs).values([run(addDays(blockStart, -1)), run(blockStart), run(today)]);
+    token = (await createClientSession(c.id)).token;
+  });
+  afterAll(async () => {
+    await db.delete(trainers).where(inArray(trainers.id, [trainerId]));
+  });
+
+  test("/week counts the block week's cardio, from its first day", async () => {
+    const w = await call("GET", "/v1/portal/week", { token });
+    expect(w.body.cardio).toEqual({ unit: "sessions", target: 3, done: 2, sessions: 2, minutes: 60, since: blockStart });
+  });
+
+  test("/progress counts the same week and says where it starts", async () => {
+    const r = await call("GET", "/v1/portal/progress", { token });
+    expect(r.body.week).toMatchObject({ sessions: 2, minutes: 60, since: blockStart });
+    expect(r.body.target).toMatchObject({ done: 2, since: blockStart });
   });
 });
