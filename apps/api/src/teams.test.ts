@@ -649,9 +649,10 @@ describe.skipIf(!dbUp)("teams", () => {
           const res = await call(method, path, kai, body);
           expect([method, path, res.status < 300]).toEqual([method, path, true]);
         }
-        // and an assistant still deletes their own log and the assessment
+        // and an assistant still deletes the assessment; their log, now the owner has reviewed it, is the owner's to delete
         expect((await call("DELETE", `/v1/clients/${client.kai}/assessments/${assessmentId}`, sol)).status).toBe(204);
-        expect((await call("DELETE", `/v1/logs/sessions/${logId}`, sol)).status).toBe(204);
+        expect((await call("DELETE", `/v1/logs/sessions/${logId}`, sol)).status).toBe(403);
+        expect((await call("DELETE", `/v1/logs/sessions/${logId}`, kai)).status).toBe(204);
       } finally {
         await db.update(clients).set({ name: "ZZ Kai's client" }).where(eq(clients.id, client.kai));
         await db.update(programs).set({ direction: null }).where(eq(programs.id, kaiProgram.id));
@@ -784,6 +785,37 @@ describe.skipIf(!dbUp)("teams", () => {
           const [row] = await db.select().from(sessionLogs).where(eq(sessionLogs.id, res.id));
           expect(row).toMatchObject({ reviewedAt: null, reviewedBy: null, trainerFeedback: null });
         }
+      } finally {
+        await db.delete(sessionLogs).where(inArray(sessionLogs.id, ids));
+      }
+    });
+
+    test("an assistant deletes only a log they entered: never another's, a reviewed one or the member's", async () => {
+      const sol = await solAssistant();
+      const kai = await tokenFor("kai");
+      const ids: string[] = [];
+      const save = async (token: string) => {
+        const log = await json(call("POST", "/v1/logs/sessions", token, logBody()));
+        ids.push(log.id);
+        return log.id as string;
+      };
+      try {
+        const kais = await save(kai);
+        const reviewed = await save(sol);
+        await call("PATCH", `/v1/logs/sessions/${reviewed}/review`, kai, { reviewed: true, feedback: "ZZ seen" });
+        const portal = await save(sol);
+        await db.update(sessionLogs).set({ loggedBy: "client" }).where(eq(sessionLogs.id, portal));
+        const own = await save(sol);
+        for (const logId of [kais, reviewed, portal]) {
+          const res = await call("DELETE", `/v1/logs/sessions/${logId}`, sol);
+          expect([logId, res.status]).toEqual([logId, 403]);
+          expect(await res.json()).toEqual(ROLE_REFUSED);
+        }
+        expect((await db.select().from(sessionLogs).where(inArray(sessionLogs.id, [kais, reviewed, portal]))).length).toBe(3);
+        expect((await call("DELETE", `/v1/logs/sessions/${own}`, sol)).status).toBe(204);
+        expect((await call("DELETE", `/v1/logs/sessions/${crypto.randomUUID()}`, sol)).status).toBe(404);
+        // the owner deletes any of them
+        for (const logId of [kais, reviewed, portal]) expect((await call("DELETE", `/v1/logs/sessions/${logId}`, kai)).status).toBe(204);
       } finally {
         await db.delete(sessionLogs).where(inArray(sessionLogs.id, ids));
       }

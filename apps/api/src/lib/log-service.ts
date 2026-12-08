@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { and, count, desc, eq, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, lte, ne, sql, type SQL } from "drizzle-orm";
 import { db, sessionLogs, setLogs, exercises, programs, clientHrProfiles } from "@pt/db";
 import {
   CardioLog,
@@ -423,6 +423,33 @@ export async function createSessionLog({
 }
 
 /** Remove a log by id within `scope`; its sets go by cascade, then signals re-queue. */
+/**
+ * Whether someone without clients.write (a team assistant) may delete `log`: only one they entered
+ * themself, never the member's own (portal), and never one whose coach review would go with it —
+ * a reviewed log only while another log of the same session carries that identical review (the
+ * Undo after a Replace, once the old log is back). One query for the session's other logs.
+ */
+export async function assistantMayDelete(
+  log: Pick<typeof sessionLogs.$inferSelect, "id" | "clientId" | "programId" | "programSessionId" | "enteredBy" | "loggedBy" | "reviewedAt" | "trainerFeedback">,
+  personId: string,
+): Promise<boolean> {
+  if (log.loggedBy === "client" || log.enteredBy !== personId) return false;
+  if (log.reviewedAt == null && log.trainerFeedback == null) return true;
+  if (!log.programSessionId) return false;
+  const others = await db
+    .select({ reviewedAt: sessionLogs.reviewedAt, trainerFeedback: sessionLogs.trainerFeedback })
+    .from(sessionLogs)
+    .where(
+      and(
+        eq(sessionLogs.clientId, log.clientId),
+        eq(sessionLogs.programId, log.programId),
+        eq(sessionLogs.programSessionId, log.programSessionId),
+        ne(sessionLogs.id, log.id),
+      ),
+    );
+  return others.some((o) => o.trainerFeedback === log.trainerFeedback && (o.reviewedAt?.getTime() ?? null) === (log.reviewedAt?.getTime() ?? null));
+}
+
 export async function deleteSessionLog(trainerId: string, where: ReturnType<typeof and>): Promise<boolean> {
   const [deleted] = await db.delete(sessionLogs).where(where).returning({ clientId: sessionLogs.clientId });
   if (!deleted) return false;

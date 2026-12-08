@@ -5,7 +5,8 @@ import { db, clients, sessionLogs, setLogs, exercises } from "@pt/db";
 import { addDays, localDateOf } from "@pt/shared";
 import { trainerContext } from "../lib/trainer-context";
 import { buildHistory } from "../lib/history";
-import { createSessionLog, deleteSessionLog, loadLogsWithSets, SessionLogInput } from "../lib/log-service";
+import { assistantMayDelete, createSessionLog, deleteSessionLog, loadLogsWithSets, SessionLogInput } from "../lib/log-service";
+import { ROLE_FORBIDDEN } from "../lib/permissions";
 import { loadLogPrograms, timedIdsOf, timedSlotIdsOf } from "../lib/signals-service";
 import { LogModel } from "../models/logs";
 import { ErrorBody } from "../models/shared";
@@ -50,8 +51,15 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
   /** Remove a log (Undo after save). Its sets go by cascade. */
   .delete(
     "/sessions/:id",
-    async ({ params, status, trainerId }) => {
-      const deleted = await deleteSessionLog(trainerId, and(eq(sessionLogs.id, params.id), ofTrainer(trainerId)));
+    async ({ params, status, trainerId, personId, can }) => {
+      const scope = and(eq(sessionLogs.id, params.id), ofTrainer(trainerId));
+      // without clients.write (an assistant): only their own log, never the member's, never a review
+      if (!can("clients.write")) {
+        const [log] = await db.select().from(sessionLogs).where(scope);
+        if (!log) return status(404, { error: "log not found" });
+        if (!(await assistantMayDelete(log, personId))) return status(403, ROLE_FORBIDDEN);
+      }
+      const deleted = await deleteSessionLog(trainerId, scope);
       if (!deleted) return status(404, { error: "log not found" });
       return status(204);
     },
