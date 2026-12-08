@@ -346,6 +346,13 @@ function swapExerciseIds<T>(v: T, map: (id: string) => string): T {
 
 /** `?mock=plan`: the demo three plus a member with no program (the plan chat's first-block story). */
 const planScenario = mockScenarioName() === "plan";
+/** `?mock=ended`: Maya's six-week block started 45 days ago, so it ended three days ago. */
+const endedScenario = mockScenarioName() === "ended";
+const endedBlock = (p: ProgramDto): ProgramDto => {
+  if (p.id !== "pg-maya-a") return p;
+  const start = new Date(Date.now() - 45 * 86400_000);
+  return { ...p, activatedAt: start.toISOString(), startsOn: localDateOf(start.getTime()) };
+};
 
 const state = {
   /** The trainer's deload rule; null = the default. */
@@ -353,7 +360,7 @@ const state = {
   /** The generate page's last Weeks choice (trainers.last_weeks_choice). */
   weeksChoice: "same" as WeeksChoice,
   clients: roster ? roster.clients : planScenario ? [...seedClients, planScenarioClient] : [...seedClients],
-  programs: roster ? roster.programs : [...seedPrograms],
+  programs: roster ? roster.programs : endedScenario ? seedPrograms.map(endedBlock) : [...seedPrograms],
   logs: roster ? roster.logs : [...seedLogs],
   templates: [...seedTemplates],
   schemes: [...seedSchemes],

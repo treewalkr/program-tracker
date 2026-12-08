@@ -5,7 +5,7 @@ import type { PlanChatMode, SessionAccess, SessionFeatures, SessionFlags } from 
  * The raw `?mock=` demo choice, kept for the tab in sessionStorage (its own key, apart from the
  * portal mock's), so a name set on one URL still holds after navigating. The trainer mock reads
  * it once, when it loads: `roster` swaps the three demo members for the 25-member roster
- * (bigRoster.ts). `?mock=off` clears it.
+ * (bigRoster.ts); `ended` moves Maya's block back so it ended three days ago. `?mock=off` clears it.
  */
 const KEY = "pt.mock.trainer";
 
