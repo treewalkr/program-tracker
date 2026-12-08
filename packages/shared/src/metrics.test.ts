@@ -607,9 +607,10 @@ describe("one block-week model (F05)", () => {
 
   test("weekOf uses the same calendar-day buckets as the logs", () => {
     const logs = [L("2026-10-19")];
-    // Sunday evening of week 3 — still week 3, not a fractional-day rollover.
-    expect(weekOf(program, logs, Date.parse("2026-11-08T22:00:00Z"))).toBe(3);
-    expect(weekOf(program, logs, Date.parse("2026-11-09T00:30:00Z"))).toBe(4);
+    // Sunday evening of week 3 — still week 3, not a fractional-day rollover. Local clock
+    // times: weekOf buckets by the local day, so a UTC instant would be Monday in Bangkok.
+    expect(weekOf(program, logs, new Date(2026, 10, 8, 22).getTime())).toBe(3);
+    expect(weekOf(program, logs, new Date(2026, 10, 9, 0, 30).getTime())).toBe(4);
   });
 
   test("pulse counts logs dated before activation", () => {
