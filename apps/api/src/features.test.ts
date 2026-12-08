@@ -17,7 +17,8 @@ assertTestDatabaseUrl(process.env.DATABASE_URL);
  * stops) declaring `{ feature }` fails the first test until it's listed here.
  */
 const EXPECTED: Record<string, TrainerFeature> = {
-  // starting AI program drafting (it costs money); reading, approving, rejecting, cancelling and hand edits stay
+  // AI writing (it costs money): starting a program draft, a weekly message, a preference or rule
+  // distillation; reading, editing, approving, rejecting, copying and cancelling what exists stay
   "POST /v1/ai/generate": "ai_drafts",
   "POST /v1/ai/fill": "ai_drafts",
   "POST /v1/ai/generations/:id/revise": "ai_drafts",
@@ -25,6 +26,9 @@ const EXPECTED: Record<string, TrainerFeature> = {
   "POST /v1/ai/chat/turn": "ai_drafts",
   "POST /v1/ai/chat/proposals/:messageId/build": "ai_drafts",
   "POST /v1/ai/feedback/notes/:id/apply": "ai_drafts",
+  "POST /v1/client-messages/generate": "ai_drafts",
+  "POST /v1/ai/preferences/distill": "ai_drafts",
+  "POST /v1/ai/rules/extract": "ai_drafts",
   // paste import, all of it
   "POST /v1/ai/imports/": "imports",
   "GET /v1/ai/imports/": "imports",
@@ -68,17 +72,14 @@ const AVAILABLE: Record<string, string> = {
   "POST /v1/ai/rules/:id/confirm": "coaching rules, no AI call",
   "POST /v1/ai/rules/:id/dismiss": "coaching rules, no AI call",
   "DELETE /v1/ai/rules/:id": "coaching rules, no AI call",
-  "POST /v1/ai/rules/extract": "an AI call, but it turns a revision already made into a proposed rule, not program drafting",
   "GET /v1/ai/prompt-templates/": "instruction library, no AI call",
   "POST /v1/ai/prompt-templates/": "instruction library, no AI call",
   "PUT /v1/ai/prompt-templates/:id": "instruction library, no AI call",
   "DELETE /v1/ai/prompt-templates/:id": "instruction library, no AI call",
-  "POST /v1/client-messages/generate": "an AI weekly message for the member, not program drafting",
   "GET /v1/client-messages/": "reads messages",
   "GET /v1/client-messages/:id": "reads a message",
   "POST /v1/client-messages/:id/approve": "approves an existing message",
   "POST /v1/client-messages/:id/reject": "rejects an existing message",
-  "POST /v1/ai/preferences/distill": "an AI call that distils style preferences, not program drafting",
   "GET /v1/ai/preferences/": "reads preferences",
   "DELETE /v1/ai/preferences/:id": "removes a preference",
   "DELETE /v1/clients/:id/portal": "turning a client's portal off works while the feature is off",

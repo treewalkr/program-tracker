@@ -57,7 +57,11 @@ export const featureOn = (value: string | null | undefined): boolean => value !=
 export interface FeatureInputs<F extends TrainerFeature> {
   /** The env kill switch is set. */
   killed: boolean;
-  /** This trainer's stored override; null/undefined = inherit. An unknown stored value counts as inherit. */
+  /**
+   * This trainer's stored override; null/undefined = inherit. An unknown stored value counts as
+   * inherit too: the admin route only writes allowed values, so only a direct DB edit can store one.
+   * client-auth `portalFeatureOn` reads client_portal in SQL the same way (features.test pins both).
+   */
   override?: string | null;
   /** The global value (the flag for plan_chat, FEATURE_DEFAULTS otherwise). */
   global: FeatureValue<F>;
@@ -87,7 +91,11 @@ export function resolveFeatures(args: {
 /** What each feature is, for the admin's Features panel. */
 export const FEATURE_INFO: Record<TrainerFeature, { label: string; description: string }> = {
   plan_chat: { label: "Plan chat", description: "Build programs in the plan chat (beside the old builder, or instead of it)" },
-  ai_drafts: { label: "AI drafts", description: "Generate, fill and revise programs with AI, Draft chat included" },
+  ai_drafts: {
+    label: "AI writing",
+    description:
+      "Everything the trainer asks AI to write: programs (generate, fill, revise, Draft chat), weekly messages, learned preferences and coaching rules. Paste import is its own switch",
+  },
   imports: { label: "Paste import", description: "Read pasted notes into a program or past logs" },
   client_portal: { label: "Client portal", description: "Members sign in to see their week and log sessions" },
 };

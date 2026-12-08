@@ -396,7 +396,7 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
     {
       params: t.Object({ id: t.String({ format: "uuid" }) }),
       requires: "flags.manage",
-      detail: { summary: "A trainer's features (plan chat, AI drafts, paste import, client portal)" },
+      detail: { summary: "A trainer's features (plan chat, AI writing, paste import, client portal)" },
     },
   )
   /** Set one trainer's override of a feature, or clear it (`value: null` = inherit the global value). */
