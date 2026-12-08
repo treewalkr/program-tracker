@@ -40,7 +40,7 @@ export const preferenceRoutes = new Elysia({
     }));
 
     return { preferences: sorted };
-  })
+  }, { requires: "ai.use" })
   .post(
     "/distill",
     async ({ body, status, trainerId }) => {

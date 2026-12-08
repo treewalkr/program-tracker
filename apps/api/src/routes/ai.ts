@@ -211,7 +211,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
         .where(query.clientId ? and(mine, eq(aiGenerations.clientId, query.clientId)) : mine)
         .orderBy(desc(aiGenerations.createdAt));
     },
-    { query: t.Object({ clientId: t.Optional(t.String()) }) }
+    { requires: "ai.use", query: t.Object({ clientId: t.Optional(t.String()) }) }
   )
   // Before "/generations/:id", so "pending" is never read as a generation id.
   .get(
@@ -237,7 +237,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
         )
         .orderBy(desc(aiGenerations.createdAt))
         .limit(PENDING_GENERATIONS_LIMIT),
-    { response: AiGenerationModel.pending }
+    { requires: "ai.use", response: AiGenerationModel.pending }
   )
   .get(
     "/generations/:id",
@@ -246,7 +246,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
       if (!gen) return status(404, { error: "generation not found" });
       return gen;
     },
-    { params: t.Object({ id: t.String() }) }
+    { requires: "ai.use", params: t.Object({ id: t.String() }) }
   )
   /**
    * Approve: draft → real draft-status Program (never client-visible until trainer activates),

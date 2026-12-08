@@ -10,17 +10,25 @@ import { nextToLog } from "$lib/logRecap";
  * API once per member, log or program inside these (one list endpoint for the whole set).
  */
 
-/** Overview (`/`): every member's program, logs and portal link in one call. */
-export function loadOverview(api: TrainerApi) {
-  return Promise.all([api.clientsOverview(), api.providers(), api.notifications()]);
+/**
+ * What a load may read: `ai` = the session's role holds ai.use. Without it (a team assistant) no
+ * AI read is made — the API would answer 403 to each.
+ */
+export interface LoadReach {
+  ai: boolean;
+}
+
+/** Overview (`/`): every member's program, logs and portal link in one call; the AI providers with ai.use. */
+export function loadOverview(api: TrainerApi, { ai }: LoadReach = { ai: true }) {
+  return Promise.all([api.clientsOverview(), ai ? api.providers() : Promise.resolve([] as ProviderDto[]), api.notifications()]);
 }
 
 /**
  * Member page (`/clients/[id]`): the member, their program list and the reads its tabs open on, all
  * in one round. The side reads (chain week, HR profiles, alerts, AI drafts) fall back to empty, so
- * one failing never blanks the page.
+ * one failing never blanks the page; AI drafts are read only with ai.use.
  */
-export async function loadMember(api: TrainerApi, id: string) {
+export async function loadMember(api: TrainerApi, id: string, { ai }: LoadReach = { ai: true }) {
   const [detail, exercises, chainWeek, hrProfiles, logs, notifications, generations] = await Promise.all([
     api.client(id),
     api.exercises(),
@@ -28,7 +36,7 @@ export async function loadMember(api: TrainerApi, id: string) {
     api.hrProfiles(id).catch(() => [] as HrProfileDto[]),
     api.sessionLogs(id),
     api.notifications().catch(() => [] as SignalDto[]),
-    api.generations(id).catch(() => [] as GenerationDto[]),
+    ai ? api.generations(id).catch(() => [] as GenerationDto[]) : ([] as GenerationDto[]),
   ]);
   return { detail, exercises, chainWeek, hrProfiles, logs, notifications, generations };
 }

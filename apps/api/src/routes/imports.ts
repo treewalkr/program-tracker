@@ -66,6 +66,7 @@ export const importRoutes = new Elysia({ prefix: "/v1/ai/imports", tags: ["ai"] 
   /** The client's 5 most recent imports, newest first (no result — open one to get it). */
   .get("/", ({ query, trainerId }) => recentImports(trainerId, query.clientId), {
     feature: "imports",
+    requires: "ai.use",
     query: t.Object({ clientId: t.String() }),
   })
   /** The row with chunksDone / chunksTotal — polled while pending. */
@@ -76,7 +77,7 @@ export const importRoutes = new Elysia({ prefix: "/v1/ai/imports", tags: ["ai"] 
       if (!row) return status(404, { error: "import not found" });
       return row;
     },
-    { feature: "imports", params: t.Object({ id: t.String() }) }
+    { feature: "imports", requires: "ai.use", params: t.Object({ id: t.String() }) }
   )
   .post(
     "/:id/cancel",

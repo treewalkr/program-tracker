@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Elysia, t } from "elysia";
-import type { Capability } from "@pt/shared";
+import { isTeamCapability, type Capability, type TeamCapability } from "@pt/shared";
 import { PERSONAL_WRITES, assertWritesDeclared, declaredCapability, underTrainerContext } from "./lib/permissions";
 import { trainerContext } from "./lib/trainer-context";
 import { app } from "./app";
@@ -144,6 +144,41 @@ const OUTSIDE = ["/v1/auth", "/v1/public", "/v1/email", "/v1/agent", "/v1/portal
 const isWrite = (method: string) => !["GET", "HEAD", "OPTIONS"].includes(method);
 const key = (r: { method: string; path: string }) => `${r.method} ${r.path}`;
 const writes = () => app.routes.filter((r) => isWrite(r.method) && r.path.startsWith("/v1/") && !OUTSIDE.some((p) => r.path.startsWith(p)));
+
+/**
+ * Reads behind a team capability. AI is the coach's workspace: every read under /v1/ai and
+ * /v1/client-messages needs ai.use, so an assistant sees no chat, rule, template, draft or import.
+ * Every other read is open to every role.
+ */
+const READS: Record<string, TeamCapability> = {
+  "GET /v1/ai/providers": "ai.use",
+  "GET /v1/ai/generations": "ai.use",
+  "GET /v1/ai/generations/pending": "ai.use",
+  "GET /v1/ai/generations/:id": "ai.use",
+  "GET /v1/ai/imports/": "ai.use",
+  "GET /v1/ai/imports/:id": "ai.use",
+  "GET /v1/ai/feedback/": "ai.use",
+  "GET /v1/ai/feedback/notes": "ai.use",
+  "GET /v1/ai/rules/": "ai.use",
+  "GET /v1/ai/preferences/": "ai.use",
+  "GET /v1/ai/chat/": "ai.use",
+  "GET /v1/ai/prompt-templates/": "ai.use",
+  "GET /v1/client-messages/": "ai.use",
+  "GET /v1/client-messages/:id": "ai.use",
+};
+const AI_PREFIXES = ["/v1/ai", "/v1/client-messages"];
+
+describe("team permissions: AI reads", () => {
+  test("every read under the AI prefixes is listed and declares the capability the map expects", () => {
+    const reads = app.routes.filter((r) => r.method === "GET" && AI_PREFIXES.some((p) => r.path === p || r.path.startsWith(`${p}/`)));
+    expect(Object.fromEntries(reads.map((r) => [key(r), declaredCapability(r) ?? "none"]))).toEqual(READS);
+  });
+
+  test("every declared read is one of them: no other read is closed to a role", () => {
+    const declared = app.routes.filter((r) => r.method === "GET" && underTrainerContext(r) && isTeamCapability(declaredCapability(r)));
+    expect(declared.map(key).sort()).toEqual(Object.keys(READS).sort());
+  });
+});
 
 describe("team permissions: every write route", () => {
   test("every write route says who may call it", () => {

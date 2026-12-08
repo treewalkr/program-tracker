@@ -278,7 +278,7 @@
   const cardioLabel = $derived(client?.cardioTarget ? cardioUnitLabel(client.cardioTarget.unit) : "");
 
   async function load() {
-    const { detail, exercises: exList, chainWeek: cw, hrProfiles: hr, logs, notifications, generations } = await loadMember(api, id);
+    const { detail, exercises: exList, chainWeek: cw, hrProfiles: hr, logs, notifications, generations } = await loadMember(api, id, { ai: roles.ai });
     hrVersions = hr;
     catalogById = new Map(exList.map((e) => [e.id, e]));
     chainWeekData = cw;

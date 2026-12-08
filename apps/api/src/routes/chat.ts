@@ -62,6 +62,7 @@ export const chatRoutes = new Elysia({ prefix: "/v1/ai/chat", tags: ["chat"] })
       return { messages };
     },
     {
+      requires: "ai.use",
       query: t.Object({ clientId: t.String() }),
     }
   )

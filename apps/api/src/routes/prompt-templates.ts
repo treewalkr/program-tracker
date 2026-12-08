@@ -14,7 +14,7 @@ export const promptTemplateRoutes = new Elysia({ prefix: "/v1/ai/prompt-template
       .where(eq(promptTemplates.trainerId, trainerId))
       .orderBy(asc(promptTemplates.createdAt));
     return { templates: rows };
-  })
+  }, { requires: "ai.use" })
   .post(
     "/",
     async ({ body, status, trainerId }) => {

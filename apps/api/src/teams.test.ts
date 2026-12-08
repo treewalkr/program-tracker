@@ -685,6 +685,34 @@ describe.skipIf(!dbUp)("teams", () => {
       expect(await calls()).toBeGreaterThan(before);
     });
 
+    test("an assistant reads none of the AI workspace; the owner reads all of it", async () => {
+      const sol = await solAssistant();
+      const kai = await tokenFor("kai");
+      const reads = [
+        "/v1/ai/providers",
+        `/v1/ai/generations?clientId=${client.kai}`,
+        "/v1/ai/generations/pending",
+        `/v1/ai/imports?clientId=${client.kai}`,
+        `/v1/ai/feedback?subjectIds=${crypto.randomUUID()}`,
+        `/v1/ai/feedback/notes?subjectIds=${crypto.randomUUID()}`,
+        "/v1/ai/rules",
+        "/v1/ai/preferences",
+        `/v1/ai/chat?clientId=${client.kai}`,
+        "/v1/ai/prompt-templates",
+        `/v1/client-messages?clientId=${client.kai}`,
+      ];
+      for (const path of reads) {
+        const res = await get(path, sol);
+        expect([path, res.status]).toEqual([path, 403]);
+        expect(await res.json()).toEqual(ROLE_REFUSED);
+        expect([path, (await get(path, kai)).status]).toEqual([path, 200]);
+      }
+      // and a draft of the account's, by id: the owner reads it, the assistant is refused
+      const draft = await json(call("POST", "/v1/ai/generate", kai, { clientId: client.kai, providerId: "mock" }));
+      expect((await get(`/v1/ai/generations/${draft.id}`, kai)).status).toBe(200);
+      expect((await get(`/v1/ai/generations/${draft.id}`, sol)).status).toBe(403);
+    });
+
     test("an assistant's log can't carry a review; a coach's can", async () => {
       const sol = await solAssistant();
       const mia = await tokenFor("mia");

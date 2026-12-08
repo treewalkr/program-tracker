@@ -49,7 +49,7 @@ export const coachingRuleRoutes = new Elysia({ prefix: "/v1/ai/rules", tags: ["a
         })),
       };
     },
-    { detail: { summary: "All coaching rules, newest first, with the notes they came from" } }
+    { requires: "ai.use", detail: { summary: "All coaching rules, newest first, with the notes they came from" } }
   )
   .post(
     "/",

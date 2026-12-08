@@ -145,6 +145,8 @@ export const app = assertWritesDeclared(new Elysia({ serve: { idleTimeout: 255 }
     });
     return { providers };
   }, {
+    // AI is the coach's workspace: a role without ai.use reads none of it (an assistant)
+    requires: "ai.use",
     detail: {
       summary: "List configured AI providers",
       description: "Which providers have a server-side API key. The response carries config, never secrets.",

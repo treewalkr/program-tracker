@@ -100,7 +100,7 @@
     loadError = null;
     try {
       // One call for every member's program, logs and portal link; the strips are still built here, on local "today".
-      const [overview, ps, sigs] = await loadOverview(api);
+      const [overview, ps, sigs] = await loadOverview(api, { ai: roles.ai });
       // Archived members are off Overview (the API leaves them out); Settings and the Members list still reach them.
       const cs = overview.map((r) => r.client);
       const shown = new Set(cs.map((c) => c.id));

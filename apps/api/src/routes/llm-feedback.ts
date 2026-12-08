@@ -174,6 +174,7 @@ export const llmFeedbackRoutes = new Elysia({ prefix: "/v1/ai/feedback", tags: [
       return { notes: rows.map(toNoteDto) };
     },
     {
+      requires: "ai.use",
       query: t.Object({ subjectIds: t.String({ maxLength: 8000 }) }),
       detail: { summary: "Notes pinned to these subjects, oldest first" },
     }
@@ -223,6 +224,7 @@ export const llmFeedbackRoutes = new Elysia({ prefix: "/v1/ai/feedback", tags: [
       return { verdicts: [...latest.values()].map(toVerdict) };
     },
     {
+      requires: "ai.use",
       query: t.Object({ subjectIds: t.String({ maxLength: 8000 }) }),
       detail: { summary: "Latest thumbs verdict per subject" },
     }

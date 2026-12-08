@@ -34,7 +34,7 @@
   import WorkspaceSwitcher from "$lib/components/WorkspaceSwitcher.svelte";
   import { mockSwitchWorkspace } from "$lib/api/mock/scenario";
   import { brandSubLabel, sessionWorkspaces, showSwitcher, workspaceEndedNote } from "$lib/workspaces";
-  import { navShows } from "$lib/roleGates";
+  import { navShows, roleEntries } from "$lib/roleGates";
   import CloseButton from "$lib/ui/CloseButton.svelte";
   import type { SessionWorkspace } from "$lib/api/auth";
   import { viewAs } from "$lib/viewAs.svelte";
@@ -295,14 +295,17 @@
     if (!bare) roleLabels.load();
   });
 
-  // AI drafts that finish while the trainer is elsewhere: one watcher for the app.
+  // AI drafts that finish while the trainer is elsewhere: one watcher for the app. A role without
+  // ai.use (a team assistant) has no drafts to watch, and the API would refuse the reads.
+  const watchesDrafts = $derived(!bare && roleEntries(data.session).ai);
   $effect(() => {
-    if (bare) return;
+    if (!watchesDrafts) return;
     untrack(() => void generationWatch.start());
     return () => generationWatch.stop();
   });
 
   function onVisibility() {
+    if (!watchesDrafts) return;
     if (document.visibilityState === "visible") void generationWatch.wake();
     else generationWatch.reschedule();
   }
