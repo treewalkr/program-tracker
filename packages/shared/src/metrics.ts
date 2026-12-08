@@ -142,9 +142,19 @@ export function blockWeekOfDate(program: SignalProgram, logs: SignalLog[], date:
   return Math.max(1, Math.floor(blockDayOfDate(program, logs, date) / 7) + 1);
 }
 
-/** Each session's week in the program, by session id. */
+/** Each session's week in the program, by session id. An id written in more than one week
+ *  (a copy that kept its ids) is left out: a log naming it counts by its date, no guess. */
 export function sessionWeeks(program: Pick<SignalProgram, "weeks">): Map<string, number> {
-  return new Map((program.weeks ?? []).flatMap((w) => (w.sessions ?? []).map((s) => [s.id, w.week] as const)));
+  const out = new Map<string, number>();
+  const reused = new Set<string>();
+  for (const w of program.weeks ?? []) {
+    for (const s of w.sessions ?? []) {
+      if (out.has(s.id) && out.get(s.id) !== w.week) reused.add(s.id);
+      else out.set(s.id, w.week);
+    }
+  }
+  for (const id of reused) out.delete(id);
+  return out;
 }
 
 type WeekLog = Pick<SignalLog, "programId" | "date" | "programSessionId" | "id">;

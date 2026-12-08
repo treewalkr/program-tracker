@@ -9,6 +9,7 @@ import {
   blockPulse,
   blockWeekOfDate,
   blockWeekOfLog,
+  sessionWeeks,
   chainBalanceText,
   chainSetCounts,
   chainsForExercise,
@@ -895,6 +896,13 @@ describe("blockWeekOfLog (#11)", () => {
     // The block's last day is Sun 13 Dec; Mon 21 Dec is past the grace week.
     expect(weekOf1(log("2026-12-21", "w3s3"))).toBe(5);
     expect(weekOf1(log("2026-12-21", "w1s3"))).toBe(5);
+  });
+
+  test("a session id written in two weeks counts by date, no guess", () => {
+    const copied = { ...program, weeks: [1, 2, 3].map((week) => ({ week, sessions: [sess("same")] })) as ProgramWeek[] };
+    const l = log("2026-11-30", "same");
+    expect(blockWeekOfLog(copied, [l], l)).toBe(2);
+    expect(sessionWeeks(copied).has("same")).toBe(false);
   });
 
   test("the same session logged every week after the block: one row per week, not piled into W3", () => {
