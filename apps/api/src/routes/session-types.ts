@@ -55,8 +55,8 @@ export const sessionTypeRoutes = new Elysia({ prefix: "/v1/session-types", tags:
   .use(trainerContext)
   /** Every type the trainer has (archived included, flagged), missing presets seeded on read. */
   // A view as this trainer never seeds the presets: GETs don't write while the admin looks.
-  .get("/", async ({ trainerId, impersonating }) => {
-    const [rows, uses] = await Promise.all([ensureSessionTypes(trainerId, { write: !impersonating }), usageCounts(trainerId)]);
+  .get("/", async ({ trainerId, impersonating, can }) => {
+    const [rows, uses] = await Promise.all([ensureSessionTypes(trainerId, { write: !impersonating && can("library.write") }), usageCounts(trainerId)]);
     return rows.map((r) => toDto(r, uses.get(r.id) ?? 0));
   })
   .post(
@@ -71,7 +71,7 @@ export const sessionTypeRoutes = new Elysia({ prefix: "/v1/session-types", tags:
       const [created] = await db.insert(sessionTypes).values({ trainerId, name, format }).returning();
       return status(201, toDto(created, 0));
     },
-    { body: SessionTypeModel.create }
+    { requires: "library.write", body: SessionTypeModel.create }
   )
   /** Rename, change format or archive/restore; presets only archive/restore. Programs keep the name they captured. */
   .patch(
@@ -105,6 +105,7 @@ export const sessionTypeRoutes = new Elysia({ prefix: "/v1/session-types", tags:
       return toDto(row, uses.get(row.id) ?? 0);
     },
     {
+      requires: "library.write",
       params: t.Object({ id: t.String({ format: "uuid" }) }),
       body: SessionTypeModel.update,
     }
@@ -124,5 +125,5 @@ export const sessionTypeRoutes = new Elysia({ prefix: "/v1/session-types", tags:
       await db.delete(sessionTypes).where(eq(sessionTypes.id, existing.id));
       return status(204);
     },
-    { params: t.Object({ id: t.String({ format: "uuid" }) }) }
+    { requires: "library.write", params: t.Object({ id: t.String({ format: "uuid" }) }) }
   );

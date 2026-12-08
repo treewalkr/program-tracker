@@ -49,7 +49,7 @@ export const coachingRuleRoutes = new Elysia({ prefix: "/v1/ai/rules", tags: ["a
         })),
       };
     },
-    { detail: { summary: "All coaching rules, newest first, with the notes they came from" } }
+    { requires: "ai.use", detail: { summary: "All coaching rules, newest first, with the notes they came from" } }
   )
   .post(
     "/",
@@ -68,6 +68,7 @@ export const coachingRuleRoutes = new Elysia({ prefix: "/v1/ai/rules", tags: ["a
       return status(201, (await ruleDto(rule.id))!);
     },
     {
+      requires: "ai.use",
       body: CoachingRuleModel.create,
       detail: { summary: "Write a rule by hand (active at once)" },
     }
@@ -92,6 +93,7 @@ export const coachingRuleRoutes = new Elysia({ prefix: "/v1/ai/rules", tags: ["a
       return (await ruleDto(after.id))!;
     },
     {
+      requires: "ai.use",
       params: t.Object({ id: t.String({ format: "uuid" }) }),
       body: CoachingRuleModel.update,
       detail: { summary: "Edit text, switch scope, retire or reactivate a rule" },
@@ -120,6 +122,7 @@ export const coachingRuleRoutes = new Elysia({ prefix: "/v1/ai/rules", tags: ["a
       return (await ruleDto(active.id))!;
     },
     {
+      requires: "ai.use",
       params: t.Object({ id: t.String({ format: "uuid" }) }),
       body: CoachingRuleModel.confirm,
       detail: { summary: "Confirm a proposed rule — it reaches prompts from now on" },
@@ -137,6 +140,7 @@ export const coachingRuleRoutes = new Elysia({ prefix: "/v1/ai/rules", tags: ["a
       return (await ruleDto(rule.id))!;
     },
     {
+      requires: "ai.use",
       params: t.Object({ id: t.String({ format: "uuid" }) }),
       detail: { summary: "Dismiss a proposed rule (kept as retired, never prompted)" },
     }
@@ -148,7 +152,7 @@ export const coachingRuleRoutes = new Elysia({ prefix: "/v1/ai/rules", tags: ["a
       if (!deleted) return status(404, { error: "rule not found" });
       return status(204);
     },
-    { params: t.Object({ id: t.String({ format: "uuid" }) }) }
+    { requires: "ai.use", params: t.Object({ id: t.String({ format: "uuid" }) }) }
   )
   /**
    * "Remember this for next time?" after a chat-built revision: the trainer's
@@ -204,6 +208,7 @@ export const coachingRuleRoutes = new Elysia({ prefix: "/v1/ai/rules", tags: ["a
       body: t.Object({ generationId: t.String({ format: "uuid" }), scope: t.Optional(RuleScope) }),
       detail: { summary: "Propose a rule from a chat-built revision" },
       feature: "ai_drafts",
+      requires: "ai.use",
     }
   );
 

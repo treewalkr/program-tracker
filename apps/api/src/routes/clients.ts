@@ -48,7 +48,7 @@ const normPhone = <B extends { phone?: string | null }>(body: B): B =>
 /** The trainer's view of a client's portal access. */
 const PortalStatus = t.Object({
   enabled: t.Boolean(),
-  /** The personal access link; null while the portal is off. */
+  /** The personal access link; null while the portal is off, and for a role without clients.write (it's a credential). */
   link: t.Nullable(t.String()),
   /** The client has signed in with Google at least once. */
   googleLinked: t.Boolean(),
@@ -57,9 +57,10 @@ const PortalStatus = t.Object({
   permissions: PortalPermissionsModel.dto,
 });
 
-const portalStatus = (c: ClientRow) => ({
+/** `withLink`: the access link is a credential — only for a role that may manage the portal (clients.write). */
+const portalStatus = (c: ClientRow, withLink = true) => ({
   enabled: c.portalEnabledAt != null,
-  link: c.portalEnabledAt != null && c.portalToken ? portalLink(c.portalToken) : null,
+  link: withLink && c.portalEnabledAt != null && c.portalToken ? portalLink(c.portalToken) : null,
   googleLinked: c.portalGoogleSub != null,
   email: c.email,
   lastSeenAt: c.portalLastSeenAt,
@@ -105,7 +106,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
   // Before "/:id", so "overview" is never read as a client id.
   .get(
     "/overview",
-    async ({ trainerId }) => {
+    async ({ trainerId, can }) => {
       const [rows, mine, portal] = await Promise.all([
         db.select().from(clients).where(and(eq(clients.trainerId, trainerId), ne(clients.status, "archived"))),
         trainerDeloadSettings(trainerId),
@@ -131,7 +132,8 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
           client: clientDto(c, mine),
           currentProgram: program ? toProgramDto(program) : null,
           logs: logsOf.get(c.id) ?? [],
-          portalLink: portal === "on" ? portalStatus(c).link : null,
+          // the link signs the member in: an assistant (no clients.write) never gets it
+          portalLink: portal === "on" ? portalStatus(c, can("clients.write")).link : null,
         };
       });
     },
@@ -182,6 +184,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       return status(201, clientDto(created, await trainerDeloadSettings(trainerId)));
     },
     {
+      requires: "clients.write",
       body: ClientModel.create,
       response: { 201: ClientModel.dto, 422: ErrorBody },
     }
@@ -206,6 +209,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       return clientDto(updated, await trainerDeloadSettings(trainerId));
     },
     {
+      requires: "clients.write",
       params: t.Object({ id: t.String() }),
       body: ClientModel.update,
       response: { 200: ClientModel.dto, 404: ErrorBody, 422: ErrorBody },
@@ -220,6 +224,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       return clientDto(updated, await trainerDeloadSettings(trainerId));
     },
     {
+      requires: "clients.write",
       params: t.Object({ id: t.String() }),
       body: DeloadSettings,
       response: { 200: ClientModel.dto, 404: ErrorBody },
@@ -234,6 +239,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       return clientDto(updated, await trainerDeloadSettings(trainerId));
     },
     {
+      requires: "clients.write",
       params: t.Object({ id: t.String() }),
       response: { 200: ClientModel.dto, 404: ErrorBody },
       detail: { summary: "Back to your default deload rule for this client" },
@@ -241,10 +247,10 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
   )
   .get(
     "/:id/portal",
-    async ({ params, status }) => {
+    async ({ params, status, can }) => {
       const [client] = await db.select().from(clients).where(eq(clients.id, params.id));
       if (!client) return status(404, { error: MEMBER_NOT_FOUND });
-      return portalStatus(client);
+      return portalStatus(client, can("clients.write"));
     },
     {
       feature: "client_portal",
@@ -267,6 +273,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
     },
     {
       feature: "client_portal",
+      requires: "clients.write",
       params: t.Object({ id: t.String() }),
       response: { 200: PortalStatus, 404: ErrorBody },
       detail: { summary: "Turn the client portal on (creates the access link)" },
@@ -286,6 +293,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
     },
     {
       feature: "client_portal",
+      requires: "clients.write",
       params: t.Object({ id: t.String() }),
       response: { 200: PortalStatus, 404: ErrorBody },
       detail: { summary: "New access link; the old one stops working and every portal session signs out" },
@@ -304,6 +312,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       return portalStatus(updated);
     },
     {
+      requires: "clients.write",
       params: t.Object({ id: t.String() }),
       response: { 200: PortalStatus, 404: ErrorBody },
       detail: { summary: "Turn the client portal off and sign the client out" },

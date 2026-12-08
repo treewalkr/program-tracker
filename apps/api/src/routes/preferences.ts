@@ -40,7 +40,7 @@ export const preferenceRoutes = new Elysia({
     }));
 
     return { preferences: sorted };
-  })
+  }, { requires: "ai.use" })
   .post(
     "/distill",
     async ({ body, status, trainerId }) => {
@@ -149,6 +149,7 @@ export const preferenceRoutes = new Elysia({
     {
       body: PreferenceModel.distill,
       feature: "ai_drafts",
+      requires: "ai.use",
     }
   )
   .delete(
@@ -169,5 +170,5 @@ export const preferenceRoutes = new Elysia({
         .where(eq(trainerPreferences.id, params.id));
       return status(204);
     },
-    { params: t.Object({ id: t.String() }) }
+    { requires: "ai.use", params: t.Object({ id: t.String() }) }
   );

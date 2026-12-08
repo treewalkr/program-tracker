@@ -1,7 +1,7 @@
 import { Elysia, t } from "elysia";
 import { and, count, desc, eq, ne, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
-import { db, programExamples, programs, sessionLogs } from "@pt/db";
+import { db, programExamples, programs, sessionLogs, trainers } from "@pt/db";
 import { localDateOf, Phasing, ProgramWeeksWrite, startsOnIssue } from "@pt/shared";
 import { trainerContext } from "../lib/trainer-context";
 import { recordProgramEdit } from "../lib/llm-feedback";
@@ -16,6 +16,16 @@ const STALE_SAVE = "This program changed since you opened it. Reload to see the 
 export function toProgramDto(row: typeof programs.$inferSelect) {
   const { sessions, ...rest } = row;
   return { ...rest, weeks: sessions };
+}
+
+/**
+ * A program as the program page reads it: the DTO plus the approver's name (teams: a teammate the
+ * web can't look up otherwise). Every route the page writes through answers this, so "Approved by"
+ * never drops after a save. One query, only when someone approved it.
+ */
+async function toProgramDetail(row: typeof programs.$inferSelect) {
+  const [by] = row.approvedBy ? await db.select({ name: trainers.name }).from(trainers).where(eq(trainers.id, row.approvedBy)) : [];
+  return { ...toProgramDto(row), approvedByName: by?.name ?? null };
 }
 
 /** null clears the phasing; a malformed document is a 422. */
@@ -45,11 +55,16 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
   .get(
     "/:id",
     async ({ params, status }) => {
-      const [row] = await db.select().from(programs).where(eq(programs.id, params.id));
-      if (!row) return status(404, { error: "program not found" });
-      return toProgramDto(row);
+      // the approver's name rides along (teams: a teammate the web can't look up otherwise)
+      const [found] = await db
+        .select({ row: programs, approvedByName: trainers.name })
+        .from(programs)
+        .leftJoin(trainers, eq(trainers.id, programs.approvedBy))
+        .where(eq(programs.id, params.id));
+      if (!found) return status(404, { error: "program not found" });
+      return { ...toProgramDto(found.row), approvedByName: found.approvedByName };
     },
-    { params: t.Object({ id: t.String() }), response: { 200: ProgramModel.dto, 404: ErrorBody } }
+    { params: t.Object({ id: t.String() }), response: { 200: ProgramModel.detail, 404: ErrorBody } }
   )
   .post(
     "/",
@@ -79,6 +94,7 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
       return status(201, toProgramDto(created));
     },
     {
+      requires: "programs.write",
       body: ProgramModel.create,
       response: { 201: ProgramModel.dto, 422: ErrorBody },
     }
@@ -88,7 +104,7 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
    *  A `baseVersion` other than the stored one is a 409 (another tab or an AI fill saved first). */
   .put(
     "/:id",
-    async ({ params, body, status, trainerId }) => {
+    async ({ params, body, status, trainerId, personId, impersonating }) => {
       const parsed = WeeksDoc.safeParse(body.weeks);
       if (!parsed.success) {
         return status(422, { error: "invalid weeks document", issues: z.treeifyError(parsed.error) });
@@ -110,6 +126,9 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
       if (body.direction !== undefined) {
         update.direction = body.direction;
       }
+      // an edit to a live program puts new content live: its editor is the approver now. A view as
+      // the trainer never stamps (the admin isn't the account's person), so what was there stays.
+      if (current.status === "active" && !impersonating) update.approvedBy = personId;
 
       // Conditional on the version read above, so of two saves racing from one version only the first lands.
       const [updated] = await db
@@ -123,12 +142,13 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
         .returning();
       if (!updated) return body.baseVersion === undefined ? status(404, { error: "program not found" }) : status(409, { error: STALE_SAVE });
       await recordProgramEdit(trainerId, current, updated);
-      return toProgramDto(updated);
+      return toProgramDetail(updated);
     },
     {
+      requires: "programs.write",
       params: t.Object({ id: t.String() }),
       body: ProgramModel.replace,
-      response: { 200: ProgramModel.dto, 404: ErrorBody, 409: ErrorBody, 422: ErrorBody },
+      response: { 200: ProgramModel.detail, 404: ErrorBody, 409: ErrorBody, 422: ErrorBody },
     }
   )
   .patch(
@@ -142,19 +162,20 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
         .set({ direction: body.direction })
         .where(eq(programs.id, params.id))
         .returning();
-      return toProgramDto(updated);
+      return toProgramDetail(updated);
     },
     {
+      requires: "programs.write",
       params: t.Object({ id: t.String() }),
       body: ProgramModel.direction,
-      response: { 200: ProgramModel.dto, 404: ErrorBody },
+      response: { 200: ProgramModel.detail, 404: ErrorBody },
     }
   )
   /** Status transitions; activating a program archives the client's other active ones
    *  and stamps activated_at on FIRST activation only (block-week anchor). */
   .patch(
     "/:id/status",
-    async ({ params, body, status }) => {
+    async ({ params, body, status, personId, impersonating }) => {
       const [current] = await db.select().from(programs).where(eq(programs.id, params.id));
       if (!current) return status(404, { error: "program not found" });
       if (body.startsOn !== undefined) {
@@ -175,18 +196,22 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
         }
       }
       const stamp = body.status === "active" && !current.activatedAt ? { activatedAt: new Date() } : {};
+      // activating is the approval gate: who put this content live (teams: the person, not the account);
+      // during a view as the trainer nothing is stamped — what was there stays
+      const approved = body.status === "active" && !impersonating ? { approvedBy: personId } : {};
       const start = body.startsOn !== undefined ? { startsOn: body.startsOn } : {};
       const [updated] = await db
         .update(programs)
-        .set({ status: body.status, ...stamp, ...start })
+        .set({ status: body.status, ...stamp, ...start, ...approved })
         .where(eq(programs.id, params.id))
         .returning();
-      return toProgramDto(updated);
+      return toProgramDetail(updated);
     },
     {
+      requires: "programs.write",
       params: t.Object({ id: t.String() }),
       body: ProgramModel.status,
-      response: { 200: ProgramModel.dto, 404: ErrorBody, 422: ErrorBody },
+      response: { 200: ProgramModel.detail, 404: ErrorBody, 422: ErrorBody },
     }
   )
   /** Delete a program that was never used. Session logs cascade from programs, so one with any logs
@@ -228,6 +253,7 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
       return { id: deleted.id };
     },
     {
+      requires: "programs.write",
       params: t.Object({ id: t.String() }),
       response: { 200: t.Object({ id: t.String() }), 404: ErrorBody, 409: ErrorBody },
       detail: { summary: "Delete a draft or never-logged program; active or logged ones answer 409 (archive instead)" },
@@ -247,11 +273,12 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
         .set({ startsOn: body.startsOn })
         .where(eq(programs.id, params.id))
         .returning();
-      return toProgramDto(updated);
+      return toProgramDetail(updated);
     },
     {
+      requires: "programs.write",
       params: t.Object({ id: t.String() }),
       body: ProgramModel.startsOn,
-      response: { 200: ProgramModel.dto, 404: ErrorBody, 422: ErrorBody },
+      response: { 200: ProgramModel.detail, 404: ErrorBody, 422: ErrorBody },
     }
   );

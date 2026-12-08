@@ -45,6 +45,8 @@
   import { pageOf } from "@pt/shared";
   import LeaveGuard from "$lib/ui/LeaveGuard.svelte";
   import { createLibraryGuard } from "$lib/libraryGuard.svelte";
+  import { page } from "$app/state";
+  import { roleEntries } from "$lib/roleGates";
 
   const TABS = ["all", "mine", "untagged", "archived"] as const satisfies readonly Tab[];
   const MAP_KEY = "pt.exercises.map";
@@ -282,7 +284,11 @@
   let splitEl = $state<HTMLElement>();
   let searchEl = $state<HTMLInputElement>();
 
+  /** A team assistant reads the library: no new, edit, tag or archive (the API refuses them too). */
+  const canEdit = $derived(roleEntries(page.data.session).library);
+
   async function open(id: string | "new", prefill?: Partial<ExerciseForm>) {
+    if (!canEdit) return;
     if (editing && !(await closeInspector())) return;
     editing = { id, prefill, nonce: Date.now() };
     tick().then(() => {
@@ -465,9 +471,11 @@
   sub={loading ? "Loading…" : loadError ? "Tagged patterns feed balance checks and AI drafts." : `${seedCount} in the library · ${mineCount} of yours. Tagged patterns feed balance checks and AI drafts.`}
 >
   {#snippet actions()}
-    <Button variant="primary" onclick={() => openNew()} title="New exercise (n)">
-      {#snippet icon()}<Icon name="plus" />{/snippet}New exercise
-    </Button>
+    {#if canEdit}
+      <Button variant="primary" onclick={() => openNew()} title="New exercise (n)">
+        {#snippet icon()}<Icon name="plus" />{/snippet}New exercise
+      </Button>
+    {/if}
   {/snippet}
 </PageHead>
 
@@ -547,9 +555,9 @@
             <button type="button" class="linkbtn clear" onclick={() => (selected = [])}>Clear</button>
           </div>
         {:else}
-          <input type="checkbox" aria-label="Select this page" checked={allOnPage} disabled={!pageRows.length} onchange={toggleSelectPage} />
+          {#if canEdit}<input type="checkbox" aria-label="Select this page" checked={allOnPage} disabled={!pageRows.length} onchange={toggleSelectPage} />{/if}
           <h2>{rows.length === 1 ? "1 exercise" : `${rows.length} exercises`}</h2>
-          <span class="act faint">Click a row to edit</span>
+          {#if canEdit}<span class="act faint">Click a row to edit</span>{/if}
         {/if}
       </div>
 
@@ -558,7 +566,7 @@
           <table class="sheet">
             <thead>
               <tr>
-                <th class="cb"><span class="sr">Select</span></th>
+                {#if canEdit}<th class="cb"><span class="sr">Select</span></th>{/if}
                 <th>Exercise</th>
                 <th>Primary</th>
                 <th>Pattern</th>
@@ -571,16 +579,18 @@
             <tbody>
               {#each pageRows as e (e.id)}
                 <tr class:sel={editing?.id === e.id} class:arch={e.archivedAt} onclick={(ev) => !(ev.target as HTMLElement).closest("input, button") && open(e.id)}>
-                  <td class="cb">
-                    <input
-                      type="checkbox"
-                      aria-label="Select {e.name}"
-                      checked={selected.includes(e.id)}
-                      onchange={(ev) => (selected = ev.currentTarget.checked ? [...selected, e.id] : selected.filter((id) => id !== e.id))}
-                    />
-                  </td>
+                  {#if canEdit}
+                    <td class="cb">
+                      <input
+                        type="checkbox"
+                        aria-label="Select {e.name}"
+                        checked={selected.includes(e.id)}
+                        onchange={(ev) => (selected = ev.currentTarget.checked ? [...selected, e.id] : selected.filter((id) => id !== e.id))}
+                      />
+                    </td>
+                  {/if}
                   <td>
-                    <button type="button" class="nm" onclick={() => open(e.id)}>{e.name}</button>
+                    {#if canEdit}<button type="button" class="nm" onclick={() => open(e.id)}>{e.name}</button>{:else}<span class="nm read">{e.name}</span>{/if}
                     {#if e.custom}<span class="src mine">Mine</span>{/if}
                     {#if e.archivedAt}<span class="arch-tag">{e.custom ? "archived" : "hidden"}</span>{/if}
                     <span class="sec">{e.secondaryMuscleGroups.map((m) => humanize(m).toLowerCase()).join(", ") || "no secondary"}</span>
@@ -597,6 +607,8 @@
                             >{rest.length ? `+${rest.length + (multi ? 1 : 0)}` : "+more"}</span
                           >{/if}
                       </span>
+                    {:else if !canEdit}
+                      <span class="faint">—</span>
                     {:else}
                       <button type="button" class="untag" aria-label="Tag pattern for {e.name}" onclick={(ev) => openMenu(ev, "Pattern tag", () => patternItems([e.id]))}>Tag</button>
                     {/if}
@@ -604,6 +616,8 @@
                   <td class="col-func">
                     {#if e.functionalMovement}
                       {functionalName(e.functionalMovement)}
+                    {:else if !canEdit}
+                      <span class="faint">—</span>
                     {:else}
                       <button type="button" class="untag" aria-label="Tag functional movement for {e.name}" onclick={(ev) => openMenu(ev, "Functional tag", () => functionalItems((v) => tag([e.id], v)))}>Tag</button>
                     {/if}
@@ -611,9 +625,9 @@
                   <td class="col-eq">{humanize(e.equipment)}</td>
                   <td class="r fig">{#if e.usedIn}{e.usedIn}{:else}<span class="faint">—</span>{/if}</td>
                   <td class="more">
-                    <button type="button" class="iconbtn" aria-label="More actions for {e.name}" aria-haspopup="menu" onclick={(ev) => openMenu(ev, `Actions ${e.id}`, () => rowItems(e))}>
+                    {#if canEdit}<button type="button" class="iconbtn" aria-label="More actions for {e.name}" aria-haspopup="menu" onclick={(ev) => openMenu(ev, `Actions ${e.id}`, () => rowItems(e))}>
                       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg>
-                    </button>
+                    </button>{/if}
                   </td>
                 </tr>
               {/each}
@@ -634,7 +648,7 @@
             <b>No {patternName(pre.movementPattern).toLowerCase()} exercise with {humanize(pre.equipment).toLowerCase()} yet.</b>
             Programs that need one fall back to other equipment.
           </span>
-          <Button onclick={() => openNew()}>Add one</Button>
+          {#if canEdit}<Button onclick={() => openNew()}>Add one</Button>{/if}
         </div>
       {:else}
         <EmptyState>
@@ -650,7 +664,7 @@
             No exercises match these filters.
           {/if}
           {#snippet actions()}
-            {#if q}<Button onclick={() => openNew(q)}>Create “{q}”</Button>{/if}
+            {#if q && canEdit}<Button onclick={() => openNew(q)}>Create “{q}”</Button>{/if}
           {/snippet}
         </EmptyState>
       {/if}
@@ -732,6 +746,8 @@
   .sheet tbody tr.arch td { color: var(--faint); }
   .nm { appearance: none; border: 0; background: none; padding: 0; font: 600 14px var(--font-ui); color: var(--ink); cursor: pointer; text-align: left; }
   .nm:hover { color: var(--blue); text-decoration: underline; }
+  .nm.read { cursor: default; }
+  .nm.read:hover { color: var(--ink); text-decoration: none; }
   .sec { display: block; margin-top: 1px; font-size: 12px; color: var(--faint); }
   .more { width: 36px; }
   .fig { font: 500 12px var(--font-mono); font-variant-numeric: tabular-nums; }

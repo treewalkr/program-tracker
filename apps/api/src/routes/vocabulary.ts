@@ -91,6 +91,7 @@ export const vocabularyRoutes = new Elysia({ prefix: "/v1/vocabulary", tags: ["v
       return status(201, { aliases: rows });
     },
     {
+      requires: "library.write",
       body: VocabularyModel.saveAliases,
     }
   )
@@ -108,7 +109,7 @@ export const vocabularyRoutes = new Elysia({ prefix: "/v1/vocabulary", tags: ["v
         .where(and(eq(exerciseAliases.id, params.id), eq(exerciseAliases.trainerId, trainerId)));
       return (await loadAliases(trainerId)).find((a) => a.id === params.id)!;
     },
-    { params: IdParams, body: VocabularyModel.moveAlias }
+    { requires: "library.write", params: IdParams, body: VocabularyModel.moveAlias }
   )
   .delete(
     "/aliases/:id",
@@ -119,7 +120,7 @@ export const vocabularyRoutes = new Elysia({ prefix: "/v1/vocabulary", tags: ["v
       await db.delete(exerciseAliases).where(and(eq(exerciseAliases.id, params.id), eq(exerciseAliases.trainerId, trainerId)));
       return { id: params.id };
     },
-    { params: IdParams }
+    { requires: "library.write", params: IdParams }
   )
   /** The effective glossary: personal terms, then global ones not overridden by a personal term of the same word. */
   .get("/glossary", ({ trainerId }) => loadGlossary(trainerId))
@@ -135,7 +136,7 @@ export const vocabularyRoutes = new Elysia({ prefix: "/v1/vocabulary", tags: ["v
       const [row] = await db.insert(glossaryTerms).values({ trainerId, term, meaning, kind: body.kind }).returning();
       return status(201, personal(row));
     },
-    { body: VocabularyModel.createTerm }
+    { requires: "library.write", body: VocabularyModel.createTerm }
   )
   .patch(
     "/glossary/:id",
@@ -164,7 +165,7 @@ export const vocabularyRoutes = new Elysia({ prefix: "/v1/vocabulary", tags: ["v
         .returning();
       return personal(updated);
     },
-    { params: IdParams, body: VocabularyModel.updateTerm }
+    { requires: "library.write", params: IdParams, body: VocabularyModel.updateTerm }
   )
   .delete(
     "/glossary/:id",
@@ -175,5 +176,5 @@ export const vocabularyRoutes = new Elysia({ prefix: "/v1/vocabulary", tags: ["v
       await db.delete(glossaryTerms).where(and(eq(glossaryTerms.id, params.id), eq(glossaryTerms.trainerId, trainerId)));
       return { id: params.id };
     },
-    { params: IdParams }
+    { requires: "library.write", params: IdParams }
   );

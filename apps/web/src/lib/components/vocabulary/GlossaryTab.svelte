@@ -19,6 +19,11 @@
   import { createLibraryGuard } from "$lib/libraryGuard.svelte";
   import { editChanged, hasDraft } from "$lib/libraryDraft";
   import { revealRow } from "$lib/revealRow";
+  import { page } from "$app/state";
+  import { roleEntries } from "$lib/roleGates";
+
+  /** A team assistant reads the vocabulary: no add, edit, override or delete (the API refuses them too). */
+  const canEdit = $derived(roleEntries(page.data.session).library);
 
   /** Phones: placeholders vanish once typed in, so the fields keep visible labels. */
   const narrow = new MediaQuery("(max-width: 720px)", false);
@@ -130,6 +135,7 @@
 {#if error}<div class="err"><Note tone="bad">{error}</Note></div>{/if}
 
 <Panel title="Glossary" count={list.length}>
+  {#if canEdit}
   <form class="panel-body add" onsubmit={add} aria-label="Add a term">
     <div class="term"><InputField label="Term" hideLabel={!narrow.current} placeholder="Term, e.g. LPD" bind:value={draft.term} maxlength={GLOSSARY_TERM_MAX} /></div>
     <div class="meaning">
@@ -141,6 +147,7 @@
     </Button>
   </form>
   <p class="added" role="status">{added ?? ""}</p>
+  {/if}
 
   <div class="search"><InputSearch label="Search the glossary" placeholder="Search terms, meanings or kinds" bind:value={query} /></div>
 
@@ -180,7 +187,9 @@
             <span class="meaning-text">{g.meaning}</span>
             <span class="kind-text">{GLOSSARY_KIND_LABELS[g.kind]}{#if g.scope === "global"} <Pill>global</Pill>{/if}</span>
             <div class="acts">
-              {#if g.scope === "personal"}
+              {#if !canEdit}
+                <!-- read-only -->
+              {:else if g.scope === "personal"}
                 <Button small variant="ghost" onclick={() => startEdit(g)}>Edit</Button>
                 <ConfirmButton label="Delete" confirmLabel="Delete “{g.term}”?" onconfirm={() => remove(g)} small variant="ghost" class="danger" />
               {:else}

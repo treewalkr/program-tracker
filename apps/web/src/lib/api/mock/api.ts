@@ -173,7 +173,7 @@ import {
   type StoredLog,
 } from "./data";
 import { bigRoster } from "./bigRoster";
-import { mockInTeam, mockScenarioName } from "./scenario";
+import { mockInTeam, mockScenarioName, mockTeamCan } from "./scenario";
 import { DuplicateLogError, type OverviewLogDto, type SessionLogDto } from "../types";
 
 import { uuid } from "$lib/uuid";
@@ -466,7 +466,8 @@ function portalDto(clientId: string): ClientPortalDto {
   const origin = typeof location === "undefined" ? "http://localhost:5173" : location.origin;
   return {
     enabled: !!p,
-    link: p ? `${origin}/me/link/${p.token}` : null,
+    // the link signs the member in: like the API, never for a team role without clients.write
+    link: p && mockTeamCan("clients.write") ? `${origin}/me/link/${p.token}` : null,
     googleLinked: false,
     email: state.clients.find((c) => c.id === clientId)?.email ?? null,
     lastSeenAt: p?.lastSeenAt ?? null,
@@ -616,9 +617,13 @@ function checkRoles<D extends Parameters<typeof fixDraftRoles>[0]>(draft: D): D 
 const nameOf = (exerciseId: string) =>
   exercises.find((e) => e.id === exerciseId)?.name ?? exerciseId;
 
+/** Who approved a demo program, by id: you, or (inside a demo team) its owner. */
+const APPROVERS: Record<string, string> = { me: "You (demo)", "mock-t-kai": "Kai Tan" };
+
 function withNames(p: ProgramDto): ProgramDto {
   return {
     ...p,
+    approvedByName: p.approvedBy ? (APPROVERS[p.approvedBy] ?? null) : null,
     weeks: p.weeks.map((w) => ({
       ...w,
       sessions: w.sessions.map((s) => ({
@@ -1118,6 +1123,8 @@ const rawMockApi: TrainerApi = {
       ...current,
       weeks: JSON.parse(JSON.stringify(weeks)),
       version: current.version + 1,
+      // like the API: an edit to the live program puts new content live, so its editor approved it
+      ...(current.status === "active" ? { approvedBy: "me" } : {}),
     };
     if (phasing !== undefined) {
       updated.phasing = phasing == null ? phasing : JSON.parse(JSON.stringify(phasing));
@@ -1142,6 +1149,8 @@ const rawMockApi: TrainerApi = {
         }
       }
       if (!p.activatedAt) p.activatedAt = new Date().toISOString();
+      // activating is the approval gate (the API stamps the person)
+      p.approvedBy = "me";
     }
     p.status = status;
     return withNames(p);
@@ -1189,6 +1198,7 @@ const rawMockApi: TrainerApi = {
       status: "draft",
       version: 1,
       aiAssisted: false,
+      approvedBy: null,
       createdFromProgramId: input.createdFromProgramId ?? null,
       direction: null,
       weeks: input.weeks,
@@ -2038,6 +2048,7 @@ const rawMockApi: TrainerApi = {
         status: "archived",
         version: 1,
         aiAssisted: false,
+        approvedBy: null,
         createdFromProgramId: null,
         direction: null,
         weeks: p.weeks,
@@ -2353,6 +2364,7 @@ const rawMockApi: TrainerApi = {
       status: "draft",
       version: 1,
       aiAssisted: true,
+      approvedBy: "me",
       createdFromProgramId: gen.basedOnProgramId,
       direction: null,
       createdAt: new Date().toISOString(),

@@ -140,6 +140,7 @@ export const clientMessageRoutes = new Elysia({ prefix: "/v1/client-messages", t
     {
       body: ClientMessageModel.create,
       feature: "ai_drafts",
+      requires: "ai.use",
     }
   )
   .get(
@@ -152,7 +153,7 @@ export const clientMessageRoutes = new Elysia({ prefix: "/v1/client-messages", t
         .where(query.clientId ? and(mine, eq(clientMessages.clientId, query.clientId)) : mine)
         .orderBy(desc(clientMessages.createdAt));
     },
-    { query: t.Object({ clientId: t.Optional(t.String()) }) }
+    { requires: "ai.use", query: t.Object({ clientId: t.Optional(t.String()) }) }
   )
   .get(
     "/:id",
@@ -161,7 +162,7 @@ export const clientMessageRoutes = new Elysia({ prefix: "/v1/client-messages", t
       if (!row) return status(404, { error: "client message not found" });
       return row;
     },
-    { params: t.Object({ id: t.String() }) }
+    { requires: "ai.use", params: t.Object({ id: t.String() }) }
   )
   /** Approve: the trainer's (possibly edited) text becomes the final text. */
   .post(
@@ -195,6 +196,7 @@ export const clientMessageRoutes = new Elysia({ prefix: "/v1/client-messages", t
       return updated;
     },
     {
+      requires: "ai.use",
       params: t.Object({ id: t.String() }),
       body: ClientMessageModel.edit,
     }
@@ -218,5 +220,5 @@ export const clientMessageRoutes = new Elysia({ prefix: "/v1/client-messages", t
       });
       return updated;
     },
-    { params: t.Object({ id: t.String() }) }
+    { requires: "ai.use", params: t.Object({ id: t.String() }) }
   );

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mockApi } from "./api";
+import { mockApi, mockState } from "./api";
 import type { ProgramWeekDto, ProgramPhasingDto } from "../types";
 
 describe("mockApi.saveProgram", () => {
@@ -172,5 +172,25 @@ describe("mockApi.deleteProgram (mirrors DELETE /v1/programs/:id)", () => {
     if (active) await expect(mockApi.deleteProgram(active.id)).rejects.toThrow("active");
     // the seeded block Maya logged against
     await expect(mockApi.deleteProgram("pg-maya-a")).rejects.toThrow(/active|logged/);
+  });
+});
+
+describe("demo: who approved a program", () => {
+  test("an edit to the live program names you; a draft edit names nobody new; direction keeps the name on the answer", async () => {
+    const at = (id: string) => mockState.programs.findIndex((p) => p.id === id);
+    const live = mockState.programs.find((p) => p.status === "active")!;
+    const draft = mockState.programs.find((p) => p.status === "draft");
+    const saved = mockState.programs.map((p) => p);
+    mockState.programs[at(live.id)] = { ...live, approvedBy: "mock-t-kai" };
+    try {
+      expect(await mockApi.saveProgramDirection(live.id, live.direction ?? null)).toMatchObject({ approvedBy: "mock-t-kai", approvedByName: "Kai Tan" });
+      expect(await mockApi.saveProgram(live.id, structuredClone(live.weeks))).toMatchObject({ approvedBy: "me", approvedByName: "You (demo)" });
+      if (draft) {
+        await mockApi.saveProgram(draft.id, structuredClone(draft.weeks));
+        expect(mockState.programs[at(draft.id)].approvedBy).toBe(draft.approvedBy);
+      }
+    } finally {
+      mockState.programs.splice(0, mockState.programs.length, ...saved);
+    }
   });
 });

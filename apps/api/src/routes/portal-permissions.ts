@@ -36,6 +36,7 @@ export const portalPermissionRoutes = new Elysia({ prefix: "/v1/clients", tags: 
   {
     // part of the portal controls: gone with them while the trainer's client portal is off
     feature: "client_portal",
+    requires: "clients.write",
     params: t.Object({ id: t.String() }),
     body: PortalPermissionsModel.body,
     response: { 200: t.Object({ permissions: PortalPermissionsModel.dto }), 404: ErrorBody, 422: ErrorBody },

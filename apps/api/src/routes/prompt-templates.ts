@@ -14,7 +14,7 @@ export const promptTemplateRoutes = new Elysia({ prefix: "/v1/ai/prompt-template
       .where(eq(promptTemplates.trainerId, trainerId))
       .orderBy(asc(promptTemplates.createdAt));
     return { templates: rows };
-  })
+  }, { requires: "ai.use" })
   .post(
     "/",
     async ({ body, status, trainerId }) => {
@@ -31,7 +31,7 @@ export const promptTemplateRoutes = new Elysia({ prefix: "/v1/ai/prompt-template
         .returning();
       return status(201, created);
     },
-    { body: t.Any() }
+    { requires: "ai.use", body: t.Any() }
   )
   .put(
     "/:id",
@@ -52,6 +52,7 @@ export const promptTemplateRoutes = new Elysia({ prefix: "/v1/ai/prompt-template
       return updated;
     },
     {
+      requires: "ai.use",
       params: t.Object({ id: t.String() }),
       body: t.Any(),
     }
@@ -66,5 +67,5 @@ export const promptTemplateRoutes = new Elysia({ prefix: "/v1/ai/prompt-template
       if (!deleted) return status(404, { error: "template not found" });
       return status(204);
     },
-    { params: t.Object({ id: t.String() }) }
+    { requires: "ai.use", params: t.Object({ id: t.String() }) }
   );

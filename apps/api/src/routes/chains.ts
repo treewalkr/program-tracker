@@ -19,14 +19,14 @@ function getWeekStart(now = new Date()): string {
 export const chainRoutes = new Elysia({ prefix: "/v1/chains", tags: ["chains"] })
   .use(trainerContext)
   // A view as this trainer never seeds: GETs don't write while the admin looks.
-  .get("/", async ({ trainerId, impersonating }) => {
-    const chains = await ensureSeededChains(trainerId, { write: !impersonating });
+  .get("/", async ({ trainerId, impersonating, can }) => {
+    const chains = await ensureSeededChains(trainerId, { write: !impersonating && can("library.write") });
     return { chains };
   })
   .get(
     "/week",
-    async ({ query, trainerId, impersonating }) => {
-      const chains = await ensureSeededChains(trainerId, { write: !impersonating });
+    async ({ query, trainerId, impersonating, can }) => {
+      const chains = await ensureSeededChains(trainerId, { write: !impersonating && can("library.write") });
       const weekStart = getWeekStart();
 
       const logs = await db
@@ -108,6 +108,7 @@ export const chainRoutes = new Elysia({ prefix: "/v1/chains", tags: ["chains"] }
       return updated;
     },
     {
+      requires: "library.write",
       params: t.Object({ id: t.String() }),
       body: t.Any(),
     }

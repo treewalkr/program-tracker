@@ -1,21 +1,24 @@
 import {
   FEATURE_VALUES,
+  MEMBER_ROLES,
   TRAINER_FEATURES,
   featureGlobals,
   isFeatureValue,
   resolveFeature,
   type MemberRole,
   type PlatformRole,
+  type TeamEventAction,
   type TrainerFeature,
 } from "@pt/shared";
-import type { AddMember, TrainerAccount, TrainerFeatures } from "../admin";
+import type { AddMember, TeamEvent, TrainerAccount, TrainerFeatures } from "../admin";
 
 /**
  * The demo's trainer accounts (Platform → Trainers), in memory for the tab: the
  * same calls as `adminApi`'s trainer ones, with the API's refusals, so the
  * console — roles and teams included — can be tried without a server. "You"
  * are the env admin row (always admin, access always on). Kai owns "Kai's
- * Studio": Mia coaches in it, Lee works only in it.
+ * Studio": Mia coaches in it, Lee works only in it. Each team
+ * change writes one history event, as the API does.
  */
 const day = 86_400_000;
 const at = (daysAgo: number) => new Date(Date.now() - daysAgo * day).toISOString();
@@ -36,6 +39,51 @@ const seedMembers = (): [string, string, MemberRole][] => [
 ];
 let members = seedMembers();
 
+/** Who the demo's admin is in the history: the env admin row. */
+const ME = "You (demo)";
+type Who = { id: string; email: string; name: string };
+const who = (id: string): Who => {
+  const r = rows.find((x) => x.id === id)!;
+  return { id: r.id, email: r.email, name: r.name };
+};
+const event = (workspaceId: string, action: TeamEventAction, daysAgo: number, member?: Who, from: string | null = null, to: string | null = null, actorName = ME) => ({
+  workspaceId,
+  event: {
+    id: `mock-ev-${crypto.randomUUID()}`,
+    action,
+    memberId: member?.id ?? null,
+    memberEmail: member?.email ?? null,
+    memberName: member?.name ?? null,
+    from,
+    to,
+    actorName,
+    at: new Date(Date.now() - daysAgo * day).toISOString(),
+  } satisfies TeamEvent,
+});
+/** Kai's Studio's life so far, oldest first: made, Mia added, Lee added and made team-only. */
+const seedEvents = () => {
+  const mia = { id: "mock-t-mia", email: "mia@demo.test", name: "Mia Wong" };
+  const lee = { id: "mock-t-lee", email: "lee@demo.test", name: "Lee Ong" };
+  return [
+    event("mock-t-kai", "team_created", 30, undefined, null, "Kai's Studio"),
+    event("mock-t-kai", "member_added", 29.9, mia, null, "coach"),
+    event("mock-t-kai", "member_added", 19, lee, null, "coach"),
+    event("mock-t-kai", "member_only_set", 18.9, lee),
+  ];
+};
+let events = seedEvents();
+let lastAt = 0;
+/** Record events now, each at least a millisecond after the last, so quick changes still read in order. */
+const record = (...made: ReturnType<typeof event>[]) => {
+  events = [
+    ...events,
+    ...made.map((e) => {
+      lastAt = Math.max(Date.now(), lastAt + 1);
+      return { ...e, event: { ...e.event, at: new Date(lastAt).toISOString() } };
+    }),
+  ];
+};
+
 let rows = seed();
 
 /** Each demo trainer's feature overrides, kept with the row. Kai starts with paste import off, so the panel has something to show. */
@@ -49,6 +97,7 @@ export const resetMockTrainers = () => {
   rows = seed();
   overrides = seedOverrides();
   members = seedMembers();
+  events = seedEvents();
 };
 
 /** Every row with its memberships, as the API's list answers. */
@@ -143,6 +192,15 @@ export const mockAdminApi = {
       if (problem) throw new Error(problem);
     }
     const disabledAt = body.disabled === undefined ? row.disabledAt : body.disabled ? (row.disabledAt ?? new Date().toISOString()) : null;
+    // a team owner's access is the team's: off pauses it, on resumes it
+    if (body.disabled !== undefined && body.disabled !== !!row.disabledAt && row.teamName) {
+      record(event(id, body.disabled ? "team_paused" : "team_resumed", 0, undefined, null, row.teamName));
+    }
+    // team-only is the person's: each team they are in records it
+    if (body.memberOnly !== undefined && body.memberOnly !== !!row.memberOnly) {
+      const action = body.memberOnly ? "member_only_set" : "member_only_cleared";
+      record(...members.filter(([, m]) => m === id).map(([w]) => event(w, action, 0, who(id))));
+    }
     return withTeams(
       put({
         ...row,
@@ -158,20 +216,24 @@ export const mockAdminApi = {
     if (row.memberOnly) throw new Error("a team-only person can't own a team");
     const next = name?.trim() || null;
     if (!next && members.some(([w]) => w === id)) throw new Error("remove the team's members first");
+    const action = !row.teamName ? (next ? "team_created" : null) : !next ? "team_closed" : next !== row.teamName ? "team_renamed" : null;
+    if (action) record(event(id, action, 0, undefined, row.teamName ?? null, next));
     put({ ...row, teamName: next });
     return list();
   },
   async addMember(teamId: string, body: AddMember): Promise<TrainerAccount[]> {
-    if (body.role !== "coach") throw new Error("only coaches for now: assistants come with role limits");
+    if (!MEMBER_ROLES.includes(body.role)) throw new Error("a member is a coach or an assistant");
     const team = find(teamId);
     if (!team.teamName) throw new Error("make this account a team first");
     let memberId: string;
+    let madeTeamOnly = false;
     if ("trainerId" in body) {
       const person = find(body.trainerId);
       if (person.id === team.id) throw new Error("the owner is already in their own team");
       if (person.id === "mock-t-you") throw new Error("you can't add yourself to a team");
       if (person.isAdmin || person.platformRole) throw new Error(PLATFORM_MEMBER);
       if (members.some(([w, m]) => w === teamId && m === person.id)) throw new Error(`${person.name} is already in this team`);
+      madeTeamOnly = !!body.memberOnly && !person.memberOnly;
       if (body.memberOnly && !person.memberOnly) {
         const problem = memberOnlyProblem(person, true);
         if (problem) throw new Error(problem);
@@ -181,26 +243,46 @@ export const mockAdminApi = {
     } else {
       const added = await mockAdminApi.addTrainer({ name: body.name, email: body.email });
       if (body.memberOnly) put({ ...find(added.id), memberOnly: true });
+      madeTeamOnly = !!body.memberOnly;
       memberId = added.id;
     }
     members = [...members, [teamId, memberId, body.role]];
+    record(event(teamId, "member_added", 0, who(memberId), null, body.role), ...(madeTeamOnly ? [event(teamId, "member_only_set", 0, who(memberId))] : []));
     return list();
   },
   async setMemberRole(teamId: string, memberId: string, role: MemberRole): Promise<TrainerAccount[]> {
-    if (role !== "coach") throw new Error("only coaches for now: assistants come with role limits");
-    if (!members.some(([w, m]) => w === teamId && m === memberId)) throw new Error("member not found");
+    if (!MEMBER_ROLES.includes(role)) throw new Error("a member is a coach or an assistant");
+    const current = members.find(([w, m]) => w === teamId && m === memberId);
+    if (!current) throw new Error("member not found");
+    if (current[2] !== role) record(event(teamId, "role_changed", 0, who(memberId), current[2], role));
     members = members.map(([w, m, r]) => (w === teamId && m === memberId ? [w, m, role] : [w, m, r]));
     return list();
   },
   async removeMember(teamId: string, memberId: string): Promise<{ trainers: TrainerAccount[]; lockedOut: boolean }> {
-    if (!members.some(([w, m]) => w === teamId && m === memberId)) throw new Error("member not found");
+    const gone = members.find(([w, m]) => w === teamId && m === memberId);
+    if (!gone) throw new Error("member not found");
+    record(event(teamId, "member_removed", 0, who(memberId), gone[2]));
     members = members.filter(([w, m]) => !(w === teamId && m === memberId));
     const person = find(memberId);
     return { trainers: list(), lockedOut: !!person.memberOnly && !members.some(([, m]) => m === memberId) };
   },
+  /** A team's history, newest first (the API's order and cap). */
+  async teamHistory(teamId: string): Promise<TeamEvent[]> {
+    find(teamId);
+    return events
+      .filter((e) => e.workspaceId === teamId)
+      .map((e) => e.event)
+      .sort((a, b) => b.at.localeCompare(a.at))
+      .slice(0, 200);
+  },
   async removeTrainer(id: string): Promise<void> {
     const row = find(id);
     if (row.access !== "invited" || row.isAdmin) throw new Error("this trainer has signed in — disable them instead");
+    // an invite that owns a team: like the API, its members and history would go unrecorded
+    if (row.teamName) throw new Error(members.some(([w]) => w === id) ? "remove the team's members first" : "dissolve the team first");
+    // their teams' histories keep the name: the event holds it
+    record(...members.filter(([, m]) => m === id).map(([w, , role]) => event(w, "member_removed", 0, who(id), role)));
+    members = members.filter(([, m]) => m !== id);
     rows = rows.filter((r) => r.id !== id);
   },
   async setRole(id: string, role: PlatformRole | null): Promise<TrainerAccount> {

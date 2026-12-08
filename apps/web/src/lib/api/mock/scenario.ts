@@ -1,4 +1,4 @@
-import { capabilitiesOf, isPlatformRole, teamCapabilitiesOf, type TeamRole } from "@pt/shared";
+import { capabilitiesOf, isPlatformRole, teamCapabilitiesOf, type TeamCapability, type TeamRole } from "@pt/shared";
 import type { PlanChatMode, SessionAccess, SessionFeatures, SessionFlags, SessionTeams, SessionWorkspace } from "../auth";
 
 /**
@@ -178,4 +178,14 @@ export function mockInTeam(): boolean {
   // read only: the layout's load keeps the tab's choice; a second reset here would undo a switch made since
   const teams = mockTeam(new URLSearchParams(location.search), { write: false });
   return !!teams?.workspace && !teams.workspace.own;
+}
+
+/**
+ * Whether the demo's current team role holds `cap` (outside a team: yes). The mock API reads it
+ * where the real API withholds data by role — the portal link, a credential, for an assistant.
+ */
+export function mockTeamCan(cap: TeamCapability): boolean {
+  if (typeof location === "undefined") return true;
+  const teams = mockTeam(new URLSearchParams(location.search), { write: false });
+  return !teams?.workspace || teams.workspace.capabilities.includes(cap);
 }

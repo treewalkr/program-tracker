@@ -178,6 +178,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
     },
     {
       feature: "ai_drafts",
+      requires: "ai.use",
       body: AiGenerationModel.generate,
     }
   )
@@ -198,7 +199,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
         throw err;
       }
     },
-    { feature: "ai_drafts", body: AiGenerationModel.fill }
+    { feature: "ai_drafts", requires: "ai.use", body: AiGenerationModel.fill }
   )
   .get(
     "/generations",
@@ -210,7 +211,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
         .where(query.clientId ? and(mine, eq(aiGenerations.clientId, query.clientId)) : mine)
         .orderBy(desc(aiGenerations.createdAt));
     },
-    { query: t.Object({ clientId: t.Optional(t.String()) }) }
+    { requires: "ai.use", query: t.Object({ clientId: t.Optional(t.String()) }) }
   )
   // Before "/generations/:id", so "pending" is never read as a generation id.
   .get(
@@ -236,7 +237,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
         )
         .orderBy(desc(aiGenerations.createdAt))
         .limit(PENDING_GENERATIONS_LIMIT),
-    { response: AiGenerationModel.pending }
+    { requires: "ai.use", response: AiGenerationModel.pending }
   )
   .get(
     "/generations/:id",
@@ -245,7 +246,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
       if (!gen) return status(404, { error: "generation not found" });
       return gen;
     },
-    { params: t.Object({ id: t.String() }) }
+    { requires: "ai.use", params: t.Object({ id: t.String() }) }
   )
   /**
    * Approve: draft → real draft-status Program (never client-visible until trainer activates),
@@ -254,14 +255,16 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
    */
   .post(
     "/generations/:id/approve",
-    async ({ params, status, trainerId }) => {
-      const res = await approveGeneration(trainerId, params.id);
+    async ({ params, status, trainerId, personId, impersonating }) => {
+      // a view as the trainer approves without stamping anyone: the admin isn't the account's person
+      const res = await approveGeneration(trainerId, params.id, impersonating ? null : personId);
       if (!res.ok) return status(res.status, { error: res.error, ...(res.refs ? { refs: res.refs } : {}) });
       // After commit, so only the winning approve records feedback.
       await recordApproval(trainerId, res.gen, res.week, res.program.id);
       return status(201, toProgramDto(res.program));
     },
     {
+      requires: "ai.use",
       params: t.Object({ id: t.String() }),
       response: {
         201: ProgramModel.dto,
@@ -298,6 +301,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
       return updated;
     },
     {
+      requires: "ai.use",
       params: t.Object({ id: t.String() }),
       body: AiGenerationModel.reject,
     }
@@ -320,7 +324,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
       abortGeneration(params.id);
       return cancelled;
     },
-    { params: t.Object({ id: t.String() }) }
+    { requires: "ai.use", params: t.Object({ id: t.String() }) }
   )
   /** Save a trainer-edited block plan as the next draft version (no AI call). */
   .post(
@@ -331,6 +335,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
       return status(201, res.generation);
     },
     {
+      requires: "ai.use",
       params: t.Object({ id: t.String() }),
       body: t.Object({ phasing: t.Unknown() }),
     }
@@ -350,6 +355,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
       return status(folded ? 200 : 201, { generation, message, undo, folded, version, changes });
     },
     {
+      requires: "ai.use",
       params: t.Object({ id: t.String() }),
       body: t.Object({ ops: t.Array(t.Unknown(), { minItems: 1, maxItems: 20 }) }),
     }
@@ -376,6 +382,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
     },
     {
       feature: "ai_drafts",
+      requires: "ai.use",
       params: t.Object({ id: t.String() }),
       body: AiGenerationModel.revise,
     }

@@ -16,6 +16,11 @@
   import { createLibraryGuard } from "$lib/libraryGuard.svelte";
   import { editChanged, hasDraft } from "$lib/libraryDraft";
   import { revealRow } from "$lib/revealRow";
+  import { page } from "$app/state";
+  import { roleEntries } from "$lib/roleGates";
+
+  /** A team assistant reads the vocabulary: no add, edit, override or delete (the API refuses them too). */
+  const canEdit = $derived(roleEntries(page.data.session).library);
 
   /** Phones: placeholders vanish once typed in, so the fields keep visible labels. */
   const narrow = new MediaQuery("(max-width: 720px)", false);
@@ -139,6 +144,7 @@
     The role on each exercise — what it's for in the session. Sessions are ordered by this list, and the AI reads each meaning.
   </p>
 
+  {#if canEdit}
   <form class="panel-body add" onsubmit={add} aria-label="Add a role label">
     <div class="name"><InputField label="Label name" hideLabel={!narrow.current} placeholder="New label, e.g. Speed" bind:value={draft.name} maxlength={ROLE_LABEL_NAME_MAX} /></div>
     <div class="chip"><InputField label="Chip (optional)" hideLabel={!narrow.current} placeholder={draft.name.trim() || "Chip"} bind:value={draft.chip} maxlength={ROLE_LABEL_CHIP_MAX} /></div>
@@ -151,6 +157,7 @@
     </Button>
   </form>
   <p class="added" role="status">{added ?? ""}</p>
+  {/if}
 
   <ol class="rows">
     {#each ordered.active as l (l.key)}
@@ -189,9 +196,11 @@
           </span>
           <span class="meaning-text">{l.description}</span>
           <div class="acts">
-            <Button small variant="ghost" onclick={() => startEdit(l)}>Edit</Button>
-            {#if !l.builtinKey}
-              <ConfirmButton label="Archive" confirmLabel="Archive {l.name}?" onconfirm={() => archive(l)} small variant="ghost" />
+            {#if canEdit}
+              <Button small variant="ghost" onclick={() => startEdit(l)}>Edit</Button>
+              {#if !l.builtinKey}
+                <ConfirmButton label="Archive" confirmLabel="Archive {l.name}?" onconfirm={() => archive(l)} small variant="ghost" />
+              {/if}
             {/if}
           </div>
         {/if}
@@ -212,7 +221,7 @@
               <span class="chip-text">{l.chip}</span>
               <span class="name-text">{l.name}</span>
               <span class="meaning-text">{l.description}</span>
-              <div class="acts"><Button small variant="ghost" onclick={() => restore(l)}>Restore</Button></div>
+              <div class="acts">{#if canEdit}<Button small variant="ghost" onclick={() => restore(l)}>Restore</Button>{/if}</div>
             </li>
           {/each}
         </ul>

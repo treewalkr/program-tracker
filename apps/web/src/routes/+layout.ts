@@ -4,6 +4,7 @@ import { authApi, safeReturnTo, toLogin, type Session } from "$lib/api/auth";
 import { setWorkspaceId } from "$lib/api/workspace";
 import { mockAccess, mockFeatures, mockFlags, mockTeam } from "$lib/api/mock/scenario";
 import { isPortalPath } from "$lib/portal/gate";
+import { roleRedirect } from "$lib/roleGates";
 import { prefixed, rememberLang } from "$lib/portal/i18n.svelte";
 import { splitLang, withLang } from "$lib/portal/lang";
 
@@ -26,15 +27,16 @@ export const load = async ({ url }): Promise<{ session: Session }> => {
     // `?team=`: the demo inside a team (its switcher, its roster); teams on with it
     const teams = mockTeam(url.searchParams);
     const flags = mockFlags(url.searchParams);
-    return {
-      session: {
-        kind: "open",
-        flags: teams ? { ...flags, teams: true } : flags,
-        features: mockFeatures(url.searchParams),
-        ...mockAccess(url.searchParams),
-        ...teams,
-      },
+    const session: Session = {
+      kind: "open",
+      flags: teams ? { ...flags, teams: true } : flags,
+      features: mockFeatures(url.searchParams),
+      ...mockAccess(url.searchParams),
+      ...teams,
     };
+    const roleTo = roleRedirect(path, session);
+    if (roleTo) redirect(307, withLang(roleTo, lang));
+    return { session };
   }
 
   const session = await authApi.session();
@@ -47,5 +49,8 @@ export const load = async ({ url }): Promise<{ session: Session }> => {
   const noTeam = session.kind === "signedIn" && session.workspace === null;
   if (noTeam && path !== "/no-team") redirect(307, withLang("/no-team", lang));
   if (!noTeam && path === "/no-team") redirect(307, withLang("/", lang));
+  // a page this team role can't use (an assistant on Templates, a member's AI screens): where it goes
+  const roleTo = roleRedirect(path, session);
+  if (roleTo) redirect(307, withLang(roleTo, lang));
   return { session };
 };

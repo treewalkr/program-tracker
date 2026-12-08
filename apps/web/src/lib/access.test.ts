@@ -61,6 +61,12 @@ describe("team capabilities", () => {
     expect(sessionCan(coach, "trainers.read")).toBe(false);
   });
 
+  test("an assistant: session logs and assessments, nothing else", () => {
+    const assistant = signedIn({ workspace: { ...coachIn, role: "assistant", capabilities: teamCapabilitiesOf("assistant") } });
+    expect(sessionTeamCapabilities(assistant)).toEqual(["logs.write", "assessments.write"]);
+    for (const cap of ["ai.use", "clients.write", "programs.write", "library.write", "workspace.manage"] as const) expect(sessionCan(assistant, cap)).toBe(false);
+  });
+
   test("an older API (no workspace field) means everything: the person's own account", () => {
     expect(sessionTeamCapabilities(signedIn())).toEqual(TEAM_CAPABILITIES);
     expect(sessionCan(signedIn(), "workspace.manage")).toBe(true);

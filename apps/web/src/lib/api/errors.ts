@@ -10,6 +10,10 @@ export const SERVER_ERROR = "Something went wrong on our side. Try again.";
 /** No answer at all: offline, dropped Wi-Fi, server down. */
 export const NETWORK_ERROR = "Couldn't reach the server. Check your connection and try again.";
 
+/** The API's 403 for a team capability the role lacks, and how the web says it. */
+const ROLE_REFUSED_API = "your role can't do that";
+export const ROLE_REFUSED = "Your role in this team can't do that.";
+
 /** What an Eden call hands back on failure. */
 export interface EdenFailure {
   value: unknown;
@@ -38,6 +42,8 @@ export function apiErrorText(error: EdenFailure): string {
   const status = typeof error.status === "number" ? error.status : null;
   if (status === null || status >= 500) return SERVER_ERROR;
   const said = typeof error.value === "string" ? error.value : bodyOf(error.value)?.error;
+  // a team role's refusal (the API's backstop when the web showed a control it shouldn't have)
+  if (status === 403 && said === ROLE_REFUSED_API) return ROLE_REFUSED;
   return typeof said === "string" && said.trim() ? said : SERVER_ERROR;
 }
 

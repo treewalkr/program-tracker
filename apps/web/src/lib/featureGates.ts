@@ -1,10 +1,11 @@
-import { featureOn } from "$lib/access";
+import { featureOn, sessionCan } from "$lib/access";
 import type { Session } from "$lib/api/auth";
 import { splitLang, withLang } from "$lib/portal/lang";
 
 /**
  * Which entry points this account's features show (lib/access `featureOn`). A feature that is off
- * is hidden, not shown locked, and the API 404s its routes. What stays whatever the features say:
+ * is hidden, not shown locked, and the API 404s its routes. A team role without the capability
+ * (an assistant: no `ai.use`, no `clients.write`) hides them the same way (lib/roleGates). What stays whatever the features say:
  * reviewing and approving a draft that already exists, writing a program by hand, turning a
  * member's portal off (the API keeps that route open).
  */
@@ -22,9 +23,9 @@ export interface FeatureEntries {
 }
 
 export const featureEntries = (session: Session | undefined): FeatureEntries => ({
-  aiDraft: featureOn(session, "aiDrafts"),
-  paste: featureOn(session, "imports"),
-  portal: featureOn(session, "clientPortal"),
+  aiDraft: featureOn(session, "aiDrafts") && sessionCan(session, "ai.use"),
+  paste: featureOn(session, "imports") && sessionCan(session, "ai.use"),
+  portal: featureOn(session, "clientPortal") && sessionCan(session, "clients.write"),
 });
 
 /**
@@ -39,7 +40,7 @@ export function draftAction(aiDraft: boolean, state: { draftReady: boolean; hasP
 
 /** Where a direct visit to an AI screen goes while AI drafts are off: the member's page. null = the screen shows. */
 export const aiScreenRedirect = (session: Session | undefined, clientId: string): string | null =>
-  featureOn(session, "aiDrafts") ? null : `/clients/${clientId}`;
+  featureOn(session, "aiDrafts") && sessionCan(session, "ai.use") ? null : `/clients/${clientId}`;
 
 /**
  * An old screen's load (lib/oldScreenLoad): Draft chat only starts AI drafting, so with AI drafts off

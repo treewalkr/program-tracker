@@ -10,6 +10,11 @@
   import Note from "$lib/ui/Note.svelte";
   import Button from "$lib/ui/Button.svelte";
   import KineticChainEditor from "$lib/components/KineticChainEditor.svelte";
+  import { page } from "$app/state";
+  import { roleEntries } from "$lib/roleGates";
+
+  /** A team assistant reads the chains: no editing (the API refuses it too). */
+  const canEdit = $derived(roleEntries(page.data.session).library);
 
   let chains = $state<KineticChainDto[] | null>(null);
   let loadError = $state<string | null>(null);
@@ -71,7 +76,7 @@
       {#each chains as chain (chain.id)}
         <KineticChainEditor
           {chain}
-          onSave={(groups) => handleSave(chain.id, groups)}
+          onSave={canEdit ? (groups) => handleSave(chain.id, groups) : undefined}
           ondirty={(d) => markDirty(chain.id, d)}
         />
       {/each}

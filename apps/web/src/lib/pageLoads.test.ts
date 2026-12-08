@@ -153,3 +153,28 @@ describe("Plan chat, hand-built draft", () => {
     expect(Object.entries(counts).every(([k, n]) => n === (k === "schemes" || k === "hiddenSchemePresets" ? 2 : 1))).toBe(true);
   });
 });
+
+describe("a role without AI (a team assistant)", () => {
+  /** Every TrainerApi read the API closes to a role without ai.use (team-permissions.test.ts READS). */
+  const AI_READS = ["providers", "generations", "pendingGenerations", "generation", "imports", "importRow", "llmVerdicts", "llmNotes", "coachingRules", "preferences", "chatMessages", "instructionTemplates", "clientMessages", "clientMessage"];
+
+  test("the pages an assistant opens read nothing from the AI workspace", async () => {
+    const { api, counts } = counting();
+    const member = (await mockApi.clients())[0];
+    await loadOverview(api, { ai: false });
+    await api.roster({});
+    await loadMember(api, member.id, { ai: false });
+    await loadLogPage(api, member.id);
+    await loadWhosNext(api, member.id, today);
+    expect(Object.keys(counts).filter((k) => AI_READS.includes(k))).toEqual([]);
+  });
+
+  test("with AI the same pages still read the providers and the member's drafts", async () => {
+    const { api, counts } = counting();
+    const member = (await mockApi.clients())[0];
+    await loadOverview(api);
+    await loadMember(api, member.id);
+    expect(counts.providers).toBe(1);
+    expect(counts.generations).toBe(1);
+  });
+});

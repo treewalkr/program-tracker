@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { and, count, desc, eq, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, lte, ne, sql, type SQL } from "drizzle-orm";
 import { db, sessionLogs, setLogs, exercises, programs, clientHrProfiles } from "@pt/db";
 import {
   CardioLog,
@@ -246,6 +246,24 @@ type ReviewFields = ReviewFieldsOf<Date>;
 export type ReplacePolicy = "any" | "own";
 
 /**
+ * Whose word an input's `review` may carry: `write` (clients.write — the coach's, stamped with the
+ * person) or `restore` (an assistant): honoured only when a log of this client's same program
+ * session carries that exact review now — an Undo after a Replace putting it back, never a new
+ * one — and then kept as it was, reviewer and time included.
+ */
+export type ReviewPolicy = "write" | "restore";
+
+/** The review a `restore` may put back: one a log of this session carries now, identical. */
+function restoredReview(
+  input: NonNullable<SessionLogInput["review"]>,
+  logs: readonly ReviewFields[],
+): ReviewFields | null {
+  const at = input.reviewedAt ? new Date(input.reviewedAt).getTime() : null;
+  const same = logs.find((l) => (l.trainerFeedback ?? null) === input.trainerFeedback && (l.reviewedAt?.getTime() ?? null) === at);
+  return same ? { trainerFeedback: same.trainerFeedback, reviewedAt: same.reviewedAt, reviewedBy: same.reviewedBy } : null;
+}
+
+/**
  * Write a validated session log for a client of `trainerId`: checks the
  * program and exercises, takes the per-session lock, handles a duplicate per
  * `input.onDuplicate`, and queues signals once the write is committed.
@@ -258,12 +276,14 @@ export async function createSessionLog({
   input,
   loggedBy = "trainer",
   replacePolicy = "any",
+  reviewPolicy = "write",
 }: {
   trainerId: string;
   personId?: string | null;
   input: SessionLogInput;
   loggedBy?: LoggedBy;
   replacePolicy?: ReplacePolicy;
+  reviewPolicy?: ReviewPolicy;
 }): Promise<CreateSessionLogResult> {
   const [program] = await db.select().from(programs).where(eq(programs.id, input.programId));
   if (!program) return { outcome: "program_not_found" };
@@ -294,7 +314,14 @@ export async function createSessionLog({
     }
     const duplicates = programSessionId
       ? await tx
-          .select({ id: sessionLogs.id, date: sessionLogs.date, loggedBy: sessionLogs.loggedBy })
+          .select({
+            id: sessionLogs.id,
+            date: sessionLogs.date,
+            loggedBy: sessionLogs.loggedBy,
+            reviewedAt: sessionLogs.reviewedAt,
+            reviewedBy: sessionLogs.reviewedBy,
+            trainerFeedback: sessionLogs.trainerFeedback,
+          })
           .from(sessionLogs)
           .where(
             and(
@@ -327,14 +354,17 @@ export async function createSessionLog({
       replaced = removed.map((l) => ({ ...l, sets: removedSets.filter((st) => st.sessionLogId === l.id) }));
     }
     // A replace keeps the coach's review (D5); an Undo write-back (trainer only) restores it as it was.
+    // Without clients.write the write-back is a restore only: the same review must be on a log of
+    // this session right now (the log the Undo is about to remove), else it's dropped.
+    const restored = input.review && reviewPolicy === "restore" ? restoredReview(input.review, duplicates) : null;
     const review: ReviewFields =
-      input.review && loggedBy === "trainer"
+      input.review && loggedBy === "trainer" && reviewPolicy === "write"
         ? {
             trainerFeedback: input.review.trainerFeedback,
             reviewedAt: input.review.reviewedAt ? new Date(input.review.reviewedAt) : null,
             reviewedBy: input.review.reviewedAt ? (personId ?? trainerId) : null,
           }
-        : carriedReview<Date>(replaced, loggedBy);
+        : (restored ?? carriedReview<Date>(replaced, loggedBy));
     const [log] = await tx
       .insert(sessionLogs)
       .values({
@@ -393,6 +423,33 @@ export async function createSessionLog({
 }
 
 /** Remove a log by id within `scope`; its sets go by cascade, then signals re-queue. */
+/**
+ * Whether someone without clients.write (a team assistant) may delete `log`: only one they entered
+ * themself, never the member's own (portal), and never one whose coach review would go with it —
+ * a reviewed log only while another log of the same session carries that identical review (the
+ * Undo after a Replace, once the old log is back). One query for the session's other logs.
+ */
+export async function assistantMayDelete(
+  log: Pick<typeof sessionLogs.$inferSelect, "id" | "clientId" | "programId" | "programSessionId" | "enteredBy" | "loggedBy" | "reviewedAt" | "trainerFeedback">,
+  personId: string,
+): Promise<boolean> {
+  if (log.loggedBy === "client" || log.enteredBy !== personId) return false;
+  if (log.reviewedAt == null && log.trainerFeedback == null) return true;
+  if (!log.programSessionId) return false;
+  const others = await db
+    .select({ reviewedAt: sessionLogs.reviewedAt, trainerFeedback: sessionLogs.trainerFeedback })
+    .from(sessionLogs)
+    .where(
+      and(
+        eq(sessionLogs.clientId, log.clientId),
+        eq(sessionLogs.programId, log.programId),
+        eq(sessionLogs.programSessionId, log.programSessionId),
+        ne(sessionLogs.id, log.id),
+      ),
+    );
+  return others.some((o) => o.trainerFeedback === log.trainerFeedback && (o.reviewedAt?.getTime() ?? null) === (log.reviewedAt?.getTime() ?? null));
+}
+
 export async function deleteSessionLog(trainerId: string, where: ReturnType<typeof and>): Promise<boolean> {
   const [deleted] = await db.delete(sessionLogs).where(where).returning({ clientId: sessionLogs.clientId });
   if (!deleted) return false;

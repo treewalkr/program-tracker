@@ -5,7 +5,8 @@ import { db, clients, sessionLogs, setLogs, exercises } from "@pt/db";
 import { addDays, localDateOf } from "@pt/shared";
 import { trainerContext } from "../lib/trainer-context";
 import { buildHistory } from "../lib/history";
-import { createSessionLog, deleteSessionLog, loadLogsWithSets, SessionLogInput } from "../lib/log-service";
+import { assistantMayDelete, createSessionLog, deleteSessionLog, loadLogsWithSets, SessionLogInput } from "../lib/log-service";
+import { ROLE_FORBIDDEN } from "../lib/permissions";
 import { loadLogPrograms, timedIdsOf, timedSlotIdsOf } from "../lib/signals-service";
 import { LogModel } from "../models/logs";
 import { ErrorBody } from "../models/shared";
@@ -19,7 +20,7 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
   /** Log a completed session on behalf of a client (trainer-entered in MVP). */
   .post(
     "/sessions",
-    async ({ body, status, trainerId, personId }) => {
+    async ({ body, status, trainerId, personId, can }) => {
       const parsed = SessionLogInput.safeParse(body);
       if (!parsed.success) {
         return status(422, { error: "invalid log", issues: z.treeifyError(parsed.error) });
@@ -27,7 +28,10 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
       // never in the future: the portal's rule too. A trainer's phone can be a day ahead of the
       // server (Thai time), so — like the portal for an app that sends no date — a day of slack.
       if (parsed.data.date > addDays(localDateOf(Date.now()), 1)) return status(422, { error: "date is in the future" });
-      const result = await createSessionLog({ trainerId, personId, input: parsed.data });
+      // the review is the coach's word to the member (clients.write): without it (an assistant) an
+      // Undo may only put back the review a log of this session carries now, never write a new one
+      const reviewPolicy = can("clients.write") ? "write" : "restore";
+      const result = await createSessionLog({ trainerId, personId, input: parsed.data, reviewPolicy });
       switch (result.outcome) {
         case "program_not_found":
           return status(404, { error: "program not found" });
@@ -42,17 +46,24 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
       }
       return status(201, { ...result.log, sets: result.sets, replaced: result.replaced });
     },
-    { body: t.Any(), detail: { summary: "Log a completed session for a client (not dated in the future)" } }
+    { requires: "logs.write", body: t.Any(), detail: { summary: "Log a completed session for a client (not dated in the future)" } }
   )
   /** Remove a log (Undo after save). Its sets go by cascade. */
   .delete(
     "/sessions/:id",
-    async ({ params, status, trainerId }) => {
-      const deleted = await deleteSessionLog(trainerId, and(eq(sessionLogs.id, params.id), ofTrainer(trainerId)));
+    async ({ params, status, trainerId, personId, can }) => {
+      const scope = and(eq(sessionLogs.id, params.id), ofTrainer(trainerId));
+      // without clients.write (an assistant): only their own log, never the member's, never a review
+      if (!can("clients.write")) {
+        const [log] = await db.select().from(sessionLogs).where(scope);
+        if (!log) return status(404, { error: "log not found" });
+        if (!(await assistantMayDelete(log, personId))) return status(403, ROLE_FORBIDDEN);
+      }
+      const deleted = await deleteSessionLog(trainerId, scope);
       if (!deleted) return status(404, { error: "log not found" });
       return status(204);
     },
-    { params: t.Object({ id: t.String({ format: "uuid" }) }) }
+    { requires: "logs.write", params: t.Object({ id: t.String({ format: "uuid" }) }) }
   )
   /** Coach review: stamp (or clear) reviewed, and set the feedback the member sees in the portal. */
   .patch(
@@ -78,6 +89,7 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
       return row;
     },
     {
+      requires: "clients.write",
       params: t.Object({ id: t.String({ format: "uuid" }) }),
       body: LogModel.review,
       response: { 200: LogModel.reviewed, 404: ErrorBody, 422: ErrorBody },

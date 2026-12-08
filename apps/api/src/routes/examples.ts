@@ -74,7 +74,7 @@ export const exampleRoutes = new Elysia({ prefix: "/v1/examples", tags: ["exampl
       const joined = created ? await findJoined(created.id) : null;
       return status(201, joined);
     },
-    { body: t.Any() },
+    { requires: "programs.write", body: t.Any() },
   )
   .patch(
     "/:id",
@@ -95,6 +95,7 @@ export const exampleRoutes = new Elysia({ prefix: "/v1/examples", tags: ["exampl
       return status(200, await findJoined(params.id));
     },
     {
+      requires: "programs.write",
       params: t.Object({ id: t.String() }),
       body: t.Any(),
     },
@@ -109,5 +110,5 @@ export const exampleRoutes = new Elysia({ prefix: "/v1/examples", tags: ["exampl
       if (!deleted) return status(404, { error: "example not found" });
       return status(204);
     },
-    { params: t.Object({ id: t.String() }) },
+    { requires: "programs.write", params: t.Object({ id: t.String() }) },
   );

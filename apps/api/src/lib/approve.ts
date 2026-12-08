@@ -32,17 +32,20 @@ class Refused {
  *
  * One refusal commits instead: a new-program draft whose weeks fail the
  * document schema is marked `failed_validation` (nothing else is written).
+ *
+ * `approvedBy` is the person approving (teams: `personId`); it is stamped on
+ * the program as `approved_by`, the one who last put AI content into it.
  */
-export async function approveGeneration(trainerId: string, id: string): Promise<ApproveResult> {
+export async function approveGeneration(trainerId: string, id: string, approvedBy: string | null = null): Promise<ApproveResult> {
   try {
-    return await db.transaction((tx) => approveIn(tx, trainerId, id));
+    return await db.transaction((tx) => approveIn(tx, trainerId, id, approvedBy));
   } catch (err) {
     if (err instanceof Refused) return err.res;
     throw err;
   }
 }
 
-async function approveIn(tx: Tx, trainerId: string, id: string): Promise<ApproveResult> {
+async function approveIn(tx: Tx, trainerId: string, id: string, approvedBy: string | null): Promise<ApproveResult> {
   const [gen] = await tx.select().from(aiGenerations).where(eq(aiGenerations.id, id)).for("update");
   if (!gen) throw new Refused({ ok: false, status: 404, error: "generation not found" });
   if (gen.status === "approved") throw new Refused({ ok: false, status: 409, error: ALREADY_APPROVED });
@@ -51,7 +54,7 @@ async function approveIn(tx: Tx, trainerId: string, id: string): Promise<Approve
   if (!draft) throw new Refused({ ok: false, status: 409, error: "generation has no draft" });
 
   if (gen.kind === "fill") {
-    const res = await applyFill(tx, trainerId, gen);
+    const res = await applyFill(tx, trainerId, gen, approvedBy);
     if (!res.ok) throw new Refused(res);
     return { ok: true, gen, program: res.program, week: res.program.sessions.find((w) => w.week === res.written[0]) };
   }
@@ -82,7 +85,7 @@ async function approveIn(tx: Tx, trainerId: string, id: string): Promise<Approve
 
     const [program] = await tx
       .update(programs)
-      .set({ sessions: parsedDoc.data, version: prog.version + 1 })
+      .set({ sessions: parsedDoc.data, version: prog.version + 1, ...(approvedBy ? { approvedBy } : {}) })
       .where(eq(programs.id, prog.id))
       .returning();
     await tx.update(aiGenerations).set({ status: "approved", approvedProgramId: prog.id }).where(eq(aiGenerations.id, gen.id));
@@ -118,6 +121,7 @@ async function approveIn(tx: Tx, trainerId: string, id: string): Promise<Approve
       aiAssisted: true,
       createdFromProgramId: gen.basedOnProgramId,
       status: "draft",
+      approvedBy,
     })
     .returning();
   await tx.update(aiGenerations).set({ status: "approved", approvedProgramId: program.id }).where(eq(aiGenerations.id, gen.id));

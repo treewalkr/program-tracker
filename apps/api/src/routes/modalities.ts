@@ -54,8 +54,8 @@ export const modalityRoutes = new Elysia({ prefix: "/v1/modalities", tags: ["mod
   .use(trainerContext)
   .get(
     "/",
-    async ({ trainerId, impersonating }) => {
-      const [rows, uses] = await Promise.all([ensureModalities(trainerId, { write: !impersonating }), usageCounts(trainerId)]);
+    async ({ trainerId, impersonating, can }) => {
+      const [rows, uses] = await Promise.all([ensureModalities(trainerId, { write: !impersonating && can("library.write") }), usageCounts(trainerId)]);
       return rows.map((r) => toDto(r, uses.get(r.id) ?? 0));
     },
     { response: { 200: t.Array(ModalityModel.dto) }, detail: { summary: "Every modality (archived flagged), presets seeded" } }
@@ -76,6 +76,7 @@ export const modalityRoutes = new Elysia({ prefix: "/v1/modalities", tags: ["mod
       return status(201, toDto(created, 0));
     },
     {
+      requires: "library.write",
       body: ModalityModel.create,
       response: { 201: ModalityModel.dto, 409: ErrorBody, 422: ErrorBody },
       detail: { summary: "Add a modality" },
@@ -107,6 +108,7 @@ export const modalityRoutes = new Elysia({ prefix: "/v1/modalities", tags: ["mod
       return toDto(row, uses.get(row.id) ?? 0);
     },
     {
+      requires: "library.write",
       params: idParams,
       body: ModalityModel.update,
       response: { 200: ModalityModel.dto, 404: ErrorBody, 409: ErrorBody, 422: ErrorBody },
@@ -128,5 +130,5 @@ export const modalityRoutes = new Elysia({ prefix: "/v1/modalities", tags: ["mod
       await db.delete(cardioModalities).where(eq(cardioModalities.id, existing.id));
       return status(204);
     },
-    { params: idParams, detail: { summary: "Delete an unused custom modality" } }
+    { requires: "library.write", params: idParams, detail: { summary: "Delete an unused custom modality" } }
   );

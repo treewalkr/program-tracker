@@ -48,6 +48,7 @@ export const cardioTemplateRoutes = new Elysia({ prefix: "/v1/cardio-templates",
       return status(201, row);
     },
     {
+      requires: "library.write",
       body: CardioTemplateModel.create,
       response: { 201: CardioTemplateModel.dto, 422: ErrorBody },
       detail: { summary: "Save a cardio template" },
@@ -63,6 +64,7 @@ export const cardioTemplateRoutes = new Elysia({ prefix: "/v1/cardio-templates",
       return { hidden };
     },
     {
+      requires: "library.write",
       params: t.Object({ key: t.String({ maxLength: 64 }) }),
       body: t.Object({ hidden: t.Boolean() }),
       response: { 200: t.Object({ hidden: t.Array(t.String()) }), 404: ErrorBody },
@@ -92,6 +94,7 @@ export const cardioTemplateRoutes = new Elysia({ prefix: "/v1/cardio-templates",
       return row;
     },
     {
+      requires: "library.write",
       params: idParams,
       body: CardioTemplateModel.update,
       response: { 200: CardioTemplateModel.dto, 404: ErrorBody, 422: ErrorBody },
@@ -109,5 +112,5 @@ export const cardioTemplateRoutes = new Elysia({ prefix: "/v1/cardio-templates",
       if (!gone) return status(404, { error: "template not found" });
       return status(204);
     },
-    { params: idParams, detail: { summary: "Delete a cardio template" } }
+    { requires: "library.write", params: idParams, detail: { summary: "Delete a cardio template" } }
   );

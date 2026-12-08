@@ -89,6 +89,7 @@ export const llmFeedbackRoutes = new Elysia({ prefix: "/v1/ai/feedback", tags: [
       });
     },
     {
+      requires: "ai.use",
       body: LlmFeedbackModel.verdict,
       detail: { summary: "Rate an AI output (thumbs, reasons, comment, what instead) or record a UI-side signal" },
     }
@@ -112,6 +113,7 @@ export const llmFeedbackRoutes = new Elysia({ prefix: "/v1/ai/feedback", tags: [
       return status(204);
     },
     {
+      requires: "ai.use",
       query: LlmFeedbackModel.subject,
       detail: { summary: "Remove the thumbs verdict on an AI output" },
     }
@@ -148,6 +150,7 @@ export const llmFeedbackRoutes = new Elysia({ prefix: "/v1/ai/feedback", tags: [
       });
     },
     {
+      requires: "ai.use",
       body: t.Object({ ...spread(LlmFeedbackModel.note), anchor: Anchor }),
       detail: { summary: "Pin a note to part of an AI output; scope client/always proposes a coaching rule" },
     }
@@ -171,6 +174,7 @@ export const llmFeedbackRoutes = new Elysia({ prefix: "/v1/ai/feedback", tags: [
       return { notes: rows.map(toNoteDto) };
     },
     {
+      requires: "ai.use",
       query: t.Object({ subjectIds: t.String({ maxLength: 8000 }) }),
       detail: { summary: "Notes pinned to these subjects, oldest first" },
     }
@@ -194,6 +198,7 @@ export const llmFeedbackRoutes = new Elysia({ prefix: "/v1/ai/feedback", tags: [
     },
     {
       feature: "ai_drafts",
+      requires: "ai.use",
       params: t.Object({ id: t.String({ format: "uuid" }) }),
       detail: { summary: "Revise the noted draft with the note as the request" },
     }
@@ -219,6 +224,7 @@ export const llmFeedbackRoutes = new Elysia({ prefix: "/v1/ai/feedback", tags: [
       return { verdicts: [...latest.values()].map(toVerdict) };
     },
     {
+      requires: "ai.use",
       query: t.Object({ subjectIds: t.String({ maxLength: 8000 }) }),
       detail: { summary: "Latest thumbs verdict per subject" },
     }

@@ -3,6 +3,7 @@
   import type { KineticChainDto } from "$lib/api/types";
   import ToggleChip from "$lib/ui/ToggleChip.svelte";
   import Button from "$lib/ui/Button.svelte";
+  import Pill from "$lib/ui/Pill.svelte";
 
   let {
     chain,
@@ -10,7 +11,8 @@
     ondirty,
   }: {
     chain: KineticChainDto;
-    onSave: (groups: string[]) => Promise<void>;
+    /** Absent = read-only (a team assistant): the chain's groups show, nothing to toggle. */
+    onSave?: (groups: string[]) => Promise<void>;
     /** Reports unsaved edits so the page can guard navigation. */
     ondirty?: (dirty: boolean) => void;
   } = $props();
@@ -45,7 +47,7 @@
   }
 
   async function save() {
-    if (saving || empty || !dirty) return;
+    if (saving || empty || !dirty || !onSave) return;
     saving = true;
     error = null;
     try {
@@ -67,9 +69,13 @@
     </div>
 
     <div class="chips" role="group" aria-label={`Muscle groups for ${chain.name}`}>
-      {#each CHAIN_MUSCLE_GROUPS as group (group)}
-        <ToggleChip on={selected.includes(group)} onclick={() => toggle(group)}>{group}</ToggleChip>
-      {/each}
+      {#if onSave}
+        {#each CHAIN_MUSCLE_GROUPS as group (group)}
+          <ToggleChip on={selected.includes(group)} onclick={() => toggle(group)}>{group}</ToggleChip>
+        {/each}
+      {:else}
+        {#each chain.muscleGroups as group (group)}<Pill>{group}</Pill>{/each}
+      {/if}
     </div>
 
     <div class="act">

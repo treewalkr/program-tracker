@@ -18,6 +18,11 @@
   import Panel from "$lib/ui/Panel.svelte";
   import Pill from "$lib/ui/Pill.svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
+  import { page } from "$app/state";
+  import { roleEntries } from "$lib/roleGates";
+
+  /** A team assistant reads the schemes: no new, edit, duplicate, hide or delete (the API refuses them too). */
+  const canEdit = $derived(roleEntries(page.data.session).library);
 
   let schemes = $state<PeriodizationSchemeDto[]>([]);
   let hidden = $state<string[]>([]);
@@ -220,7 +225,7 @@
 <div class="stack">
   <Panel title="Your schemes" count={schemes.length}>
     {#snippet act()}
-      <Button small onclick={startNew} disabled={editor?.id === null}>{#snippet icon()}<Icon name="plus" />{/snippet}New scheme</Button>
+      {#if canEdit}<Button small onclick={startNew} disabled={editor?.id === null}>{#snippet icon()}<Icon name="plus" />{/snippet}New scheme</Button>{/if}
     {/snippet}
 
     {#if editor && editor.id === null}{@render schemeEditor()}{/if}
@@ -228,7 +233,7 @@
     {#if !loaded}
       <div class="panel-body"><Skeleton h="120px" /></div>
     {:else if schemes.length === 0 && !editor}
-      <p class="empty">No schemes of your own yet. Duplicate a preset below, or start a new one.</p>
+      <p class="empty">{canEdit ? "No schemes of your own yet. Duplicate a preset below, or start a new one." : "No schemes of your own yet."}</p>
     {:else}
       <ul class="rows">
         {#each schemes as s (s.id)}
@@ -237,9 +242,11 @@
               {@render schemeEditor()}
             {:else}
               {#snippet acts()}
-                <Button small onclick={() => startEdit(s)}>{#snippet icon()}<Icon name="pencil" />{/snippet}Edit</Button>
-                <Button small variant="ghost" onclick={() => duplicateScheme(s)}>Duplicate</Button>
-                <ConfirmButton label="Delete" confirmLabel="Delete {s.name}?" subject={s.name} onconfirm={() => remove(s)} small variant="ghost" class="danger" />
+                {#if canEdit}
+                  <Button small onclick={() => startEdit(s)}>{#snippet icon()}<Icon name="pencil" />{/snippet}Edit</Button>
+                  <Button small variant="ghost" onclick={() => duplicateScheme(s)}>Duplicate</Button>
+                  <ConfirmButton label="Delete" confirmLabel="Delete {s.name}?" subject={s.name} onconfirm={() => remove(s)} small variant="ghost" class="danger" />
+                {/if}
               {/snippet}
               {@render scheme({ name: s.name, weeks: s.weeks, summary: s.description, basis: basisName(s.basedOn) }, acts)}
             {/if}
@@ -257,8 +264,10 @@
         {#each visiblePresets as p (p.key)}
           <li class="row">
             {#snippet acts()}
-              <Button small onclick={() => duplicatePreset(p)}>{#snippet icon()}<Icon name="layers" />{/snippet}Duplicate</Button>
-              <Button small variant="ghost" onclick={() => setHidden(p, true)}>{#snippet icon()}<Icon name="eye" />{/snippet}Hide</Button>
+              {#if canEdit}
+                <Button small onclick={() => duplicatePreset(p)}>{#snippet icon()}<Icon name="layers" />{/snippet}Duplicate</Button>
+                <Button small variant="ghost" onclick={() => setHidden(p, true)}>{#snippet icon()}<Icon name="eye" />{/snippet}Hide</Button>
+              {/if}
             {/snippet}
             {#snippet sources()}
               <details class="sources">
@@ -287,7 +296,7 @@
                 <SchemeShape weeks={p.weeks} scale={shapeScale} />
                 <span class="name">{p.name}</span>
                 <span class="mono weeks">{p.weeks.length} wk</span>
-                <Button small variant="ghost" onclick={() => setHidden(p, false)}>Show</Button>
+                {#if canEdit}<Button small variant="ghost" onclick={() => setHidden(p, false)}>Show</Button>{/if}
               </li>
             {/each}
           </ul>

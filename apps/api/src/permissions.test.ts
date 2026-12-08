@@ -33,6 +33,7 @@ const EXPECTED: Record<string, PlatformCapability> = {
   "POST /v1/admin/trainers/:id/team/members": "trainers.manage",
   "PATCH /v1/admin/trainers/:id/team/members/:memberId": "trainers.manage",
   "DELETE /v1/admin/trainers/:id/team/members/:memberId": "trainers.manage",
+  "GET /v1/admin/trainers/:id/team/history": "trainers.manage",
   "PUT /v1/admin/login-theme": "platform.settings",
   "GET /v1/admin/clients": "platform.settings",
   "GET /v1/admin/clients/:id": "platform.settings",
@@ -54,7 +55,7 @@ const EXPECTED: Record<string, PlatformCapability> = {
 
 describe("route capabilities", () => {
   test("every /v1/admin route declares the capability it needs", () => {
-    const admin = app.routes.filter((r) => r.path.startsWith("/v1/admin"));
+    const admin = app.routes.filter((r) => r.path === "/v1/admin" || r.path.startsWith("/v1/admin/"));
     expect(admin.length).toBeGreaterThan(10);
     const missing = admin.filter((r) => !declaredCapability(r)).map((r) => `${r.method} ${r.path}`);
     expect(missing).toEqual([]);

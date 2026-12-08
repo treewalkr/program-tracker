@@ -46,4 +46,10 @@ export const ProgramModel = {
   startsOn: t.Object({ startsOn: nonNull(ProgramUpdate.properties.startsOn) }),
   /** `toProgramDto`: the row with `sessions` renamed to `weeks`. */
   dto: t.Object({ ...spread(t.Omit(ProgramSelect, ["sessions"])), weeks: ProgramSelect.properties.sessions }),
+  /** One program (`GET /v1/programs/:id`): the dto plus the name of whoever last approved it (`approvedBy`). */
+  detail: t.Object({
+    ...spread(t.Omit(ProgramSelect, ["sessions"])),
+    weeks: ProgramSelect.properties.sessions,
+    approvedByName: t.Optional(t.Nullable(t.String())),
+  }),
 };

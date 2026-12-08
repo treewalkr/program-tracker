@@ -27,6 +27,7 @@ export const notificationRoutes = new Elysia({ prefix: "/v1/notifications", tags
       return { ok: true };
     },
     {
+      requires: "clients.write",
       params: t.Object({ signalId: t.String() }),
       body: t.Object({ until: t.String() }),
     }

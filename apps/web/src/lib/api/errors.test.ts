@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { NETWORK_ERROR, SERVER_ERROR, apiFailure, errorRef, errorText, isTransient, reasonText, saveErrorText } from "./errors";
+import { NETWORK_ERROR, ROLE_REFUSED, SERVER_ERROR, apiFailure, errorRef, errorText, isTransient, reasonText, saveErrorText } from "./errors";
 
 const SQL = 'Failed query: select "id" from "session_logs" params: cb3f678e-1111-4222-8333-944445555666';
 
@@ -9,6 +9,12 @@ describe("apiFailure", () => {
     expect(e.message).toBe("name already taken");
     expect(e.status).toBe(409);
     expect(isTransient(e)).toBe(false);
+  });
+
+  test("a team role's refusal reads as a sentence about the role", () => {
+    expect(apiFailure({ status: 403, value: { error: "your role can't do that" } }).message).toBe(ROLE_REFUSED);
+    // a platform refusal keeps its own words
+    expect(apiFailure({ status: 403, value: { error: "admin only" } }).message).toBe("admin only");
   });
 
   test("a 5xx never shows its body, raw string or not", () => {

@@ -26,6 +26,10 @@
   import LeaveGuard from "$lib/ui/LeaveGuard.svelte";
   import { createLibraryGuard } from "$lib/libraryGuard.svelte";
   import { editChanged } from "$lib/libraryDraft";
+  import { roleEntries } from "$lib/roleGates";
+
+  /** A team assistant reads the examples: no reuse, edit or remove (the API refuses them too). */
+  const canEdit = $derived(roleEntries(page.data.session).programs);
 
   let examples = $state<ProgramExampleDto[]>([]);
   let clients = $state<ClientDto[]>([]);
@@ -287,7 +291,7 @@
                 </form>
                 <p class="subtle reuse-hint">Copies this program as a new draft for the member. Nothing is activated.</p>
                 {#if error}<p class="err" role="alert">{error}</p>{/if}
-              {:else}
+              {:else if canEdit}
                 <div class="row-actions">
                   <Button small onclick={() => startReuse(e)} disabled={clients.length === 0}>Use for member…</Button>
                   <Button variant="ghost" small onclick={() => startEdit(e)}>Edit</Button>

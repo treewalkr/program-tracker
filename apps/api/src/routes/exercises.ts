@@ -133,6 +133,7 @@ export const exerciseRoutes = new Elysia({ prefix: "/v1/exercises", tags: ["exer
       return status(201, toDto(created, 0));
     },
     {
+      requires: "library.write",
       body: ExerciseModel.create,
     }
   )
@@ -191,6 +192,7 @@ export const exerciseRoutes = new Elysia({ prefix: "/v1/exercises", tags: ["exer
       return toDto(row, uses.get(row.id) ?? 0);
     },
     {
+      requires: "library.write",
       params: t.Object({ id: t.String({ format: "uuid" }) }),
       body: ExerciseModel.update,
     }
@@ -217,5 +219,5 @@ export const exerciseRoutes = new Elysia({ prefix: "/v1/exercises", tags: ["exer
       await db.delete(exercises).where(eq(exercises.id, existing.id));
       return status(204);
     },
-    { params: t.Object({ id: t.String({ format: "uuid" }) }) }
+    { requires: "library.write", params: t.Object({ id: t.String({ format: "uuid" }) }) }
   );

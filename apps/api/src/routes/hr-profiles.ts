@@ -64,6 +64,7 @@ export const hrProfileRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clien
       return status(201, row);
     },
     {
+      requires: "clients.write",
       params: t.Object({ id: t.String({ format: "uuid" }) }),
       body: HrProfileModel.create,
       response: { 201: HrProfileModel.dto, 404: ErrorBody, 422: ErrorBody },
