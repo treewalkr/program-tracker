@@ -163,7 +163,10 @@ export const portalRoutes = new Elysia({ prefix: "/v1/portal", tags: ["portal"] 
   .get(
     "/week",
     async ({ clientId, permissions, query }) => {
-      // the phone's date drives the week rollover; one that's off by more than a day is ignored
+      // the phone's date drives the week rollover; one that's off by more than a day is ignored.
+      // Accepted: on the last day of a block week the phone's "tomorrow" (the ±1 day time-zone
+      // slack) already shows the next block week as this week, even with `nextWeek` off — never
+      // further (pinned in portal-permissions.test.ts)
       const today = portalToday(query.today, Date.now()) ?? portalToday(undefined, Date.now())!;
       return PortalWeekDto.parse(await loadPortalWeek(clientId, nowOfDate(today), { nextWeek: permissions.nextWeek }));
     },

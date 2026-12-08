@@ -310,6 +310,33 @@ describe.skipIf(!dbUp)("portal permissions", () => {
     await store(null);
   });
 
+  test("nextWeek off and the phone's date: a day ahead is the time-zone slack (accepted), two days ahead is ignored", async () => {
+    // Week 1 ends today: the phone's "tomorrow" opens Week 2 as this week — the known ±1 day
+    // slack — but nothing past it, and never the week after
+    const [c] = await db.insert(clients).values({ trainerId, name: "ZZ Perm Edge", portalEnabledAt: new Date(), portalPermissions: { nextWeek: false } }).returning();
+    try {
+      await db.insert(programs).values({
+        trainerId,
+        clientId: c.id,
+        name: "Edge Block",
+        status: "active",
+        activatedAt: new Date(),
+        startsOn: addDays(today, -6),
+        sessions: [1, 2, 3].map((week) => ({ week, sessions: [session(crypto.randomUUID(), crypto.randomUUID(), `W${week}`, 1)] })),
+      });
+      const t = (await createClientSession(c.id)).token;
+      const weeksOn = async (day?: string) =>
+        (await call("GET", `/v1/portal/week${day ? `?today=${day}` : ""}`, { client: t })).body.weeks.map((x: any) => x.week);
+      expect(await weeksOn()).toEqual([1]);
+      expect(await weeksOn(today)).toEqual([1]);
+      expect(await weeksOn(addDays(today, 1))).toEqual([2]);
+      expect(await weeksOn(addDays(today, 2))).toEqual([1]);
+      expect(await weeksOn(addDays(today, 8))).toEqual([1]);
+    } finally {
+      await db.delete(clients).where(eq(clients.id, c.id));
+    }
+  });
+
   describe("during a view as trainer", () => {
     const saved = { AUTH_DISABLED: process.env.AUTH_DISABLED };
     let flagWas = false;
