@@ -34,7 +34,12 @@ import { getDefaultTrainerId } from "./trainer";
  *   (`mayResolve`), its duplicates' reporters still hear
  */
 
-/** The admin's trainer id: ADMIN_EMAIL's row, or with auth off the oldest trainer (who acts as admin). */
+/**
+ * The env admin's trainer id: ADMIN_EMAIL's row, or with auth off the oldest
+ * trainer (who acts as admin). With several platform admins this stays the env
+ * admin: the AI answers mode is one platform setting kept on that row (any
+ * admin's PUT /v1/account/feedback-ai writes it there).
+ */
 export async function adminTrainerId(): Promise<string | null> {
   const email = adminEmailFromEnv();
   if (email) {

@@ -1,7 +1,9 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { authSessions, db, feedbackItems, impersonations, trainers } from "@pt/db";
+import type { PlatformCapability, PlatformRole } from "@pt/shared";
 import { flagEnabled } from "./flags";
+import { capabilitiesOf, roleOf } from "./permissions";
 
 /**
  * Google sign-in for invited trainers.
@@ -218,8 +220,16 @@ export interface SessionTrainer {
   name: string;
   email: string;
   avatarUrl: string | null;
+  /** A full platform admin (the env admin or `platform_role = admin`). Kept for older web builds. */
   isAdmin: boolean;
+  /** Their platform role: admin for the env admin whatever the column says; null = an ordinary trainer. */
+  platformRole: PlatformRole | null;
+  /** What that role may do on the platform (lib/permissions). */
+  capabilities: PlatformCapability[];
 }
+
+/** No platform rights: the viewed trainer during a "view as trainer". */
+export const NO_PLATFORM = { isAdmin: false, platformRole: null, capabilities: [] as PlatformCapability[] };
 
 /** Why a view that is still on the session no longer applies. */
 export type ViewEnded = "expired" | "flag_off" | "disabled";
@@ -251,7 +261,9 @@ const actingTrainers = alias(trainers, "acting_trainer");
  * The session behind a cookie token, with any "view as trainer" on it, or null
  * when missing, expired or the signed-in trainer is disabled. Never writes:
  * a view past its time, with the flag off, on a disabled trainer or by someone
- * who is no longer the admin just reports `ended` and stops applying.
+ * who may no longer view as trainers (`impersonate.view`) just reports `ended`
+ * and stops applying. The actor's role is read fresh on every request, so a
+ * role granted or removed applies from the next one.
  */
 export async function resolveSession(token: string | undefined, now = new Date()): Promise<ResolvedSession | null> {
   if (!token) return null;
@@ -259,6 +271,7 @@ export async function resolveSession(token: string | undefined, now = new Date()
   const [row] = await db
     .select({
       actor: { id: trainers.id, name: trainers.name, email: trainers.email, avatarUrl: trainers.avatarUrl },
+      actorRole: trainers.platformRole,
       actingUntil: authSessions.actingUntil,
       actingWritesUntil: authSessions.actingWritesUntil,
       impersonationId: authSessions.impersonationId,
@@ -268,6 +281,7 @@ export async function resolveSession(token: string | undefined, now = new Date()
         email: actingTrainers.email,
         avatarUrl: actingTrainers.avatarUrl,
         disabledAt: actingTrainers.disabledAt,
+        platformRole: actingTrainers.platformRole,
       },
       ticket: { id: feedbackItems.id, number: feedbackItems.number, route: feedbackItems.route },
     })
@@ -279,21 +293,28 @@ export async function resolveSession(token: string | undefined, now = new Date()
     .where(and(eq(authSessions.id, sessionId), gt(authSessions.expiresAt, now), isNull(trainers.disabledAt)))
     .limit(1);
   if (!row) return null;
-  const actor = { ...row.actor, isAdmin: isAdminEmail(row.actor.email) };
+  const platformRole = roleOf(isAdminEmail(row.actor.email), row.actorRole);
+  const actor: SessionTrainer = {
+    ...row.actor,
+    isAdmin: platformRole === "admin",
+    platformRole,
+    capabilities: capabilitiesOf(platformRole),
+  };
   if (!row.acting?.id || !row.actingUntil) return { sessionId, actor, view: null, ended: null };
-  const { disabledAt, ...acting } = row.acting;
+  const { disabledAt, platformRole: actingRole, ...acting } = row.acting;
   const view: ActingView = {
     impersonationId: row.impersonationId,
     trainer: acting,
     ticket: row.ticket?.id ? row.ticket : null,
     until: row.actingUntil,
-    writesUntil: row.actingWritesUntil,
+    // Allow edits holds only while the viewer may still edit: a demotion locks it from the next request
+    writesUntil: actor.capabilities.includes("impersonate.edit") ? row.actingWritesUntil : null,
   };
   const ended: ViewEnded | null = !(await flagEnabled("impersonation"))
     ? "flag_off"
     : disabledAt
       ? "disabled"
-      : !actor.isAdmin || row.actingUntil <= now
+      : !actor.capabilities.includes("impersonate.view") || roleOf(isAdminEmail(acting.email), actingRole) || row.actingUntil <= now
         ? "expired"
         : null;
   return { sessionId, actor, view, ended };
@@ -307,7 +328,7 @@ export const viewWritable = (view: ActingView, now = new Date()) =>
 export async function trainerForToken(token: string | undefined): Promise<SessionTrainer | null> {
   const session = await resolveSession(token);
   if (!session) return null;
-  return session.view && !session.ended ? { ...session.view.trainer, isAdmin: false } : session.actor;
+  return session.view && !session.ended ? { ...session.view.trainer, ...NO_PLATFORM } : session.actor;
 }
 
 export async function deleteSession(token: string | undefined): Promise<void> {

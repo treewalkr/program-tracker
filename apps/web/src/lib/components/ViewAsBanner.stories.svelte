@@ -40,6 +40,7 @@
 <Story name="Read-only" />
 <Story name="Read-only (Thai)" args={{ locale: 'th' }} />
 <Story name="No ticket" args={{ view: { ...view, ticket: null } }} />
+<Story name="Support (read-only, no Allow edits)" args={{ view: { ...view, canAllowEdits: false } }} />
 <Story name="Edits on" args={{ view: { ...view, writesUntil: at(9) } }} />
 <Story name="Edits on (Thai)" args={{ view: { ...view, writesUntil: at(9) }, locale: 'th' }} />
 <Story name="Ended" args={{ view: { ...view, ended: 'expired' } }} />

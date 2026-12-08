@@ -1,0 +1,68 @@
+import { status } from "elysia";
+import {
+  PLATFORM_CAPABILITIES,
+  capabilitiesOf,
+  isPlatformRole,
+  type PlatformCapability,
+  type PlatformRole,
+} from "@pt/shared";
+
+/**
+ * The permission spine. The role → capability map lives in @pt/shared
+ * (permissions.ts) so the web reads the same one; this file turns it into
+ * request-time checks.
+ *
+ * - `roleOf`: ADMIN_EMAIL is always admin (break-glass), else the stored
+ *   `trainers.platform_role`.
+ * - `trainerContext` resolves `can(cap)` and `capabilities` per request: the
+ *   signed-in actor's, none during a "view as trainer", all with AUTH_DISABLED.
+ * - Routes declare what they need with the `requires` macro
+ *   (`{ requires: "trainers.manage" }`), registered on `trainerContext`; the
+ *   guard below is its beforeHandle. `permissions.test.ts` walks `app.routes`
+ *   and fails when an admin route declares nothing.
+ *
+ * Teams (later) will add workspace capabilities to the same `can`.
+ */
+
+export type Can = (cap: PlatformCapability) => boolean;
+
+export const ALL_CAPABILITIES: readonly PlatformCapability[] = PLATFORM_CAPABILITIES;
+
+/** The actor's platform role: the env admin is always admin; an unknown stored value counts as none. */
+export const roleOf = (isEnvAdmin: boolean, stored: string | null | undefined): PlatformRole | null =>
+  isEnvAdmin ? "admin" : isPlatformRole(stored) ? stored : null;
+
+export const canFrom =
+  (capabilities: readonly PlatformCapability[]): Can =>
+  (cap) =>
+    capabilities.includes(cap);
+
+/** The 403 body; the same words as before roles, so older web builds read it as they did. */
+export const FORBIDDEN = { error: "admin only" } as const;
+
+/**
+ * The `requires` macro's beforeHandle: 403 unless the request's `can` allows
+ * `cap`. Tagged with the capability so tests can read it off `app.routes`.
+ */
+export const requireCapability = (cap: PlatformCapability) =>
+  Object.assign(({ can }: { can?: Can }) => (can?.(cap) ? undefined : status(403, FORBIDDEN)), { capability: cap });
+
+/** The capability a compiled route declared with `requires`, or null. */
+export function declaredCapability(route: { hooks: unknown }): PlatformCapability | null {
+  const hooks = (route.hooks as { beforeHandle?: { fn?: { capability?: PlatformCapability } }[] }).beforeHandle ?? [];
+  return hooks.find((h) => h.fn?.capability)?.fn?.capability ?? null;
+}
+
+/**
+ * Fails closed at boot: throws unless every route on `app` declares a
+ * capability with `requires`. Wrap a plugin whose routes are all platform-only
+ * (`/v1/admin`), so a new route without one stops the API from starting
+ * instead of serving it to every role.
+ */
+export function assertDeclared<T extends { routes: { method: string; path: string; hooks: unknown }[] }>(app: T): T {
+  const missing = app.routes.filter((r) => !declaredCapability(r)).map((r) => `${r.method} ${r.path}`);
+  if (missing.length) throw new Error(`routes with no capability (add { requires: "…" }): ${missing.join(", ")}`);
+  return app;
+}
+
+export { capabilitiesOf };

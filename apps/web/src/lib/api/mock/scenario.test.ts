@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mockFlags } from "./scenario";
+import { mockAccess, mockFlags } from "./scenario";
 
 const q = (s: string) => new URLSearchParams(s);
 
@@ -28,5 +28,30 @@ describe("mockFlags", () => {
     expect(mockFlags(q("")).planChat).toBe(false);
     expect(mockFlags(q("flags=plan_chat_only")).planChatMode).toBe("only");
     expect(mockFlags(q("")).planChatMode).toBe("only");
+  });
+});
+
+describe("mockAccess", () => {
+  const g = globalThis as { sessionStorage?: unknown };
+  afterEach(() => delete g.sessionStorage);
+
+  test("the demo is the admin unless ?role= picks another", () => {
+    expect(mockAccess(q(""))).toEqual({});
+    expect(mockAccess(q("role=support"))).toEqual({
+      platformRole: "support",
+      capabilities: ["trainers.read", "impersonate.view", "feedback.answer"],
+    });
+    expect(mockAccess(q("role=trainer"))).toEqual({ platformRole: null, capabilities: [] });
+    expect(mockAccess(q("role=admin")).capabilities).toContain("roles.manage");
+    expect(mockAccess(q("role=owner"))).toEqual({});
+  });
+
+  test("kept for the tab until ?role=off", () => {
+    const store = new Map<string, string>();
+    g.sessionStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+    expect(mockAccess(q("role=support")).platformRole).toBe("support");
+    expect(mockAccess(q("")).platformRole).toBe("support");
+    expect(mockAccess(q("role=off"))).toEqual({});
+    expect(mockAccess(q(""))).toEqual({});
   });
 });

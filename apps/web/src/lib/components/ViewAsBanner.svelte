@@ -90,7 +90,8 @@
       {#if error}<span class="error" role="alert">{error}</span>{/if}
       {#if mode === "edits"}
         <button type="button" class="bar-btn" disabled={busy} onclick={onlock}><Icon name="lock" />{text.lock}</button>
-      {:else}
+      {:else if view.canAllowEdits !== false}
+        <!-- support views read-only: no Allow edits (the API refuses it too) -->
         <button type="button" class="bar-btn" disabled={busy} onclick={openAllow} aria-haspopup="dialog">{text.allowEdits}</button>
       {/if}
       <button type="button" class="bar-btn solid" disabled={busy} onclick={onstop}>{busy ? text.stopping : text.stop}</button>

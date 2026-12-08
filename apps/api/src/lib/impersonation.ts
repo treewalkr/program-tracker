@@ -13,6 +13,7 @@ import {
 import { FEEDBACK_VIEWED_NOTE, feedbackHandle } from "@pt/shared";
 import { isAdminEmail, safeReturnTo, type ResolvedSession } from "./auth";
 import { firstName } from "./trainer-context";
+import { roleOf } from "./permissions";
 
 /**
  * "View as trainer": the admin opens the app as a trainer to see what they saw.
@@ -42,7 +43,7 @@ async function closeView(session: ResolvedSession, by: ImpersonationEndReason, n
     .where(eq(authSessions.id, session.sessionId));
 }
 
-/** Start viewing as a trainer. The caller has checked the admin and the flag. */
+/** Start viewing as a trainer. The caller has checked `impersonate.view` and the flag. */
 export async function startView(
   session: ResolvedSession,
   input: { trainerId: string; ticketId?: string; reason?: string },
@@ -50,7 +51,9 @@ export async function startView(
 ): Promise<{ returnTo: string; until: Date } | StartFailure> {
   const [target] = await db.select().from(trainers).where(eq(trainers.id, input.trainerId));
   if (!target) return { status: 404, error: "trainer not found" };
-  if (target.id === session.actor.id || isAdminEmail(target.email)) return { status: 409, error: "you can't view your own account" };
+  if (target.id === session.actor.id) return { status: 409, error: "you can't view your own account" };
+  // platform accounts (the env admin, admin or support) are never viewed as
+  if (roleOf(isAdminEmail(target.email), target.platformRole)) return { status: 409, error: "you can't view a platform admin or support account" };
   if (target.disabledAt) return { status: 409, error: `${firstName(target.name)}'s account is disabled` };
 
   let ticket: { id: string; route: string } | null = null;
@@ -100,14 +103,18 @@ export async function stopView(session: ResolvedSession): Promise<{ returnTo: st
   return { returnTo: ticket ? `/feedback#${feedbackHandle(ticket.number)}` : "/admin" };
 }
 
-/** Allow edits for EDITS_MS, capped at the view's end. Needs the trainer's first name typed back. */
+/**
+ * Allow edits for EDITS_MS, capped at the view's end. Needs the trainer's first
+ * name typed back, and the `impersonate.edit` capability (support views read-only).
+ */
 export async function allowEdits(
   session: ResolvedSession,
   confirm: string,
   now = new Date(),
-): Promise<{ writesUntil: Date } | { status: 409 | 422; error: string }> {
+): Promise<{ writesUntil: Date } | { status: 403 | 409 | 422; error: string }> {
   const view = session.view;
   if (!view || session.ended) return { status: 409, error: "not viewing as anyone" };
+  if (!session.actor.capabilities.includes("impersonate.edit")) return { status: 403, error: "your role views read-only" };
   const name = firstName(view.trainer.name);
   if (confirm.trim().toLocaleLowerCase() !== name.toLocaleLowerCase()) {
     return { status: 422, error: `type ${name} to allow edits` };
@@ -135,6 +142,8 @@ export function impersonatorOf(session: ResolvedSession, now = new Date()) {
     writesUntil: view.writesUntil && view.writesUntil > now && !session.ended ? view.writesUntil.toISOString() : null,
     /** null while live; else why the view stopped applying — the banner says so and offers to close it. */
     ended: session.ended,
+    /** The viewer may Allow edits (`impersonate.edit`); support views read-only. */
+    canAllowEdits: actor.capabilities.includes("impersonate.edit"),
   };
 }
 

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { page } from "$app/state";
+  import { sessionCan } from "$lib/access";
   import { FEEDBACK_AI_AUTHOR_NAME, FEEDBACK_VIEWED_NOTE_TEXT, feedbackHandle, isViewedNote, type FeedbackComment, type FeedbackItem } from "@pt/shared";
   import { i18n } from "$lib/portal/i18n.svelte";
   import { fmtDate, fmtDateTime } from "$lib/format";
@@ -38,6 +40,9 @@
     collapsible?: boolean;
   }
   let { item, onposted, onchange, collapsible = false }: Props = $props();
+
+  /** Discarding a draft or note is the admin's (`feedback.manage`); support only sends. No session (Storybook) shows it. */
+  const canDiscard = $derived(!page.data.session || sessionCan(page.data.session, "feedback.manage"));
 
   let draft = $state("");
   const tray = new ImageTray();
@@ -274,7 +279,7 @@
       {:else}
         <Button small disabled={busyId !== null} onclick={() => startEdit(c)}>Edit</Button>
       {/if}
-      <Button small variant="ghost" disabled={busyId !== null} onclick={() => discard(c)}>Discard</Button>
+      {#if canDiscard}<Button small variant="ghost" disabled={busyId !== null} onclick={() => discard(c)}>Discard</Button>{/if}
       <span class="hint">Only you see this until you send it.</span>
     </div>
     {#if aiError?.id === c.id}<p class="error" role="alert">{aiError.message}</p>{/if}
@@ -299,7 +304,7 @@
         {/if}
         {@render when(c.createdAt)}
       </div>
-      <button type="button" class="dismiss" disabled={busyId !== null} onclick={() => discard(c)}>Dismiss</button>
+      {#if canDiscard}<button type="button" class="dismiss" disabled={busyId !== null} onclick={() => discard(c)}>Dismiss</button>{/if}
     </div>
     <div class="body md" class:folded={more && !open}>{@render html(c.body)}</div>
     {#if more}

@@ -2,12 +2,12 @@
   import { page } from "$app/state";
   import PageHead from "$lib/ui/PageHead.svelte";
   import SettingsRail from "$lib/components/SettingsRail.svelte";
-  import { activeSection, isAdminSession, settingsGroups } from "$lib/settingsNav";
+  import { activeSection, settingsGroupsFor } from "$lib/settingsNav";
   import { appPath } from "$lib/portal/lang";
 
   let { children, data } = $props();
 
-  const groups = $derived(settingsGroups(isAdminSession(data.session)));
+  const groups = $derived(settingsGroupsFor(data.session));
   const here = $derived(appPath(page.url));
   const section = $derived(activeSection(groups, here));
 </script>

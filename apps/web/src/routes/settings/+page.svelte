@@ -2,7 +2,7 @@
   import Panel from "$lib/ui/Panel.svelte";
   import Icon, { type IconName } from "$lib/ui/Icon.svelte";
   import { theme, PALETTES, type ThemePref, type PaletteId, type Mode } from "$lib/theme.svelte";
-  import { isAdminSession } from "$lib/settingsNav";
+  import { sessionCan } from "$lib/access";
   import LoginPageSettings from "$lib/components/login/LoginPageSettings.svelte";
 
   let { data } = $props();
@@ -76,7 +76,7 @@
   </div>
 </Panel>
 
-{#if isAdminSession(data.session)}
+{#if sessionCan(data.session, "platform.settings")}
   <section class="login-page" id="login-page" aria-labelledby="login-page-head">
     <header>
       <h2 id="login-page-head">Login page <span class="note">Workspace · Admin</span></h2>

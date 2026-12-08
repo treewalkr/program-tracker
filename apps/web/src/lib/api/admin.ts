@@ -1,4 +1,4 @@
-import type { ClientExperience, ClientSex, ClientStatus, ProgramWeek } from "@pt/shared";
+import type { ClientExperience, ClientSex, ClientStatus, PlatformRole, ProgramWeek } from "@pt/shared";
 import { client } from "./treaty";
 import { apiErrorText } from "./errors";
 
@@ -9,7 +9,10 @@ export interface TrainerAccount {
   avatarUrl: string | null;
   /** invited = added, never signed in; active = has signed in; disabled = blocked by the admin. */
   access: "invited" | "active" | "disabled";
+  /** The env admin (ADMIN_EMAIL): access, role and views locked. */
   isAdmin: boolean;
+  /** admin / support (the env admin is always admin); null = an ordinary trainer. Missing from an older API. */
+  platformRole?: PlatformRole | null;
   clientCount: number;
   createdAt: string;
   lastSignInAt: string | null;
@@ -166,6 +169,12 @@ export const adminApi = {
   },
   async updateTrainer(id: string, body: { name?: string; disabled?: boolean }): Promise<TrainerAccount> {
     const { data, error } = await client.v1.admin.trainers({ id }).patch(body);
+    if (error) throw new Error(message(error));
+    return data;
+  },
+  /** Grant (admin, support) or clear (null) a trainer's platform role. */
+  async setRole(id: string, role: PlatformRole | null): Promise<TrainerAccount> {
+    const { data, error } = await client.v1.admin.trainers({ id }).role.put({ role });
     if (error) throw new Error(message(error));
     return data;
   },
