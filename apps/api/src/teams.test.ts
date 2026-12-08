@@ -15,6 +15,7 @@ import {
   requestLogs,
   sessionLogs,
   sessionTypes,
+  teamMemberEvents,
   teamMembers,
   trainerFeatures,
   trainers,
@@ -23,6 +24,7 @@ import { DEFAULT_DELOAD, TEAM_CAPABILITIES, unpinnedContext } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { createSession, resolveSession, sha256, SESSION_COOKIE } from "./lib/auth";
 import { setFlag } from "./lib/flags";
+import * as teamEvents from "./lib/team-events";
 import { settleRequestLogs } from "./lib/request-log";
 import { Elysia } from "elysia";
 import { assertDeclared } from "./lib/permissions";
@@ -764,6 +766,121 @@ describe.skipIf(!dbUp)("teams", () => {
       expect((await call("POST", "/v1/auth/workspace", sol, { workspaceId: id.kai })).status).toBe(200);
       expect((await json(get("/v1/auth/me", sol))).workspace).toMatchObject({ id: id.kai, role: "assistant" });
       expect((await call("POST", "/v1/clients", sol, { name: "ZZ by an assistant" })).status).toBe(403);
+    });
+  });
+
+  describe("team history (4b)", () => {
+    const adminCall = async (method: string, path: string, body?: unknown) => call(method, path, await tokenFor("admin"), body);
+    const events = async (workspaceId: string) =>
+      db.select().from(teamMemberEvents).where(eq(teamMemberEvents.workspaceTrainerId, workspaceId)).orderBy(teamMemberEvents.createdAt);
+    beforeEach(async () => {
+      await db.delete(teamMemberEvents).where(inArray(teamMemberEvents.workspaceTrainerId, [id.kai, id.bo, id.sol]));
+    });
+
+    test("each change writes exactly one event, with the admin as its actor", async () => {
+      let seen = 0;
+      /** Run one change; exactly one new event, matching `want`. */
+      const step = async (res: Promise<Response>, ok: number, want: Record<string, unknown>) => {
+        const r = await res;
+        expect(r.status).toBe(ok);
+        const rows = await events(id.sol);
+        expect(rows.length).toBe(seen + 1);
+        seen = rows.length;
+        expect(rows.at(-1)).toMatchObject({ actorTrainerId: id.admin, ...want });
+        return r;
+      };
+      const members = `/v1/admin/trainers/${id.sol}/team/members`;
+      await step(adminCall("PUT", `/v1/admin/trainers/${id.sol}/team`, { name: "Sol's Box" }), 200, { action: "team_created", fromValue: null, toValue: "Sol's Box" });
+      await step(adminCall("PUT", `/v1/admin/trainers/${id.sol}/team`, { name: "Sol's Barn" }), 200, { action: "team_renamed", fromValue: "Sol's Box", toValue: "Sol's Barn" });
+      await step(adminCall("POST", members, { trainerId: id.mia, role: "coach" }), 201, {
+        action: "member_added",
+        memberTrainerId: id.mia,
+        memberEmail: EMAIL("mia"),
+        memberName: "Mia Wong",
+        toValue: "coach",
+      });
+      await step(adminCall("PATCH", `${members}/${id.mia}`, { role: "assistant" }), 200, { action: "role_changed", memberTrainerId: id.mia, fromValue: "coach", toValue: "assistant" });
+      const added = await step(adminCall("POST", members, { email: EMAIL("new"), name: "New Person", role: "assistant" }), 201, {
+        action: "member_added",
+        memberEmail: EMAIL("new"),
+        toValue: "assistant",
+      });
+      const fresh = ((await added.json()) as { trainers: { id: string; email: string }[] }).trainers.find((t) => t.email === EMAIL("new"))!;
+      await step(adminCall("PATCH", `/v1/admin/trainers/${fresh.id}`, { memberOnly: true }), 200, { action: "member_only_set", memberTrainerId: fresh.id });
+      await step(adminCall("PATCH", `/v1/admin/trainers/${fresh.id}`, { memberOnly: false }), 200, { action: "member_only_cleared", memberTrainerId: fresh.id });
+      await step(adminCall("DELETE", `${members}/${id.mia}`), 200, { action: "member_removed", memberTrainerId: id.mia, fromValue: "assistant" });
+      // deleting an unused invite takes them out of the team too: the row keeps their name
+      await step(adminCall("DELETE", `/v1/admin/trainers/${fresh.id}`), 204, {
+        action: "member_removed",
+        memberTrainerId: null,
+        memberEmail: EMAIL("new"),
+        memberName: "New Person",
+        fromValue: "assistant",
+      });
+      await step(adminCall("PUT", `/v1/admin/trainers/${id.sol}/team`, { name: null }), 200, { action: "team_closed", fromValue: "Sol's Barn", toValue: null });
+    });
+
+    test("adding a new team-only person records both changes", async () => {
+      const res = await adminCall("POST", `/v1/admin/trainers/${id.kai}/team/members`, { email: EMAIL("new"), name: "New Person", role: "coach", memberOnly: true });
+      expect(res.status).toBe(201);
+      expect((await events(id.kai)).map((e) => e.action)).toEqual(["member_added", "member_only_set"]);
+    });
+
+    test("a refused or failed change writes none", async () => {
+      const before = await events(id.kai);
+      const kaiMembers = `/v1/admin/trainers/${id.kai}/team/members`;
+      expect((await adminCall("POST", kaiMembers, { trainerId: id.kai, role: "coach" })).status).toBe(409); // the owner
+      expect((await adminCall("POST", kaiMembers, { trainerId: id.mia, role: "coach" })).status).toBe(409); // already in
+      expect((await adminCall("POST", kaiMembers, { trainerId: id.sol, role: "owner" })).status).toBe(422); // unknown role
+      expect((await adminCall("PATCH", `${kaiMembers}/${id.sol}`, { role: "coach" })).status).toBe(404); // not a member
+      expect((await adminCall("PATCH", `${kaiMembers}/${id.mia}`, { role: "coach" })).status).toBe(200); // no change
+      expect((await adminCall("PUT", `/v1/admin/trainers/${id.kai}/team`, { name: null })).status).toBe(409); // has members
+      expect((await adminCall("PUT", `/v1/admin/trainers/${id.kai}/team`, { name: "Kai's Studio" })).status).toBe(200); // same name
+      expect((await adminCall("DELETE", `${kaiMembers}/${id.sol}`)).status).toBe(404);
+      expect((await adminCall("PATCH", `/v1/admin/trainers/${id.lee}`, { memberOnly: true })).status).toBe(200); // already team-only
+      // support may read the trainer list but not change a team
+      await db.update(trainers).set({ platformRole: "support" }).where(eq(trainers.id, id.bo));
+      try {
+        expect((await call("POST", kaiMembers, await tokenFor("bo"), { trainerId: id.sol, role: "coach" })).status).toBe(403);
+      } finally {
+        await db.update(trainers).set({ platformRole: null }).where(eq(trainers.id, id.bo));
+      }
+      // one transaction: when the event can't be written, the change itself rolls back
+      const failing = spyOn(teamEvents, "recordTeamEvents").mockImplementationOnce(async () => {
+        throw new Error("event write failed");
+      });
+      const quiet = spyOn(console, "error").mockImplementation(() => {});
+      try {
+        expect((await adminCall("DELETE", `${kaiMembers}/${id.mia}`)).status).toBe(500);
+        expect(failing).toHaveBeenCalledTimes(1);
+      } finally {
+        failing.mockRestore();
+        quiet.mockRestore();
+      }
+      expect(await events(id.kai)).toEqual(before);
+      expect((await db.select().from(teamMembers).where(eq(teamMembers.memberTrainerId, id.mia))).length).toBe(2);
+    });
+
+    test("the admin reads a team's history newest first; support is refused it", async () => {
+      await adminCall("POST", `/v1/admin/trainers/${id.kai}/team/members`, { trainerId: id.sol, role: "coach" });
+      await adminCall("PATCH", `/v1/admin/trainers/${id.kai}/team/members/${id.sol}`, { role: "assistant" });
+      const read = await adminCall("GET", `/v1/admin/trainers/${id.kai}/team/history`);
+      expect(read.status).toBe(200);
+      const body = (await read.json()) as { events: Record<string, unknown>[] };
+      expect(body.events).toMatchObject([
+        { action: "role_changed", memberId: id.sol, memberName: "Sol Ray", from: "coach", to: "assistant", actorName: "The Boss" },
+        { action: "member_added", memberId: id.sol, to: "coach", actorName: "The Boss" },
+      ]);
+      await db.update(trainers).set({ platformRole: "support" }).where(eq(trainers.id, id.bo));
+      try {
+        expect((await call("GET", `/v1/admin/trainers/${id.kai}/team/history`, await tokenFor("bo"))).status).toBe(403);
+      } finally {
+        await db.update(trainers).set({ platformRole: null }).where(eq(trainers.id, id.bo));
+      }
+      // a coach of the team gets nothing either (no platform role)
+      expect((await call("GET", `/v1/admin/trainers/${id.kai}/team/history`, await tokenFor("mia"))).status).toBe(403);
+      await setFlag("teams", false, null);
+      expect((await adminCall("GET", `/v1/admin/trainers/${id.kai}/team/history`)).status).toBe(404);
     });
   });
 

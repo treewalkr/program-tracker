@@ -9,6 +9,7 @@ import { FLAGS, FLAG_VALUES, flagEnabled, isFlagValue, listFlags, setFlag } from
 import { featureStates, overridesFor, setFeatureOverride } from "../lib/features";
 import { accessLog, startView } from "../lib/impersonation";
 import { teamsOf } from "../lib/workspace";
+import { recordTeamEvents, teamHistory } from "../lib/team-events";
 import { withExerciseNames } from "../lib/exercise-names";
 import { trainerContext } from "../lib/trainer-context";
 import { datasetStats } from "../lib/llm-dataset";
@@ -191,7 +192,7 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
   )
   .patch(
     "/trainers/:id",
-    async ({ params, body, status, personId }) => {
+    async ({ params, body, status, personId, actorId }) => {
       const [row] = await db.select().from(trainers).where(eq(trainers.id, params.id));
       if (!row) return status(404, { error: "trainer not found" });
       if (body.disabled && isAdminEmail(row.email)) return status(409, { error: "the admin account can't be disabled" });
@@ -209,8 +210,23 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
       if (body.name !== undefined) patch.name = body.name.trim();
       if (body.disabled !== undefined) patch.disabledAt = body.disabled ? (row.disabledAt ?? new Date()) : null;
       if (body.memberOnly !== undefined) patch.memberOnly = body.memberOnly;
+      const onlyChanged = body.memberOnly !== undefined && body.memberOnly !== row.memberOnly;
       const [updated] = Object.keys(patch).length
-        ? await db.update(trainers).set(patch).where(eq(trainers.id, row.id)).returning()
+        ? await db.transaction(async (tx) => {
+            const out = await tx.update(trainers).set(patch).where(eq(trainers.id, row.id)).returning();
+            // team-only is the person's: each team they are in records it in its history
+            if (onlyChanged) {
+              const teams = await tx
+                .select({ workspaceId: teamMembers.workspaceTrainerId })
+                .from(teamMembers)
+                .where(eq(teamMembers.memberTrainerId, row.id));
+              await recordTeamEvents(
+                tx,
+                teams.map((t) => ({ workspaceId: t.workspaceId, action: body.memberOnly ? "member_only_set" : "member_only_cleared", actorId, member: row })),
+              );
+            }
+            return out;
+          })
         : [row];
       if (body.disabled) await deleteTrainerSessions(row.id);
       return trainerDto(updated);
@@ -257,7 +273,7 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
    */
   .put(
     "/trainers/:id/team",
-    async ({ params, body, status }) => {
+    async ({ params, body, status, actorId }) => {
       if (!(await flagEnabled("teams"))) return status(404, TEAMS_OFF);
       const [row] = await db.select().from(trainers).where(eq(trainers.id, params.id));
       if (!row) return status(404, { error: "trainer not found" });
@@ -271,7 +287,11 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
           .limit(1);
         if (member) return status(409, { error: "remove the team's members first" });
       }
-      await db.update(trainers).set({ teamName: name }).where(eq(trainers.id, row.id));
+      const action = !row.teamName ? (name ? "team_created" : null) : !name ? "team_closed" : name !== row.teamName ? "team_renamed" : null;
+      await db.transaction(async (tx) => {
+        await tx.update(trainers).set({ teamName: name }).where(eq(trainers.id, row.id));
+        if (action) await recordTeamEvents(tx, [{ workspaceId: row.id, action, actorId, from: row.teamName, to: name }]);
+      });
       return trainerList();
     },
     {
@@ -288,7 +308,7 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
    */
   .post(
     "/trainers/:id/team/members",
-    async ({ params, body, status, personId }) => {
+    async ({ params, body, status, personId, actorId }) => {
       if (!(await flagEnabled("teams"))) return status(404, TEAMS_OFF);
       const [team] = await db.select().from(trainers).where(eq(trainers.id, params.id));
       if (!team) return status(404, { error: "trainer not found" });
@@ -319,17 +339,21 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
         if (isAdminEmail(email!)) return status(409, { error: PLATFORM_MEMBER });
       }
       await db.transaction(async (tx) => {
-        let memberId = person?.id;
-        if (!person) {
-          const [created] = await tx
+        let member = person;
+        if (!member) {
+          [member] = await tx
             .insert(trainers)
             .values({ name: name!, email: email!, memberOnly: body.memberOnly ?? false })
-            .returning({ id: trainers.id });
-          memberId = created.id;
-        } else if (body.memberOnly && !person.memberOnly) {
-          await tx.update(trainers).set({ memberOnly: true }).where(eq(trainers.id, person.id));
+            .returning();
+        } else if (body.memberOnly && !member.memberOnly) {
+          await tx.update(trainers).set({ memberOnly: true }).where(eq(trainers.id, member.id));
         }
-        await tx.insert(teamMembers).values({ workspaceTrainerId: team.id, memberTrainerId: memberId!, role: body.role, addedBy: personId });
+        await tx.insert(teamMembers).values({ workspaceTrainerId: team.id, memberTrainerId: member.id, role: body.role, addedBy: personId });
+        const madeTeamOnly = !!body.memberOnly && !person?.memberOnly;
+        await recordTeamEvents(tx, [
+          { workspaceId: team.id, action: "member_added", actorId, member, to: body.role },
+          ...(madeTeamOnly ? [{ workspaceId: team.id, action: "member_only_set" as const, actorId, member }] : []),
+        ]);
       });
       return status(201, await trainerList());
     },
@@ -342,14 +366,24 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
   )
   .patch(
     "/trainers/:id/team/members/:memberId",
-    async ({ params, body, status }) => {
+    async ({ params, body, status, actorId }) => {
       if (!(await flagEnabled("teams"))) return status(404, TEAMS_OFF);
-      const [row] = await db
-        .update(teamMembers)
-        .set({ role: body.role })
-        .where(and(eq(teamMembers.workspaceTrainerId, params.id), eq(teamMembers.memberTrainerId, params.memberId)))
-        .returning({ id: teamMembers.memberTrainerId });
-      if (!row) return status(404, { error: "member not found" });
+      const where = and(eq(teamMembers.workspaceTrainerId, params.id), eq(teamMembers.memberTrainerId, params.memberId));
+      const found = await db.transaction(async (tx) => {
+        const [current] = await tx
+          .select({ role: teamMembers.role, id: trainers.id, email: trainers.email, name: trainers.name })
+          .from(teamMembers)
+          .innerJoin(trainers, eq(trainers.id, teamMembers.memberTrainerId))
+          .where(where)
+          .for("update", { of: teamMembers });
+        if (!current) return false;
+        if (current.role !== body.role) {
+          await tx.update(teamMembers).set({ role: body.role }).where(where);
+          await recordTeamEvents(tx, [{ workspaceId: params.id, action: "role_changed", actorId, member: current, from: current.role, to: body.role }]);
+        }
+        return true;
+      });
+      if (!found) return status(404, { error: "member not found" });
       return trainerList();
     },
     {
@@ -362,12 +396,18 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
   /** Remove a member. `lockedOut`: a team-only person who now has no live team (they can't work anywhere). */
   .delete(
     "/trainers/:id/team/members/:memberId",
-    async ({ params, status }) => {
+    async ({ params, status, actorId }) => {
       if (!(await flagEnabled("teams"))) return status(404, TEAMS_OFF);
-      const [row] = await db
-        .delete(teamMembers)
-        .where(and(eq(teamMembers.workspaceTrainerId, params.id), eq(teamMembers.memberTrainerId, params.memberId)))
-        .returning({ id: teamMembers.memberTrainerId });
+      const row = await db.transaction(async (tx) => {
+        const [gone] = await tx
+          .delete(teamMembers)
+          .where(and(eq(teamMembers.workspaceTrainerId, params.id), eq(teamMembers.memberTrainerId, params.memberId)))
+          .returning({ id: teamMembers.memberTrainerId, role: teamMembers.role });
+        if (!gone) return null;
+        const [member] = await tx.select({ id: trainers.id, email: trainers.email, name: trainers.name }).from(trainers).where(eq(trainers.id, gone.id));
+        await recordTeamEvents(tx, [{ workspaceId: params.id, action: "member_removed", actorId, member, from: gone.role }]);
+        return gone;
+      });
       if (!row) return status(404, { error: "member not found" });
       const [person] = await db
         .select({ memberOnly: trainers.memberOnly, email: trainers.email, platformRole: trainers.platformRole })
@@ -384,6 +424,21 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
       detail: { summary: "Remove a member from a team (says when a team-only person is now locked out)" },
     },
   )
+  /** A team's history: every change made to it, newest first, with who made it. */
+  .get(
+    "/trainers/:id/team/history",
+    async ({ params, status }) => {
+      if (!(await flagEnabled("teams"))) return status(404, TEAMS_OFF);
+      const [row] = await db.select({ id: trainers.id }).from(trainers).where(eq(trainers.id, params.id));
+      if (!row) return status(404, { error: "trainer not found" });
+      return { events: await teamHistory(row.id) };
+    },
+    {
+      requires: "trainers.manage",
+      params: t.Object({ id: t.String({ format: "uuid" }) }),
+      detail: { summary: "A team's history of member changes, newest first" },
+    },
+  )
   /** The login page's layout and accent — read back by the public GET /v1/public/login-theme. */
   .put("/login-theme", ({ body, personId }) => setLoginTheme(body, personId), {
     requires: "platform.settings",
@@ -394,14 +449,25 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
   /** Only invites nobody has used yet — real accounts get disabled, never deleted (that would cascade their data). */
   .delete(
     "/trainers/:id",
-    async ({ params, status }) => {
+    async ({ params, status, actorId }) => {
       const [row] = await db.select().from(trainers).where(eq(trainers.id, params.id));
       if (!row) return status(404, { error: "trainer not found" });
       if (row.googleSub || isAdminEmail(row.email)) {
         return status(409, { error: "this trainer has signed in — disable them instead" });
       }
       if ((await clientCounts()).get(row.id)) return status(409, { error: "this trainer has clients — disable them instead" });
-      await db.delete(trainers).where(and(eq(trainers.id, row.id), isNull(trainers.googleSub)));
+      await db.transaction(async (tx) => {
+        // an invite added to a team leaves it with them: each team's history says so (the row keeps their name)
+        const teams = await tx
+          .select({ workspaceId: teamMembers.workspaceTrainerId, role: teamMembers.role })
+          .from(teamMembers)
+          .where(eq(teamMembers.memberTrainerId, row.id));
+        await recordTeamEvents(
+          tx,
+          teams.map((t) => ({ workspaceId: t.workspaceId, action: "member_removed", actorId, member: row, from: t.role })),
+        );
+        await tx.delete(trainers).where(and(eq(trainers.id, row.id), isNull(trainers.googleSub)));
+      });
       return status(204);
     },
     { requires: "trainers.manage", params: t.Object({ id: t.String({ format: "uuid" }) }), detail: { summary: "Remove an unused invite" } },

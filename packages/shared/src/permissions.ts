@@ -121,3 +121,16 @@ export const MEMBER_ROLE_INFO: Record<MemberRole, { label: string; description: 
   coach: { label: "Coach", description: "Works on every member: programs, logs, AI drafts and libraries" },
   assistant: { label: "Assistant", description: "Reads everything; saves session logs and assessments" },
 };
+
+/** What a team's history records (`team_member_events.action`): one row per change, written with the change. */
+export const TEAM_EVENT_ACTIONS = [
+  "team_created",
+  "team_renamed",
+  "team_closed",
+  "member_added",
+  "member_removed",
+  "role_changed",
+  "member_only_set",
+  "member_only_cleared",
+] as const;
+export type TeamEventAction = (typeof TEAM_EVENT_ACTIONS)[number];

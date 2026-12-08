@@ -33,6 +33,7 @@ const EXPECTED: Record<string, PlatformCapability> = {
   "POST /v1/admin/trainers/:id/team/members": "trainers.manage",
   "PATCH /v1/admin/trainers/:id/team/members/:memberId": "trainers.manage",
   "DELETE /v1/admin/trainers/:id/team/members/:memberId": "trainers.manage",
+  "GET /v1/admin/trainers/:id/team/history": "trainers.manage",
   "PUT /v1/admin/login-theme": "platform.settings",
   "GET /v1/admin/clients": "platform.settings",
   "GET /v1/admin/clients/:id": "platform.settings",
