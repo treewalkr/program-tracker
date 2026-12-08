@@ -10,6 +10,7 @@ import {
   programWeekToDraftWeek,
   type SignalProgram,
   MAX_AI_BLOCK_WEEKS,
+  nextBlockWeeks,
   mergeWeekChanges,
   resizeDraftWeeks,
   applyDraftEdit,
@@ -1663,7 +1664,7 @@ const rawMockApi: TrainerApi = {
     } else {
       // Same as the API: the choice becomes the trainer's default for the next block.
       if (input.alternate !== undefined) state.weeksChoice = input.alternate ? "alternate" : "same";
-      const plannedWeeks = input.plannedWeeks ?? Math.min(MAX_AI_BLOCK_WEEKS, basedOn?.phasing?.plannedWeeks ?? basedOn?.weeks.length ?? 4);
+      const plannedWeeks = input.plannedWeeks ?? nextBlockWeeks(basedOn);
       draft = mockBlock(routine, { plannedWeeks, alternate: input.alternate ?? false });
     }
     // Last logged working weight per exercise — drafts propose the next small jump.

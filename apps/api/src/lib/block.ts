@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { db, aiGenerations, programs, trainers, type AiGenerationRow } from "@pt/db";
-import { DEFAULT_PROVIDER_ID, MAX_AI_BLOCK_WEEKS, blockDraftSchema, isAlternating } from "@pt/shared";
+import { DEFAULT_PROVIDER_ID, blockDraftSchema, isAlternating, nextBlockWeeks } from "@pt/shared";
 import { callLlm, contextSnapshot, isMockRuntime } from "../ai/llm";
 import { buildGenerationMessages } from "../ai/prompt";
 import { mockBlockDraft } from "../ai/mock";
@@ -39,7 +39,7 @@ export async function startBlock(trainerId: string, body: BlockBody, personId: s
     ? await db.select({ sessions: programs.sessions, phasing: programs.phasing }).from(programs).where(eq(programs.id, body.basedOnProgramId))
     : [];
   const block = {
-    weeks: body.plannedWeeks ?? Math.min(MAX_AI_BLOCK_WEEKS, Math.max(2, current?.phasing?.plannedWeeks ?? current?.sessions.length ?? 4)),
+    weeks: body.plannedWeeks ?? nextBlockWeeks(current ? { weeks: current.sessions, phasing: current.phasing } : null),
     alternate: body.alternate ?? (current ? isAlternating(current.sessions) : false),
   };
   // The generate page's choice becomes this person's default for the next block.

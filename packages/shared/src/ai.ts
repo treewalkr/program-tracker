@@ -2,6 +2,7 @@ import { z } from "zod";
 import { normalizeKinds } from "./sessionKind";
 import { MAX_MAIN_EXERCISES, MAX_PREP_EXERCISES, SessionBlock } from "./blocks";
 import { CoercedCardioPrescription } from "./cardio";
+import { blockLength } from "./metrics";
 import {
   type CardioPrescription,
   ExerciseRole,
@@ -222,6 +223,17 @@ export const MAX_DRAFT_WEEKS = 26;
 export const MAX_AI_BLOCK_WEEKS = 12;
 /** Fewest weeks in a block. */
 export const MIN_BLOCK_WEEKS = 2;
+
+/**
+ * The next block's length when the trainer hasn't picked one: the length they want next —
+ * the current program's planned count or its written weeks, whichever is longer, kept to
+ * MIN_BLOCK_WEEKS–MAX_AI_BLOCK_WEEKS; 4 without a program. Not `blockLength` alone: a plan
+ * of 8 with 6 weeks written means the trainer wants 8. The generate form and the API agree on it.
+ */
+export function nextBlockWeeks(current: { weeks?: readonly unknown[] | null; phasing?: { plannedWeeks: number } | null } | null | undefined): number {
+  const n = (current && Math.max(blockLength(current), current.phasing?.plannedWeeks ?? 0)) || 4;
+  return Math.min(MAX_AI_BLOCK_WEEKS, Math.max(MIN_BLOCK_WEEKS, n));
+}
 /**
  * Most characters of rules + note one draft takes (the `instructions` the
  * generate page sends: ticked rules and the note, joined by blank lines).
