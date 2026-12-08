@@ -1730,7 +1730,7 @@ describe.skipIf(!dbUp)("teams", () => {
       await kaiCall("POST", "/v1/team/members", { email: EMAIL("sol"), role: "coach" });
       const sol = await tokenFor("sol");
       const me = await json(get("/v1/auth/me", sol));
-      expect(me.invites).toEqual([{ workspaceId: id.kai, name: "Kai's Studio", role: "coach", invitedBy: "Kai Tan", at: expect.any(String) }]);
+      expect(me.invites).toEqual([{ workspaceId: id.kai, name: "Kai's Studio", role: "coach", at: expect.any(String) }]);
       expect(me.inTeam).toBe(false);
       const res = await call("POST", `/v1/auth/invites/${id.kai}`, sol);
       expect(res.status).toBe(200);

@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * A team owner's invites waiting for this person (teams, phase 4c): each says which team, the
-   * role offered and who sent it, with Join and Decline. Joining moves the session into that team
+   * A team owner's invites waiting for this person (teams, phase 4c): each says which team and the
+   * role offered — never who sent it — with Join and Decline. Joining moves the session into that team
    * (a full reload: another account's ids); declining just drops the line. Shown above every page
    * and on the no-team page, where a team-only person with no team waits for one.
    */
@@ -41,8 +41,7 @@
   <Note tone="ok" role="status" class="team-invite">
     <div class="invite">
       <p>
-        {#if invite.invitedBy}<strong>{invite.invitedBy}</strong> invited you{:else}You're invited{/if}
-        to work in <strong>{invite.name}</strong> as {MEMBER_ROLE_INFO[invite.role].label.toLowerCase()}.
+        You're invited to join <strong>{invite.name}</strong> as {MEMBER_ROLE_INFO[invite.role].label.toLowerCase()}.
         <span class="muted">{MEMBER_ROLE_INFO[invite.role].description}.</span>
       </p>
       <div class="acts">

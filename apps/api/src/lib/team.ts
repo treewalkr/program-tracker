@@ -1,5 +1,4 @@
 import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { db, teamMembers, trainers } from "@pt/db";
 import { isMemberRole, TEAM_LIMIT_ERRORS, TEAM_MAX_PEOPLE, TEAM_MAX_WAITING_INVITES, type MemberRole } from "@pt/shared";
 import { recordTeamEvents, teamHistory } from "./team-events";
@@ -97,18 +96,17 @@ export async function lockedMember(tx: Parameters<Parameters<typeof db.transacti
 /** The person as a waiting invite's history line names them: the email the owner typed, nothing more. */
 export const asInvited = (m: { id: string; email: string }) => ({ id: m.id, email: m.email, name: null });
 
-/** An owner's invite waiting for this person: the team, the role offered, who sent it. */
+/**
+ * An owner's invite waiting for this person: the team and the role offered. Never who sent it —
+ * during an admin's view with edits that is the admin, and the team's name says enough.
+ */
 export interface TeamInvite {
   workspaceId: string;
   /** The team's name. */
   name: string;
   role: MemberRole;
-  /** Who invited them (the owner, or the admin during a view); null once that account is gone. */
-  invitedBy: string | null;
   at: string;
 }
-
-const inviter = alias(trainers, "inviter");
 
 /**
  * The invites this person may answer now: waiting rows in a live team (owner enabled, still a team,
@@ -122,12 +120,10 @@ export async function invitesOf(person: TeamPerson, workspaceId?: string): Promi
       workspaceId: teamMembers.workspaceTrainerId,
       name: trainers.teamName,
       role: teamMembers.role,
-      invitedBy: inviter.name,
       at: teamMembers.invitedAt,
     })
     .from(teamMembers)
     .innerJoin(trainers, eq(trainers.id, teamMembers.workspaceTrainerId))
-    .leftJoin(inviter, eq(inviter.id, teamMembers.addedBy))
     .where(
       and(
         eq(teamMembers.memberTrainerId, person.id),
@@ -140,7 +136,7 @@ export async function invitesOf(person: TeamPerson, workspaceId?: string): Promi
     .orderBy(asc(teamMembers.invitedAt));
   return rows.flatMap((r) =>
     r.name?.trim() && isMemberRole(r.role) && r.at && r.workspaceId !== person.id
-      ? [{ workspaceId: r.workspaceId, name: r.name.trim(), role: r.role, invitedBy: r.invitedBy, at: r.at.toISOString() }]
+      ? [{ workspaceId: r.workspaceId, name: r.name.trim(), role: r.role, at: r.at.toISOString() }]
       : [],
   );
 }

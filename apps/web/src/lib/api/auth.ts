@@ -76,13 +76,12 @@ export interface SessionTeams {
   inTeam?: boolean;
 }
 
-/** An owner's invite waiting for this person: the team, the role offered, who sent it. */
+/** An owner's invite waiting for this person: the team and the role offered (never who sent it). */
 export interface SessionInvite {
   workspaceId: string;
   /** The team's name. */
   name: string;
   role: MemberRole;
-  invitedBy: string | null;
   at: string;
 }
 

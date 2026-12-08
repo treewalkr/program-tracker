@@ -131,7 +131,7 @@ function placesOf(demo: MockTeam): { all: SessionWorkspace[]; landing: string } 
 }
 
 /** The invite `?team=invited` shows until it is answered. */
-const KAI_INVITE: SessionInvite = { workspaceId: "mock-ws-kai", name: "Kai's Studio", role: "coach", invitedBy: "Kai Tan", at: "2026-12-06T09:00:00.000Z" };
+const KAI_INVITE: SessionInvite = { workspaceId: "mock-ws-kai", name: "Kai's Studio", role: "coach", at: "2026-12-06T09:00:00.000Z" };
 
 const read = (key: string): string | null => {
   try {

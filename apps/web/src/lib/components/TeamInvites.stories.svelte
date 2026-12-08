@@ -20,11 +20,11 @@
   import type { SessionInvite } from '$lib/api/auth';
 
   const invites: SessionInvite[] = [
-    { workspaceId: 'ws-kai', name: "Kai's Studio", role: 'coach', invitedBy: 'Kai Tan', at: '2026-12-01T09:00:00.000Z' },
+    { workspaceId: 'ws-kai', name: "Kai's Studio", role: 'coach', at: '2026-12-01T09:00:00.000Z' },
   ];
   const two: SessionInvite[] = [
     ...invites,
-    { workspaceId: 'ws-bo', name: 'Bo Fitness', role: 'assistant', invitedBy: null, at: '2026-12-02T09:00:00.000Z' },
+    { workspaceId: 'ws-bo', name: 'Bo Fitness', role: 'assistant', at: '2026-12-02T09:00:00.000Z' },
   ];
   const answer = () => new Promise<void>((r) => setTimeout(r, 400));
   const refused = () => Promise.reject(new Error('invite not found'));
