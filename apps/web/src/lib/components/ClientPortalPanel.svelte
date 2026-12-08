@@ -8,6 +8,7 @@
   import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
   import Note from "$lib/ui/Note.svelte";
   import Segmented from "$lib/ui/Segmented.svelte";
+  import PortalPermissionsFields from "./PortalPermissionsFields.svelte";
   import { guessClientLocale, lineMessage } from "$lib/portal/lineMessage";
   import type { Locale } from "$lib/portal/messages";
 
@@ -117,6 +118,7 @@
         </dd>
       </div>
     </dl>
+    <PortalPermissionsFields clientId={client.id} {firstName} permissions={portal.permissions} onsaved={(p) => portal && (portal = { ...portal, permissions: p })} />
     <div class="acts">
       <ConfirmButton
         small
