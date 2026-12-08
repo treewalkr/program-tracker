@@ -94,7 +94,7 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
    *  A `baseVersion` other than the stored one is a 409 (another tab or an AI fill saved first). */
   .put(
     "/:id",
-    async ({ params, body, status, trainerId }) => {
+    async ({ params, body, status, trainerId, personId, impersonating }) => {
       const parsed = WeeksDoc.safeParse(body.weeks);
       if (!parsed.success) {
         return status(422, { error: "invalid weeks document", issues: z.treeifyError(parsed.error) });
@@ -116,6 +116,9 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
       if (body.direction !== undefined) {
         update.direction = body.direction;
       }
+      // an edit to a live program puts new content live: its editor is the approver now. A view as
+      // the trainer never stamps (the admin isn't the account's person), so what was there stays.
+      if (current.status === "active" && !impersonating) update.approvedBy = personId;
 
       // Conditional on the version read above, so of two saves racing from one version only the first lands.
       const [updated] = await db
@@ -162,7 +165,7 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
    *  and stamps activated_at on FIRST activation only (block-week anchor). */
   .patch(
     "/:id/status",
-    async ({ params, body, status, personId }) => {
+    async ({ params, body, status, personId, impersonating }) => {
       const [current] = await db.select().from(programs).where(eq(programs.id, params.id));
       if (!current) return status(404, { error: "program not found" });
       if (body.startsOn !== undefined) {
@@ -183,8 +186,9 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
         }
       }
       const stamp = body.status === "active" && !current.activatedAt ? { activatedAt: new Date() } : {};
-      // activating is the approval gate: who put this content live (teams: the person, not the account)
-      const approved = body.status === "active" ? { approvedBy: personId } : {};
+      // activating is the approval gate: who put this content live (teams: the person, not the account);
+      // during a view as the trainer nothing is stamped — what was there stays
+      const approved = body.status === "active" && !impersonating ? { approvedBy: personId } : {};
       const start = body.startsOn !== undefined ? { startsOn: body.startsOn } : {};
       const [updated] = await db
         .update(programs)

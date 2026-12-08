@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { eq, inArray, like, sql } from "drizzle-orm";
+import { and, eq, inArray, like, ne, sql } from "drizzle-orm";
 import {
+  aiGenerations,
   appSettings,
   authSessions,
   chatMessages,
@@ -168,6 +169,58 @@ describe.skipIf(!dbUp)("view as trainer", () => {
       .where(eq(authSessions.id, await sha256(token)));
     const ok = await call("PATCH", `/v1/clients/${kaiClientId}`, token, { name: "ZZ Kai's client" });
     expect(ok.status).toBe(200);
+  });
+
+  test("a view with edits allowed never stamps who approved a program: what was there stays", async () => {
+    const [ex] = await db
+      .insert(exercises)
+      .values({ trainerId: kaiId, name: "ZZ Imp approve", primaryMuscleGroup: "quads", equipment: "barbell" })
+      .returning();
+    const weeks: ProgramWeek[] = [1, 2].map((n) => ({
+      week: n,
+      sessions: [
+        {
+          id: crypto.randomUUID(),
+          name: `Lower ${n}`,
+          seq: 1,
+          weekday: 1,
+          order: 0,
+          kind: "exercises",
+          exercises: [{ id: crypto.randomUUID(), exerciseId: ex.id, order: 0, prescribedSets: [{ setNumber: 1, type: "working", reps: 5, amrap: false }] }],
+        },
+      ],
+    }));
+    const [program] = await db
+      .insert(programs)
+      .values({ trainerId: kaiId, clientId: kaiClientId, name: "ZZ Imp approve", status: "draft", sessions: weeks, approvedBy: kaiId })
+      .returning();
+    const kaiToken = (await createSession(kaiId)).token;
+    const token = await adminToken();
+    await actAsKai(token, { actingWritesUntil: new Date(Date.now() + 10 * MIN) });
+    const approver = async (id: string) => (await db.select({ by: programs.approvedBy }).from(programs).where(eq(programs.id, id)))[0].by;
+    const ids = [program.id];
+    try {
+      // activating, then editing the live program: Kai stays the approver
+      expect((await call("PATCH", `/v1/programs/${program.id}/status`, token, { status: "active" })).status).toBe(200);
+      expect(await approver(program.id)).toBe(kaiId);
+      expect((await call("PUT", `/v1/programs/${program.id}`, token, { weeks })).status).toBe(200);
+      expect(await approver(program.id)).toBe(kaiId);
+      // approving Kai's AI draft into a new program: nobody is named
+      const draft = (await (await call("POST", "/v1/ai/generate", kaiToken, { clientId: kaiClientId, providerId: "mock" })).json()) as { id: string };
+      const approved = await call("POST", `/v1/ai/generations/${draft.id}/approve`, token);
+      expect(approved.status).toBeLessThan(300);
+      const [made] = await db.select().from(programs).where(and(eq(programs.trainerId, kaiId), ne(programs.id, program.id)));
+      ids.push(made.id);
+      expect(made.approvedBy).toBeNull();
+      // Kai's own edit of the live program stamps Kai (a check the stamp still works outside a view)
+      await db.update(programs).set({ approvedBy: null }).where(eq(programs.id, program.id));
+      expect((await call("PUT", `/v1/programs/${program.id}`, kaiToken, { weeks })).status).toBe(200);
+      expect(await approver(program.id)).toBe(kaiId);
+    } finally {
+      await db.delete(aiGenerations).where(eq(aiGenerations.trainerId, kaiId));
+      await db.delete(programs).where(inArray(programs.id, ids));
+      await db.delete(exercises).where(eq(exercises.id, ex.id));
+    }
   });
 
   test("a view past its time falls back to the admin", async () => {

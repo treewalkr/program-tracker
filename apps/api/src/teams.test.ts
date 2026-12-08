@@ -856,21 +856,31 @@ describe.skipIf(!dbUp)("teams", () => {
       expect((await db.select().from(kineticChains).where(eq(kineticChains.trainerId, id.bo))).length).toBeGreaterThan(0);
     });
 
-    test("approved_by is the coach who activated, and stays when the owner edits", async () => {
+    test("approved_by is whoever last put content live: activating, or editing the live program", async () => {
       const mia = await tokenFor("mia");
       await setWorkspace(mia, id.kai);
       const kai = await tokenFor("kai");
       expect((await call("PATCH", `/v1/programs/${kaiProgram.id}/status`, mia, { status: "active" })).status).toBe(200);
       const read = async () => (await db.select().from(programs).where(eq(programs.id, kaiProgram.id)))[0];
       expect((await read()).approvedBy).toBe(id.mia);
-      // a hand edit by the owner doesn't stamp it
       const before = await json(get(`/v1/programs/${kaiProgram.id}`, kai));
       expect(before).toMatchObject({ approvedBy: id.mia, approvedByName: "Mia Wong" });
-      expect((await call("PUT", `/v1/programs/${kaiProgram.id}`, kai, { weeks: before.weeks })).status).toBe(200);
-      expect((await read()).approvedBy).toBe(id.mia);
-      // the owner activating again does
-      expect((await call("PATCH", `/v1/programs/${kaiProgram.id}/status`, kai, { status: "active" })).status).toBe(200);
+      // the owner's hand edit of the live program changes what the member trains: the owner approved it
+      const edited = await call("PUT", `/v1/programs/${kaiProgram.id}`, kai, { weeks: before.weeks });
+      expect(edited.status).toBe(200);
+      expect(await json(edited)).toMatchObject({ approvedBy: id.kai });
       expect((await read()).approvedBy).toBe(id.kai);
+      // the coach activating again restamps it
+      expect((await call("PATCH", `/v1/programs/${kaiProgram.id}/status`, mia, { status: "active" })).status).toBe(200);
+      expect((await read()).approvedBy).toBe(id.mia);
+      // an edit to a draft puts nothing live: no stamp
+      await db.update(programs).set({ status: "draft" }).where(eq(programs.id, kaiProgram.id));
+      try {
+        expect((await call("PUT", `/v1/programs/${kaiProgram.id}`, kai, { weeks: before.weeks })).status).toBe(200);
+        expect((await read()).approvedBy).toBe(id.mia);
+      } finally {
+        await db.update(programs).set({ status: "active" }).where(eq(programs.id, kaiProgram.id));
+      }
     });
 
     test("approving an AI draft records the coach who approved it", async () => {
