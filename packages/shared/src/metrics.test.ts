@@ -569,10 +569,10 @@ describe("one block-week model (F05)", () => {
 
   test("anchor is the earlier of activation and the first program log, else createdAt", () => {
     expect(blockAnchorDate(program, [L("2026-10-19"), L("2026-10-26")])).toBe("2026-10-19");
-    expect(blockAnchorDate(program, [L("2026-11-05")])).toBe("2026-11-02T03:00:00.000Z");
-    expect(blockAnchorDate({ ...program, activatedAt: null }, [])).toBe("2026-10-01T09:00:00.000Z");
+    expect(blockAnchorDate(program, [L("2026-11-05")])).toBe("2026-11-02");
+    expect(blockAnchorDate({ ...program, activatedAt: null }, [])).toBe("2026-10-01");
     // Another program's log never moves the anchor.
-    expect(blockAnchorDate(program, [{ ...L("2026-09-01"), programId: "other" }])).toBe("2026-11-02T03:00:00.000Z");
+    expect(blockAnchorDate(program, [{ ...L("2026-09-01"), programId: "other" }])).toBe("2026-11-02");
   });
 
   test("startsOn is the anchor when set; the legacy rule stays for null", () => {
@@ -933,5 +933,46 @@ describe("blockWeekOfLog (#11)", () => {
     expect(weekSummary({ program, logs, week: 1, catalog })?.overallVolume).toBe(500);
     expect(weekSummary({ program, logs, week: 2, catalog })?.overallVolume).toBe(550);
     expect(weekSummary({ program, logs: logs.slice(0, 1), week: 2, catalog })).toBeNull();
+  });
+});
+
+describe("the legacy anchor is the activation's local day (#11)", () => {
+  // Activated Mon 2 Nov 2026 at 01:30 in Bangkok = Sun 1 Nov 18:30 UTC; no start date.
+  const program: SignalProgram = {
+    id: "pg-tz",
+    clientId: "c1",
+    name: "Base",
+    status: "active",
+    weeks: [{ week: 1, sessions: [] }, { week: 2, sessions: [] }],
+    activatedAt: "2026-11-01T18:30:00.000Z",
+    createdAt: "2026-10-31T20:00:00.000Z",
+  };
+  const inTz = <T>(tz: string, run: () => T): T => {
+    const saved = process.env.TZ;
+    process.env.TZ = tz;
+    try {
+      return run();
+    } finally {
+      process.env.TZ = saved;
+    }
+  };
+
+  test("in Bangkok the block starts on Monday, not on its UTC Sunday", () => {
+    inTz("Asia/Bangkok", () => {
+      expect(blockAnchorDate(program, [])).toBe("2026-11-02");
+      expect(trackingStartDate(program, [])).toBe("2026-11-02");
+      expect(blockWeekOfDate(program, [], "2026-11-08")).toBe(1);
+      expect(blockWeekOfDate(program, [], "2026-11-09")).toBe(2);
+      // The creation day is local too.
+      expect(blockAnchorDate({ ...program, activatedAt: null }, [])).toBe("2026-11-01");
+    });
+  });
+
+  test("on a UTC clock nothing moves, and a start date or an earlier log still wins", () => {
+    inTz("UTC", () => expect(blockAnchorDate(program, [])).toBe("2026-11-01"));
+    inTz("Asia/Bangkok", () => {
+      expect(blockAnchorDate({ ...program, startsOn: "2026-11-04" }, [])).toBe("2026-11-04");
+      expect(blockAnchorDate(program, [{ programId: "pg-tz", date: "2026-10-30", sets: [] }])).toBe("2026-10-30");
+    });
   });
 });

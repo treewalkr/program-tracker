@@ -88,20 +88,29 @@ export interface WeekMetrics {
   plannedOnly: boolean;
 }
 
-/** Block anchor: the program's `startsOn` (the day Week 1 starts) when set.
- *  Legacy rule for programs without one: the earlier of `activatedAt` and the
+/** The runtime-local calendar day of a timestamp (activation, creation); a bare date stays as is.
+ *  A block activated Mon 01:30 in Bangkok starts on Monday, not on Sunday (its UTC day). */
+function localDayOf(ts: string): string {
+  if (ts.length <= 10) return ts;
+  const ms = Date.parse(ts);
+  return Number.isFinite(ms) ? localDateOf(ms) : ts.slice(0, 10);
+}
+
+/** Block anchor (YYYY-MM-DD): the program's `startsOn` (the day Week 1 starts) when set.
+ *  Legacy rule for programs without one: the earlier of the activation day and the
  *  program's first log (logs backfilled before activation belong to the block),
- *  else `createdAt`. Every block-week window — pulse, week summary, signals,
- *  adherence, the overview grid — derives from this one date. */
+ *  else the creation day — local calendar days, like every other date here. Every
+ *  block-week window — pulse, week summary, signals, adherence, the overview grid —
+ *  derives from this one date. */
 export function blockAnchorDate(program: SignalProgram, logs: SignalLog[]): string {
   if (program.startsOn) return program.startsOn.slice(0, 10);
   const firstLog = logs
     .filter((l) => l.programId === program.id)
-    .map((l) => l.date)
+    .map((l) => l.date.slice(0, 10))
     .sort()[0];
-  const activated = program.activatedAt ?? null;
-  if (firstLog && (!activated || firstLog.slice(0, 10) < activated.slice(0, 10))) return firstLog;
-  return activated ?? firstLog ?? program.createdAt;
+  const activated = program.activatedAt ? localDayOf(program.activatedAt) : null;
+  if (firstLog && (!activated || firstLog < activated)) return firstLog;
+  return activated ?? firstLog ?? localDayOf(program.createdAt);
 }
 
 const DAY_MS = 86_400_000;
@@ -120,7 +129,7 @@ export function trackingStartDate(program: SignalProgram, logs: SignalLog[]): st
     .filter((l) => l.programId === program.id)
     .map((l) => l.date.slice(0, 10))
     .sort()[0];
-  const activated = program.activatedAt?.slice(0, 10) ?? null;
+  const activated = program.activatedAt ? localDayOf(program.activatedAt) : null;
   const began = [activated, firstLog].filter((d): d is string => d != null).sort()[0];
   return began && began > anchor ? began : anchor;
 }
