@@ -34,3 +34,7 @@
 <Story name="Deep Longitudinal" asChild>
   <KineticChainEditor chain={sampleChain} onSave={mockSave} />
 </Story>
+
+<Story name="Read-only (a team assistant)" asChild>
+  <KineticChainEditor chain={sampleChain} />
+</Story>

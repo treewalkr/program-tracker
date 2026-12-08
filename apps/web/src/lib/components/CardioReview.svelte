@@ -19,7 +19,8 @@
     member: string;
     /** How pace shows for this log's modality. */
     metric: CardioMetric;
-    onreview: (input: LogReviewInput) => Promise<LogReviewDto>;
+    /** Absent = read-only (a team assistant can't review). */
+    onreview?: (input: LogReviewInput) => Promise<LogReviewDto>;
     /** The HR profile on the log date leans on an untested max HR. */
     zonesApprox?: boolean;
   }

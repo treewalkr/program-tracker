@@ -5,6 +5,7 @@
   import { api } from "$lib/api";
   import { planChatModeOf } from "$lib/api/auth";
   import { newProgramHref } from "$lib/planRoutes";
+  import { roleEntries } from "$lib/roleGates";
   import { reasonText } from "$lib/api/errors";
   import type { RosterPageDto, RosterQuery, RosterRowDto } from "$lib/api/types";
   import { listUrlState } from "$lib/list/urlState.svelte";
@@ -26,6 +27,8 @@
 
   /** Plan chat only: "Write one" opens a blank hand-built draft in the plan chat. */
   const planMode = $derived(planChatModeOf(page.data.session));
+  /** A team assistant: no Add member, no Write one. */
+  const roles = $derived(roleEntries(page.data.session));
   const DAY = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const STATUS_LABEL: Record<RosterStatus, string> = { all: "All", active: "Active", paused: "Paused", archived: "Archived" };
   const SORT_LABEL = { name: "Name", last: "Last trained", recent: "Recently added" } as const;
@@ -111,10 +114,12 @@
 <svelte:head><title>Members · Program Tracker</title></svelte:head>
 <PageHead title="Members" {sub} subLoading={!roster && !loadError}>
   {#snippet actions()}
-    <Button href="/clients/new">
-      {#snippet icon()}<Icon name="plus" />{/snippet}
-      Add member
-    </Button>
+    {#if roles.members}
+      <Button href="/clients/new">
+        {#snippet icon()}<Icon name="plus" />{/snippet}
+        Add member
+      </Button>
+    {/if}
   {/snippet}
 </PageHead>
 
@@ -176,10 +181,12 @@
     <EmptyState>
       No members yet — add your first one to start their profile.
       {#snippet actions()}
-        <Button variant="primary" href="/clients/new">
-          {#snippet icon()}<Icon name="plus" />{/snippet}
-          Add your first member
-        </Button>
+        {#if roles.members}
+          <Button variant="primary" href="/clients/new">
+            {#snippet icon()}<Icon name="plus" />{/snippet}
+            Add your first member
+          </Button>
+        {/if}
       {/snippet}
     </EmptyState>
   </section>
@@ -283,7 +290,7 @@
                     {/if}
                   {:else}
                     <span class="faint">No program</span>
-                    {#if c.status === "active"}<a class="write" href={newProgramHref(planMode, c.id)}>Write one</a>{/if}
+                    {#if c.status === "active" && roles.programs}<a class="write" href={newProgramHref(planMode, c.id)}>Write one</a>{/if}
                   {/if}
                 </td>
                 <td class="last {last.tone}"><span class="m-label">Last trained</span><span title={last.title}>{last.text}</span></td>

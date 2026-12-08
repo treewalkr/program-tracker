@@ -43,11 +43,14 @@
   import { planChatModeOf } from "$lib/api/auth";
   import { generateHref } from "$lib/planRoutes";
   import { featureEntries } from "$lib/featureGates";
+  import { roleEntries } from "$lib/roleGates";
 
   /** Plan chat only: the Generate links open the member's plan chat. */
   const planMode = $derived(planChatModeOf(page.data.session));
   /** This account's features: no AI drafts → signals link to the member; no portal → no Portal column. */
   const entries = $derived(featureEntries(page.data.session));
+  /** A team assistant: no Add member, no hiding (snoozing) a signal for the team. */
+  const roles = $derived(roleEntries(page.data.session));
   let clients = $state<ClientDto[] | null>(null);
   let providers = $state<ProviderDto[]>([]);
   let loadError = $state<string | null>(null);
@@ -137,10 +140,12 @@
 
 <PageHead title="This week" sub={rowsReady && clients?.length ? headLine : weekRangeLabel(weekDates)}>
   {#snippet actions()}
-    <Button href="/clients/new">
-      {#snippet icon()}<Icon name="plus" />{/snippet}
-      Add member
-    </Button>
+    {#if roles.members}
+      <Button href="/clients/new">
+        {#snippet icon()}<Icon name="plus" />{/snippet}
+        Add member
+      </Button>
+    {/if}
   {/snippet}
 </PageHead>
 
@@ -165,10 +170,12 @@
     <EmptyState>
       No members yet. Add one and their training week shows up here — sessions, logs and anything that needs review.
       {#snippet actions()}
-        <Button variant="primary" href="/clients/new">
-          {#snippet icon()}<Icon name="plus" />{/snippet}
-          Add your first member
-        </Button>
+        {#if roles.members}
+          <Button variant="primary" href="/clients/new">
+            {#snippet icon()}<Icon name="plus" />{/snippet}
+            Add your first member
+          </Button>
+        {/if}
       {/snippet}
     </EmptyState>
   </section>
@@ -206,9 +213,11 @@
             {#each rows as row (row.key)}
               {@const error = hideErrors[row.key] ? `Couldn't hide — ${hideErrors[row.key]}` : undefined}
               {#snippet hideButton()}
-                <Button variant="ghost" small disabled={hiding === row.key} onclick={() => hide(row.key, rowSignalIds(row), 7)}>
-                  {hiding === row.key ? "Hiding…" : "Hide 1 wk"}
-                </Button>
+                {#if roles.members}
+                  <Button variant="ghost" small disabled={hiding === row.key} onclick={() => hide(row.key, rowSignalIds(row), 7)}>
+                    {hiding === row.key ? "Hiding…" : "Hide 1 wk"}
+                  </Button>
+                {/if}
               {/snippet}
               {#if row.type === "weeks"}
                 <SignalRow severity="info" title={row.title} {error}>
@@ -279,9 +288,11 @@
                     <a class="client-link" href={`/clients/${signal.clientId}`}>{name}</a> {signal.title.replace(/^Logged /, "logged ")}
                   {/snippet}
                   {#snippet actions()}
-                    <Button variant="ghost" small disabled={hiding === signal.id} onclick={() => hide(signal.id, [signal.id], 365)}>
-                      {hiding === signal.id ? "Saving…" : "Seen"}
-                    </Button>
+                    {#if roles.members}
+                      <Button variant="ghost" small disabled={hiding === signal.id} onclick={() => hide(signal.id, [signal.id], 365)}>
+                        {hiding === signal.id ? "Saving…" : "Seen"}
+                      </Button>
+                    {/if}
                   {/snippet}
                 </SignalRow>
               {/if}

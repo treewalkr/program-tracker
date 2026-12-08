@@ -34,3 +34,9 @@
     <LogFeedback log={{ reviewedAt: null, trainerFeedback: null }} member="Nok" onreview={async () => { throw new Error('Could not save'); }} />
   </div>
 </Story>
+
+<Story name="Read-only (a team assistant)" asChild>
+  <div style="max-width: 640px">
+    <LogFeedback log={{ reviewedAt: '2026-11-22T08:00:00Z', trainerFeedback: 'Bar speed looked great. Add 2.5 kg on the top set next week.' }} member="Nok" />
+  </div>
+</Story>

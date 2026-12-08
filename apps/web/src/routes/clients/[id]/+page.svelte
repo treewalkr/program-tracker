@@ -64,6 +64,7 @@
   import { planChatModeOf } from "$lib/api/auth";
   import { draftChatHref, generateHref, newProgramHref, programHref } from "$lib/planRoutes";
   import { draftAction, featureEntries } from "$lib/featureGates";
+  import { roleEntries } from "$lib/roleGates";
 
   const id = $derived(page.params.id ?? "");
 
@@ -73,6 +74,8 @@
   const member = $derived({ archived: client?.status === "archived" });
   /** This account's features: AI drafting, paste import and the portal card hide while off. */
   const entries = $derived(featureEntries(page.data.session));
+  /** This person's team role: an assistant logs and assesses, and reads the rest. */
+  const roles = $derived(roleEntries(page.data.session));
   /** HR profile versions, oldest first; null while loading. */
   let hrVersions = $state<HrProfileDto[] | null>(null);
   /** First load failed before the client arrived (e.g. 404): show that, not an endless skeleton. */
@@ -88,7 +91,7 @@
   /** A draft waiting for review, or an approved block not yet active — what the generate form also shows. */
   const drafts = $derived(draftState(gens, programs ?? []));
   /** The header's primary button: review a ready draft, else generate (AI drafts only). */
-  const primaryDraft = $derived(draftAction(entries.aiDraft, { draftReady: !!drafts.ready, hasProgram: !!current }));
+  const primaryDraft = $derived(roles.ai ? draftAction(entries.aiDraft, { draftReady: !!drafts.ready, hasProgram: !!current }) : null);
   let activateOpen = $state(false);
   /** Make the approved-but-inactive block live from `startsOn` (an error shows in the dialog), then reload around it. */
   async function activateApproved(startsOn: string) {
@@ -456,7 +459,7 @@
 
   onMount(() => {
     const h = location.hash.slice(1);
-    if (h === "pulse" || h === "history" || h === "cardio" || h === "assessments" || h === "settings" || h === "program") tab = h;
+    if (h === "pulse" || h === "history" || h === "cardio" || h === "assessments" || (h === "settings" && roles.members) || h === "program") tab = h;
     load().catch(onLoadError);
   });
 </script>
@@ -487,7 +490,7 @@
         <Button href={`/clients/${id}/log`}>Log session</Button>
         <!-- Not known yet whether the member is archived: the old screens, whose load sends a live member on to the plan chat. -->
         {#if entries.aiDraft}<Button href={draftChatHref("off", id)}>Ask AI</Button>{/if}
-        <Button href={newProgramHref("off", id)}>Write program</Button>
+        {#if roles.programs}<Button href={newProgramHref("off", id)}>Write program</Button>{/if}
         {#if entries.aiDraft}<Skeleton h="26px" w="188px" />{/if}
       </div>
     </div>
@@ -543,7 +546,7 @@
     <div class="head-actions">
       <Button href={`/clients/${id}/log`}>Log session</Button>
       {#if entries.aiDraft}<Button href={draftChatHref(planMode, id, member)}>Ask AI</Button>{/if}
-      <Button href={newProgramHref(planMode, id, member)}>Write program</Button>
+      {#if roles.programs}<Button href={newProgramHref(planMode, id, member)}>Write program</Button>{/if}
       {#if primaryDraft}
         <Button variant="primary" href={generateHref(planMode, id, { ...member, draft: drafts.ready?.gen.id })}>
           {#snippet icon()}<Icon name="sparkle" />{/snippet}
@@ -556,10 +559,10 @@
   {#if isLivePending(latestGen)}
     <Note tone="warn" role="status" class="gen-banner">
       <span>AI draft is generating in the background — it keeps going even with this page closed.</span>
-      <Button variant="ghost" href={generateHref(planMode, id, { ...member, watch: true })}>Watch progress</Button>
+      {#if roles.ai}<Button variant="ghost" href={generateHref(planMode, id, { ...member, watch: true })}>Watch progress</Button>{/if}
     </Note>
   {/if}
-  {#if drafts.ready}
+  {#if drafts.ready && roles.ai}
     {@const r = drafts.ready}
     <DraftBanner
       class="draft-state"
@@ -578,7 +581,7 @@
     >
       {#snippet actions()}
         <Button small href={programHref(planMode, a.program, member)}>Open</Button>
-        <Button small type="button" onclick={() => (activateOpen = true)}>Activate</Button>
+        {#if roles.programs}<Button small type="button" onclick={() => (activateOpen = true)}>Activate</Button>{/if}
       {/snippet}
     </DraftBanner>
     <StartDateDialog mode={activateOpen ? "activate" : null} program={a.program as SignalProgram} onconfirm={activateApproved} onclose={() => (activateOpen = false)} replacing={current?.status === "active" ? current.name : null} member={firstName} />
@@ -615,9 +618,11 @@
                 Draft next block
               </Button>
             {/if}
-            <button class="snooze" disabled={snoozing === signal.id} onclick={() => snooze(signal)}>
-              {snoozing === signal.id ? "Snoozing…" : "Snooze 1 wk"}
-            </button>
+            {#if roles.members}
+              <button class="snooze" disabled={snoozing === signal.id} onclick={() => snooze(signal)}>
+                {snoozing === signal.id ? "Snoozing…" : "Snooze 1 wk"}
+              </button>
+            {/if}
           {/snippet}
         </SignalRow>
       {/each}
@@ -634,7 +639,8 @@
       { id: 'history', label: 'History', count: rangeInfo(range).badge },
       { id: 'cardio', label: 'Cardio', count: cardioToReview ? `${cardioToReview} to review` : `${cardioRows.length} logs` },
       { id: 'assessments', label: 'Assessments', count: assessments ? String(assessments.length) : undefined },
-      { id: 'settings', label: 'Settings' },
+      // the member's settings are all the coach's side (profile, status, deload, HR zones, portal)
+      ...(roles.members ? [{ id: 'settings', label: 'Settings' }] : []),
     ]}
   />
 
@@ -701,7 +707,7 @@
         {:else}
           <section class="panel">
             <EmptyState>
-              {entries.aiDraft ? "No active program. Generate one with AI or build it manually." : "No active program. Write one to get started."}
+              {entries.aiDraft ? "No active program. Generate one with AI or build it manually." : roles.programs ? "No active program. Write one to get started." : "No active program yet."}
               {#snippet actions()}
                 {#if entries.aiDraft}
                   <Button variant="primary" href={generateHref(planMode, id, member)}>
@@ -709,7 +715,7 @@
                     Generate first program
                   </Button>
                 {/if}
-                <Button variant={entries.aiDraft ? "default" : "primary"} href={newProgramHref(planMode, id, member)}>Write program</Button>
+                {#if roles.programs}<Button variant={entries.aiDraft ? "default" : "primary"} href={newProgramHref(planMode, id, member)}>Write program</Button>{/if}
               {/snippet}
             </EmptyState>
           </section>
@@ -717,23 +723,27 @@
       </div>
 
       <div class="side-stack">
-        {#if current}
+        {#if current && (roles.programs || current.direction)}
           <div class="panel dir-panel">
             <h3 class="side-h">Direction</h3>
             <p class="side-hint">standing steer — every weekly generation follows it</p>
-            <InputNote
-              label="Direction"
-              hideLabel
-              maxlength={500}
-              rows={3}
-              placeholder="e.g. Build squat volume; keep upper body at maintenance."
-              bind:value={directionText}
-            />
-            <div class="dir-actions">
-              <Button small onclick={saveDirection} disabled={savingDirection}>
-                {savingDirection ? "Saving…" : directionSaved ? "Saved" : "Save"}
-              </Button>
-            </div>
+            {#if !roles.programs}
+              <p class="dir-read">{current.direction}</p>
+            {:else}
+              <InputNote
+                label="Direction"
+                hideLabel
+                maxlength={500}
+                rows={3}
+                placeholder="e.g. Build squat volume; keep upper body at maintenance."
+                bind:value={directionText}
+              />
+              <div class="dir-actions">
+                <Button small onclick={saveDirection} disabled={savingDirection}>
+                  {savingDirection ? "Saving…" : directionSaved ? "Saved" : "Save"}
+                </Button>
+              </div>
+            {/if}
           </div>
         {/if}
         <div>
@@ -777,7 +787,7 @@
     <div class="pulse-stack">
       <Panel title="Block pulse" id="panel-pulse" role="tabpanel" aria-labelledby="tab-pulse">
         {#snippet act()}
-          {#if current}<Button small href={`/clients/${id}/message`}>Message member</Button>{/if}
+          {#if current && roles.ai}<Button small href={`/clients/${id}/message`}>Message member</Button>{/if}
           {#if doneWeeks.length > 1}
             <div class="heat" aria-label={`Weekly overall volume ${fmtVolume(doneWeeks[0].overallVolume)} to ${fmtVolume(maxVolume)}`}>
               <span class="heat-l">overall volume</span>
@@ -844,7 +854,7 @@
         {@const weekWord = chainView.week === "last" ? "last week" : "this week"}
         <Panel title="Sets touching each chain" count={`${chainView.week === "last" ? "last week" : "week"} of ${fmtDate(chainView.weekStart)}`}>
           {#snippet act()}
-            <Button small variant="ghost" href="/chains">Edit chains</Button>
+            {#if roles.library}<Button small variant="ghost" href="/chains">Edit chains</Button>{/if}
           {/snippet}
           <div class="chains-list">
             {#each chainView.chains as c (c.id)}
@@ -1006,7 +1016,7 @@
                     {#if s.notes}<p class="sess-notes subtle">{s.notes}</p>{/if}
                     <!-- cardio logs are reviewed on the Cardio tab, beside plan against actual -->
                     {#if s.kind !== "cardio"}
-                      <div class="sess-review"><LogFeedback log={s} member={firstName} onreview={(input) => reviewLogEntry(s.id, input)} /></div>
+                      <div class="sess-review"><LogFeedback log={s} member={firstName} onreview={roles.members ? (input) => reviewLogEntry(s.id, input) : undefined} /></div>
                     {/if}
                   </div>
                 {/if}
@@ -1082,7 +1092,7 @@
           <div class="panel-body">
             {#if reviewLog?.cardio}
               {#key reviewLog.id}
-                <CardioReview log={reviewLog} member={firstName} metric={metricOf(reviewLog.cardio.modality)} zonesApprox={maxHrUntested(profileOn(hrVersions ?? [], reviewLog.date))} onreview={(input) => reviewLogEntry(reviewLog.id, input)} />
+                <CardioReview log={reviewLog} member={firstName} metric={metricOf(reviewLog.cardio.modality)} zonesApprox={maxHrUntested(profileOn(hrVersions ?? [], reviewLog.date))} onreview={roles.members ? (input) => reviewLogEntry(reviewLog.id, input) : undefined} />
               {/key}
             {:else}
               <p class="cardio-foot">Pick a log to see plan against actual.</p>
@@ -1103,7 +1113,7 @@
         />
       {/if}
     </div>
-  {:else}
+  {:else if roles.members}
     <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings">
     <!-- First: the link a trainer comes here to copy. Saves on its own, outside the profile form. Hidden while the portal feature is off. -->
     {#if entries.portal}
@@ -1442,6 +1452,7 @@
   .week-chips { display: flex; gap: 6px; padding: 12px 16px 4px; overflow-x: auto; }
   .week-chips > :global(*) { flex: none; }
   .dir-panel { padding: 12px 14px; }
+  .dir-read { margin: 4px 0 0; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
   .side-hint { margin: 2px 0 8px; font-size: 11.5px; color: var(--faint); line-height: 1.4; }
   .dir-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
 </style>

@@ -34,6 +34,7 @@
   import WorkspaceSwitcher from "$lib/components/WorkspaceSwitcher.svelte";
   import { mockSwitchWorkspace } from "$lib/api/mock/scenario";
   import { brandSubLabel, sessionWorkspaces, showSwitcher, workspaceEndedNote } from "$lib/workspaces";
+  import { navShows } from "$lib/roleGates";
   import CloseButton from "$lib/ui/CloseButton.svelte";
   import type { SessionWorkspace } from "$lib/api/auth";
   import { viewAs } from "$lib/viewAs.svelte";
@@ -134,10 +135,12 @@
       ? baseGroups.map((g, i) => (i === 0 ? { ...g, items: [...g.items, planItem] } : g))
       : baseGroups,
   );
+  /** A team role hides what it can't use (an assistant: no Plan, Templates or Coaching rules). */
+  const roleGroups = $derived<NavGroup[]>(workGroups.map((g) => ({ ...g, items: g.items.filter((i) => navShows(data.session, i.href)) })));
   const groups = $derived<NavGroup[]>(
     platform.length
-      ? [...workGroups, { label: "Platform", items: platform.map(({ cap: _, ...item }) => item) }]
-      : workGroups,
+      ? [...roleGroups, { label: "Platform", items: platform.map(({ cap: _, ...item }) => item) }]
+      : roleGroups,
   );
 
   /** Utility destinations sit at the foot of the sidebar, apart from the daily work. */

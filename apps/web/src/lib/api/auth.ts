@@ -2,7 +2,7 @@ import type { PlatformCapability, PlatformRole, TeamCapability, TeamRole } from 
 import { client } from "./treaty";
 import { apiErrorText } from "./errors";
 import { splitLang, withLang } from "../portal/lang";
-import { featureOn } from "../access";
+import { featureOn, sessionCan } from "../access";
 
 export interface SessionTrainer {
   id: string;
@@ -108,7 +108,7 @@ export type Session =
  * screens fall back to the old builder, where writing by hand and reviewing drafts still work.
  */
 export const planChatOn = (session: Session | undefined): boolean =>
-  session?.kind !== "signedOut" && session?.flags?.planChat === true && featureOn(session, "aiDrafts");
+  session?.kind !== "signedOut" && session?.flags?.planChat === true && featureOn(session, "aiDrafts") && sessionCan(session, "ai.use");
 
 /** The plan chat's mode for this session: off unless it's on; on without a mode (an older API) is both. */
 export const planChatModeOf = (session: Session | undefined): PlanChatMode =>

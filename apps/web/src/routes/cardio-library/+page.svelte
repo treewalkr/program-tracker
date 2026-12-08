@@ -26,6 +26,10 @@
   import { hasDraft } from "$lib/libraryDraft";
   import { revealRow } from "$lib/revealRow";
   import type { SelectOption } from "$lib/ui/select/options";
+  import { roleEntries } from "$lib/roleGates";
+
+  /** A team assistant reads the cardio library: no add, rename, hide or archive (the API refuses them too). */
+  const canEdit = $derived(roleEntries(page.data.session).library);
 
   type Tab = "templates" | "modalities";
   const tab = $derived<Tab>(page.url.hash === "#modalities" ? "modalities" : "templates");
@@ -161,7 +165,7 @@
               </div>
               <span class="fact">{templateSummary(p.prescription)}</span>
               <div class="acts">
-                <Button small variant="ghost" onclick={() => setPresetHidden(p, !p.hidden)}>{p.hidden ? "Show" : "Hide"}</Button>
+                {#if canEdit}<Button small variant="ghost" onclick={() => setPresetHidden(p, !p.hidden)}>{p.hidden ? "Show" : "Hide"}</Button>{/if}
               </div>
             </li>
           {/each}
@@ -180,13 +184,15 @@
           {#each own as t (t.id)}
             <li class="row">
               <div class="main">
-                <InputRename value={t.name} thing="template" size="row" onsave={(name) => renameTemplate(t, name)} />
+                {#if canEdit}<InputRename value={t.name} thing="template" size="row" onsave={(name) => renameTemplate(t, name)} />{:else}<span class="name">{t.name}</span>{/if}
                 {#if t.basedOn}<span class="sub">From {templates.presets.find((p) => p.key === t.basedOn)?.name ?? "another template"}</span>{/if}
               </div>
               <span class="fact">{templateSummary(t.prescription)}</span>
               <div class="acts">
-                <Button small variant="ghost" onclick={() => archiveTemplate(t, true)}>Archive</Button>
-                <ConfirmButton label="Delete" confirmLabel="Delete {t.name}?" onconfirm={() => deleteTemplate(t)} small variant="ghost" class="danger" />
+                {#if canEdit}
+                  <Button small variant="ghost" onclick={() => archiveTemplate(t, true)}>Archive</Button>
+                  <ConfirmButton label="Delete" confirmLabel="Delete {t.name}?" onconfirm={() => deleteTemplate(t)} small variant="ghost" class="danger" />
+                {/if}
               </div>
             </li>
           {/each}
@@ -212,7 +218,7 @@
             <li class="row">
               <div class="main"><span class="name">{m.name}</span><span class="sub">{METRIC_LABEL[m.metric]}</span></div>
               <span class="fact">{usage(m.usedIn)}</span>
-              <div class="acts"><Button small variant="ghost" onclick={() => archiveModality(m, true)}>Archive</Button></div>
+              <div class="acts">{#if canEdit}<Button small variant="ghost" onclick={() => archiveModality(m, true)}>Archive</Button>{/if}</div>
             </li>
           {/each}
         </ul>
@@ -220,12 +226,14 @@
     </Panel>
 
     <Panel title="Yours" count={customModalities.length}>
+      {#if canEdit}
       <form class="panel-body add" onsubmit={addModality} aria-label="Add a modality">
         <div class="new-name"><InputField label="Name" placeholder="Assault bike, Swimming…" bind:value={newName} maxlength={40} /></div>
         <div class="new-metric"><SelectDescribed label="How pace shows" options={metricOptions} bind:value={newMetric} /></div>
         <Button variant="primary" type="submit" disabled={adding || !newName.trim()}>{adding ? "Adding…" : "Add modality"}</Button>
       </form>
       <p class="added" role="status">{added ?? ""}</p>
+      {/if}
       {#if !modalities}
         <SkeletonRows rows={2} dense />
       {:else if customModalities.length === 0}
@@ -234,6 +242,10 @@
         <ul class="rows">
           {#each customModalities as m (m.id)}
             <li class="row custom" data-row={m.id}>
+              {#if !canEdit}
+                <div class="main"><span class="name">{m.name}</span><span class="sub">{METRIC_LABEL[m.metric]}</span></div>
+                <span class="fact">{usage(m.usedIn)}</span>
+              {:else}
               <div class="main"><InputRename value={m.name} thing="modality" size="row" onsave={(name) => renameModality(m, name)} /></div>
               <span class="fact">{usage(m.usedIn)}</span>
               <div class="metric"><SelectCell label="How pace shows for {m.name}" options={metricCells} value={m.metric} onchange={(v) => setMetric(m, v)} /></div>
@@ -244,6 +256,7 @@
                   <Button small variant="ghost" onclick={() => archiveModality(m, true)}>Archive</Button>
                 {/if}
               </div>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -268,7 +281,7 @@
           <li class="row muted">
             <div class="main"><span class="name">{it.name}</span></div>
             <span class="fact">{it.fact}</span>
-            <div class="acts"><Button small variant="ghost" onclick={it.restore}>Restore</Button></div>
+            <div class="acts">{#if canEdit}<Button small variant="ghost" onclick={it.restore}>Restore</Button>{/if}</div>
           </li>
         {/each}
       </ul>

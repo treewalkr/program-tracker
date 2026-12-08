@@ -22,6 +22,11 @@
   import { createLibraryGuard } from "$lib/libraryGuard.svelte";
   import { hasDraft } from "$lib/libraryDraft";
   import { revealRow } from "$lib/revealRow";
+  import { page } from "$app/state";
+  import { roleEntries } from "$lib/roleGates";
+
+  /** A team assistant reads the session types: no add, rename, archive (the API refuses them too). */
+  const canEdit = $derived(roleEntries(page.data.session).library);
 
   let types = $state<SessionTypeDto[]>([]);
   let loaded = $state(false);
@@ -134,7 +139,7 @@
 {#snippet presetActs(t: SessionTypeDto)}
   <span class="use">{usage(t.usedIn)}</span>
   <div class="acts">
-    <Button small variant="ghost" onclick={() => setArchived(t, true)} aria-label="Archive {t.name}">Archive</Button>
+    {#if canEdit}<Button small variant="ghost" onclick={() => setArchived(t, true)} aria-label="Archive {t.name}">Archive</Button>{/if}
   </div>
 {/snippet}
 
@@ -192,6 +197,7 @@
 </Panel>
 
 <Panel title="Custom" count={tree.custom.length} class="types-panel">
+  {#if canEdit}
   <form class="panel-body add" onsubmit={add} aria-label="Add a custom session type">
     <div class="new-name">
       <InputField label="Name" placeholder="New type, e.g. Hypertrophy" bind:value={newName} maxlength={40} />
@@ -204,6 +210,7 @@
     </Button>
   </form>
   <p class="added" role="status">{added ?? ""}</p>
+  {/if}
 
   {#if !loaded}
     <SkeletonRows rows={2} dense />
@@ -227,6 +234,11 @@
                 onsave={(name) => saveRename(t, name)}
               />
             </div>
+          {:else if !canEdit}
+            <span class="name static">{t.name}</span>
+            <span class="use">{usage(t.usedIn)}</span>
+            <span class="fmt-label neutral">{FORMAT_LABEL[t.format]}</span>
+            <div class="acts"></div>
           {:else}
             <button class="name" type="button" onclick={() => startRename(t)} title="Rename">{t.name}</button>
             <span class="use">{usage(t.usedIn)}</span>
@@ -265,7 +277,7 @@
             </span>
             <span class="use">{usage(t.usedIn)}</span>
             <div class="acts">
-              <Button small variant="ghost" onclick={() => setArchived(t, false)}>Restore</Button>
+              {#if canEdit}<Button small variant="ghost" onclick={() => setArchived(t, false)}>Restore</Button>{/if}
             </div>
           </li>
         {/each}

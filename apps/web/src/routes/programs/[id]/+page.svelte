@@ -99,6 +99,7 @@
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import Note from "$lib/ui/Note.svelte";
   import StartDateDialog from "$lib/components/StartDateDialog.svelte";
+  import { approvedByLine, roleEntries } from "$lib/roleGates";
   import SkeletonPanel from "$lib/ui/SkeletonPanel.svelte";
 
   /** What the route's load read in plan chat only, when it kept this page (a template, an archived member's program). */
@@ -106,10 +107,14 @@
   /** The first load reuses what the route's load read; a reload after a change asks again. */
   let reused = false;
   /** Fill remaining weeks with AI needs AI drafts (this account's features). */
-  const aiDraft = $derived(featureOn(page.data.session, "aiDrafts"));
+  /** This person's team role: without programs.write (an assistant) the program is read-only here. */
+  const roles = $derived(roleEntries(page.data.session));
+  const aiDraft = $derived(featureOn(page.data.session, "aiDrafts") && roles.ai);
   const id = $derived(page.params.id ?? "");
 
   let program = $state<ProgramDto | null>(null);
+  /** "Approved by Mia Wong" (teams): who last put this program live. */
+  const approvedBy = $derived(program ? approvedByLine(page.data.session, program) : null);
   let clientName = $state<string | null>(null);
   /** The member's active program (other than this one): activating this draft stops it at once. */
   let replacing = $state<string | null>(null);
@@ -154,7 +159,7 @@
   /** Bumped by Discard: the phasing editor keeps its own rows, so it must remount to show the restored plan. */
   let phasingResets = $state(0);
   let saveError = $state<string | null>(null);
-  const editable = $derived(program != null && program.status !== "archived");
+  const editable = $derived(program != null && program.status !== "archived" && roles.programs);
   /** Replace a session's exercises in the open week; groups are tidied on every edit. */
   function setExercises(si: number, list: ProgramSessionDto["exercises"]) {
     if (!currentWeek) return;
@@ -187,7 +192,7 @@
   let existingExample = $state<ProgramExampleDto | null>(null);
   /** Delete is offered on a draft or an archived program nobody logged (and not one in the example library);
    *  the API refuses the rest. */
-  const deletable = $derived(program != null && program.status !== "active" && logs.length === 0 && !existingExample);
+  const deletable = $derived(program != null && program.status !== "active" && logs.length === 0 && !existingExample && roles.programs);
   let deleteError = $state<string | null>(null);
   async function deleteProgram() {
     if (!program) return;
@@ -593,13 +598,18 @@
         <!-- Phones and the installed app swap the crumb trail for Back: say whose program this is. -->
         {#if clientName}<span class="for-member">For <strong>{clientName}</strong> · </span>{/if}
         {programSubline(program, savedAt, weekLine(weekDates))}
-        {#if program.status === "active"}<button type="button" class="edit-link sub-link" onclick={() => (startDialog = "change")}>Change</button>{/if}
+        {#if program.status === "active" && roles.programs}<button type="button" class="edit-link sub-link" onclick={() => (startDialog = "change")}>Change</button>{/if}
+        {#if approvedBy}<span class="approved-by"> · {approvedBy}</span>{/if}
       </p>
     </div>
     <div class="actions">
       {#if program.status === "archived"}
         <span class="subtle readonly-note">archived — read only</span>
         {@render deleteAction()}
+      {:else if !roles.programs}
+        <!-- a team assistant reads the program; changing it is the coaches' -->
+        {#if existingExample}<span class="subtle lib-state">In the example library</span>{/if}
+        <span class="subtle readonly-note">read only</span>
       {:else}
         {#if existingExample}
           <span class="subtle lib-state">In the example library</span>
@@ -1026,6 +1036,7 @@
   .mark-actions .hint { margin: 0; }
   @media (max-width: 980px) { .mark-form { grid-template-columns: 1fr; } }
   .readonly-note { margin: 0; }
+  .approved-by { color: var(--muted); }
   .for-member { display: none; }
   .for-member strong { color: var(--ink); font-weight: 600; }
   @media (max-width: 860px), (display-mode: standalone) { .for-member { display: inline; } }

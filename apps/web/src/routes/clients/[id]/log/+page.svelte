@@ -69,6 +69,7 @@
   import LoadCell, { type LoadCellText } from "$lib/components/LoadCell.svelte";
   import { asSent, draftLoad, isBwSet, restartLoads, setLoad, startLoad, type LoadMode } from "$lib/loadMode";
   import { feedbackMode } from "$lib/feedback/mode.svelte";
+  import { roleEntries } from "$lib/roleGates";
   import {
     addAdhocToProgram,
     adhocPrefill,
@@ -1215,6 +1216,9 @@
   let addOpen = $state(false);
 
   /** New exercise from a picker: save to the library, keep the catalog in sync. */
+  /** A team assistant logs but doesn't change the program or the library: no "Also add to program", no new exercises. */
+  const team = $derived(roleEntries(page.data.session));
+
   async function addToLibrary(input: ExerciseInput) {
     const created = await api.createExercise(input);
     catalog.push(created);
@@ -1701,7 +1705,7 @@
                   <Button variant="ghost" small type="button" onclick={() => (flagOpen = null)}>Done</Button>
                 </div>
               {/if}
-              {#if isAdhocSlot(b.programExerciseId) && !exSkip}
+              {#if isAdhocSlot(b.programExerciseId) && !exSkip && team.programs}
                 <div class="blk-prog">
                   <ToggleChip on={!!head.toProgram} aria-label={`Also add ${blockName(b)} to the program`} onclick={() => setToProgram(b.programExerciseId, !head.toProgram)}>Also add to program</ToggleChip>
                   <span class="subtle">{head.toProgram ? "On save, added last to this session in every later week." : "This log only — the program stays as it is."}</span>
@@ -1714,7 +1718,7 @@
                     {catalog}
                     label={`Log ${nameOf(head.slotExerciseId)} as`}
                     onpick={(ex) => swap(b.programExerciseId, ex.id)}
-                    oncreate={addToLibrary}
+                    oncreate={team.library ? addToLibrary : undefined}
                   />
                   <span class="subtle">Every set of this exercise logs under the pick. History shows the swap.</span>
                   <Button variant="ghost" small type="button" onclick={() => (swapOpen = null)}>Cancel</Button>
@@ -1727,7 +1731,7 @@
           <div class="add-ex">
             {#if addOpen}
               <div class="blk-swap" id="add-exercise">
-                <ExercisePicker value="" {catalog} label="Add exercise" onpick={addExercise} oncreate={addToLibrary} />
+                <ExercisePicker value="" {catalog} label="Add exercise" onpick={addExercise} oncreate={team.library ? addToLibrary : undefined} />
                 <span class="subtle">An extra exercise for this session. To replace one, use Swap on its card.</span>
                 <Button variant="ghost" small type="button" onclick={() => (addOpen = false)}>Cancel</Button>
               </div>
