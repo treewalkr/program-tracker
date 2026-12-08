@@ -198,7 +198,22 @@ export function computeSignals(
   const programLogs = logs.filter((l) => l.programId === program.id);
   const owner = { programId: program.id, clientId: program.clientId };
 
-  if (ph) {
+  if (pos.state === "ended") {
+    // After the last written week the block is over, plan or no plan: one signal, and no
+    // week rule or adherence runs on weeks that don't exist. rpe creep and stall still brief.
+    const endsOn = pos.endsOn!;
+    const summary = pulseSummary(blockPulse(program, programLogs, now));
+    signals.push({
+      ...owner,
+      id: `block-ending:${program.id}`,
+      kind: "block-ending",
+      severity: "urgent",
+      title: `Block ended ${shortDate(endsOn)} — plan ${ph?.nextPhase ?? "the next block"}`,
+      evidence: `“${program.name}”${ph ? ` (${ph.phase})` : ""} ran its ${weeks} weeks. Nothing is planned after ${shortDate(endsOn)}.${summary ? ` Block delivered: ${summary}.` : ""}`,
+      prefillNote: `The ${ph ? `${ph.phase} ` : ""}block (${weeks} weeks) is complete. Draft the ${ph?.nextPhase ?? "next"} block, progressing loads from the final week's logged numbers.`,
+      templateHint: "tpl-block-structure",
+    });
+  } else if (ph) {
     const scheme = ph.weeks ?? [];
     const hasTransition = scheme.some((w) => w.directive === "transition");
     const directive = scheme.find((w) => w.week === week)?.directive ?? null;
@@ -354,7 +369,7 @@ export function computeSignals(
   const expected = (perWeek * elapsedDays) / 7;
   const tracked = trackingStartDate(program, programLogs);
   const logged = programLogs.filter((l) => l.kind !== "cardio" && l.date.slice(0, 10) >= tracked).length;
-  if (!phaseSignalExists && elapsedDays >= 7 && expected > 0 && logged / expected < 0.6) {
+  if (pos.state === "running" && !phaseSignalExists && elapsedDays >= 7 && expected > 0 && logged / expected < 0.6) {
     signals.push({
       ...owner,
       id: `adherence:${program.id}`,

@@ -124,21 +124,25 @@ const liftProgram = (activatedAt: string): SignalProgram => ({
   clientId: "cl-1",
   name: "Block",
   status: "active",
-  weeks: [
-    {
-      week: 1,
-      sessions: [
-        {
-          id: "s1",
-          name: "Session A",
-          seq: 1,
-          order: 0,
-          kind: "exercises",
-          exercises: [],
-        },
-      ],
-    },
-  ],
+  // Eight written weeks, so the cases below stay inside the block (its length is its
+  // written weeks). Weeks 2–8 carry no exercise session doc: adherence falls back to the
+  // client's sessionsPerWeek there, as it did when they weren't written.
+  weeks: [1, 2, 3, 4, 5, 6, 7, 8].map((week) => ({
+    week,
+    sessions:
+      week === 1
+        ? [
+            {
+              id: "s1",
+              name: "Session A",
+              seq: 1,
+              order: 0,
+              kind: "exercises" as const,
+              exercises: [],
+            },
+          ]
+        : [],
+  })),
   activatedAt,
   createdAt: activatedAt,
 });
@@ -162,6 +166,7 @@ describe("start date (startsOn)", () => {
     const program: SignalProgram = {
       ...liftProgram("2026-09-01"),
       startsOn: "2026-11-02",
+      weeks: liftProgram("2026-09-01").weeks.slice(0, 1),
       phasing: { plannedWeeks: 1, phase: "base" },
     };
     expect(computeSignals(program, [], () => "Squat", 3, now)).toEqual([]);
@@ -414,17 +419,16 @@ describe("+intensity off-plan reads main lifts, not the overall max (F27)", () =
     clientId: "cl-1",
     name: "PL",
     status: "active",
-    weeks: [
-      {
-        week: 1,
-        sessions: [
-          {
-            id: "s1", name: "S1", seq: 1, order: 0, kind: "exercises",
-            exercises: [ex("ex-sq", roles ? "primary" : undefined), ex("ex-dl", roles ? "power" : undefined), ex("ex-curl", roles ? "accessory" : undefined)],
-          },
-        ],
-      },
-    ] as unknown as SignalProgram["weeks"],
+    // As many written weeks as the plan's 4 rows.
+    weeks: [1, 2, 3, 4].map((week) => ({
+      week,
+      sessions: [
+        {
+          id: `s${week}`, name: "S1", seq: 1, order: 0, kind: "exercises",
+          exercises: [ex("ex-sq", roles ? "primary" : undefined), ex("ex-dl", roles ? "power" : undefined), ex("ex-curl", roles ? "accessory" : undefined)],
+        },
+      ],
+    })) as unknown as SignalProgram["weeks"],
     createdAt: "2026-10-01T00:00:00.000Z",
     activatedAt: "2026-10-01T00:00:00.000Z",
     phasing: { plannedWeeks: 4, phase: "accumulation", weeks: [{ week: 1, directive: "base" }, { week: 2, directive: "+intensity" }] },
@@ -816,5 +820,59 @@ describe("the written weeks set the block's length (#3)", () => {
     expect(wk6?.severity).toBe("urgent");
     expect(wk6?.evidence).toContain("6");
     expect(wk6?.evidence).not.toContain("8");
+  });
+});
+
+describe("after the last written week the block has ended (#2)", () => {
+  const lift = (seq: number) => ({ id: `s${seq}`, name: `Session ${seq}`, seq, order: 0, kind: "exercises" as const, exercises: [] });
+  // Two written weeks of 3 sessions, Week 1 on Mon 16 Nov 2026 → last day Sun 29 Nov.
+  const program: SignalProgram = {
+    id: "pg-end",
+    clientId: "cl-1",
+    name: "Strength Base A",
+    status: "active",
+    weeks: [1, 2].map((week) => ({ week, sessions: [lift(1), lift(2), lift(3)] })),
+    startsOn: "2026-11-16",
+    activatedAt: "2026-11-16T08:00:00.000Z",
+    createdAt: "2026-11-10T00:00:00.000Z",
+  };
+  const logs: SignalLog[] = ["2026-11-16", "2026-11-18", "2026-11-20", "2026-11-23", "2026-11-25", "2026-11-27"].map((date) => ({
+    programId: "pg-end",
+    date,
+    sets: [{ exerciseId: "ex-squat", type: "working", weightKg: 100, reps: 5 }],
+  }));
+  const at = (m: number, d: number) => new Date(2026, m - 1, d, 12).getTime();
+
+  test("a program without a block plan raises Block ended after its last week", () => {
+    const signals = computeSignals(program, logs, () => "Squat", 3, at(11, 30));
+    const ended = signals.filter((s) => s.kind === "block-ending");
+    expect(ended).toHaveLength(1);
+    expect(ended[0].id).toBe("block-ending:pg-end");
+    expect(ended[0].severity).toBe("urgent");
+    expect(ended[0].title).toBe("Block ended Nov 29 — plan the next block");
+    expect(ended[0].evidence).toBe("“Strength Base A” ran its 2 weeks. Nothing is planned after Nov 29.");
+    expect(ended[0].prefillNote).toContain("The block (2 weeks) is complete");
+    // Still inside the last week: nothing yet.
+    expect(computeSignals(program, logs, () => "Squat", 3, at(11, 29)).find((s) => s.kind === "block-ending")).toBeUndefined();
+  });
+
+  test("no adherence signal after the block has ended", () => {
+    // Three weeks after the last day: 6 of ~15 due if the weeks kept counting.
+    const signals = computeSignals(program, logs, () => "Squat", 3, at(12, 20));
+    expect(signals.find((s) => s.kind === "adherence")).toBeUndefined();
+    expect(signals.map((s) => s.kind)).toEqual(["block-ending"]);
+  });
+
+  test("the last week itself still raises the existing block-ending signals", () => {
+    const planned: SignalProgram = { ...program, phasing: { plannedWeeks: 2, phase: "accumulation", nextPhase: "intensification" } };
+    const last = computeSignals(planned, logs, () => "Squat", 3, at(11, 25)).find((s) => s.kind === "block-ending");
+    expect(last?.title).toBe("Block complete — plan intensification");
+    const after = computeSignals(planned, logs, () => "Squat", 3, at(11, 30)).filter((s) => s.kind === "block-ending");
+    expect(after).toHaveLength(1);
+    expect(after[0].id).toBe("block-ending:pg-end");
+    expect(after[0].title).toBe("Block ended Nov 29 — plan intensification");
+    expect(after[0].evidence).toContain("(accumulation) ran its 2 weeks");
+    // No week rule for a week that doesn't exist.
+    expect(computeSignals(planned, logs, () => "Squat", 3, at(12, 5)).filter((s) => s.kind === "week-ending" || s.kind === "deload-week")).toEqual([]);
   });
 });
