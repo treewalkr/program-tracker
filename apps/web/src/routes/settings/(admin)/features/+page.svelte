@@ -45,6 +45,23 @@
         { value: "only", label: "Plan chat only" },
       ],
     },
+    teams: {
+      label: "Teams",
+      help: [
+        {
+          text: "Studio teams: coaches work inside an owner's account, each signed in as themself, and switch between their own account and the teams they're in. You make teams and add members on Platform → Trainers.",
+        },
+        {
+          term: "Off",
+          text: "Everyone works in their own account. Someone set to work only in a team can't sign in to anything until it's back on, or until you make them a regular trainer.",
+        },
+      ],
+      env: "TEAMS=off",
+      items: [
+        { value: "off", label: "Off" },
+        { value: "on", label: "On" },
+      ],
+    },
   };
 
   /** undefined = loading, null = the API didn't answer. */

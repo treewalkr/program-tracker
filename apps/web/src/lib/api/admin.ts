@@ -133,10 +133,12 @@ export interface SentEmail {
   feedbackNumber: number | null;
 }
 
-/** What each flag can be set to: impersonation is on/off, the plan chat a three-way mode. */
+/** What each flag can be set to: impersonation and teams are on/off, the plan chat a three-way mode. */
 export interface FeatureFlagValues {
   impersonation: "off" | "on";
   plan_chat: "off" | "both" | "only";
+  /** Missing from an API older than teams. */
+  teams: "off" | "on";
 }
 
 /**
