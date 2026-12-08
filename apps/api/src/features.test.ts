@@ -345,7 +345,7 @@ describe.skipIf(!dbUp)("per-trainer features", () => {
     expect((await imports("kai", kai)).status).toBe(200);
     expect((await call("GET", "/v1/plan/threads", { token: kai })).status).toBe(404);
     await setFlag("plan_chat", "only", null);
-    expect((await me(kai)).flags).toEqual({ impersonation: false, planChat: true, planChatMode: "only" } as never);
+    expect((await me(kai)).flags).toEqual({ impersonation: false, planChat: true, planChatMode: "only", teams: false } as never);
     expect((await call("GET", "/v1/plan/threads", { token: kai })).status).toBe(200);
   });
 

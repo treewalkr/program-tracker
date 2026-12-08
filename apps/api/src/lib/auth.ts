@@ -208,11 +208,21 @@ export async function claimTrainer(
   return { trainerId: created.id };
 }
 
-/** New session for a trainer; returns the raw cookie token. */
+/**
+ * New session for a trainer; returns the raw cookie token. A member-only person lands in
+ * their oldest live team, stored on the row (a write path anyway), so their requests skip
+ * the landing lookup; with none they still get a session (the web shows the dead end).
+ */
 export async function createSession(trainerId: string): Promise<{ token: string; expiresAt: Date }> {
   const token = randomToken();
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-  await db.insert(authSessions).values({ id: await sha256(token), trainerId, expiresAt });
+  const [person] = await db
+    .select({ memberOnly: trainers.memberOnly, email: trainers.email })
+    .from(trainers)
+    .where(eq(trainers.id, trainerId));
+  const landing =
+    person?.memberOnly && !isAdminEmail(person.email) && (await flagEnabled("teams")) ? await landingWorkspace(trainerId) : null;
+  await db.insert(authSessions).values({ id: await sha256(token), trainerId, expiresAt, workspaceTrainerId: landing?.id ?? null });
   return { token, expiresAt };
 }
 
@@ -263,6 +273,8 @@ export interface ResolvedSession {
   workspaceEnded: WorkspaceEnded | null;
   /** The person has no usable account of their own: they only ever work inside a team. */
   memberOnly: boolean;
+  /** The person's own account as a workspace (named by its team name when it is a team), whether or not they work in it. */
+  home: Workspace;
 }
 
 const actingTrainers = alias(trainers, "acting_trainer");
@@ -367,11 +379,12 @@ export async function resolveSession(token: string | undefined, now = new Date()
 async function resolveWorkspace(
   person: { id: string; name: string; teamName: string | null; memberOnly: boolean },
   stored: { id: string; teamName: string | null; ownerDisabledAt: Date | null; role: string | null } | null,
-): Promise<Pick<ResolvedSession, "workspace" | "workspaceEnded" | "memberOnly">> {
+): Promise<Pick<ResolvedSession, "workspace" | "workspaceEnded" | "memberOnly" | "home">> {
   const { memberOnly } = person;
+  const home = ownWorkspace(person);
   // a solo trainer: no stored workspace (or their own), not member-only — not even the flag is read
   const team = stored && stored.id !== person.id ? stored : null;
-  if (!team && !memberOnly) return { workspace: ownWorkspace(person), workspaceEnded: null, memberOnly };
+  if (!team && !memberOnly) return { workspace: home, workspaceEnded: null, memberOnly, home };
   const flagOn = await flagEnabled("teams");
   let ended: WorkspaceEnded | null = null;
   if (team) {
@@ -381,14 +394,15 @@ async function resolveWorkspace(
         workspace: { id: team.id, name: team.teamName!.trim(), own: false, role: team.role as Workspace["role"] },
         workspaceEnded: null,
         memberOnly,
+        home,
       };
     }
   }
-  if (!memberOnly) return { workspace: ownWorkspace(person), workspaceEnded: ended, memberOnly };
+  if (!memberOnly) return { workspace: home, workspaceEnded: ended, memberOnly, home };
   // member-only: their oldest live team, computed (never written), else nowhere
-  if (!flagOn) return { workspace: null, workspaceEnded: "flag_off", memberOnly };
+  if (!flagOn) return { workspace: null, workspaceEnded: "flag_off", memberOnly, home };
   const landing = await landingWorkspace(person.id);
-  return { workspace: landing, workspaceEnded: landing ? ended : (ended ?? "removed"), memberOnly };
+  return { workspace: landing, workspaceEnded: landing ? ended : (ended ?? "removed"), memberOnly, home };
 }
 
 /** Writes go through during a live view only while Allow edits is on. */

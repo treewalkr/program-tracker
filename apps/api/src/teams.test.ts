@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { and, eq, inArray, like } from "drizzle-orm";
-import { appSettings, authSessions, clients, db, feedbackItems, programs, requestLogs, sessionLogs, teamMembers, trainers } from "@pt/db";
-import { DEFAULT_DELOAD, unpinnedContext } from "@pt/shared";
+import { appSettings, authSessions, clients, db, feedbackItems, requestLogs, sessionLogs, teamMembers, trainerFeatures, trainers } from "@pt/db";
+import { DEFAULT_DELOAD, TEAM_CAPABILITIES, unpinnedContext } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { createSession, resolveSession, sha256, SESSION_COOKIE } from "./lib/auth";
 import { setFlag } from "./lib/flags";
@@ -481,6 +481,129 @@ describe.skipIf(!dbUp)("teams", () => {
       await settleRequestLogs();
       const [row] = await db.select().from(requestLogs).where(eq(requestLogs.requestId, "teams-req-1"));
       expect(row).toMatchObject({ trainerId: id.kai, actorId: id.mia, status: 403 });
+    });
+  });
+
+  describe("/auth/me and switching", () => {
+    const me = async (token: string) => json(get("/v1/auth/me", token));
+    const switchTo = (token: string, workspaceId: string | null) => call("POST", "/v1/auth/workspace", token, { workspaceId });
+
+    test("a solo trainer: one workspace, their own, as owner with every team capability", async () => {
+      const body = await me(await tokenFor("sol"));
+      expect(body.trainer.id).toBe(id.sol);
+      expect(body.workspace).toEqual({ id: id.sol, name: "Sol Ray", own: true, role: "owner", capabilities: [...TEAM_CAPABILITIES] });
+      expect(body.workspaces).toEqual([{ id: id.sol, name: "Sol Ray", own: true, role: "owner" }]);
+      expect(body.memberOnly).toBe(false);
+      expect(body.workspaceEnded).toBeNull();
+      expect(body.flags.teams).toBe(true);
+      expect(body.capabilities).toEqual([]);
+    });
+
+    test("a member sees their own account first, then their teams; trainer stays the person", async () => {
+      const token = await tokenFor("mia");
+      await setWorkspace(token, id.kai);
+      const body = await me(token);
+      expect(body.trainer.id).toBe(id.mia);
+      expect(body.workspace).toMatchObject({ id: id.kai, name: "Kai's Studio", own: false, role: "coach" });
+      expect(body.workspace.capabilities).not.toContain("workspace.manage");
+      expect(body.workspaces.map((w: { id: string }) => w.id)).toEqual([id.mia, id.kai, id.bo]);
+    });
+
+    test("a member in a team gets the owner account's features, not their own", async () => {
+      await db.insert(trainerFeatures).values([
+        { trainerId: id.mia, feature: "imports", value: "off" },
+        { trainerId: id.mia, feature: "client_portal", value: "off" },
+      ]);
+      try {
+        const token = await tokenFor("mia");
+        expect((await me(token)).features).toMatchObject({ imports: false, clientPortal: false });
+        await setWorkspace(token, id.kai);
+        expect((await me(token)).features).toMatchObject({ imports: true, clientPortal: true });
+        // a route behind a feature follows the account too
+        expect((await get(`/v1/clients/${client.kai}/portal`, token)).status).toBe(200);
+        await db.insert(trainerFeatures).values({ trainerId: id.kai, feature: "client_portal", value: "off" });
+        expect((await me(token)).features.clientPortal).toBe(false);
+        expect((await get(`/v1/clients/${client.kai}/portal`, token)).status).toBe(404);
+      } finally {
+        await db.delete(trainerFeatures).where(inArray(trainerFeatures.trainerId, [id.mia, id.kai]));
+      }
+    });
+
+    test("a member-only person lands in their team at sign-in", async () => {
+      const token = await tokenFor("lee");
+      expect((await sessionRow(token)).workspaceTrainerId).toBe(id.kai);
+      const body = await me(token);
+      expect(body.memberOnly).toBe(true);
+      expect(body.workspace).toMatchObject({ id: id.kai, own: false, role: "coach" });
+      expect(body.workspaces).toEqual([{ id: id.kai, name: "Kai's Studio", own: false, role: "coach" }]);
+      expect(await clientIds(token)).toContain(client.kai);
+    });
+
+    test("a member-only person is locked out, not given an account, when the team is gone or the flag is off", async () => {
+      const token = await tokenFor("lee");
+      await db.delete(teamMembers).where(eq(teamMembers.memberTrainerId, id.lee));
+      let body = await me(token);
+      expect(body.workspace).toBeNull();
+      expect(body.workspaceEnded).toBe("removed");
+      expect(body.workspaces).toEqual([]);
+      expect((await get("/v1/clients", token)).status).toBe(403);
+      expect((await get("/v1/account/units", token)).status).toBe(403);
+
+      await db.insert(teamMembers).values({ workspaceTrainerId: id.kai, memberTrainerId: id.lee, role: "coach" });
+      await setFlag("teams", false, null);
+      body = await me(token);
+      expect(body.workspace).toBeNull();
+      expect(body.workspaceEnded).toBe("flag_off");
+      expect((await get("/v1/clients", token)).status).toBe(403);
+      // signing in again with the flag off still lands nowhere
+      const fresh = await tokenFor("lee");
+      expect((await sessionRow(fresh)).workspaceTrainerId).toBeNull();
+      expect((await get("/v1/clients", fresh)).status).toBe(403);
+    });
+
+    test("switch: to a team, back to your own, and the row remembers it", async () => {
+      const token = await tokenFor("mia");
+      const res = await switchTo(token, id.bo);
+      expect(res.status).toBe(200);
+      expect((await json(res)).workspace).toMatchObject({ id: id.bo, name: "Bo's Gym", own: false, role: "coach" });
+      expect((await sessionRow(token)).workspaceTrainerId).toBe(id.bo);
+      expect(await clientIds(token)).toContain(client.bo);
+
+      const back = await switchTo(token, null);
+      expect((await json(back)).workspace).toMatchObject({ id: id.mia, own: true, role: "owner" });
+      expect((await sessionRow(token)).workspaceTrainerId).toBeNull();
+      expect(await clientIds(token)).toContain(client.mia);
+    });
+
+    test("switch: 404 for a team you're not in, 409 during a view, 409 to your own account when member-only", async () => {
+      const sol = await tokenFor("sol");
+      const notIn = await switchTo(sol, id.kai);
+      expect(notIn.status).toBe(404);
+      expect(await json(notIn)).toEqual({ error: "team not found" });
+      expect((await switchTo(sol, crypto.randomUUID())).status).toBe(404);
+      expect((await sessionRow(sol)).workspaceTrainerId).toBeNull();
+
+      // leak 9: a member-only person can't reach an account of their own
+      const lee = await tokenFor("lee");
+      expect((await switchTo(lee, null)).status).toBe(409);
+      expect((await switchTo(lee, id.lee)).status).toBe(409);
+      expect((await sessionRow(lee)).workspaceTrainerId).toBe(id.kai);
+
+      await setFlag("impersonation", true, null);
+      const admin = await tokenFor("admin");
+      expect((await call("POST", "/v1/admin/impersonate", admin, { trainerId: id.sol })).status).toBe(200);
+      expect((await switchTo(admin, null)).status).toBe(409);
+      await call("POST", "/v1/auth/impersonate/stop", admin);
+      await setFlag("impersonation", false, null);
+    });
+
+    test("switch with the flag off: a team answers 404, your own account still works", async () => {
+      const token = await tokenFor("mia");
+      await setWorkspace(token, id.kai);
+      await setFlag("teams", false, null);
+      expect((await switchTo(token, id.kai)).status).toBe(404);
+      expect((await switchTo(token, null)).status).toBe(200);
+      expect((await sessionRow(token)).workspaceTrainerId).toBeNull();
     });
   });
 });
