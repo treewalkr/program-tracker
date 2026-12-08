@@ -93,6 +93,11 @@ export async function listFlags(): Promise<FlagState[]> {
 /** A flag's value right now. Off when unset, killed by env, or the DB is unreachable. */
 export async function flagValue<N extends FlagName>(name: N): Promise<FlagValue<N>> {
   if (flagKilled(name)) return "off";
+  return storedFlagValue(name);
+}
+
+/** A flag's stored value, whatever the env kill switch says (per-trainer features apply the kill themselves). Off when unset or the DB is unreachable. */
+export async function storedFlagValue<N extends FlagName>(name: N): Promise<FlagValue<N>> {
   try {
     const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, keyOf(name)));
     return decodeFlag(name, row?.value);

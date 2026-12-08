@@ -2,7 +2,6 @@ import { Elysia } from "elysia";
 import { and, asc, desc, eq, inArray, isNull, max, ne, sql } from "drizzle-orm";
 import { chatMessages, clients, db, programs, sessionLogs } from "@pt/db";
 import { planBlockPosition, STALE_PENDING_MS, type GenerationKind, type GenerationStatus } from "@pt/shared";
-import { flagEnabled } from "../lib/flags";
 import { trainerContext } from "../lib/trainer-context";
 import { PlanModel, PlanThreads } from "../models/plan";
 import { ErrorBody } from "../models/shared";
@@ -126,17 +125,15 @@ export const planRoutes = new Elysia({ prefix: "/v1/plan", tags: ["plan"] })
   .use(trainerContext)
   .get(
     "/threads",
-    async ({ query, status, trainerId }) => {
-      if (!(await flagEnabled("plan_chat"))) return status(404, { error: "plan chat is off" });
-      return planThreads(trainerId, query.clientId);
-    },
+    ({ query, trainerId }) => planThreads(trainerId, query.clientId),
     {
+      feature: "plan_chat",
       query: PlanModel.threadsQuery,
       response: { 200: PlanThreads, 404: ErrorBody },
       detail: {
         summary: "The plan chat's thread list",
         description:
-          "Each member who isn't archived, with their program (active, else newest draft, else newest archived), newest AI draft and its version, and last message time. 404 while the plan_chat flag is off.",
+          "Each member who isn't archived, with their program (active, else newest draft, else newest archived), newest AI draft and its version, and last message time. 404 while plan chat is off for this account (the plan_chat flag, or the trainer's override).",
       },
     },
   );
