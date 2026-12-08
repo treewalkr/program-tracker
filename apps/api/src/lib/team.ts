@@ -166,10 +166,19 @@ export async function answerInvite(personId: string, workspaceId: string, accept
 }
 
 /**
- * A first sign-in accepts every invite waiting for the person: an owner's invite of a new email
- * made this account, and signing in is how such a person says yes (an existing trainer accepts in
- * the app instead). So the owner can't tell the two apart. The caller checks the flag.
+ * A team-only person's first sign-in accepts the invite that made their row — the oldest one
+ * waiting: signing in is how they say yes to it. Any other owner's invite of the same email waits
+ * for Join / Decline in the app, as an existing trainer's does. The caller checks the flag and that
+ * this is a team-only row's first sign-in; nothing is accepted when that oldest invite can't be
+ * answered now (the owner's access off, the team closed).
  */
 export async function acceptOnFirstSignIn(person: TeamPerson): Promise<void> {
-  for (const invite of await invitesOf(person)) await answerInvite(person.id, invite.workspaceId, true);
+  const [oldest] = await db
+    .select({ workspaceId: teamMembers.workspaceTrainerId })
+    .from(teamMembers)
+    .where(and(eq(teamMembers.memberTrainerId, person.id), isNotNull(teamMembers.invitedAt)))
+    .orderBy(asc(teamMembers.invitedAt))
+    .limit(1);
+  if (!oldest || !(await invitesOf(person, oldest.workspaceId)).length) return;
+  await answerInvite(person.id, oldest.workspaceId, true);
 }

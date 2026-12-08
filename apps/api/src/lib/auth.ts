@@ -182,7 +182,13 @@ export async function claimTrainer(
 
   const select = () =>
     db
-      .select({ id: trainers.id, disabledAt: trainers.disabledAt, googleSub: trainers.googleSub, platformRole: trainers.platformRole })
+      .select({
+        id: trainers.id,
+        disabledAt: trainers.disabledAt,
+        googleSub: trainers.googleSub,
+        platformRole: trainers.platformRole,
+        memberOnly: trainers.memberOnly,
+      })
       .from(trainers);
   const [linked] = await select().where(eq(trainers.googleSub, profile.sub)).limit(1);
   const [invited] = linked ? [] : await select().where(and(eq(trainers.email, profile.email), isNull(trainers.googleSub))).limit(1);
@@ -201,10 +207,14 @@ export async function claimTrainer(
   if (target) {
     // the admin can't be locked out of their own console
     if (target.disabledAt && !admin) return { rejection: "disabled" };
+    const first = !target.googleSub;
     await db.update(trainers).set(admin ? { ...patch, disabledAt: null } : patch).where(eq(trainers.id, target.id));
-    // a first sign-in says yes to the owners' invites waiting for this email (teams, 4c: lib/team)
+    // the invite that made this team-only row: signing in is how its person says yes (lib/team).
+    // A regular trainer — one the admin added — answers every invite in the app.
     const platform = !!roleOf(admin, target.platformRole);
-    if (!target.googleSub && !platform && (await flagEnabled("teams"))) await acceptOnFirstSignIn({ id: target.id, platform });
+    if (first && target.memberOnly && !platform && (await flagEnabled("teams"))) {
+      await acceptOnFirstSignIn({ id: target.id, platform });
+    }
     return { trainerId: target.id };
   }
   if (!admin) return { rejection: "not_allowed" };

@@ -1461,8 +1461,17 @@ describe.skipIf(!dbUp)("teams", () => {
     const eventCount = async (workspaceId: string) =>
       Number((await db.select({ n: count() }).from(teamMemberEvents).where(eq(teamMemberEvents.workspaceTrainerId, workspaceId)))[0].n);
     const SAMPLE = "teams-ana@example.com";
+    /** A regular trainer the admin added who hasn't signed in yet. */
+    const ZED = "teams-zed@example.com";
+    const cfg: AuthConfig = { clientId: "cid", clientSecret: "secret", redirectUri: env.GOOGLE_REDIRECT_URI, adminEmail: ADMIN };
+    const signIn = (email: string, name: string) =>
+      claimTrainer(cfg, { sub: `sub-${email}`, email, emailVerified: true, name, picture: null });
+    const waitingFor = async (personId: string) =>
+      (await db.select({ ws: teamMembers.workspaceTrainerId, invitedAt: teamMembers.invitedAt }).from(teamMembers).where(eq(teamMembers.memberTrainerId, personId)))
+        .map((r) => `${r.ws === id.kai ? "kai" : r.ws === id.bo ? "bo" : r.ws}:${r.invitedAt ? "waiting" : "member"}`)
+        .sort();
     beforeEach(async () => {
-      await db.delete(trainers).where(eq(trainers.email, SAMPLE));
+      await db.delete(trainers).where(inArray(trainers.email, [SAMPLE, ZED]));
       await db.delete(teamMemberEvents).where(inArray(teamMemberEvents.workspaceTrainerId, [id.kai, id.bo]));
     });
 
@@ -1787,8 +1796,7 @@ describe.skipIf(!dbUp)("teams", () => {
       expect(waiting.map((w) => w.invitedAt !== null)).toEqual([true]);
     });
 
-    test("a new email's first sign-in accepts its invites: the team-only person lands in the team", async () => {
-      const cfg: AuthConfig = { clientId: "cid", clientSecret: "secret", redirectUri: env.GOOGLE_REDIRECT_URI, adminEmail: ADMIN };
+    test("a new email's first sign-in accepts its invite: the team-only person lands in the team", async () => {
       await kaiCall("POST", "/v1/team/members", { email: SAMPLE, role: "assistant" });
       await kaiCall("POST", "/v1/team/members", { email: EMAIL("sol"), role: "coach" });
       const claim = await claimTrainer(cfg, { sub: "sub-teams-ana", email: SAMPLE, emailVerified: true, name: "Ana Lim", picture: null });
@@ -1801,6 +1809,51 @@ describe.skipIf(!dbUp)("teams", () => {
       await claimTrainer(cfg, { sub: "sub-teams-sol", email: EMAIL("sol"), emailVerified: true, name: "Sol Ray", picture: null });
       const sol = await db.select({ invitedAt: teamMembers.invitedAt }).from(teamMembers).where(eq(teamMembers.memberTrainerId, id.sol));
       expect(sol[0].invitedAt).not.toBeNull();
+    });
+
+    test("an admin-added trainer's first sign-in accepts nothing: they Join or Decline in the app", async () => {
+      const [zed] = await db.insert(trainers).values({ name: "Zed Ito", email: ZED }).returning({ id: trainers.id });
+      expect((await kaiCall("POST", "/v1/team/members", { email: ZED, role: "assistant" })).status).toBe(201);
+      const claim = await signIn(ZED, "Zed Ito");
+      expect(claim).toEqual({ trainerId: zed.id });
+      expect(await waitingFor(zed.id)).toEqual(["kai:waiting"]);
+      const token = (await createSession(zed.id)).token;
+      const me = await json(get("/v1/auth/me", token));
+      expect(me.workspace).toMatchObject({ id: zed.id, own: true });
+      expect(me.invites).toEqual([expect.objectContaining({ workspaceId: id.kai, role: "assistant" })]);
+      expect(await lastEvent(id.kai)).toMatchObject({ action: "member_invited", memberName: null });
+    });
+
+    test("two owners invite the same new email: the first sign-in accepts only the oldest; the other waits", async () => {
+      expect((await kaiCall("POST", "/v1/team/members", { email: SAMPLE, role: "coach" })).status).toBe(201);
+      expect((await call("POST", "/v1/team/members", await tokenFor("bo"), { email: SAMPLE, role: "assistant" })).status).toBe(201);
+      const claim = await signIn(SAMPLE, "Ana Lim");
+      if (!("trainerId" in claim)) throw new Error("claim");
+      expect(await waitingFor(claim.trainerId)).toEqual(["bo:waiting", "kai:member"]);
+      const token = (await createSession(claim.trainerId)).token;
+      const me = await json(get("/v1/auth/me", token));
+      expect(me.workspace).toMatchObject({ id: id.kai, role: "coach" });
+      // inside a live team /auth/me lists no invites; Bo's still answers in the app
+      expect((await call("POST", `/v1/auth/invites/${id.bo}`, token)).status).toBe(200);
+      expect(await waitingFor(claim.trainerId)).toEqual(["bo:member", "kai:member"]);
+    });
+
+    test("a first sign-in with teams off accepts nothing; turned on, the invite is still there to answer", async () => {
+      await kaiCall("POST", "/v1/team/members", { email: SAMPLE, role: "coach" });
+      await setFlag("teams", false, null);
+      const claim = await signIn(SAMPLE, "Ana Lim");
+      if (!("trainerId" in claim)) throw new Error("claim");
+      expect(await waitingFor(claim.trainerId)).toEqual(["kai:waiting"]);
+      await setFlag("teams", true, null);
+      // signed in before now: a second sign-in doesn't accept it either
+      await signIn(SAMPLE, "Ana Lim");
+      expect(await waitingFor(claim.trainerId)).toEqual(["kai:waiting"]);
+      const token = (await createSession(claim.trainerId)).token;
+      const me = await json(get("/v1/auth/me", token));
+      expect(me.workspace).toBeNull();
+      expect(me.invites).toEqual([expect.objectContaining({ workspaceId: id.kai, role: "coach" })]);
+      expect((await call("POST", `/v1/auth/invites/${id.kai}`, token)).status).toBe(200);
+      expect((await json(get("/v1/auth/me", token))).workspace).toMatchObject({ id: id.kai });
     });
 
     test("/auth/me says whether this session works in a team", async () => {
