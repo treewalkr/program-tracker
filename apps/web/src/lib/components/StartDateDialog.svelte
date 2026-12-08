@@ -15,8 +15,8 @@
     /** Open while set; `activate` on a draft, `change` on an active program. */
     mode: "activate" | "change" | null;
     program: SignalProgram;
-    /** The program's logs — only their dates matter. */
-    logs?: readonly { programId: string; date: string }[];
+    /** The program's logs: their dates, and their sessions (a make-up keeps its session's week). */
+    logs?: readonly { programId: string; date: string; programSessionId?: string | null; id?: string }[];
     /** Saves the date; a thrown error shows in the dialog. */
     onconfirm: (startsOn: string) => Promise<void>;
     onclose: () => void;

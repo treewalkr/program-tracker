@@ -62,3 +62,23 @@ describe("start date dialog helpers", () => {
     expect(movedSummary([])).toBe("No logged session changes week.");
   });
 });
+
+test("movedLogs counts a make-up in its session's week, like the pulse (#11)", () => {
+  // Three weeks from Mon 23 Nov; Week 1's Session 3 made up on Mon 30 Nov counts for Week 1.
+  const program = {
+    id: "p",
+    clientId: "c",
+    name: "",
+    status: "active",
+    weeks: [1, 2, 3].map((week) => ({ week, sessions: [{ id: `w${week}c` }] })),
+    startsOn: "2026-11-23",
+    createdAt: "2026-11-01T00:00:00Z",
+  } as unknown as SignalProgram;
+  const logs = [{ programId: "p", date: "2026-11-30", programSessionId: "w1c" }];
+  // A week later, 30 Nov is Week 1 by date too: the make-up stays in Week 1.
+  expect(movedLogs(program, logs, "2026-11-30")).toEqual([]);
+  // A week earlier, it is still Week 1's session (now dated in Week 3): no move either.
+  expect(movedLogs(program, logs, "2026-11-16")).toEqual([]);
+  // A freestyle log on the same day does move with its date.
+  expect(movedLogs(program, [{ programId: "p", date: "2026-11-30" }], "2026-11-30")).toEqual([{ date: "2026-11-30", from: 2, to: 1 }]);
+});

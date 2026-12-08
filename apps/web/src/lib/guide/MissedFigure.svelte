@@ -4,7 +4,7 @@
   /**
    * One block week (W2, Tue 17 – Mon 23 Nov) with a session planned Thursday,
    * plus the first day of W3 (sample dates). Two tracks: what happens when the
-   * client logs late, and when they don't log at all. Columns: 7 days, the
+   * client logs late (in W3 it still counts for W2), and when they don't log at all. Columns: 7 days, the
    * week boundary, then Tue 24.
    */
   const dates = [17, 18, 19, 20, 21, 22, 23];
@@ -16,7 +16,7 @@
       planned: "planned",
       late: "If the member logs late",
       none: "If it isn't logged",
-      cant: "can't log",
+      counts: "counts for W2",
       grace: "2-day grace",
       still: "can still log",
       missed: "missed",
@@ -27,7 +27,7 @@
       planned: "ตามแผน",
       late: "ถ้าเมมเบอร์บันทึกช้า",
       none: "ถ้าไม่ได้บันทึก",
-      cant: "บันทึกไม่ได้",
+      counts: "นับเป็น W2",
       grace: "ผ่อนผัน 2\u00a0วัน",
       still: "ยังบันทึกได้",
       missed: "ขาด",
@@ -54,7 +54,7 @@
 
   <span class="track" style="grid-row: 5">{l.late}</span>
   <span class="bar good" style="grid-row: 6; grid-column: 4 / 8">✓ logged Fri 20 Nov</span>
-  <span class="bar bad" style="grid-row: 6; grid-column: 9">✕ {l.cant}</span>
+  <span class="bar good" style="grid-row: 6; grid-column: 9">✓ {l.counts}</span>
 
   <span class="track" style="grid-row: 7">{l.none}</span>
   <span class="bar soft" style="grid-row: 8; grid-column: 4 / 6">{l.grace}</span>

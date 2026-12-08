@@ -1133,6 +1133,26 @@ logs.push(
   },
 );
 
+// Week 1's Thursday Lower body was missed and logged late, on this week's Monday (#11): the
+// training week ticks last Thursday and lists it on Monday as "Lower body (W1)".
+logs.push({
+  sessionLogId: "lg-nok-lower-w1-late",
+  loggedBy: "trainer",
+  clientId: "cl-nok",
+  programId: "pg-nok-a",
+  programSessionId: "ps-nok-w1-4",
+  prescription: snapshotOf("ps-nok-w1-4", thisMonday),
+  date: thisMonday,
+  kind: "exercises",
+  perceivedEnergy: 6,
+  sets: [
+    { programExerciseId: "pe-nok-w1-3", exerciseId: "ex-squat", setNumber: 1, type: "working", weightKg: 62.5, reps: 6, rpe: 7 },
+    { programExerciseId: "pe-nok-w1-3", exerciseId: "ex-squat", setNumber: 2, type: "working", weightKg: 62.5, reps: 6, rpe: 8 },
+    { programExerciseId: "pe-nok-w1-4", exerciseId: "ex-rdl", setNumber: 1, type: "working", weightKg: 50, reps: 8, rpe: 7 },
+  ],
+  notes: "Made up last Thursday's session.",
+});
+
 // This week: what's already happened (Monday's strength, Tuesday's run).
 if (todayIso >= plusDays(thisMonday, 1)) {
   logs.push(

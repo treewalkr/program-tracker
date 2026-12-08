@@ -119,14 +119,14 @@ const en: ProgramsGuide = {
               dt: "A session has a day, not a date",
               dd: "Each session sits on a weekday (or *Any day*) inside its week. When the member logs it, the log keeps the real date, so Thursday's session done on Friday is fine.",
             },
-            { dt: "A session belongs to its week", dd: "A Week 1 session can only be done during Week 1's 7 days. It can't move into Week 2." },
+            { dt: "A session belongs to its week", dd: "A Week 1 session is planned in Week 1's 7 days and counts for Week 1. Done late, it can still be logged during the next week, but it never becomes a Week 2 session. A repeat, or a make-up more than a week after the block ends, counts on its date instead (see *Missed and late sessions*)." },
             {
               dt: "Length",
               dd: "A program holds 1 to 26 weeks. Four is only the default. The block is as long as the weeks written in it. Rows in the block plan beyond the last week don't make it longer.",
             },
             {
               dt: "Cardio target",
-              dd: "The weekly cardio total counts the same 7 days as the block week, so it lines up with the member's week. With no active program, or before Week 1 starts, it counts Monday to Sunday.",
+              dd: "The weekly cardio total counts the same 7 days as the block week, so it lines up with the member's week. With no active program, or before Week 1 starts, it counts Monday to Sunday. Cardio minutes always count on the day they were done, even from a session logged late.",
             },
           ],
         },
@@ -172,7 +172,7 @@ const en: ProgramsGuide = {
       blocks: [
         {
           fig: "missed",
-          caption: "A session planned for Thursday can be logged any day up to Monday, dated the day it was done. It isn't called missed for 2 days, counts as missed once the week ends, and the Tuesday after already belongs to the next week (sample dates).",
+          caption: "A session planned for Thursday is logged with the day it was done. It isn't called missed for 2 days and counts as missed once the week ends. The member can still log it during the next week, and it counts for its own week (sample dates).",
         },
         {
           defs: [
@@ -182,11 +182,19 @@ const en: ProgramsGuide = {
             },
             {
               dt: "Not done by the end of the week",
-              dd: "The member can no longer log it, and it counts as missed. A session isn't called missed for the first **2 days**, because members report late. If fewer than 60% of the sessions due are logged, you get a ⟦warn|Low adherence⟧ signal.",
+              dd: `It counts as missed, but the member can still log it during the following week from "${portalEn["week.lastWeek"]}". After that, only you can, from the member page. A session isn't called missed for the first **2 days**, because members report late. If fewer than 60% of the sessions due are logged, you get a ⟦warn|Low adherence⟧ signal.`,
             },
             {
               dt: "Done the day after the week ends",
-              dd: "That day already belongs to the next week, so the member can't log it. You can log it yourself from the member page, but it counts toward the new week. Keep the last day of a week light, or ask members to log on the day.",
+              dd: `That day belongs to the next week, but the session still counts for its own week. The member logs it from "${portalEn["week.lastWeek"]}", your week grid ticks the session it was planned for, and the day itself shows it as an extra (\`Lower body (W2)\`). When you log it, the logger warns if the date is outside the session's week.`,
+            },
+            {
+              dt: "Done twice",
+              dd: "A second log of the same session is a repeat, not a make-up. The block pulse counts it in the week its date falls in.",
+            },
+            {
+              dt: "Made up after the block ends",
+              dd: "A missed session can still be made up within a week after the block's last day, and it counts for its own week. Logged later than that, it counts on its date, outside the block, and the logger says so.",
             },
             {
               dt: "Away for a week or more",
@@ -407,14 +415,14 @@ const th: ProgramsGuide = {
               dt: "เซสชันมีวัน แต่ไม่มีวันที่",
               dd: "แต่ละเซสชันกำหนดไว้เป็นวันของสัปดาห์ (หรือ *Any day*) พอเมมเบอร์บันทึก ระบบจะเก็บวันที่ที่ทำจริงไว้ เซสชันวันพฤหัสที่มาทำวันศุกร์ก็เลยไม่มีปัญหา",
             },
-            { dt: "เซสชันอยู่กับสัปดาห์ของตัวเอง", dd: "เซสชันของสัปดาห์ที่ 1 ทำได้แค่ใน 7 วันของสัปดาห์ที่ 1 ย้ายไปสัปดาห์ที่ 2 ไม่ได้" },
+            { dt: "เซสชันอยู่กับสัปดาห์ของตัวเอง", dd: "เซสชันของสัปดาห์ที่ 1 วางไว้ใน 7 วันของสัปดาห์ที่ 1 และนับเป็นของสัปดาห์ที่ 1 ถ้าทำช้าก็ยังบันทึกได้ในสัปดาห์ถัดไป แต่ไม่กลายเป็นเซสชันของสัปดาห์ที่ 2 อยู่ดี ยกเว้นการทำซ้ำ หรือการซ้อมชดเชยที่ช้าเกินหนึ่งสัปดาห์หลังบล็อกจบ สองกรณีนี้นับตามวันที่แทน (ดูหัวข้อ *ขาดซ้อมหรือซ้อมช้ากว่าแผน*)" },
             {
               dt: "ความยาว",
               dd: "โปรแกรมหนึ่งมีได้ 1 ถึง 26 สัปดาห์ ส่วน 4 สัปดาห์เป็นแค่ค่าเริ่มต้น บล็อกยาวเท่ากับจำนวนสัปดาห์ที่เขียนไว้จริง แถวในแผนบล็อกที่เกินสัปดาห์สุดท้ายไปไม่ได้ทำให้บล็อกยาวขึ้น",
             },
             {
               dt: "เป้าคาร์ดิโอ",
-              dd: "ยอดคาร์ดิโอรายสัปดาห์นับ 7 วันเดียวกับสัปดาห์ของบล็อก จึงตรงกับสัปดาห์ของเมมเบอร์พอดี ถ้าไม่มีโปรแกรมที่เปิดใช้อยู่ หรือสัปดาห์ที่ 1 ยังไม่เริ่ม ก็นับจันทร์ถึงอาทิตย์",
+              dd: "ยอดคาร์ดิโอรายสัปดาห์นับ 7 วันเดียวกับสัปดาห์ของบล็อก จึงตรงกับสัปดาห์ของเมมเบอร์พอดี ถ้าไม่มีโปรแกรมที่เปิดใช้อยู่ หรือสัปดาห์ที่ 1 ยังไม่เริ่ม ก็นับจันทร์ถึงอาทิตย์ นาทีคาร์ดิโอนับตามวันที่ทำจริงเสมอ แม้จะมาจากเซสชันที่บันทึกช้าก็ตาม",
             },
           ],
         },
@@ -460,7 +468,7 @@ const th: ProgramsGuide = {
       blocks: [
         {
           fig: "missed",
-          caption: "เซสชันที่วางไว้วันพฤหัส เมมเบอร์บันทึกได้ทุกวันจนถึงวันจันทร์ โดยลงวันที่ที่ทำจริง 2 วันแรกหลังกำหนดยังไม่นับว่าขาด พอจบสัปดาห์ถึงนับเป็นขาด ส่วนวันอังคารถัดไปเป็นของสัปดาห์ใหม่แล้ว (วัน\u2060ที่ตัวอย่าง)",
+          caption: "เซสชันที่วางไว้วันพฤหัส ให้ลงวันที่ที่ทำจริงตอนบันทึก 2 วันแรกหลังกำหนดยังไม่นับว่าขาด พอจบสัปดาห์ถึงนับเป็นขาด แต่เมมเบอร์ก็ยังบันทึกได้ตลอดสัปดาห์ถัดไป และยังนับเข้าสัปดาห์ของเซสชันนั้นเอง (วัน\u2060ที่ตัวอย่าง)",
         },
         {
           defs: [
@@ -470,11 +478,19 @@ const th: ProgramsGuide = {
             },
             {
               dt: "จบสัปดาห์แล้วยังไม่ได้ทำ",
-              dd: "เมมเบอร์บันทึกไม่ได้แล้ว และนับเป็นขาด แต่เซสชันที่เพิ่งเลยกำหนดมาไม่ถึง **2 วัน** จะยังไม่นับว่าขาด เพราะเมมเบอร์มักบันทึกช้า ถ้าเมมเบอร์บันทึกได้ไม่ถึง 60% ของเซสชันที่ถึงกำหนด คุณจะได้สัญญาณ ⟦warn|Low adherence⟧",
+              dd: `นับเป็นขาด แต่เมมเบอร์ยังบันทึกได้ตลอดสัปดาห์ถัดไปจากหัวข้อ "${portalTh["week.lastWeek"]}" เลยจากนั้นไปก็มีแค่คุณที่บันทึกให้ได้จากหน้าเมมเบอร์ ส่วนเซสชันที่เพิ่งเลยกำหนดมาไม่ถึง **2 วัน** จะยังไม่นับว่าขาด เพราะเมมเบอร์มักบันทึกช้า ถ้าเมมเบอร์บันทึกได้ไม่ถึง 60% ของเซสชันที่ถึงกำหนด คุณจะได้สัญญาณ ⟦warn|Low adherence⟧`,
             },
             {
               dt: "ทำวันถัดจากวันสุดท้ายของสัปดาห์",
-              dd: "วันนั้นเป็นของสัปดาห์ถัดไปแล้ว เมมเบอร์จึงบันทึกไม่ได้ คุณบันทึกให้เองจากหน้าเมมเบอร์ได้ แต่จะนับเข้าสัปดาห์ใหม่ ทางที่ดีคือจัดวันสุดท้ายของสัปดาห์ให้เบา หรือบอกเมมเบอร์ให้บันทึกวันเดียวกับที่ซ้อม",
+              dd: `วันนั้นเป็นของสัปดาห์ถัดไปแล้ว แต่เซสชันก็ยังนับเข้าสัปดาห์ของตัวเองอยู่ดี เมมเบอร์บันทึกได้จากหัวข้อ "${portalTh["week.lastWeek"]}" ตารางสัปดาห์ของคุณจะติ๊กเซสชันตามแผนเดิม ส่วนวันที่บันทึกจะขึ้นเป็นเซสชันเพิ่ม (\`Lower body (W2)\`) ถ้าคุณบันทึกเองแล้ววันที่อยู่นอกสัปดาห์ของเซสชัน หน้าบันทึกก็จะเตือนไว้ด้วย`,
+            },
+            {
+              dt: "ทำเซสชันเดิมซ้ำ",
+              dd: "บันทึกครั้งที่สองของเซสชันเดียวกันถือเป็นการทำซ้ำ ไม่ใช่การซ้อมชดเชย block pulse จึงนับไว้ในสัปดาห์ของวันที่บันทึก",
+            },
+            {
+              dt: "ซ้อมชดเชยหลังบล็อกจบ",
+              dd: "เซสชันที่ขาดไปยังซ้อมชดเชยได้ภายในหนึ่งสัปดาห์หลังวันสุดท้ายของบล็อก และยังนับเข้าสัปดาห์ของตัวเอง ถ้าบันทึกช้ากว่านั้นจะนับตามวันที่ ซึ่งอยู่นอกบล็อกไปแล้ว หน้าบันทึกจะบอกไว้ให้",
             },
             {
               dt: "หายไปหนึ่งสัปดาห์ขึ้นไป",

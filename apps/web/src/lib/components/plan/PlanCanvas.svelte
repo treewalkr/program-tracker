@@ -549,7 +549,7 @@
   }
   /** Move start date: the live program's Week 1 (its logs show which sessions change week). */
   let moving = $state(false);
-  let moveLogs = $state<{ programId: string; date: string }[]>([]);
+  let moveLogs = $state<{ programId: string; date: string; programSessionId?: string | null; id?: string }[]>([]);
   async function openMove() {
     if (!program || !client) return;
     moveLogs = await api.sessionLogs(client.id, program.id).catch(() => []);

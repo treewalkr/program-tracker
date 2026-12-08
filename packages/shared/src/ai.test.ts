@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  nextBlockWeeks,
   DEFAULT_PROVIDER_ID,
   AiClientMessageDraft,
   ChatMessage,
@@ -440,5 +441,17 @@ describe("withLockedWeeks", () => {
     const ai: AiProgramDraft = { name: "F", rationale: "", clientSummary: "", weeks: [{ week: 1, sessions: s("AI W1") }, { week: 2, sessions: s("W2") }, { week: 3, sessions: s("W3") }] };
     const merged = withLockedWeeks(ai, [{ week: 1, sessions: s("Mine") }]);
     expect(merged.weeks.map((w) => `${w.week}:${w.sessions[0].name}:${w.locked ?? false}`)).toEqual(["1:Mine:true", "2:W2:false", "3:W3:false"]);
+  });
+});
+
+describe("nextBlockWeeks (#3)", () => {
+  const wk = (n: number) => Array.from({ length: n }, (_, i) => ({ week: i + 1 }));
+  test("the longer of the plan and the written weeks, kept to 2–12; 4 without a program", () => {
+    expect(nextBlockWeeks({ weeks: wk(6), phasing: { plannedWeeks: 8 } })).toBe(8);
+    expect(nextBlockWeeks({ weeks: wk(3), phasing: { plannedWeeks: 2 } })).toBe(3);
+    expect(nextBlockWeeks({ weeks: wk(5) })).toBe(5);
+    expect(nextBlockWeeks({ weeks: wk(1) })).toBe(2);
+    expect(nextBlockWeeks({ weeks: wk(20) })).toBe(12);
+    expect(nextBlockWeeks(null)).toBe(4);
   });
 });

@@ -11,6 +11,7 @@ import {
   programWeekToDraftWeek,
   type SignalProgram,
   MAX_AI_BLOCK_WEEKS,
+  nextBlockWeeks,
   mergeWeekChanges,
   resizeDraftWeeks,
   applyDraftEdit,
@@ -1666,7 +1667,7 @@ const rawMockApi: TrainerApi = {
     } else {
       // Same as the API: the choice becomes the trainer's default for the next block.
       if (input.alternate !== undefined) state.weeksChoice = input.alternate ? "alternate" : "same";
-      const plannedWeeks = input.plannedWeeks ?? Math.min(MAX_AI_BLOCK_WEEKS, basedOn?.phasing?.plannedWeeks ?? basedOn?.weeks.length ?? 4);
+      const plannedWeeks = input.plannedWeeks ?? nextBlockWeeks(basedOn);
       draft = mockBlock(routine, { plannedWeeks, alternate: input.alternate ?? false });
     }
     // Last logged working weight per exercise — drafts propose the next small jump.
@@ -2409,6 +2410,7 @@ const rawMockApi: TrainerApi = {
       .map((l) => ({
         programId: l.programId,
         date: l.date,
+        programSessionId: l.programSessionId ?? null,
         kind: l.kind,
         cardio: l.cardio ?? null,
         sets: l.sets,
@@ -3025,7 +3027,7 @@ function openSignals(): SignalDto[] {
     const clientLogs = state.logs
       .filter((l) => l.clientId === client.id)
       .map((l) => ({
-        programId: l.programId, date: l.date, kind: l.kind, cardio: l.cardio ?? null, flags: l.flags ?? null, sets: l.sets,
+        programId: l.programId, date: l.date, programSessionId: l.programSessionId ?? null, kind: l.kind, cardio: l.cardio ?? null, flags: l.flags ?? null, sets: l.sets,
         perceivedEnergy: l.perceivedEnergy ?? null, readiness: l.readiness ?? null, notes: l.notes ?? null, loggedBy: l.loggedBy ?? "trainer",
         id: l.sessionLogId, sessionName: l.prescription?.session.name ?? sessionNameOf(l.programId, l.programSessionId),
       }));

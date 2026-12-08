@@ -65,6 +65,8 @@ export function bySeverity(a: Pick<Signal, "severity">, b: Pick<Signal, "severit
  *  same load) from reading as fatigue. */
 function rpeCreep(program: SignalProgram, logs: SignalLog[], nameOf: (id: string) => string): Signal | null {
   const byWork = new Map<string, Map<number, { rpeSum: number; n: number }>>();
+  // By date, not by session: RPE and e1RM trends follow when the work was done, so a
+  // make-up session carries the fatigue (or strength) of the week it was done in.
   for (const log of logs) {
     const week = blockWeekOfDate(program, logs, log.date);
     for (const s of log.sets) {
@@ -127,6 +129,8 @@ function prescribedLoad(program: SignalProgram, exerciseId: string, week: number
  *  lower) from the peak week on, the plateau is the plan and nothing fires. */
 function stall(program: SignalProgram, logs: SignalLog[], nameOf: (id: string) => string, timed: Set<string>): Signal | null {
   const weeklyBest = new Map<string, Map<number, number>>();
+  // By date, not by session: RPE and e1RM trends follow when the work was done, so a
+  // make-up session carries the fatigue (or strength) of the week it was done in.
   for (const log of logs) {
     const week = blockWeekOfDate(program, logs, log.date);
     for (const s of log.sets) {

@@ -1,4 +1,4 @@
-import { blockLength, INSTRUCTIONS_MAX, MAX_AI_BLOCK_WEEKS, MIN_BLOCK_WEEKS, isAlternating, typicalGenerationSeconds, type WeeksChoice } from "@pt/shared";
+import { INSTRUCTIONS_MAX, isAlternating, nextBlockWeeks, typicalGenerationSeconds, type WeeksChoice } from "@pt/shared";
 import { localIso } from "./overview";
 import { revisionChain } from "./generation";
 import type { ClientDto, GenerationDto, InstructionTemplateDto, ProgramDto, SessionLogDto } from "./api/types";
@@ -279,14 +279,9 @@ export function summaryLine(i: {
 
 // ---- block length and Weeks (FB-013) ----
 
-/**
- * Block length the field starts at: the length the trainer wants next — the current program's
- * planned count or its written weeks, whichever is longer (2–12), else 4. Not `blockLength`
- * alone: a plan of 8 with 3 weeks written means the trainer wants 8, not a shorter block.
- */
+/** Block length the field starts at: `nextBlockWeeks`, the same default the API uses when none is sent. */
 export function defaultBlockWeeks(current: Pick<ProgramDto, "phasing" | "weeks"> | null): number {
-  const n = (current && Math.max(blockLength(current), current.phasing?.plannedWeeks ?? 0)) || 4;
-  return Math.min(MAX_AI_BLOCK_WEEKS, Math.max(MIN_BLOCK_WEEKS, n));
+  return nextBlockWeeks(current);
 }
 
 /** The Weeks choice the page starts on: the current program's setting, else the trainer's last choice. */

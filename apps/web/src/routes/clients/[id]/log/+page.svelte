@@ -12,7 +12,7 @@
   import { errorText, saveErrorText } from "$lib/api/errors";
   import { fmtSet } from "$lib/format";
   import { localIso } from "$lib/overview";
-  import { weekTabDates } from "$lib/programEdit";
+  import { weekdayDayMonth, weekRangeLabel, weekTabDates } from "$lib/programEdit";
   import { recapCounts, recapNotes, saveRecap, type RecapNote } from "$lib/logRecap";
   import SaveRecap, { type NextState } from "$lib/components/SaveRecap.svelte";
   import {
@@ -30,7 +30,7 @@
   import { groupKind, logToInput, mainWork, type ProgramWeek, movementPrep, oneRepMaxKg, prepTag, sessionTag, sessionsByWeekday, timedExerciseIds, timedSlotIds, type Equipment, type ExerciseRole } from "@pt/shared";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { chipFor, coachSheet, historySets, suggestionNote, type Suggestion } from "$lib/logCoach";
-  import { dateForSession, linkedPick, openingPick, sessionForDate, type SessionPick } from "$lib/logDate";
+  import { dateForSession, linkedPick, openingPick, sessionForDate, weekMismatch, type SessionPick } from "$lib/logDate";
   import Icon from "$lib/ui/Icon.svelte";
   import Button from "$lib/ui/Button.svelte";
   import ToggleChip from "$lib/ui/ToggleChip.svelte";
@@ -281,6 +281,16 @@
     sessionId ? weekSessionsList.find((ws) => ws.id === sessionId)?.session ?? null : null
   );
   const isCardioSession = $derived(selectedSession?.kind === "cardio");
+  /** The date sits outside the session's week (#11): say which week the log counts for. Never blocks a save. */
+  const mismatch = $derived(program && sessionId ? weekMismatch(program, pastLogs, selectedWeekNumber, sessionId, date, today) : null);
+  /** The same slot in the date's week, for "Log Week 2's Session 3"; null when that week isn't written. */
+  const mismatchSlot = $derived.by(() => {
+    if (!mismatch || mismatch.kind === "after-end" || !selectedSession) return null;
+    const sessions = program?.weeks.find((w) => w.week === mismatch.dateWeek)?.sessions ?? [];
+    if (sessions.length === 0) return null;
+    const same = sessions.find((x) => x.kind === selectedSession.kind && x.seq === selectedSession.seq);
+    return { week: mismatch.dateWeek, name: same?.name ?? "session" };
+  });
   /** programExerciseId → its role in the session, for the card head. */
   const roles = $derived(
     new Map<string, ExerciseRole | undefined>((selectedSession?.exercises ?? []).map((e) => [e.id, e.role]))
@@ -569,6 +579,23 @@
     sessionId = (same ?? weekSessionsList[0])?.id ?? "";
     loadSession();
     dateFromSession();
+  }
+
+  /** "Date it in Week N": keep the session, move the date into its week. */
+  function dateInSessionWeek() {
+    if (!mismatch?.dateIn) return;
+    date = mismatch.dateIn;
+    dateTyped = null;
+    pickNote = null;
+  }
+
+  /** "Log Week 2's Session 3": the same slot in the date's week, keeping the date the trainer chose. */
+  async function logInDateWeek(week: number) {
+    const keep = date;
+    await changeWeek(String(week));
+    if (selectedWeekNumber !== week) return;
+    date = keep;
+    pickNote = null;
   }
 
   async function changeSession(next: string) {
@@ -1546,10 +1573,47 @@
             {/if}
           </div>
         {/snippet}
-      {#if pickNote || loggedNote || draftSavedAt}
+      {#if pickNote || mismatch || loggedNote || draftSavedAt}
         <div class="panel-body sheet-notes">
           {#if pickNote}
             <p class="pick-note" aria-live="polite">{pickNote}</p>
+          {/if}
+          {#if mismatch}
+            <Note tone="warn" role="note" class="week-note">
+              <span>
+                {#if mismatch.kind === "after-end"}
+                  The block ended {weekdayDayMonth(mismatch.endsOn)}.
+                  {#if mismatch.countsFor === selectedWeekNumber}
+                    This still counts for Week {selectedWeekNumber}, as a make-up.
+                  {:else if mismatch.repeat}
+                    This session is already logged, so this one counts on its date, after the block.
+                  {:else}
+                    More than a week later, this counts on its date, after the block, not for Week {selectedWeekNumber}.
+                  {/if}
+                {:else}
+                  {weekdayDayMonth(date)} is in Week {mismatch.dateWeek}, but this is a Week {selectedWeekNumber} session ({weekRangeLabel(mismatch.start, mismatch.end)}).
+                  {#if mismatch.kind === "early"}
+                    On the training week it will count for Week {mismatch.dateWeek}.
+                  {:else if mismatch.countsFor === selectedWeekNumber}
+                    It will count for Week {selectedWeekNumber}.
+                  {:else}
+                    This session is already logged, so this one counts on its date, in Week {mismatch.dateWeek}.
+                  {/if}
+                {/if}
+              </span>
+              {#if mismatch.kind !== "after-end" && (mismatch.dateIn || mismatchSlot)}
+                <span class="week-note-acts">
+                  {#if mismatch.dateIn}
+                    <Button small type="button" onclick={dateInSessionWeek}>Date it in Week {selectedWeekNumber}</Button>
+                  {/if}
+                  {#if mismatchSlot}
+                    <Button small type="button" onclick={() => logInDateWeek(mismatchSlot.week)}>
+                      Log Week {mismatchSlot.week}'s {mismatchSlot.name}
+                    </Button>
+                  {/if}
+                </span>
+              {/if}
+            </Note>
           {/if}
           {#if loggedNote}
             <Note tone="warn" role="note">
@@ -2142,6 +2206,12 @@
   .tick { display: inline-flex; align-self: center; color: var(--good); }
   .tick :global(svg) { width: 13px; height: 13px; }
   .sheet-notes { display: grid; gap: 8px; padding-bottom: 0; }
+  .sheet-notes :global(.week-note) { display: grid; gap: 6px; }
+  /* Bordered buttons on the tinted note: side by side when they fit, stacked on a phone. */
+  .week-note-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+  @media (max-width: 520px) {
+    .week-note-acts { flex-direction: column; align-items: flex-start; }
+  }
   .sheet-notes :global(.draft-note) { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
   .link-btn {
     padding: 0;

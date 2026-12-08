@@ -8,6 +8,8 @@ import {
   startsOnWindow,
   blockPulse,
   blockWeekOfDate,
+  blockWeekOfLog,
+  sessionWeeks,
   chainBalanceText,
   chainSetCounts,
   chainsForExercise,
@@ -567,10 +569,10 @@ describe("one block-week model (F05)", () => {
 
   test("anchor is the earlier of activation and the first program log, else createdAt", () => {
     expect(blockAnchorDate(program, [L("2026-10-19"), L("2026-10-26")])).toBe("2026-10-19");
-    expect(blockAnchorDate(program, [L("2026-11-05")])).toBe("2026-11-02T03:00:00.000Z");
-    expect(blockAnchorDate({ ...program, activatedAt: null }, [])).toBe("2026-10-01T09:00:00.000Z");
+    expect(blockAnchorDate(program, [L("2026-11-05")])).toBe("2026-11-02");
+    expect(blockAnchorDate({ ...program, activatedAt: null }, [])).toBe("2026-10-01");
     // Another program's log never moves the anchor.
-    expect(blockAnchorDate(program, [{ ...L("2026-09-01"), programId: "other" }])).toBe("2026-11-02T03:00:00.000Z");
+    expect(blockAnchorDate(program, [{ ...L("2026-09-01"), programId: "other" }])).toBe("2026-11-02");
   });
 
   test("startsOn is the anchor when set; the legacy rule stays for null", () => {
@@ -848,5 +850,129 @@ describe("pulse rows follow the written weeks (#3)", () => {
     const rows = blockPulse(short, [L("2026-11-03"), L("2026-12-29")], now);
     expect(rows.map((w) => w.week)).toEqual([1, 2, 9]);
     expect(rows[2].overallVolume).toBe(500);
+  });
+});
+
+describe("blockWeekOfLog (#11)", () => {
+  // 3 written weeks from Mon 23 Nov 2026: W1 23–29 Nov, W2 30 Nov–6 Dec, W3 7–13 Dec.
+  const sess = (id: string) => ({ id, name: id, seq: 1, order: 0, weekday: 5, kind: "exercises", exercises: [] }) as unknown as ProgramWeek["sessions"][number];
+  const program: SignalProgram = {
+    id: "pg-late",
+    clientId: "c1",
+    name: "Base",
+    status: "active",
+    weeks: [1, 2, 3].map((week) => ({ week, sessions: [sess(`w${week}s3`)] })) as ProgramWeek[],
+    startsOn: "2026-11-23",
+    createdAt: "2026-11-01T00:00:00.000Z",
+  };
+  const log = (date: string, programSessionId: string | null, programId = "pg-late"): SignalLog => ({ programId, date, programSessionId, sets: [] });
+
+  /** The week `l` counts for, among `logs` (just itself by default). */
+  const weekOf1 = (l: SignalLog, logs: SignalLog[] = [l]) => blockWeekOfLog(program, logs, l);
+
+  test("a make-up counts for its own session's week", () => {
+    expect(weekOf1(log("2026-11-30", "w1s3"))).toBe(1);
+    // Within a week after the block's last day (Sun 13 Dec): still the last week's session.
+    expect(weekOf1(log("2026-12-15", "w3s3"))).toBe(3);
+    expect(weekOf1(log("2026-12-20", "w3s3"))).toBe(3);
+  });
+
+  test("on time, picked ahead (F08), freestyle or another program's: its date's week", () => {
+    expect(weekOf1(log("2026-11-27", "w1s3"))).toBe(1);
+    expect(weekOf1(log("2026-11-27", "w3s3"))).toBe(1);
+    expect(weekOf1(log("2026-12-02", null))).toBe(2);
+    expect(weekOf1(log("2026-12-02", "w1s3", "other"))).toBe(2);
+    expect(weekOf1(log("2026-12-02", "gone"))).toBe(2);
+  });
+
+  test("a repeat counts on its date: the session's first log owns its week", () => {
+    const onTime = log("2026-11-27", "w1s3");
+    const again = log("2026-11-30", "w1s3");
+    expect(weekOf1(onTime, [again, onTime])).toBe(1);
+    expect(weekOf1(again, [again, onTime])).toBe(2);
+  });
+
+  test("a make-up more than a week after the block's end counts on its date", () => {
+    // The block's last day is Sun 13 Dec; Mon 21 Dec is past the grace week.
+    expect(weekOf1(log("2026-12-21", "w3s3"))).toBe(5);
+    expect(weekOf1(log("2026-12-21", "w1s3"))).toBe(5);
+  });
+
+  test("a session id written in two weeks counts by date, no guess", () => {
+    const copied = { ...program, weeks: [1, 2, 3].map((week) => ({ week, sessions: [sess("same")] })) as ProgramWeek[] };
+    const l = log("2026-11-30", "same");
+    expect(blockWeekOfLog(copied, [l], l)).toBe(2);
+    expect(sessionWeeks(copied).has("same")).toBe(false);
+  });
+
+  test("the same session logged every week after the block: one row per week, not piled into W3", () => {
+    const ww = (d: string): SignalLog => ({ ...log(d, "w3s3"), sets: [{ exerciseId: "sq", type: "working", weightKg: 100, reps: 5 }] });
+    const logs = ["2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28"].map(ww);
+    const planned = { ...program, phasing: { plannedWeeks: 3, phase: "accumulation", weeks: [] } } as SignalProgram;
+    const rows = blockPulse(planned, logs, new Date(2026, 11, 29, 12).getTime());
+    expect(rows.map((w) => [w.week, w.overallVolume])).toEqual([[1, 0], [2, 0], [3, 500], [4, 500], [5, 500], [6, 500]]);
+  });
+
+  // Fri 27 Nov (W1) missed, logged Mon 30 Nov (W2); W2's own session done Fri 4 Dec.
+  const lift = (date: string, sid: string, kg: number): SignalLog => ({
+    ...log(date, sid),
+    sets: [{ exerciseId: "sq", type: "working", weightKg: kg, reps: 5 }],
+  });
+  const logs = [lift("2026-11-30", "w1s3", 100), lift("2026-12-04", "w2s3", 110)];
+
+  test("pulse and its drill put a late log in its session's week", () => {
+    const planned = { ...program, phasing: { plannedWeeks: 3, phase: "accumulation", weeks: [] } } as SignalProgram;
+    const rows = blockPulse(planned, logs, new Date(2026, 11, 5, 12).getTime());
+    expect(rows.map((w) => [w.week, w.overallVolume])).toEqual([[1, 500], [2, 550], [3, 0]]);
+    expect(pulseCellSets(planned, logs, 1, "volume").map((r) => r.date)).toEqual(["2026-11-30"]);
+    expect(pulseCellSets(planned, logs, 2, "volume").map((r) => r.date)).toEqual(["2026-12-04"]);
+  });
+
+  test("the week summary counts a late log for its session's week", () => {
+    const catalog = [{ id: "sq", name: "Squat" }];
+    expect(weekSummary({ program, logs, week: 1, catalog })?.overallVolume).toBe(500);
+    expect(weekSummary({ program, logs, week: 2, catalog })?.overallVolume).toBe(550);
+    expect(weekSummary({ program, logs: logs.slice(0, 1), week: 2, catalog })).toBeNull();
+  });
+});
+
+describe("the legacy anchor is the activation's local day (#11)", () => {
+  // Activated Mon 2 Nov 2026 at 01:30 in Bangkok = Sun 1 Nov 18:30 UTC; no start date.
+  const program: SignalProgram = {
+    id: "pg-tz",
+    clientId: "c1",
+    name: "Base",
+    status: "active",
+    weeks: [{ week: 1, sessions: [] }, { week: 2, sessions: [] }],
+    activatedAt: "2026-11-01T18:30:00.000Z",
+    createdAt: "2026-10-31T20:00:00.000Z",
+  };
+  const inTz = <T>(tz: string, run: () => T): T => {
+    const saved = process.env.TZ;
+    process.env.TZ = tz;
+    try {
+      return run();
+    } finally {
+      process.env.TZ = saved;
+    }
+  };
+
+  test("in Bangkok the block starts on Monday, not on its UTC Sunday", () => {
+    inTz("Asia/Bangkok", () => {
+      expect(blockAnchorDate(program, [])).toBe("2026-11-02");
+      expect(trackingStartDate(program, [])).toBe("2026-11-02");
+      expect(blockWeekOfDate(program, [], "2026-11-08")).toBe(1);
+      expect(blockWeekOfDate(program, [], "2026-11-09")).toBe(2);
+      // The creation day is local too.
+      expect(blockAnchorDate({ ...program, activatedAt: null }, [])).toBe("2026-11-01");
+    });
+  });
+
+  test("on a UTC clock nothing moves, and a start date or an earlier log still wins", () => {
+    inTz("UTC", () => expect(blockAnchorDate(program, [])).toBe("2026-11-01"));
+    inTz("Asia/Bangkok", () => {
+      expect(blockAnchorDate({ ...program, startsOn: "2026-11-04" }, [])).toBe("2026-11-04");
+      expect(blockAnchorDate(program, [{ programId: "pg-tz", date: "2026-10-30", sets: [] }])).toBe("2026-10-30");
+    });
   });
 });
