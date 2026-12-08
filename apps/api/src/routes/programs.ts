@@ -79,6 +79,7 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
       return status(201, toProgramDto(created));
     },
     {
+      requires: "programs.write",
       body: ProgramModel.create,
       response: { 201: ProgramModel.dto, 422: ErrorBody },
     }
@@ -126,6 +127,7 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
       return toProgramDto(updated);
     },
     {
+      requires: "programs.write",
       params: t.Object({ id: t.String() }),
       body: ProgramModel.replace,
       response: { 200: ProgramModel.dto, 404: ErrorBody, 409: ErrorBody, 422: ErrorBody },
@@ -145,6 +147,7 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
       return toProgramDto(updated);
     },
     {
+      requires: "programs.write",
       params: t.Object({ id: t.String() }),
       body: ProgramModel.direction,
       response: { 200: ProgramModel.dto, 404: ErrorBody },
@@ -184,6 +187,7 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
       return toProgramDto(updated);
     },
     {
+      requires: "programs.write",
       params: t.Object({ id: t.String() }),
       body: ProgramModel.status,
       response: { 200: ProgramModel.dto, 404: ErrorBody, 422: ErrorBody },
@@ -228,6 +232,7 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
       return { id: deleted.id };
     },
     {
+      requires: "programs.write",
       params: t.Object({ id: t.String() }),
       response: { 200: t.Object({ id: t.String() }), 404: ErrorBody, 409: ErrorBody },
       detail: { summary: "Delete a draft or never-logged program; active or logged ones answer 409 (archive instead)" },
@@ -250,6 +255,7 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
       return toProgramDto(updated);
     },
     {
+      requires: "programs.write",
       params: t.Object({ id: t.String() }),
       body: ProgramModel.startsOn,
       response: { 200: ProgramModel.dto, 404: ErrorBody, 422: ErrorBody },
