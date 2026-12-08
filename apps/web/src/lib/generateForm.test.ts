@@ -235,7 +235,8 @@ test("recentLogCount window edge is the local calendar day, not UTC", () => {
   try {
     expect(recentLogCount(logs, new Date(2026, 10, 6, 0, 30))).toBe(1);
   } finally {
-    process.env.TZ = tz;
+    if (tz === undefined) delete process.env.TZ;
+    else process.env.TZ = tz;
   }
 });
 

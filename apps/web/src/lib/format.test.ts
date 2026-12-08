@@ -40,7 +40,8 @@ describe("fmtDate", () => {
         expect(fmtDate("2026-11-23")).toBe("23 Nov 2026");
       }
     } finally {
-      process.env.TZ = prev;
+      if (prev === undefined) delete process.env.TZ;
+      else process.env.TZ = prev;
     }
   });
 });
@@ -52,7 +53,8 @@ describe("fmtDateTime", () => {
     try {
       fn();
     } finally {
-      process.env.TZ = prev;
+      if (prev === undefined) delete process.env.TZ;
+      else process.env.TZ = prev;
     }
   };
 
