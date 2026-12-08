@@ -341,8 +341,10 @@
   <div id="wk-panel" role="tabpanel" tabindex="-1" aria-labelledby={`wk-${tab}`} class="days">
     {#if !shown.loggable && !(startsOn && shown === current)}<p class="preview">{t("week.nextPreview")}</p>{/if}
     {#if !shown.loggable && shown.weekLabel}<p class="week-label">{t(`week.label.${shown.weekLabel}`)}</p>{/if}
-    {#if groups.length === 0 && shown.sessions.length === 0 && !(ended && shown === current)}
-      <div class="empty"><p class="empty-title">{t("week.emptyWeek")}</p></div>
+    {#if groups.length === 0 && shown.sessions.length === 0}
+      <!-- after the end the finished card above says it all: one quiet line, not the empty box -->
+      {#if ended && shown === current}<p class="preview">{t("week.emptyWeek")}</p>
+      {:else}<div class="empty"><p class="empty-title">{t("week.emptyWeek")}</p></div>{/if}
     {/if}
     {#each groups as g (g.weekday)}
       <section class="day" class:today={g.isToday && shown.loggable} aria-labelledby={`d-${g.weekday}`}>
