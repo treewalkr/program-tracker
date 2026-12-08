@@ -132,26 +132,23 @@ function placesOf(demo: MockTeam): { all: SessionWorkspace[]; landing: string } 
  * `?team=off` clears it. Composes with `?role=` (the platform role) and `?flags=`. Where the demo
  * works now is kept apart (`mockSwitchWorkspace`), so a switch survives the reload.
  */
-export function mockTeam(params: URLSearchParams): SessionTeams | null {
+export function mockTeam(params: URLSearchParams, { write = true }: { write?: boolean } = {}): SessionTeams | null {
   const asked = params.get("team");
   let demo = asked && asked !== "off" ? asked : "";
+  let stored: string | null = null;
   try {
-    if (asked) {
+    if (asked && write) {
       sessionStorage.setItem(TEAM_KEY, demo);
       sessionStorage.removeItem(PLACE_KEY);
     }
-    demo = sessionStorage.getItem(TEAM_KEY) ?? "";
+    if (!asked) demo = sessionStorage.getItem(TEAM_KEY) ?? "";
+    // a fresh ?team= starts where that demo lands, whatever an earlier one stored
+    stored = asked && !write ? null : sessionStorage.getItem(PLACE_KEY);
   } catch {
-    // no storage: the URL alone decides
+    // no storage: the URL alone decides, the demo where it lands
   }
   if (!(MOCK_TEAMS as readonly string[]).includes(demo)) return null;
   const { all, landing } = placesOf(demo as MockTeam);
-  let stored: string | null = null;
-  try {
-    stored = sessionStorage.getItem(PLACE_KEY);
-  } catch {
-    // no storage: where the demo lands
-  }
   const at = stored ?? landing;
   const current = all.find((w) => w.id === at) ?? all.find((w) => w.id === landing)!;
   return {
@@ -178,6 +175,7 @@ export function mockSwitchWorkspace(id: string): void {
  */
 export function mockInTeam(): boolean {
   if (typeof location === "undefined") return false;
-  const teams = mockTeam(new URLSearchParams(location.search));
+  // read only: the layout's load keeps the tab's choice; a second reset here would undo a switch made since
+  const teams = mockTeam(new URLSearchParams(location.search), { write: false });
   return !!teams?.workspace && !teams.workspace.own;
 }

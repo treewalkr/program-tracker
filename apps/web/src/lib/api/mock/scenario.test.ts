@@ -127,6 +127,10 @@ describe("mockTeam", () => {
     mockSwitchWorkspace("mock-ws-own");
     expect(mockTeam(q(""))!.workspaceEnded).toBeNull();
     expect(mockTeam(q("team=ended"))!.workspaceEnded).toBe("removed");
+    // the mock API's read-only look at the same URL leaves a clear made since alone
+    mockSwitchWorkspace("mock-ws-own");
+    expect(mockTeam(q("team=ended"), { write: false })!.workspace?.own).toBe(true);
+    expect(mockTeam(q(""))!.workspaceEnded).toBeNull();
   });
 
   test("?flags=teams turns teams on alone", () => {
