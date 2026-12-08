@@ -112,12 +112,22 @@ const en: ProgramsGuide = {
             },
             { dt: "Weeks follow the calendar", dd: "Week 3 starts 14 days after Week 1, whether or not the member trained. Nothing pauses on its own." },
             {
+              dt: "When the block ends",
+              dd: "After the last week's last day the block is *ended*: nothing counts as missed any more, you get a ⟦warn|Block ended⟧ signal, and the member's page says they've finished.",
+            },
+            {
               dt: "A session has a day, not a date",
               dd: "Each session sits on a weekday (or *Any day*) inside its week. When the member logs it, the log keeps the real date, so Thursday's session done on Friday is fine.",
             },
             { dt: "A session belongs to its week", dd: "A Week 1 session can only be done during Week 1's 7 days. It can't move into Week 2." },
-            { dt: "Length", dd: "A program holds 1 to 26 weeks. Four is only the default." },
-            { dt: "Cardio target", dd: "The member's weekly cardio total counts Monday to Sunday, so it may not line up with a block week that starts mid-week." },
+            {
+              dt: "Length",
+              dd: "A program holds 1 to 26 weeks. Four is only the default. The block is as long as the weeks written in it. Rows in the block plan beyond the last week don't make it longer.",
+            },
+            {
+              dt: "Cardio target",
+              dd: "The weekly cardio total counts the same 7 days as the block week, so it lines up with the member's week. With no active program it counts Monday to Sunday.",
+            },
           ],
         },
       ],
@@ -323,7 +333,10 @@ const en: ProgramsGuide = {
               ["“The weeks start on a weird day.”", "Week 1 started the day it was activated. *Change* under the program's name and pick a Monday."],
               ["“My member was sick for a week.”", "Move Week 1 a week later with *Change*, so they repeat the week they missed."],
               ["“My member did Monday's session on Tuesday.”", "Nothing to do. It counts, dated Tuesday."],
-              ["“The week shows Week 9 and nothing in it.”", "The block has run past its last week. Generate or build the next block and activate it."],
+              [
+                "“The block has ended.”",
+                "The last written week is over. Your member sees that they've finished and has nothing new to log. Add a week on the program page to keep it going, or build the next block and activate it.",
+              ],
             ],
           },
         },
@@ -387,12 +400,22 @@ const th: ProgramsGuide = {
             },
             { dt: "สัปดาห์เดินตามปฏิทิน", dd: "ไม่ว่าเมมเบอร์จะซ้อมหรือไม่ สัปดาห์ที่ 3 ก็เริ่ม 14 วันหลังวันเริ่มสัปดาห์ที่ 1 อยู่ดี ปฏิทินไม่หยุดเดินเอง" },
             {
+              dt: "เมื่อบล็อกจบ",
+              dd: "พอเลยวันสุดท้ายของสัปดาห์สุดท้ายไป บล็อกก็ถือว่า*จบแล้ว* ไม่มีเซสชันไหนนับเป็นขาดอีก คุณจะได้สัญญาณ ⟦warn|Block ended⟧ และหน้าของเมมเบอร์จะบอกว่าทำโปรแกรมครบแล้ว",
+            },
+            {
               dt: "เซสชันมีวัน แต่ไม่มีวันที่",
               dd: "แต่ละเซสชันกำหนดไว้เป็นวันของสัปดาห์ (หรือ *Any day*) พอเมมเบอร์บันทึก ระบบจะเก็บวันที่ที่ทำจริงไว้ เซสชันวันพฤหัสที่มาทำวันศุกร์ก็เลยไม่มีปัญหา",
             },
             { dt: "เซสชันอยู่กับสัปดาห์ของตัวเอง", dd: "เซสชันของสัปดาห์ที่ 1 ทำได้แค่ใน 7 วันของสัปดาห์ที่ 1 ย้ายไปสัปดาห์ที่ 2 ไม่ได้" },
-            { dt: "ความยาว", dd: "โปรแกรมหนึ่งมีได้ 1 ถึง 26 สัปดาห์ ส่วน 4 สัปดาห์เป็นแค่ค่าเริ่มต้น" },
-            { dt: "เป้าคาร์ดิโอ", dd: "ยอดคาร์ดิโอรายสัปดาห์ของเมมเบอร์นับจันทร์ถึงอาทิตย์ จึงอาจไม่ตรงกับสัปดาห์ของบล็อกที่เริ่มกลางสัปดาห์" },
+            {
+              dt: "ความยาว",
+              dd: "โปรแกรมหนึ่งมีได้ 1 ถึง 26 สัปดาห์ ส่วน 4 สัปดาห์เป็นแค่ค่าเริ่มต้น บล็อกยาวเท่ากับจำนวนสัปดาห์ที่เขียนไว้จริง แถวในแผนบล็อกที่เกินสัปดาห์สุดท้ายไปไม่ได้ทำให้บล็อกยาวขึ้น",
+            },
+            {
+              dt: "เป้าคาร์ดิโอ",
+              dd: "ยอดคาร์ดิโอรายสัปดาห์นับ 7 วันเดียวกับสัปดาห์ของบล็อก จึงตรงกับสัปดาห์ของเมมเบอร์พอดี ถ้าไม่มีโปรแกรมที่เปิดใช้อยู่ ก็นับจันทร์ถึงอาทิตย์",
+            },
           ],
         },
       ],
@@ -598,7 +621,10 @@ const th: ProgramsGuide = {
               ["“สัปดาห์เริ่มวันแปลก ๆ”", "สัปดาห์ที่ 1 เริ่มในวันที่กดเปิดใช้ กด *Change* ใต้ชื่อโปรแกรม แล้วเลือกวันจันทร์"],
               ["“เมมเบอร์ป่วยไปหนึ่งสัปดาห์”", "กด *Change* เลื่อนสัปดาห์ที่ 1 ออกไปหนึ่งสัปดาห์ เมมเบอร์จะได้ซ้อมสัปดาห์ที่พลาดอีกรอบ"],
               ["“เมมเบอร์ทำเซสชันวันจันทร์ในวันอังคาร”", "ไม่ต้องทำอะไร ระบบนับให้แล้ว โดยลงวันที่เป็นวันอังคาร"],
-              ["“ขึ้นว่า Week 9 แต่ไม่มีอะไรเลย”", "บล็อกเลยสัปดาห์สุดท้ายไปแล้ว สร้างบล็อกถัดไป (ให้ AI ร่างหรือทำเอง) แล้วเปิดใช้"],
+              [
+                "“บล็อกจบแล้ว”",
+                "สัปดาห์สุดท้ายที่เขียนไว้ผ่านไปแล้ว เมมเบอร์จะเห็นว่าทำโปรแกรมครบ และไม่มีอะไรใหม่ให้บันทึก ถ้าอยากให้ไปต่อ ก็เพิ่มสัปดาห์ในหน้าโปรแกรม หรือสร้างบล็อกถัดไป (ให้ AI ร่างหรือทำเอง) แล้วเปิดใช้",
+              ],
             ],
           },
         },
