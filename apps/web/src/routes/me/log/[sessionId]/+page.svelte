@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { page } from "$app/state";
-  import { beforeNavigate } from "$app/navigation";
+  import { beforeNavigate, invalidateAll } from "$app/navigation";
+  import { refusalKey } from "$lib/portal/permissions";
   import { addDays, groupKind, localDateOf, modalityMetric, movementPrep, type PortalSession, type PortalWeek } from "@pt/shared";
   import { portalApi, PortalDuplicateError, type PortalLogInput, type PortalSavedLog } from "$lib/api/portal";
   import { blocksOf, roundBreaks, roundOrder, setSkipReason, skipExercise, unskipExercise, withExtraSet, withoutExtra, MAX_SETS, SKIP_REASONS, type RoundBreak, type SkipReason } from "$lib/logSheet";
@@ -496,7 +497,13 @@
   function saveFailed(e: unknown) {
     // only a save that could have reached the server counts as maybe landed; offline it never left
     if (mayHaveLanded(e, navigator.onLine !== false)) lastSaveLost = true;
-    if (e instanceof PortalDuplicateError) {
+    const refused = refusalKey(e);
+    if (refused) {
+      // the coach turned logging off while this page was open: say so (the draft stays on the
+      // phone), then pick up the new permissions — the gate takes the member back to their week
+      error = t(refused);
+      void invalidateAll();
+    } else if (e instanceof PortalDuplicateError) {
       // someone logged it meanwhile: show who, from fresh data
       error = e.existing.loggedBy === "trainer" ? t("log.byCoach") : t("log.byYou", { date: fmtShortDate(e.existing.date) });
       if (session) session = { ...session, log: { id: e.existing.id, loggedBy: e.existing.loggedBy, date: e.existing.date } };
@@ -543,8 +550,10 @@
       await portalApi.deleteLog(saved.log.id);
       undone = true;
       void focusRecap();
-    } catch {
-      error = t("log.error");
+    } catch (e) {
+      const refused = refusalKey(e);
+      error = refused ? t(refused) : t("log.error");
+      if (refused) void invalidateAll();
     } finally {
       undoing = false;
     }

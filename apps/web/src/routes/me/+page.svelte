@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { goto } from "$app/navigation";
+  import { goto, invalidateAll } from "$app/navigation";
   import { apiMode } from "$lib/api";
   import { portalApi } from "$lib/api/portal";
   import type { PortalProgressDto, PortalWeekDto, Vo2Protocol } from "@pt/shared";
@@ -16,7 +16,7 @@
   import Note from "$lib/ui/Note.svelte";
   import { cachedWeekDto, PORTAL_WEEK_CACHE_KEY, PORTAL_WEEK_DTO_CACHE_KEY, portalWeekCacheJson, portalWeekDtoCacheJson, readPortalDraft } from "$lib/portal/logForm";
   import { clearPortalCopies } from "$lib/portal/offline";
-  import { logHrefOf, shownTab, weekTabs, type WeekTab } from "$lib/portal/permissions";
+  import { logHrefOf, refusalKey, shownTab, weekTabs, type WeekTab } from "$lib/portal/permissions";
   import { sessionPermissions } from "$lib/api/portalTypes";
 
   let { data } = $props();
@@ -35,14 +35,25 @@
   let picked = $state<WeekTab>("this");
   let progress = $state<PortalProgressDto | null>(null);
   let progressFailed = $state(false);
+  /** The coach turned something off while this page was open: its line, until the page reloads. */
+  let refusedLine = $state<"week.logOff" | "progress.off" | null>(null);
+
+  /** A call the coach's permissions refused: say why, then pick up the new permissions (the page hides the rest). */
+  function refused(e: unknown): boolean {
+    const key = refusalKey(e);
+    if (!key) return false;
+    refusedLine = key;
+    void invalidateAll();
+    return true;
+  }
 
   /** The Progress tab loads when first opened, and again for another field test. */
   async function loadProgress(protocol?: Vo2Protocol) {
     progressFailed = false;
     try {
       progress = await portalApi.progress(protocol ?? progress?.vo2.protocol ?? null);
-    } catch {
-      progressFailed = true;
+    } catch (e) {
+      if (!refused(e)) progressFailed = true;
     }
   }
   $effect(() => {
@@ -135,7 +146,12 @@
 
   /** Remove one of your own logs from this week, then show the week as it now stands. */
   async function removeLog(id: string) {
-    await portalApi.deleteLog(id);
+    try {
+      await portalApi.deleteLog(id);
+    } catch (e) {
+      if (refused(e)) return;
+      throw e;
+    }
     dto = await portalApi.week();
   }
 
@@ -224,7 +240,8 @@
       <p class="starts-hint">{t("week.startsOnHint")}</p>
     </section>
   {/if}
-  {#if readOnly}<p class="preview read-only">{t("week.logOff")}</p>{/if}
+  {#if readOnly || refusedLine === "week.logOff"}<p class="preview read-only">{t("week.logOff")}</p>
+  {:else if refusedLine}<p class="preview read-only" role="status">{t(refusedLine)}</p>{/if}
   {#if current && nextUp}
     <section class="next-up" aria-labelledby="next-up-h">
       <h2 id="next-up-h">
