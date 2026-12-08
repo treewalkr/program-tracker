@@ -1,4 +1,4 @@
-import { INSTRUCTIONS_MAX, MAX_AI_BLOCK_WEEKS, MIN_BLOCK_WEEKS, isAlternating, typicalGenerationSeconds, type WeeksChoice } from "@pt/shared";
+import { blockLength, INSTRUCTIONS_MAX, MAX_AI_BLOCK_WEEKS, MIN_BLOCK_WEEKS, isAlternating, typicalGenerationSeconds, type WeeksChoice } from "@pt/shared";
 import { localIso } from "./overview";
 import { revisionChain } from "./generation";
 import type { ClientDto, GenerationDto, InstructionTemplateDto, ProgramDto, SessionLogDto } from "./api/types";
@@ -281,7 +281,7 @@ export function summaryLine(i: {
 
 /** Block length the field starts at: the current program's (2–12), else 4. */
 export function defaultBlockWeeks(current: Pick<ProgramDto, "phasing" | "weeks"> | null): number {
-  const n = current?.phasing?.plannedWeeks ?? current?.weeks.length ?? 4;
+  const n = (current && blockLength(current)) || 4;
   return Math.min(MAX_AI_BLOCK_WEEKS, Math.max(MIN_BLOCK_WEEKS, n));
 }
 

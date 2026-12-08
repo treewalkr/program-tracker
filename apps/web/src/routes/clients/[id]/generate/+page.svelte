@@ -5,7 +5,7 @@
   import { featureOn } from "$lib/access";
   import { aiScreenRedirect, failedDraftAction } from "$lib/featureGates";
   import { api } from "$lib/api";
-  import { DEFAULT_PROVIDER_ID, INSTRUCTION_PRESETS, MAX_AI_BLOCK_WEEKS, MIN_BLOCK_WEEKS, NOTE_MAX, fillLockedWeeks, localDateOf, loggedWeeks, mentionsAlternating, profileOn, selectExamples, weekRangeLabel, type HrZone, type SignalProgram, type WeeksChoice } from "@pt/shared";
+  import { blockLength, DEFAULT_PROVIDER_ID, INSTRUCTION_PRESETS, MAX_AI_BLOCK_WEEKS, MIN_BLOCK_WEEKS, NOTE_MAX, fillLockedWeeks, localDateOf, loggedWeeks, mentionsAlternating, profileOn, selectExamples, weekRangeLabel, type HrZone, type SignalProgram, type WeeksChoice } from "@pt/shared";
   import type { ClientDto, DraftEditResultDto, ExerciseDto, GenerationDto, InstructionTemplateDto, ProgramDto, ProgramExampleDto, ProgramPhasingDto, ProviderDto, SessionLogDto } from "$lib/api/types";
   import { generationPhase, isLivePending } from "$lib/generation";
   import { blockPulse, pulseSummary } from "$lib/metrics";
@@ -249,7 +249,7 @@
   const draftName = (ex: { exerciseId?: string; exerciseName?: string }) =>
     ex.exerciseName ?? "";
 
-  const plannedWeeks = $derived(current?.phasing?.plannedWeeks ?? current?.weeks.length ?? 4);
+  const plannedWeeks = $derived((current && blockLength(current)) || 4);
   async function start() {
     // A new draft: drop the cancelled/failed row so its age and model don't show on this one.
     stopPolling();
@@ -443,7 +443,7 @@
     const directive = currentPlan?.directive ?? null;
     const target = currentPlan?.target ?? null;
     const pulseLine = pulseSummary(pulse);
-    const bits = [`week ${w} of ${current.phasing?.plannedWeeks ?? current.weeks.length}`];
+    const bits = [`week ${w} of ${blockLength(current)}`];
     if (directive) bits.push(`directive ${directive}`);
     if (target) {
       const metricLabels: Record<string, string> = {

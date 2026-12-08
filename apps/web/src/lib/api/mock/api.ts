@@ -3078,7 +3078,7 @@ function mockRoster(query: RosterQuery): RosterPageDto {
       createdAt: c.createdAt ?? "",
       lastSessionAt: lastOf.get(c.id) ?? null,
       program: p
-        ? { id: p.id, name: p.name, week: weekOf(p, logs), weeks: p.phasing?.plannedWeeks ?? p.weeks.length }
+        ? { id: p.id, name: p.name, week: weekOf(p, logs), weeks: p.weeks.length }
         : null,
       attention: attention.get(c.id) ?? 0,
     };

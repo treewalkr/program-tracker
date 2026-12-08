@@ -8,6 +8,7 @@ import {
   weekRangeLabel,
   type SignalProgram,
   type WeeksChoice,
+  blockLength,
 } from "@pt/shared";
 import { SCHEME_PRESETS } from "@pt/shared";
 import type { InstructionTemplateDto, PeriodizationSchemeDto, ProgramDto, SessionLogDto, TrainerApi } from "$lib/api/types";
@@ -346,7 +347,7 @@ export function periodContextLine(current: ProgramDto | null, logs: SessionLogDt
   if (!current) return null;
   const w = targetWeek ?? weekOf(current, logs);
   const plan = current.phasing?.weeks?.find((x) => x.week === w) ?? null;
-  const bits = [`week ${w} of ${current.phasing?.plannedWeeks ?? current.weeks.length}`];
+  const bits = [`week ${w} of ${blockLength(current)}`];
   if (plan?.directive) bits.push(`directive ${plan.directive}`);
   if (plan?.target) {
     const labels: Record<string, string> = { overall_volume: "overall volume", rep_volume: "rep volume", intensity: "intensity" };

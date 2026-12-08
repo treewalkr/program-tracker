@@ -44,6 +44,7 @@
     type SignalProgram,
     type SlotChange,
     type WeeksChoice,
+    blockLength,
   } from "@pt/shared";
   import {
     applyChatTurn,
@@ -830,7 +831,7 @@
       current,
       pending,
       weekMode,
-      plannedWeeks: current?.phasing?.plannedWeeks ?? current?.weeks.length ?? 4,
+      plannedWeeks: (current && blockLength(current)) || 4,
       recentLogs: recentLogCount(logs),
       periodContext: periodContextLine(current, logs, weekMode),
       templates: checkOf(t).rules,
@@ -843,7 +844,7 @@
 
   function leadOf(t: BriefTurn): string {
     const b = t.brief;
-    const plannedWeeks = current?.phasing?.plannedWeeks ?? current?.weeks.length ?? 4;
+    const plannedWeeks = (current && blockLength(current)) || 4;
     if (b.mode === "fill") {
       return fill.writes.length
         ? `Writes ${firstName}'s ${weekRangeLabel(fill.writes)} in full from ${weekRangeLabel(fill.kept) || "the block plan"}, following the block plan.`

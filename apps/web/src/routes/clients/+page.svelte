@@ -271,7 +271,7 @@
                     <div class="prog" class:over>
                       <span class="prog-name" title={c.program.name}>{c.program.name}</span>
                       {#if c.program.weeks > 0}
-                        <span class="wk">wk {c.program.week}/{c.program.weeks}{over ? " · over" : ""}</span>
+                        <span class="wk">wk {c.program.week}/{c.program.weeks}{over ? " · ended" : ""}</span>
                       {:else}
                         <span class="wk">wk {c.program.week}</span>
                       {/if}

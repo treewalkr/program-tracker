@@ -28,8 +28,9 @@
   import { draftState } from "$lib/draftState";
   import DraftBanner from "$lib/components/DraftBanner.svelte";
   import StartDateDialog from "$lib/components/StartDateDialog.svelte";
-  import { blockPulse, weekOf, type WeekMetrics } from "$lib/metrics";
-  import { FEED_ONLY_KINDS, oneRepMaxKg, plannedVolume, profileOn, pulseCellSets, type PulseCell, type SignalProgram } from "@pt/shared";
+  import { blockPulse, type WeekMetrics } from "$lib/metrics";
+  import { weekdayDayMonth } from "$lib/programEdit";
+  import { blockPosition, FEED_ONLY_KINDS, oneRepMaxKg, type BlockPosition, plannedVolume, profileOn, pulseCellSets, type PulseCell, type SignalProgram } from "@pt/shared";
   import { maxHrUntested } from "$lib/hrProfile";
   import PulseDrill from "$lib/components/PulseDrill.svelte";
   import { cardioDone, cardioUnitLabel, cardioWeekTotals, isoWeekStart, placedWeekdays, sessionTag, sessionsByWeekday } from "@pt/shared";
@@ -116,6 +117,8 @@
   let signals = $state<SignalDto[]>([]);
   let pulse = $state<WeekMetrics[]>([]);
   let pulseWeek = $state(0);
+  /** Where today sits in the current block (upcoming / running / ended); null without one. */
+  let pos = $state<BlockPosition | null>(null);
   /** The Pulse cell whose sets are open below the table. */
   let drill = $state<{ week: number; cell: PulseCell } | null>(null);
   const drillRows = $derived(drill && current ? pulseCellSets(current, sessionLogRows, drill.week, drill.cell) : []);
@@ -239,7 +242,7 @@
   const activeWeekNumber = $derived.by(() => {
     if (!current?.weeks || current.weeks.length === 0) return 1;
     if (selectedWeekNumber != null) return selectedWeekNumber;
-    const opts = weekOptions(current.weeks, pulseWeek);
+    const opts = weekOptions(current.weeks, pos?.shownWeek ?? pulseWeek);
     return opts.find((o) => o.isCurrent)?.week ?? 1;
   });
 
@@ -284,10 +287,13 @@
     drill = null;
     if (cur) {
       pulse = blockPulse(cur, logs);
-      pulseWeek = weekOf(cur, logs);
+      pos = blockPosition(cur, logs);
+      // An ended block has no "now" row in the pulse.
+      pulseWeek = pos.state === "ended" ? 0 : pos.week;
       loggedDates = new Set(logs.filter((l) => l.programId === cur.id).map((l) => l.date.slice(0, 10)));
     } else {
       pulse = [];
+      pos = null;
       pulseWeek = 0;
     }
     directionText = cur?.direction ?? "";
@@ -648,13 +654,20 @@
             count={`v${prog.version}`}
           >
             {#snippet act()}
-              {#if entries.aiDraft && prog.status === "active" && prog.phasing && pulseWeek < Math.min(prog.phasing.plannedWeeks, prog.weeks.length)}
+              {#if entries.aiDraft && prog.status === "active" && prog.phasing && pos?.state === "running" && pos.week < pos.weeks}
                 <Button small href={generateHref(planMode, id, { ...member, week: pulseWeek + 1 })}>Generate week {pulseWeek + 1}</Button>
               {/if}
               <a class="act" href={programHref(planMode, prog, member)}>Open program →</a>
             {/snippet}
+            {#if prog.status === "active" && pos?.state === "ended" && pos.endsOn}
+              <Note tone="warn" class="ended-note">
+                Ended {weekdayDayMonth(pos.endsOn)} · {pos.weeks} {pos.weeks === 1 ? "week" : "weeks"}. Add a week on the
+                <a href={programHref(planMode, prog, member)}>program page</a> to keep it going, or
+                <a href={entries.aiDraft ? generateHref(planMode, id, member) : newProgramHref(planMode, id, member)}>plan the next block</a>.
+              </Note>
+            {/if}
             <div class="week-chips x-scroll" role="group" aria-label="Program week">
-              {#each weekOptions(prog.weeks, pulseWeek) as opt (opt.week)}
+              {#each weekOptions(prog.weeks, pos?.shownWeek ?? pulseWeek) as opt (opt.week)}
                 <button
                   type="button"
                   class="tchip"
@@ -673,7 +686,7 @@
               {#each weekGroups as g (g.day)}
                 <div class="day-h" class:any={g.day === 0}>
                   <span class="day-name">{g.day === 0 ? "Any day" : DAY_NAMES[g.day - 1]}</span>
-                  {#if g.day === todayNum && !loggedDates.has(todayStr)}<span class="due">due today</span>{/if}
+                  {#if g.day === todayNum && pos?.state !== "ended" && !loggedDates.has(todayStr)}<span class="due">due today</span>{/if}
                   {#if g.day === 0}<span class="day-note">not placed on the calendar</span>{/if}
                   {#if g.sessions.length > 1}<span class="day-count"><span class="num">{g.sessions.length}</span> sessions</span>{/if}
                 </div>
@@ -1439,6 +1452,7 @@
   }
 
   /* One line that scrolls sideways, like the draft's week tabs. */
+  #panel-program :global(.ended-note) { margin: 12px 16px 0; }
   .week-chips { display: flex; gap: 6px; padding: 12px 16px 4px; overflow-x: auto; }
   .week-chips > :global(*) { flex: none; }
   .dir-panel { padding: 12px 14px; }
