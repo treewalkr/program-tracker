@@ -126,7 +126,7 @@ const en: ProgramsGuide = {
             },
             {
               dt: "Cardio target",
-              dd: "The weekly cardio total counts the same 7 days as the block week, so it lines up with the member's week. With no active program it counts Monday to Sunday.",
+              dd: "The weekly cardio total counts the same 7 days as the block week, so it lines up with the member's week. With no active program, or before Week 1 starts, it counts Monday to Sunday.",
             },
           ],
         },
@@ -414,7 +414,7 @@ const th: ProgramsGuide = {
             },
             {
               dt: "เป้าคาร์ดิโอ",
-              dd: "ยอดคาร์ดิโอรายสัปดาห์นับ 7 วันเดียวกับสัปดาห์ของบล็อก จึงตรงกับสัปดาห์ของเมมเบอร์พอดี ถ้าไม่มีโปรแกรมที่เปิดใช้อยู่ ก็นับจันทร์ถึงอาทิตย์",
+              dd: "ยอดคาร์ดิโอรายสัปดาห์นับ 7 วันเดียวกับสัปดาห์ของบล็อก จึงตรงกับสัปดาห์ของเมมเบอร์พอดี ถ้าไม่มีโปรแกรมที่เปิดใช้อยู่ หรือสัปดาห์ที่ 1 ยังไม่เริ่ม ก็นับจันทร์ถึงอาทิตย์",
             },
           ],
         },
