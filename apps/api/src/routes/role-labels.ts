@@ -58,6 +58,7 @@ export const roleLabelRoutes = new Elysia({ prefix: "/v1/vocabulary/role-labels"
       return status(201, (await loadRoleLabels(trainerId)).find((l) => l.key === customRoleKey(row.id))!);
     },
     {
+      requires: "library.write",
       body: RoleLabelModel.create,
     }
   )
@@ -119,6 +120,7 @@ export const roleLabelRoutes = new Elysia({ prefix: "/v1/vocabulary/role-labels"
       return (await loadRoleLabels(trainerId)).find((l) => l.id === params.id)!;
     },
     {
+      requires: "library.write",
       params: t.Object({ id: t.String({ maxLength: 60 }) }),
       body: RoleLabelModel.update,
     }
@@ -136,5 +138,5 @@ export const roleLabelRoutes = new Elysia({ prefix: "/v1/vocabulary/role-labels"
       if (!row) return status(404, { error: "label not found" });
       return (await loadRoleLabels(trainerId)).find((l) => l.id === row.id)!;
     },
-    { params: t.Object({ id: t.String({ maxLength: 60 }) }) }
+    { requires: "library.write", params: t.Object({ id: t.String({ maxLength: 60 }) }) }
   );

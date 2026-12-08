@@ -38,7 +38,7 @@ export const schemeRoutes = new Elysia({ prefix: "/v1/schemes", tags: ["schemes"
         .returning();
       return status(201, created);
     },
-    { body: t.Any() }
+    { requires: "library.write", body: t.Any() }
   )
   .get("/presets/hidden", async ({ trainerId }) => ({ hidden: await hiddenPresets(trainerId) }))
   .put(
@@ -52,7 +52,7 @@ export const schemeRoutes = new Elysia({ prefix: "/v1/schemes", tags: ["schemes"
       await db.update(trainers).set({ hiddenSchemePresets: hidden }).where(eq(trainers.id, trainerId));
       return { hidden };
     },
-    { params: t.Object({ key: t.String() }), body: t.Object({ hidden: t.Boolean() }) }
+    { requires: "library.write", params: t.Object({ key: t.String() }), body: t.Object({ hidden: t.Boolean() }) }
   )
   /** Rename or rewrite a scheme. Programs built on it keep their own phasing copy. */
   .put(
@@ -77,7 +77,7 @@ export const schemeRoutes = new Elysia({ prefix: "/v1/schemes", tags: ["schemes"
       if (!updated) return status(404, { error: "scheme not found" });
       return updated;
     },
-    { params: t.Object({ id: t.String() }), body: t.Any() }
+    { requires: "library.write", params: t.Object({ id: t.String() }), body: t.Any() }
   )
   /** Deleting a scheme never touches programs — they carry their own phasing copy. */
   .delete(
@@ -90,5 +90,5 @@ export const schemeRoutes = new Elysia({ prefix: "/v1/schemes", tags: ["schemes"
       if (!deleted) return status(404, { error: "scheme not found" });
       return status(204);
     },
-    { params: t.Object({ id: t.String() }) }
+    { requires: "library.write", params: t.Object({ id: t.String() }) }
   );

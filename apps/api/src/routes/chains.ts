@@ -108,6 +108,7 @@ export const chainRoutes = new Elysia({ prefix: "/v1/chains", tags: ["chains"] }
       return updated;
     },
     {
+      requires: "library.write",
       params: t.Object({ id: t.String() }),
       body: t.Any(),
     }

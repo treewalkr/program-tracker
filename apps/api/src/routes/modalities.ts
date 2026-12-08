@@ -76,6 +76,7 @@ export const modalityRoutes = new Elysia({ prefix: "/v1/modalities", tags: ["mod
       return status(201, toDto(created, 0));
     },
     {
+      requires: "library.write",
       body: ModalityModel.create,
       response: { 201: ModalityModel.dto, 409: ErrorBody, 422: ErrorBody },
       detail: { summary: "Add a modality" },
@@ -107,6 +108,7 @@ export const modalityRoutes = new Elysia({ prefix: "/v1/modalities", tags: ["mod
       return toDto(row, uses.get(row.id) ?? 0);
     },
     {
+      requires: "library.write",
       params: idParams,
       body: ModalityModel.update,
       response: { 200: ModalityModel.dto, 404: ErrorBody, 409: ErrorBody, 422: ErrorBody },
@@ -128,5 +130,5 @@ export const modalityRoutes = new Elysia({ prefix: "/v1/modalities", tags: ["mod
       await db.delete(cardioModalities).where(eq(cardioModalities.id, existing.id));
       return status(204);
     },
-    { params: idParams, detail: { summary: "Delete an unused custom modality" } }
+    { requires: "library.write", params: idParams, detail: { summary: "Delete an unused custom modality" } }
   );

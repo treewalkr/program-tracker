@@ -71,7 +71,7 @@ export const sessionTypeRoutes = new Elysia({ prefix: "/v1/session-types", tags:
       const [created] = await db.insert(sessionTypes).values({ trainerId, name, format }).returning();
       return status(201, toDto(created, 0));
     },
-    { body: SessionTypeModel.create }
+    { requires: "library.write", body: SessionTypeModel.create }
   )
   /** Rename, change format or archive/restore; presets only archive/restore. Programs keep the name they captured. */
   .patch(
@@ -105,6 +105,7 @@ export const sessionTypeRoutes = new Elysia({ prefix: "/v1/session-types", tags:
       return toDto(row, uses.get(row.id) ?? 0);
     },
     {
+      requires: "library.write",
       params: t.Object({ id: t.String({ format: "uuid" }) }),
       body: SessionTypeModel.update,
     }
@@ -124,5 +125,5 @@ export const sessionTypeRoutes = new Elysia({ prefix: "/v1/session-types", tags:
       await db.delete(sessionTypes).where(eq(sessionTypes.id, existing.id));
       return status(204);
     },
-    { params: t.Object({ id: t.String({ format: "uuid" }) }) }
+    { requires: "library.write", params: t.Object({ id: t.String({ format: "uuid" }) }) }
   );
