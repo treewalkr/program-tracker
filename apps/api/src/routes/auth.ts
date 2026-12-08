@@ -96,7 +96,7 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
       if (!session) return status(401, { error: "signed out" });
       const live = session.view && !session.ended ? session.view : null;
       // where this session works: the viewed trainer's own account during a live view (as trainerContext)
-      const workspace: Workspace | null = live ? ownWorkspace({ ...live.trainer, teamName: null }) : session.workspace;
+      const workspace: Workspace | null = live ? ownWorkspace({ ...live.trainer, teamName: live.teamName }) : session.workspace;
       const teamsOn = await flagEnabled("teams");
       // features belong to the account: the workspace's (the viewed trainer's during a live view);
       // a member-only person with nowhere to work gets the global values

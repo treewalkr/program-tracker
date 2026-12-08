@@ -853,6 +853,17 @@ describe.skipIf(!dbUp)("teams", () => {
   });
 
   describe("view as knows about teams", () => {
+    test("viewing a team owner: /auth/me names their account by the team", async () => {
+      await setFlag("impersonation", true, null);
+      const admin = await tokenFor("admin");
+      expect((await call("POST", "/v1/admin/impersonate", admin, { trainerId: id.kai })).status).toBe(200);
+      const me = await json(get("/v1/auth/me", admin));
+      expect(me.trainer.id).toBe(id.kai);
+      expect(me.workspace).toMatchObject({ id: id.kai, name: "Kai's Studio", own: true, role: "owner" });
+      expect(me.workspaces).toEqual([{ id: id.kai, name: "Kai's Studio", own: true, role: "owner" }]);
+      expect((await call("POST", "/v1/auth/impersonate/stop", admin)).status).toBe(200);
+    });
+
     test("nobody views as a member-only person; the error names the owner", async () => {
       await setFlag("impersonation", true, null);
       const res = await call("POST", "/v1/admin/impersonate", await tokenFor("admin"), { trainerId: id.lee });

@@ -250,6 +250,8 @@ export type ViewEnded = "expired" | "flag_off" | "disabled";
 export interface ActingView {
   impersonationId: string | null;
   trainer: { id: string; name: string; email: string; avatarUrl: string | null };
+  /** The viewed trainer's team name, when their account is a team: their own account goes by it. */
+  teamName: string | null;
   ticket: { id: string; number: number; route: string } | null;
   until: Date;
   /** Allow-edits unlock; writes go through while this is in the future. */
@@ -323,6 +325,7 @@ export async function resolveSession(token: string | undefined, now = new Date()
         avatarUrl: actingTrainers.avatarUrl,
         disabledAt: actingTrainers.disabledAt,
         platformRole: actingTrainers.platformRole,
+        teamName: actingTrainers.teamName,
       },
       ticket: { id: feedbackItems.id, number: feedbackItems.number, route: feedbackItems.route },
     })
@@ -360,10 +363,11 @@ export async function resolveSession(token: string | undefined, now = new Date()
       : null,
   );
   if (!row.acting?.id || !row.actingUntil) return { sessionId, actor, view: null, ended: null, ...place };
-  const { disabledAt, platformRole: actingRole, ...acting } = row.acting;
+  const { disabledAt, platformRole: actingRole, teamName: actingTeamName, ...acting } = row.acting;
   const view: ActingView = {
     impersonationId: row.impersonationId,
     trainer: acting,
+    teamName: actingTeamName,
     ticket: row.ticket?.id ? row.ticket : null,
     until: row.actingUntil,
     // Allow edits holds only while the viewer may still edit: a demotion locks it from the next request
