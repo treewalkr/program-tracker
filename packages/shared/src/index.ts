@@ -45,3 +45,4 @@ export * from "./cardioTemplates";
 export * from "./units";
 export * from "./planChat";
 export * from "./permissions";
+export * from "./features";
