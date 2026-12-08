@@ -4,6 +4,7 @@ import { authSessions, db, feedbackItems, impersonations, teamMembers, trainers 
 import type { PlatformCapability, PlatformRole } from "@pt/shared";
 import { flagEnabled } from "./flags";
 import { capabilitiesOf, roleOf } from "./permissions";
+import { acceptOnFirstSignIn } from "./team";
 import { landingWorkspace, membershipProblem, ownWorkspace, type Workspace, type WorkspaceEnded } from "./workspace";
 
 /**
@@ -169,7 +170,8 @@ export type SignInRejection = "unverified" | "not_allowed" | "disabled";
  * Resolve the trainer for a Google profile, or why they can't sign in.
  * Order: linked google_sub → invited (unlinked) row with this email → for
  * the admin only, the original trainer row if still unlinked, else a fresh
- * row. Name/photo refresh on every sign-in.
+ * row. Name/photo refresh on every sign-in. A first sign-in accepts the team invites waiting
+ * for the person (lib/team).
  */
 export async function claimTrainer(
   cfg: AuthConfig,
@@ -179,7 +181,9 @@ export async function claimTrainer(
   const admin = profile.email === cfg.adminEmail;
 
   const select = () =>
-    db.select({ id: trainers.id, disabledAt: trainers.disabledAt, googleSub: trainers.googleSub }).from(trainers);
+    db
+      .select({ id: trainers.id, disabledAt: trainers.disabledAt, googleSub: trainers.googleSub, platformRole: trainers.platformRole })
+      .from(trainers);
   const [linked] = await select().where(eq(trainers.googleSub, profile.sub)).limit(1);
   const [invited] = linked ? [] : await select().where(and(eq(trainers.email, profile.email), isNull(trainers.googleSub))).limit(1);
   const [original] =
@@ -198,6 +202,9 @@ export async function claimTrainer(
     // the admin can't be locked out of their own console
     if (target.disabledAt && !admin) return { rejection: "disabled" };
     await db.update(trainers).set(admin ? { ...patch, disabledAt: null } : patch).where(eq(trainers.id, target.id));
+    // a first sign-in says yes to the owners' invites waiting for this email (teams, 4c: lib/team)
+    const platform = !!roleOf(admin, target.platformRole);
+    if (!target.googleSub && !platform && (await flagEnabled("teams"))) await acceptOnFirstSignIn({ id: target.id, platform });
     return { trainerId: target.id };
   }
   if (!admin) return { rejection: "not_allowed" };
@@ -278,6 +285,8 @@ export interface ResolvedSession {
   memberOnly: boolean;
   /** The person's own account as a workspace (named by its team name when it is a team), whether or not they work in it. */
   home: Workspace;
+  /** The person's own account is a team (its name is set): they own one. */
+  ownsTeam: boolean;
 }
 
 const actingTrainers = alias(trainers, "acting_trainer");
@@ -369,7 +378,8 @@ export async function resolveSession(token: string | undefined, now = new Date()
         }
       : null,
   );
-  if (!row.acting?.id || !row.actingUntil) return { sessionId, actor, view: null, ended: null, ...place };
+  const ownsTeam = !!row.actorTeamName?.trim();
+  if (!row.acting?.id || !row.actingUntil) return { sessionId, actor, view: null, ended: null, ...place, ownsTeam };
   const { disabledAt, platformRole: actingRole, teamName: actingTeamName, ...acting } = row.acting;
   const view: ActingView = {
     impersonationId: row.impersonationId,
@@ -387,7 +397,7 @@ export async function resolveSession(token: string | undefined, now = new Date()
       : !actor.capabilities.includes("impersonate.view") || roleOf(isAdminEmail(acting.email), actingRole) || row.actingUntil <= now
         ? "expired"
         : null;
-  return { sessionId, actor, view, ended, ...place };
+  return { sessionId, actor, view, ended, ...place, ownsTeam };
 }
 
 /**

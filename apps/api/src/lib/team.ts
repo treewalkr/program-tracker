@@ -1,7 +1,9 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db, teamMembers, trainers } from "@pt/db";
-import type { MemberRole } from "@pt/shared";
-import { teamHistory } from "./team-events";
+import { isMemberRole, type MemberRole } from "@pt/shared";
+import { recordTeamEvents, teamHistory } from "./team-events";
+import type { TeamPerson } from "./workspace";
 
 /**
  * The owner's own team page (docs/teams-plan.md 4c): one read answers the team, its members and its
@@ -94,3 +96,80 @@ export async function lockedMember(tx: Parameters<Parameters<typeof db.transacti
 
 /** The person as a waiting invite's history line names them: the email the owner typed, nothing more. */
 export const asInvited = (m: { id: string; email: string }) => ({ id: m.id, email: m.email, name: null });
+
+/** An owner's invite waiting for this person: the team, the role offered, who sent it. */
+export interface TeamInvite {
+  workspaceId: string;
+  /** The team's name. */
+  name: string;
+  role: MemberRole;
+  /** Who invited them (the owner, or the admin during a view); null once that account is gone. */
+  invitedBy: string | null;
+  at: string;
+}
+
+const inviter = alias(trainers, "inviter");
+
+/**
+ * The invites this person may answer now: waiting rows in a live team (owner enabled, still a team,
+ * a known role), oldest first. None for a platform account: they never join a team, so their invites
+ * stay unanswerable. The caller checks the `teams` flag.
+ */
+export async function invitesOf(person: TeamPerson, workspaceId?: string): Promise<TeamInvite[]> {
+  if (person.platform) return [];
+  const rows = await db
+    .select({
+      workspaceId: teamMembers.workspaceTrainerId,
+      name: trainers.teamName,
+      role: teamMembers.role,
+      invitedBy: inviter.name,
+      at: teamMembers.invitedAt,
+    })
+    .from(teamMembers)
+    .innerJoin(trainers, eq(trainers.id, teamMembers.workspaceTrainerId))
+    .leftJoin(inviter, eq(inviter.id, teamMembers.addedBy))
+    .where(
+      and(
+        eq(teamMembers.memberTrainerId, person.id),
+        workspaceId ? eq(teamMembers.workspaceTrainerId, workspaceId) : undefined,
+        isNotNull(teamMembers.invitedAt),
+        isNull(trainers.disabledAt),
+        isNotNull(trainers.teamName),
+      ),
+    )
+    .orderBy(asc(teamMembers.invitedAt));
+  return rows.flatMap((r) =>
+    r.name?.trim() && isMemberRole(r.role) && r.at && r.workspaceId !== person.id
+      ? [{ workspaceId: r.workspaceId, name: r.name.trim(), role: r.role, invitedBy: r.invitedBy, at: r.at.toISOString() }]
+      : [],
+  );
+}
+
+/**
+ * Answer one invite: accept (a member from now on) or decline (the row goes). One history line,
+ * the person its actor. false = no such invite waiting (the caller has checked it is answerable).
+ */
+export async function answerInvite(personId: string, workspaceId: string, accept: boolean): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const current = await lockedMember(tx, workspaceId, personId);
+    if (!current?.invitedAt) return false;
+    const where = and(eq(teamMembers.workspaceTrainerId, workspaceId), eq(teamMembers.memberTrainerId, personId));
+    if (accept) {
+      await tx.update(teamMembers).set({ invitedAt: null }).where(where);
+      await recordTeamEvents(tx, [{ workspaceId, action: "invite_accepted", actorId: personId, member: current, to: current.role }]);
+    } else {
+      await tx.delete(teamMembers).where(where);
+      await recordTeamEvents(tx, [{ workspaceId, action: "invite_declined", actorId: personId, member: asInvited(current), from: current.role }]);
+    }
+    return true;
+  });
+}
+
+/**
+ * A first sign-in accepts every invite waiting for the person: an owner's invite of a new email
+ * made this account, and signing in is how such a person says yes (an existing trainer accepts in
+ * the app instead). So the owner can't tell the two apart. The caller checks the flag.
+ */
+export async function acceptOnFirstSignIn(person: TeamPerson): Promise<void> {
+  for (const invite of await invitesOf(person)) await answerInvite(person.id, invite.workspaceId, true);
+}
