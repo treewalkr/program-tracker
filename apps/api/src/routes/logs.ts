@@ -42,7 +42,7 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
       }
       return status(201, { ...result.log, sets: result.sets, replaced: result.replaced });
     },
-    { body: t.Any(), detail: { summary: "Log a completed session for a client (not dated in the future)" } }
+    { requires: "logs.write", body: t.Any(), detail: { summary: "Log a completed session for a client (not dated in the future)" } }
   )
   /** Remove a log (Undo after save). Its sets go by cascade. */
   .delete(
@@ -52,7 +52,7 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
       if (!deleted) return status(404, { error: "log not found" });
       return status(204);
     },
-    { params: t.Object({ id: t.String({ format: "uuid" }) }) }
+    { requires: "logs.write", params: t.Object({ id: t.String({ format: "uuid" }) }) }
   )
   /** Coach review: stamp (or clear) reviewed, and set the feedback the member sees in the portal. */
   .patch(
@@ -78,6 +78,7 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
       return row;
     },
     {
+      requires: "clients.write",
       params: t.Object({ id: t.String({ format: "uuid" }) }),
       body: LogModel.review,
       response: { 200: LogModel.reviewed, 404: ErrorBody, 422: ErrorBody },

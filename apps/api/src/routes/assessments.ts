@@ -53,6 +53,7 @@ export const assessmentRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clie
       return status(201, row);
     },
     {
+      requires: "assessments.write",
       params,
       body: AssessmentModel.create,
       response: { 201: AssessmentModel.dto, 404: ErrorBody, 422: ErrorBody },
@@ -88,6 +89,7 @@ export const assessmentRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clie
       return row;
     },
     {
+      requires: "assessments.write",
       params: itemParams,
       body: AssessmentModel.update,
       response: { 200: AssessmentModel.dto, 404: ErrorBody, 422: ErrorBody },
@@ -104,5 +106,5 @@ export const assessmentRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clie
       if (!gone) return status(404, { error: "assessment not found" });
       return status(204);
     },
-    { params: itemParams, detail: { summary: "Delete a VO₂max test" } }
+    { requires: "assessments.write", params: itemParams, detail: { summary: "Delete a VO₂max test" } }
   );
