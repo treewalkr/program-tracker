@@ -35,6 +35,7 @@ import { emailRoutes } from "./routes/email";
 import { adminRoutes } from "./routes/admin";
 import { publicRoutes } from "./routes/public";
 import { portalRoutes } from "./routes/portal";
+import { portalPermissionRoutes } from "./routes/portal-permissions";
 import { trainerContext } from "./lib/trainer-context";
 import { requestLog } from "./lib/request-log";
 import { validationErrors } from "./lib/validation-errors";
@@ -159,6 +160,7 @@ export const app = new Elysia({ serve: { idleTimeout: 255 } })
   .use(chatRoutes)
   .use(planRoutes)
   .use(clientRoutes)
+  .use(portalPermissionRoutes)
   .use(hrProfileRoutes)
   .use(assessmentRoutes)
   .use(programRoutes)
