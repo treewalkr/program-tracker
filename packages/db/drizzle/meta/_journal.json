@@ -512,6 +512,13 @@
       "when": 1799300000000,
       "tag": "0073_trainer_platform_role",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1799500000000,
+      "tag": "0075_client_portal_permissions",
+      "breakpoints": true
     }
   ]
 }
