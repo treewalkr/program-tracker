@@ -69,7 +69,8 @@ describe("nextToLog", () => {
     ({
       id: "p1",
       name: "Base",
-      weeks: [{ week: 1, sessions: [{ id: "s-wed", name: "Lower B", seq: 1, weekday, order: 0, kind: "exercises", exercises: [], cardio: null }] }],
+      // Two written weeks: "today" (Wed 4 Nov) is in Week 2, inside the block.
+      weeks: [1, 2].map((week) => ({ week, sessions: [{ id: "s-wed", name: "Lower B", seq: 1, weekday, order: 0, kind: "exercises", exercises: [], cardio: null }] })),
       activatedAt: "2026-10-26T08:00:00.000Z",
       createdAt: "2026-10-01T00:00:00.000Z",
       phasing: null,
