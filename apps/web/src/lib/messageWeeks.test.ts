@@ -60,3 +60,13 @@ test("other weeks' parked drafts stay put", () => {
   const r = switchDraftWeek<Msg>(parked, 5, { msg: m("d5"), text: "five" }, 4);
   expect(Object.keys(r.parked)).toEqual(["2", "5"]);
 });
+
+test("a late log is offered under its session's week, like the week summary counts it (#11)", () => {
+  const twoWeeks = {
+    ...program,
+    weeks: [1, 2].map((week) => ({ week, sessions: [{ id: `w${week}s1` }] })),
+  } as unknown as SignalProgram;
+  // Week 1 = 12–18 Oct; Week 1's session logged on Tue 20 Oct (Week 2).
+  expect(loggedBlockWeeks(twoWeeks, [{ ...log("2026-10-20"), programSessionId: "w1s1" }])).toEqual([1]);
+  expect(loggedBlockWeeks(twoWeeks, [{ ...log("2026-10-20"), programSessionId: "w2s1" }])).toEqual([2]);
+});

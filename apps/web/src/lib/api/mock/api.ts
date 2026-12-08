@@ -2406,6 +2406,7 @@ const rawMockApi: TrainerApi = {
       .map((l) => ({
         programId: l.programId,
         date: l.date,
+        programSessionId: l.programSessionId ?? null,
         kind: l.kind,
         cardio: l.cardio ?? null,
         sets: l.sets,
@@ -3022,7 +3023,7 @@ function openSignals(): SignalDto[] {
     const clientLogs = state.logs
       .filter((l) => l.clientId === client.id)
       .map((l) => ({
-        programId: l.programId, date: l.date, kind: l.kind, cardio: l.cardio ?? null, flags: l.flags ?? null, sets: l.sets,
+        programId: l.programId, date: l.date, programSessionId: l.programSessionId ?? null, kind: l.kind, cardio: l.cardio ?? null, flags: l.flags ?? null, sets: l.sets,
         perceivedEnergy: l.perceivedEnergy ?? null, readiness: l.readiness ?? null, notes: l.notes ?? null, loggedBy: l.loggedBy ?? "trainer",
         id: l.sessionLogId, sessionName: l.prescription?.session.name ?? sessionNameOf(l.programId, l.programSessionId),
       }));

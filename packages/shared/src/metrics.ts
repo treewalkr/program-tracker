@@ -288,9 +288,10 @@ export function blockPulse(
   const timed = timedExerciseIds(program);
   const weeks = new Map<number, { overallVolume: number; sets: number; reps: number; rpeSum: number; rpeN: number; byEx: Record<string, number> }>();
 
+  const weekOfSession = sessionWeeks(program);
   for (const log of logs) {
     if (log.programId !== program.id) continue;
-    const week = blockWeekOfDate(program, logs, log.date);
+    const week = blockWeekOfLog(program, logs, log, weekOfSession);
     const entry = weeks.get(week) ?? { overallVolume: 0, sets: 0, reps: 0, rpeSum: 0, rpeN: 0, byEx: {} };
     for (const s of log.sets) {
       entry.sets += 1;
@@ -403,8 +404,9 @@ export function pulseCellSets(
   cell: PulseCell
 ): PulseCellSet[] {
   const timedIds = timedExerciseIds(program);
+  const weekOfSession = sessionWeeks(program);
   const programLogs = logs
-    .filter((l) => l.programId === program.id && blockWeekOfDate(program, logs, l.date) === week)
+    .filter((l) => l.programId === program.id && blockWeekOfLog(program, logs, l, weekOfSession) === week)
     .sort((a, b) => a.date.localeCompare(b.date));
   const rows: PulseCellSet[] = programLogs.flatMap((log) =>
     log.sets.map((s) => {
@@ -515,7 +517,8 @@ export function weekSummary(input: WeekSummaryInput): WeekSummaryStats | null {
   const weekStart = addDaysIso(anchor, (week - 1) * 7);
 
   const programLogs = logs.filter((l) => l.programId === program.id);
-  const weekOfLog = (l: SignalLog) => blockWeekOfDate(program, programLogs, l.date);
+  const weekOfSession = sessionWeeks(program);
+  const weekOfLog = (l: SignalLog) => blockWeekOfLog(program, programLogs, l, weekOfSession);
   const inWindow = programLogs.filter((l) => weekOfLog(l) === week);
   if (inWindow.length === 0) return null;
   const timed = timedExerciseIds(program);

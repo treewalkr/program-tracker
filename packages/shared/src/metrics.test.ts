@@ -879,4 +879,26 @@ describe("blockWeekOfLog (#11)", () => {
     expect(blockWeekOfLog(program, [], log("2026-12-02", "w1s3", "other"))).toBe(2);
     expect(blockWeekOfLog(program, [], log("2026-12-02", "gone"))).toBe(2);
   });
+
+  // Fri 27 Nov (W1) missed, logged Mon 30 Nov (W2); W2's own session done Fri 4 Dec.
+  const lift = (date: string, sid: string, kg: number): SignalLog => ({
+    ...log(date, sid),
+    sets: [{ exerciseId: "sq", type: "working", weightKg: kg, reps: 5 }],
+  });
+  const logs = [lift("2026-11-30", "w1s3", 100), lift("2026-12-04", "w2s3", 110)];
+
+  test("pulse and its drill put a late log in its session's week", () => {
+    const planned = { ...program, phasing: { plannedWeeks: 3, phase: "accumulation", weeks: [] } } as SignalProgram;
+    const rows = blockPulse(planned, logs, new Date(2026, 11, 5, 12).getTime());
+    expect(rows.map((w) => [w.week, w.overallVolume])).toEqual([[1, 500], [2, 550], [3, 0]]);
+    expect(pulseCellSets(planned, logs, 1, "volume").map((r) => r.date)).toEqual(["2026-11-30"]);
+    expect(pulseCellSets(planned, logs, 2, "volume").map((r) => r.date)).toEqual(["2026-12-04"]);
+  });
+
+  test("the week summary counts a late log for its session's week", () => {
+    const catalog = [{ id: "sq", name: "Squat" }];
+    expect(weekSummary({ program, logs, week: 1, catalog })?.overallVolume).toBe(500);
+    expect(weekSummary({ program, logs, week: 2, catalog })?.overallVolume).toBe(550);
+    expect(weekSummary({ program, logs: logs.slice(0, 1), week: 2, catalog })).toBeNull();
+  });
 });

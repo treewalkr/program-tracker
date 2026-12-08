@@ -62,6 +62,7 @@
     logs.map((l) => ({
       programId: l.programId,
       date: l.date,
+      programSessionId: l.programSessionId ?? null,
       kind: l.kind,
       cardio: l.cardio ?? null,
       sets: l.sets.map((s) => ({

@@ -82,6 +82,7 @@ export function toSignalLog(log: SessionLogRow, sets: SetLogRow[]): SignalLog {
     loggedBy: log.loggedBy,
     id: log.id,
     sessionName: log.prescription?.session.name ?? null,
+    programSessionId: log.programSessionId ?? null,
     sets: sets.map((s) => ({
       exerciseId: s.exerciseId,
       type: s.type as SignalLog["sets"][number]["type"],
