@@ -199,7 +199,9 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
       // setting member-only needs teams on; clearing it always works (the way out of a lockout)
       if (body.memberOnly === true && !row.memberOnly) {
         if (!(await flagEnabled("teams"))) return status(409, { error: "teams are off" });
-        const problem = await memberOnlyProblem(row, ((await teamsByMember([row.id])).get(row.id) ?? []).length > 0);
+        // a live team (the same check as the DELETE route's lockedOut): a row in a dead team would lock them out at once
+        const live = await teamsOf({ id: row.id, platform: !!roleOf(isAdminEmail(row.email), row.platformRole) });
+        const problem = await memberOnlyProblem(row, live.length > 0);
         if (problem) return status(409, { error: problem });
       }
 

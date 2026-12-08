@@ -785,6 +785,25 @@ describe.skipIf(!dbUp)("teams", () => {
       }
     });
 
+    test("member-only needs a live team: a row in a team whose owner is disabled doesn't count", async () => {
+      await db.insert(teamMembers).values({ workspaceTrainerId: id.bo, memberTrainerId: id.sol, role: "coach" });
+      await db.delete(clients).where(eq(clients.trainerId, id.sol));
+      await db.update(trainers).set({ disabledAt: new Date() }).where(eq(trainers.id, id.bo));
+      try {
+        const res = await adminCall("PATCH", `/v1/admin/trainers/${id.sol}`, { memberOnly: true });
+        expect(res.status).toBe(409);
+        expect((await json(res)).error).toBe("add them to a team first");
+        expect((await db.select().from(trainers).where(eq(trainers.id, id.sol)))[0].memberOnly).toBe(false);
+        // the owner back: the same request goes through
+        await db.update(trainers).set({ disabledAt: null }).where(eq(trainers.id, id.bo));
+        expect((await adminCall("PATCH", `/v1/admin/trainers/${id.sol}`, { memberOnly: true })).status).toBe(200);
+      } finally {
+        await db.update(trainers).set({ memberOnly: false }).where(eq(trainers.id, id.sol));
+        const [again] = await db.insert(clients).values({ trainerId: id.sol, name: "ZZ Sol's client" }).returning({ id: clients.id });
+        client.sol = again.id;
+      }
+    });
+
     test("platform accounts and teams don't mix: no adding yourself or a platform account, no role for a member", async () => {
       const add = (team: string, body: unknown) => adminCall("POST", `/v1/admin/trainers/${team}/team/members`, body);
       // yourself (the env admin here)
