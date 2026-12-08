@@ -37,6 +37,7 @@ import { mockExerciseName, mockLogPrescription, mockPrepDone, mockState } from "
 import { exercises } from "./data";
 import { nokClient, trainerClient } from "./data";
 import { withKindAlias } from "./kindAlias";
+import { mockPortalPermissions, mockStoredPermissions } from "./portalPermissions";
 import { networkFailure } from "../../portal/saveRetry";
 import { PortalDuplicateError, type PortalApi, type PortalLogInput, type PortalSavedLog } from "../portalTypes";
 
@@ -132,12 +133,13 @@ const named = (sessions: ProgramSession[]): ProgramSession[] =>
     exercises: (s.exercises ?? []).map((e) => ({ ...e, exerciseName: e.exerciseName ?? mockExerciseName(e.exerciseId) })),
   }));
 
-/** Same shape and rules as `GET /v1/portal/week`. */
+/** Same shape and rules as `GET /v1/portal/week` (next week left out when the trainer hasn't shared it). */
 export function mockPortalWeek(now = Date.now(), scenario = mockScenario()): PortalWeekDto {
   const ctx = context(now, scenario);
   if (!ctx) return { program: null, currentWeek: null, weeks: [] };
   const { program, currentWeek, startDate, started } = ctx;
   const CLIENT_ID = clientIdOf(scenario);
+  const showNext = mockPortalPermissions(CLIENT_ID).nextWeek;
   const maxes = mockState.clients.find((c) => c.id === CLIENT_ID)?.oneRepMaxes ?? null;
   const mine = mockState.logs.filter((l) => l.clientId === CLIENT_ID && l.programId === program.id);
   const done = latestLogBySession(
@@ -178,7 +180,7 @@ export function mockPortalWeek(now = Date.now(), scenario = mockScenario()): Por
   })();
 
   const weeks: PortalWeek[] = [];
-  for (const week of [currentWeek, currentWeek + 1]) {
+  for (const week of showNext ? [currentWeek, currentWeek + 1] : [currentWeek]) {
     const doc = program.weeks.find((w) => w.week === week);
     if (!doc && week !== currentWeek) continue;
     const start = week === currentWeek ? startDate : addDays(startDate, 7);
@@ -250,10 +252,18 @@ const RECENT_CARDIO = 12;
 
 const fail = (status: number, message: string) => Object.assign(new Error(message), { status });
 
+/** Like the API's `portal` macro: 403 with the same plain words when the trainer has turned it off. */
+const REFUSED = { log: "your coach logs your sessions for you", history: "your coach hasn't shared your progress" } as const;
+function allow(perm: keyof typeof REFUSED) {
+  if (!mockPortalPermissions(clientIdOf())[perm]) throw fail(403, REFUSED[perm]);
+}
+
 const rawMockPortalApi: PortalApi = {
   async session() {
     const c = demoClient();
-    return { kind: "signedIn", me: { client: { id: c.id, name: c.name }, trainer: { name: MOCK_TRAINER_NAME } } };
+    // like the API: permissions only once the trainer has set any
+    const permissions = mockStoredPermissions(c.id);
+    return { kind: "signedIn", me: { client: { id: c.id, name: c.name }, trainer: { name: MOCK_TRAINER_NAME }, ...(permissions ? { permissions } : {}) } };
   },
   async week() {
     await delay(250);
@@ -276,10 +286,12 @@ const rawMockPortalApi: PortalApi = {
   },
   async progress(protocol) {
     await delay(250);
+    allow("history");
     return mockPortalProgress(Date.now(), protocol);
   },
   async log(asked: PortalLogInput): Promise<PortalSavedLog> {
     await delay(450);
+    allow("log");
     const alias = asked.programSessionId;
     const input = { ...asked, programSessionId: realId(alias) };
     const CLIENT_ID = clientIdOf();
@@ -336,6 +348,7 @@ const rawMockPortalApi: PortalApi = {
   },
   async deleteLog(id) {
     await delay(200);
+    allow("log");
     const CLIENT_ID = clientIdOf();
     // like the API: only a log whose session is in this week or last week's grace window
     const own = mockState.logs.find((l) => l.sessionLogId === id && l.clientId === CLIENT_ID && l.loggedBy === "client");

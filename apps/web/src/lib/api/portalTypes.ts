@@ -1,4 +1,4 @@
-import type { DisplayUnits, PortalProgressDto, PortalWeekDto, Vo2Protocol } from "@pt/shared";
+import { portalPermissionsOf, type DisplayUnits, type PortalPermissionSet, type PortalProgressDto, type PortalWeekDto, type Vo2Protocol } from "@pt/shared";
 import type { CardioLogDto, LogSetInput, ReadinessDto, SessionFlagDto } from "./types";
 
 /** Client portal API types — no SvelteKit imports, so the mock and unit tests load them directly. */
@@ -6,9 +6,15 @@ import type { CardioLogDto, LogSetInput, ReadinessDto, SessionFlagDto } from "./
 export interface PortalMeDto {
   client: { id: string; name: string };
   trainer: { name: string };
+  /** What the trainer lets this client see and do; absent (never set) = everything on. */
+  permissions?: PortalPermissionSet;
 }
 
 export type PortalSession = { kind: "signedIn"; me: PortalMeDto } | { kind: "signedOut" };
+
+/** The signed-in client's portal permissions, every key present (signed out: the defaults). */
+export const sessionPermissions = (session: PortalSession | null | undefined): PortalPermissionSet =>
+  portalPermissionsOf(session?.kind === "signedIn" ? session.me.permissions : null);
 
 /** Whose access link this is. */
 export interface PortalLinkInfo {

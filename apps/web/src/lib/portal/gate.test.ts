@@ -89,3 +89,23 @@ describe("portal gate offline", () => {
     expect(await gateSession(failing, memory(JSON.stringify(out)))).toEqual({ session: null, offline: true });
   });
 });
+
+describe("portal gate and the trainer's permissions", () => {
+  const noLog: PortalSession = { kind: "signedIn", me: { ...(inn.kind === "signedIn" ? inn.me : ({} as never)), permissions: { log: false, nextWeek: true, history: true } } };
+
+  test("logging off: a log page deep link falls back to the week, nothing else moves", () => {
+    expect(portalRedirect("/me/log/s1", noLog)).toBe("/me");
+    expect(portalRedirect("/me/log/s1?d=2", noLog)).toBe("/me");
+    expect(portalRedirect("/me", noLog)).toBeNull();
+    expect(portalRedirect("/me/settings", noLog)).toBeNull();
+    // never set (null): the log page opens as before
+    expect(portalRedirect("/me/log/s1", inn)).toBeNull();
+  });
+
+  test("this phone's copy of the session keeps the permissions; an old copy without them reads as everything on", () => {
+    expect(parseCachedSession(JSON.stringify(noLog))).toEqual(noLog);
+    expect(parseCachedSession(JSON.stringify(inn))).toEqual(inn);
+    const partial = JSON.stringify({ ...noLog, me: { ...(noLog as { me: object }).me, permissions: { history: false } } });
+    expect((parseCachedSession(partial) as { me: { permissions: unknown } }).me.permissions).toEqual({ log: true, nextWeek: true, history: false });
+  });
+});
