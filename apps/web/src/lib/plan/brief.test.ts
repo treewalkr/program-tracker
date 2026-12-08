@@ -43,10 +43,10 @@ describe("briefDefaults", () => {
     expect(b.choice).toBe("same");
   });
 
-  test("an A/B program starts on A/B weeks; its length is the weeks written, not the planned count (#3)", () => {
+  test("an A/B program starts on A/B weeks; its planned length wins over the weeks written", () => {
     const ab = program({ weeks: [week(1, "A"), week(2, "B"), week(3, "A")], phasing: { plannedWeeks: 8, weeks: [] } as unknown as ProgramDto["phasing"] });
     const b = briefDefaults({ mode: "block", current: ab, lastChoice: "same", templates });
-    expect(b.weeks).toBe(3);
+    expect(b.weeks).toBe(8);
     expect(b.choice).toBe("alternate");
   });
 

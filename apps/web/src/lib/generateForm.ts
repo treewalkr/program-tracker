@@ -279,9 +279,13 @@ export function summaryLine(i: {
 
 // ---- block length and Weeks (FB-013) ----
 
-/** Block length the field starts at: the current program's (2–12), else 4. */
+/**
+ * Block length the field starts at: the length the trainer wants next — the current program's
+ * planned count or its written weeks, whichever is longer (2–12), else 4. Not `blockLength`
+ * alone: a plan of 8 with 3 weeks written means the trainer wants 8, not a shorter block.
+ */
 export function defaultBlockWeeks(current: Pick<ProgramDto, "phasing" | "weeks"> | null): number {
-  const n = (current && blockLength(current)) || 4;
+  const n = (current && Math.max(blockLength(current), current.phasing?.plannedWeeks ?? 0)) || 4;
   return Math.min(MAX_AI_BLOCK_WEEKS, Math.max(MIN_BLOCK_WEEKS, n));
 }
 
