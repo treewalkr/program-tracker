@@ -450,13 +450,13 @@ describe.skipIf(!dbUp)("per-trainer features", () => {
     expect((await call("GET", "/v1/portal/me", { client: session })).status).toBe(401);
     expect((await call("GET", `/v1/portal/link/${linkToken}`)).status).toBe(404);
     expect((await call("POST", `/v1/portal/link/${linkToken}`)).status).toBe(404);
-    for (const [method, path] of [
+    for (const [method, path, body] of [
       ["GET", `/v1/clients/${clientOf.kai}/portal`],
       ["POST", `/v1/clients/${clientOf.kai}/portal`],
       ["POST", `/v1/clients/${clientOf.kai}/portal/reset`],
-      ["PATCH", `/v1/clients/${clientOf.kai}/portal/permissions`],
-    ]) {
-      const r = await call(method, path, { token: kai });
+      ["PATCH", `/v1/clients/${clientOf.kai}/portal/permissions`, { log: false }],
+    ] as [string, string, unknown?][]) {
+      const r = await call(method, path, { token: kai, body });
       expect(r.status, `${method} ${path}`).toBe(404);
       expect(r.body).toEqual(featureOffBody("client_portal"));
     }
