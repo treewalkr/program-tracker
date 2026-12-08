@@ -34,6 +34,10 @@ export const load = async ({ url }): Promise<{ session: Session }> => {
       ...mockAccess(url.searchParams),
       ...teams,
     };
+    // the demo that left every team it works only in (`?team=member-only`): the same dead end
+    const noTeam = teams?.workspace === null;
+    if (noTeam && path !== "/no-team") redirect(307, withLang("/no-team", lang));
+    if (!noTeam && path === "/no-team") redirect(307, withLang("/", lang));
     const roleTo = roleRedirect(path, session);
     if (roleTo) redirect(307, withLang(roleTo, lang));
     return { session };
