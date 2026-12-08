@@ -1887,6 +1887,35 @@ describe.skipIf(!dbUp)("teams", () => {
       expect((await call("DELETE", `/v1/admin/trainers/${zed.id}`, admin)).status).toBe(409);
     });
 
+    test("the admin's changes to a waiting invite name it only by the email the owner typed", async () => {
+      const admin = await tokenFor("admin");
+      const adminCall = (method: string, path: string, body?: unknown) => call(method, path, admin, body);
+      const invite = async (email: string) => memberOf((await json(kaiCall("POST", "/v1/team/members", { email, role: "coach" }))) as View, email).id;
+      const made = await invite(SAMPLE);
+      await invite(EMAIL("sol"));
+      // the admin knows a name the owner never typed
+      expect((await adminCall("PATCH", `/v1/admin/trainers/${made}`, { name: "Ana Secret" })).status).toBe(200);
+      expect((await adminCall("PATCH", `/v1/admin/trainers/${made}`, { memberOnly: false })).status).toBe(200);
+      expect((await adminCall("PATCH", `/v1/admin/trainers/${id.kai}/team/members/${made}`, { role: "assistant" })).status).toBe(200);
+      expect((await adminCall("PATCH", `/v1/admin/trainers/${id.kai}/team/members/${id.sol}`, { role: "assistant" })).status).toBe(200);
+      expect((await adminCall("DELETE", `/v1/admin/trainers/${id.kai}/team/members/${id.sol}`)).status).toBe(200);
+      // an unused row removed outright while its invite waits: the invite is taken back
+      expect((await adminCall("DELETE", `/v1/admin/trainers/${made}`)).status).toBe(204);
+
+      const view = (await json(kaiCall("GET", "/v1/team"))) as View;
+      const lines = view.events.map((e) => [e.action, e.memberEmail, e.memberName, e.from, e.to]);
+      expect(lines).toEqual([
+        ["invite_cancelled", SAMPLE, null, "assistant", null],
+        ["invite_cancelled", EMAIL("sol"), null, "assistant", null],
+        ["role_changed", EMAIL("sol"), null, "coach", "assistant"],
+        ["role_changed", SAMPLE, null, "coach", "assistant"],
+        ["member_invited", EMAIL("sol"), null, null, "coach"],
+        ["member_invited", SAMPLE, null, null, "coach"],
+      ]);
+      expect(JSON.stringify(view)).not.toContain("Ana Secret");
+      expect(JSON.stringify(view)).not.toContain("Sol Ray");
+    });
+
     test("a team holds 10 invites waiting and 50 people: one refusal each, whatever the email", async () => {
       const filler = (n: number, from = 0) =>
         Array.from({ length: n }, (_, i) => ({ name: `Cap ${from + i}`, email: `teams-cap-${from + i}@example.com`, memberOnly: true }));
