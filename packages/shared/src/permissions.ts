@@ -43,6 +43,9 @@ export const ROLE_CAPABILITIES: Readonly<Record<PlatformRole, readonly PlatformC
   support: ["trainers.read", "impersonate.view", "feedback.answer"],
 };
 
+export const isPlatformCapability = (v: unknown): v is PlatformCapability =>
+  typeof v === "string" && (PLATFORM_CAPABILITIES as readonly string[]).includes(v);
+
 export const isPlatformRole = (v: unknown): v is PlatformRole =>
   typeof v === "string" && (PLATFORM_ROLES as readonly string[]).includes(v);
 

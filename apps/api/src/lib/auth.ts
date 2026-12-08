@@ -395,7 +395,7 @@ async function resolveWorkspace(
 export const viewWritable = (view: ActingView, now = new Date()) =>
   view.writesUntil !== null && view.writesUntil > now && view.until > now;
 
-/** The trainer whose account the session sees: the viewed trainer during a live view, else the signed-in one. */
+/** The person whose app this is: the viewed trainer during a live view, else the signed-in one (not the team account). */
 export async function trainerForToken(token: string | undefined): Promise<SessionTrainer | null> {
   const session = await resolveSession(token);
   if (!session) return null;

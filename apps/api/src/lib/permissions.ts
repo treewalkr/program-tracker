@@ -3,6 +3,8 @@ import {
   PLATFORM_CAPABILITIES,
   capabilitiesOf,
   isPlatformRole,
+  isTeamCapability,
+  type Capability,
   type PlatformCapability,
   type PlatformRole,
 } from "@pt/shared";
@@ -21,10 +23,11 @@ import {
  *   guard below is its beforeHandle. `permissions.test.ts` walks `app.routes`
  *   and fails when an admin route declares nothing.
  *
- * Teams (later) will add workspace capabilities to the same `can`.
+ * Teams add team capabilities (what a member may do in the account the request
+ * works in) to the same `can`; `capabilities` stays platform-only.
  */
 
-export type Can = (cap: PlatformCapability) => boolean;
+export type Can = (cap: Capability) => boolean;
 
 export const ALL_CAPABILITIES: readonly PlatformCapability[] = PLATFORM_CAPABILITIES;
 
@@ -33,23 +36,29 @@ export const roleOf = (isEnvAdmin: boolean, stored: string | null | undefined): 
   isEnvAdmin ? "admin" : isPlatformRole(stored) ? stored : null;
 
 export const canFrom =
-  (capabilities: readonly PlatformCapability[]): Can =>
+  (capabilities: readonly Capability[]): Can =>
   (cap) =>
     capabilities.includes(cap);
 
-/** The 403 body; the same words as before roles, so older web builds read it as they did. */
+/** The 403 body for a platform capability; the same words as before roles, so older web builds read it as they did. */
 export const FORBIDDEN = { error: "admin only" } as const;
+/** The 403 body for a team capability. */
+export const ROLE_FORBIDDEN = { error: "your role can't do that" } as const;
 
 /**
  * The `requires` macro's beforeHandle: 403 unless the request's `can` allows
- * `cap`. Tagged with the capability so tests can read it off `app.routes`.
+ * `cap` (its body picked by the capability's family). Tagged with the capability
+ * so tests can read it off `app.routes`.
  */
-export const requireCapability = (cap: PlatformCapability) =>
-  Object.assign(({ can }: { can?: Can }) => (can?.(cap) ? undefined : status(403, FORBIDDEN)), { capability: cap });
+export const requireCapability = (cap: Capability) =>
+  Object.assign(
+    ({ can }: { can?: Can }) => (can?.(cap) ? undefined : status(403, isTeamCapability(cap) ? ROLE_FORBIDDEN : FORBIDDEN)),
+    { capability: cap },
+  );
 
 /** The capability a compiled route declared with `requires`, or null. */
-export function declaredCapability(route: { hooks: unknown }): PlatformCapability | null {
-  const hooks = (route.hooks as { beforeHandle?: { fn?: { capability?: PlatformCapability } }[] }).beforeHandle ?? [];
+export function declaredCapability(route: { hooks: unknown }): Capability | null {
+  const hooks = (route.hooks as { beforeHandle?: { fn?: { capability?: Capability } }[] }).beforeHandle ?? [];
   return hooks.find((h) => h.fn?.capability)?.fn?.capability ?? null;
 }
 

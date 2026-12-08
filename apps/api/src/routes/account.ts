@@ -146,7 +146,11 @@ export const accountRoutes = new Elysia({ prefix: "/v1/account", tags: ["account
       await db.update(trainers).set({ deloadSettings: body }).where(eq(trainers.id, trainerId));
       return body;
     },
-    { body: DeloadSettings, detail: { summary: "Set your deload rule (every client without an override follows it)" } },
+    {
+      requires: "workspace.manage",
+      body: DeloadSettings,
+      detail: { summary: "Set the account's deload rule (every client without an override follows it)" },
+    },
   )
   .delete(
     "/deload",
@@ -154,5 +158,5 @@ export const accountRoutes = new Elysia({ prefix: "/v1/account", tags: ["account
       await db.update(trainers).set({ deloadSettings: null }).where(eq(trainers.id, trainerId));
       return { ...DEFAULT_DELOAD };
     },
-    { detail: { summary: "Reset your deload rule to the default" } },
+    { requires: "workspace.manage", detail: { summary: "Reset the account's deload rule to the default" } },
   );
