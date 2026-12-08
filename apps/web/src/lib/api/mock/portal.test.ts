@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { localDateOf, MEMBER_EDIT_CLEARS_REVIEW } from "@pt/shared";
+import { addDays, localDateOf, MEMBER_EDIT_CLEARS_REVIEW } from "@pt/shared";
 import { mockApi, mockState } from "./api";
 import { EXPIRED_TOKEN, SIGNED_IN_TOKEN, mockPortalApi, mockPortalProgress, mockPortalWeek } from "./portal";
 import { PortalDuplicateError } from "../portalTypes";
@@ -165,6 +165,18 @@ describe("mock portal (the demo client over the trainer mock)", () => {
     expect(dto.lastWeek!.sessions.every((s) => s.log === null && /^ps-nat-last-\d+$/.test(s.id))).toBe(true);
     // the ordinary demo is in Week 1: nothing to catch up on
     expect(mockPortalWeek().lastWeek ?? null).toBeNull();
+  });
+
+  test("the ended scenario sends endedOn, an empty current week and last week's leftovers", () => {
+    const today = localDateOf(Date.now());
+    const dto = mockPortalWeek(Date.now(), "ended");
+    const written = dto.lastWeek!.week;
+    expect(dto.endedOn).toBe(addDays(today, -2));
+    expect(dto.currentWeek).toBe(written + 1);
+    expect(dto.weeks.map((w) => [w.week, w.sessions.length, w.loggable])).toEqual([[written + 1, 0, true]]);
+    expect(dto.lastWeek!.sessions.length).toBeGreaterThan(0);
+    // the running demo has not ended
+    expect(mockPortalWeek().endedOn).toBeNull();
   });
 
   test("cardio demo: Nok's intervals with bpm from her HR zones, nothing of the profile itself", () => {

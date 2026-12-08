@@ -1,6 +1,6 @@
 import {
   addDays,
-  blockAnchorDate,
+  blockPosition,
   blockWeekStart,
   lastSetsOf,
   lastWeightsOf,
@@ -16,7 +16,6 @@ import {
   portalWeekLabel,
   profileOn,
   sessionDateIn,
-  weekOf,
   DisplayUnits,
   displayUnitsOf,
   cardioWeekTotals,
@@ -58,13 +57,14 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * kept for the tab: `empty` (no program yet), `midweek` (the block week
  * started 3 days ago, so earlier days are open), `lastweek` (Week 2 began yesterday: Week 1's
  * unlogged sessions sit in "Last week — not logged"), `cardio` (Nok, the cardio
- * member: intervals with bpm targets, coach feedback, VO₂max tests), `off`
- * clears it. Link token `expired` (`/me/link/expired`) is always the dead-link page;
+ * member: intervals with bpm targets, coach feedback, VO₂max tests), `ended` (the
+ * block's last written week ended two days ago: "finished", last week's leftovers
+ * still loggable), `off` clears it. Link token `expired` (`/me/link/expired`) is always the dead-link page;
  * `again` is a link this browser already opened (straight to the week). Any other
  * token shows "Open my program", as in a browser that isn't signed in yet.
  */
-export type MockPortalScenario = "empty" | "midweek" | "lastweek" | "cardio" | null;
-const SCENARIOS = ["empty", "midweek", "lastweek", "cardio"] as const;
+export type MockPortalScenario = "empty" | "midweek" | "lastweek" | "cardio" | "ended" | null;
+const SCENARIOS = ["empty", "midweek", "lastweek", "cardio", "ended"] as const;
 const isScenario = (v: string | null): v is Exclude<MockPortalScenario, null> => (SCENARIOS as readonly (string | null)[]).includes(v);
 const SCENARIO_KEY = "pt.mock.portal";
 export const EXPIRED_TOKEN = "expired";
@@ -115,11 +115,17 @@ function context(now = Date.now(), scenario = mockScenario()) {
   if (!program) return null;
   const logs = mockState.logs.filter((l) => l.programId === program.id).map((l) => ({ programId: l.programId, date: l.date, sets: [] }));
   const lastweek = scenario === "lastweek";
-  const currentWeek = lastweek ? 2 : weekOf(program, logs, now);
-  const anchored = blockWeekStart(blockAnchorDate(program, logs).slice(0, 10), currentWeek);
-  const startDate = scenario === "midweek" ? addDays(localDateOf(now), -3) : lastweek ? addDays(localDateOf(now), -1) : anchored;
+  const ended = scenario === "ended";
+  // like the API: not clamped, so after the last written week the current week is empty
+  const pos = blockPosition(program, logs, now);
+  const currentWeek = lastweek ? 2 : ended ? program.weeks.length + 1 : pos.week;
+  const anchored = blockWeekStart(pos.startsOn, currentWeek);
+  const today = localDateOf(now);
+  const startDate = scenario === "midweek" ? addDays(today, -3) : lastweek || ended ? addDays(today, -1) : anchored;
   // before Week 1's start date nothing is loggable, like the API
   return {
+    /** The block's last day once it has passed; null while it runs. */
+    endedOn: ended ? addDays(today, -2) : lastweek || scenario === "midweek" ? null : pos.state === "ended" ? pos.endsOn : null,
     program,
     currentWeek,
     startDate,
@@ -205,7 +211,7 @@ export function mockPortalWeek(now = Date.now(), scenario = mockScenario()): Por
   }
   const target = mockState.clients.find((c) => c.id === CLIENT_ID)?.cardioTarget ?? null;
   const cardio = portalCardio(target, mockState.logs.filter((l) => l.clientId === CLIENT_ID).map((l) => ({ date: l.date, kind: l.kind, cardio: l.cardio ?? null })), now);
-  return { program: { id: program.id, name: program.name, startsOn: program.startsOn ?? null }, currentWeek, weeks, lastWeek, cardio };
+  return { program: { id: program.id, name: program.name, startsOn: program.startsOn ?? null }, currentWeek, weeks, lastWeek, cardio, endedOn: ctx.endedOn };
 }
 
 /** Same shape and rules as `GET /v1/portal/progress`: this week, the recent cardio, one VO₂max trend. */
