@@ -3,7 +3,7 @@
   import { dayIntensityLevels } from '@pt/shared';
   import WeekGrid, { type ClientStrip, type StripDay, type StripSession } from './WeekGrid.svelte';
   import Panel from '$lib/ui/Panel.svelte';
-  import { GRACE_DAYS, LOOKBACK_DAYS, addDays, exceptionOrder, isPartial, stripWeeks, weekCounter } from '$lib/overview';
+  import { GRACE_DAYS, addDays, exceptionOrder, isPartial, stripWeeks, weekCounter } from '$lib/overview';
   import type { ClientDto } from '$lib/api/types';
 
   const { Story } = defineMeta({
@@ -13,7 +13,7 @@
       docs: {
         description: {
           component:
-            'Contributions grid: five past weeks as squares shaded by logged volume vs the client\'s usual day (done-1 → done-4; red edge = missed, amber = not logged yet, hairline = planned; a ramp fill with a red or amber edge = partly done), then this week as fixed-height labelled cells, loudest first: red fill + 2px red edge = missed, amber edge = not logged yet (within two days), blue ring = due today, grey = upcoming, soft green tint = done; extra sessions on a day are marks under the tag (square = exercises, disc = cardio), "+n" past three. Rows sort missed → not logged → due today → on track, looking back seven days (on Monday, last Fri–Sun still count; the counter adds them as "from last week"); past eight active rows, on-track clients fold into one line ("Show all N"); clients with nothing this week collapse into one line with a reason label. The counter is one Label per part, coloured per part. Hover/focus a day for its sessions; click (tap) pins it, with Log links for due sessions.',
+            'Contributions grid: five past weeks as squares shaded by logged volume vs the client\'s usual day (done-1 → done-4; red edge = missed, amber = not logged yet, hairline = planned; a ramp fill with a red or amber edge = partly done), then this week as fixed-height labelled cells, loudest first: red fill + 2px red edge = missed, amber edge = not logged yet (within two days), blue ring = due today, grey = upcoming, soft green tint = done; extra sessions on a day are marks under the tag (square = exercises, disc = cardio), "+n" past three. Rows sort missed → not logged → due today → on track, looking back to the start of the previous block week (Mon–Sun without a program; the counter adds the days before this week as "from last week"); past eight active rows, on-track clients fold into one line ("Show all N"); clients with nothing this week collapse into one line with a reason label. The counter is one Label per part, coloured per part. Hover/focus a day for its sessions; click (tap) pins it, with Log links for due sessions.',
         },
       },
     },
@@ -62,7 +62,8 @@
     const r = rng(spec.seed ?? spec.id.length * 7919);
     /** Past sessions on or after this date are still in the grace period. */
     const graceFrom = addDays(today, -GRACE_DAYS);
-    const lookFrom = addDays(today, -LOOKBACK_DAYS);
+    /** No program anchor here: the look-back is last Mon–Sun plus this week's past days. */
+    const lookFrom = addDays(weeks[weeks.length - 1][0], -7);
     const plan = spec.plan ?? {};
     const days: StripDay[][] = weeks.map((w) =>
       w.map((date, i): StripDay => {
@@ -129,6 +130,7 @@
       unscheduled: spec.unscheduled ?? 0,
       cardio: spec.cardio ?? null,
       exception,
+      carriedFrom: lookFrom,
     };
   }
 

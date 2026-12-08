@@ -108,7 +108,14 @@ describe("openingPick", () => {
     expect(openingPick(program, logs, "2026-11-08")).toMatchObject({ sessionId: "c1", date: "2026-11-06" });
   });
 
-  test("nothing open in the last week: whatever today maps to", () => {
+  test("reaches back to the Overview's earliest carried day (13 days before today)", () => {
+    // Sun 15 Nov, the last day of week 2: the previous block week starts Mon 2 Nov.
+    const rest = ["b1", "c1", "a2", "b2", "c2"].map((id) => log(id, "2026-11-13"));
+    expect(openingPick(program, rest, "2026-11-15")).toEqual({ week: 1, sessionId: "a1", why: "scheduled", date: "2026-11-02" });
+    expect(linkedPick(program, "a1", "2026-11-02", "2026-11-15")).toMatchObject({ week: 1, sessionId: "a1", date: "2026-11-02" });
+  });
+
+  test("nothing open in the last two weeks: whatever today maps to", () => {
     const all = ["a1", "b1", "c1", "a2", "b2", "c2"].map((id) => log(id, "2026-11-02"));
     expect(openingPick(program, all, "2026-11-14")).toEqual({ week: 2, sessionId: "d2", why: "any-day", date: "2026-11-14" });
   });
