@@ -50,6 +50,6 @@ export const ProgramModel = {
   detail: t.Object({
     ...spread(t.Omit(ProgramSelect, ["sessions"])),
     weeks: ProgramSelect.properties.sessions,
-    approvedByName: t.Nullable(t.String()),
+    approvedByName: t.Optional(t.Nullable(t.String())),
   }),
 };

@@ -115,6 +115,7 @@ export function bigRoster(now = Date.now()): BigRoster {
       status: status === "archived" ? "archived" : "active",
       version: 1,
       aiAssisted: false,
+      approvedBy: status === "archived" ? null : "mock-t-kai",
       createdFromProgramId: null,
       direction: null,
       activatedAt: `${startsOn}T08:00:00.000Z`,
