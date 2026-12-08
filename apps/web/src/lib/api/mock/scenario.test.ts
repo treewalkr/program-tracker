@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mockAccess, mockFeatures, mockFlags, mockSwitchWorkspace, mockTeam, mockTeamCan } from "./scenario";
+import { mockAccess, mockAnswerInvite, mockFeatures, mockFlags, mockLeaveTeam, mockSwitchWorkspace, mockTeam, mockTeamCan } from "./scenario";
 
 const q = (s: string) => new URLSearchParams(s);
 
@@ -133,6 +133,60 @@ describe("mockTeam", () => {
     expect(mockTeam(q(""))!.workspaceEnded).toBeNull();
   });
 
+  test("Settings → Team shows inside a team: the owner's own, or one the demo works in", () => {
+    expect(mockTeam(q("team=owner"))!.inTeam).toBe(true);
+    expect(mockTeam(q("team=coach"))!.inTeam).toBe(true);
+    expect(mockTeam(q("team=ended"))!.inTeam).toBe(false);
+  });
+
+  test("?team=invited: a solo demo with Kai's invite until it is answered", () => {
+    storage();
+    const invited = mockTeam(q("team=invited"))!;
+    expect(invited.workspaces).toHaveLength(1);
+    expect(invited.invites).toEqual([expect.objectContaining({ workspaceId: "mock-ws-kai", name: "Kai's Studio", role: "coach" })]);
+    mockAnswerInvite(false);
+    expect(mockTeam(q(""))!.invites).toEqual([]);
+    // joined: a coach in Kai's Studio, working there
+    expect(mockTeam(q("team=invited"))!.invites).toHaveLength(1);
+    mockAnswerInvite(true);
+    expect(mockTeam(q(""))!.workspace).toMatchObject({ id: "mock-ws-kai", role: "coach" });
+  });
+});
+
+describe("the demo leaves a team", () => {
+  const g = globalThis as { location?: unknown; sessionStorage?: unknown };
+  afterEach(() => {
+    delete g.location;
+    delete g.sessionStorage;
+  });
+  const at = (search: string) => {
+    g.location = { search: "" };
+    const store = new Map<string, string>();
+    g.sessionStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) };
+    mockTeam(q(search));
+  };
+
+  test("a coach leaves Kai's Studio: back in their own account, which they can't leave", () => {
+    at("team=coach");
+    expect(mockLeaveTeam()).toEqual({ lockedOut: false });
+    const after = mockTeam(q(""))!;
+    expect(after.workspace).toMatchObject({ own: true });
+    expect(after.workspaces).toHaveLength(1);
+    expect(() => mockLeaveTeam()).toThrow("no team to leave");
+  });
+
+  test("team-only: leaving one team lands in the other; leaving the last is the dead end", () => {
+    at("team=member-only");
+    expect(mockLeaveTeam()).toEqual({ lockedOut: false });
+    expect(mockTeam(q(""))!.workspace).toMatchObject({ name: "Mia's Gym" });
+    expect(mockLeaveTeam()).toEqual({ lockedOut: true });
+    expect(mockTeam(q(""))!.workspace).toBeNull();
+    // a fresh ?team= starts over
+    expect(mockTeam(q("team=member-only"))!.workspace).toMatchObject({ name: "Kai's Studio" });
+  });
+});
+
+describe("mockTeam flags", () => {
   test("?flags=teams turns teams on alone", () => {
     expect(mockFlags(q("flags=teams")).teams).toBe(true);
     expect(mockFlags(q("")).teams).toBeUndefined();

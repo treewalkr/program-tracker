@@ -1,4 +1,4 @@
-import type { PlatformCapability, PlatformRole, TeamCapability, TeamRole } from "@pt/shared";
+import type { MemberRole, PlatformCapability, PlatformRole, TeamCapability, TeamRole } from "@pt/shared";
 import { client } from "./treaty";
 import { apiErrorText } from "./errors";
 import { splitLang, withLang } from "../portal/lang";
@@ -70,6 +70,20 @@ export interface SessionTeams {
   workspaces?: SessionWorkspace[];
   memberOnly?: boolean;
   workspaceEnded?: WorkspaceEnded | null;
+  /** Owners' invites waiting for this person to join or decline (4c). */
+  invites?: SessionInvite[];
+  /** This session works in a team: one the person owns, or one they work in (Settings → Team shows). */
+  inTeam?: boolean;
+}
+
+/** An owner's invite waiting for this person: the team, the role offered, who sent it. */
+export interface SessionInvite {
+  workspaceId: string;
+  /** The team's name. */
+  name: string;
+  role: MemberRole;
+  invitedBy: string | null;
+  at: string;
 }
 
 /**
@@ -136,7 +150,14 @@ export const authApi = {
     const access = { platformRole: data.platformRole, capabilities: data.capabilities };
     if (!data.trainer) return { kind: "open", flags: data.flags, features: data.features, ...access };
     const teams: SessionTeams = "workspace" in data
-      ? { workspace: data.workspace, workspaces: data.workspaces, memberOnly: data.memberOnly, workspaceEnded: data.workspaceEnded }
+      ? {
+          workspace: data.workspace,
+          workspaces: data.workspaces,
+          memberOnly: data.memberOnly,
+          workspaceEnded: data.workspaceEnded,
+          invites: data.invites?.map((i) => ({ ...i, at: String(i.at) })),
+          inTeam: data.inTeam,
+        }
       : {};
     return { kind: "signedIn", trainer: data.trainer, impersonator: data.impersonator, flags: data.flags, features: data.features, ...access, ...teams };
   },
@@ -145,6 +166,16 @@ export const authApi = {
     const { data, error } = await client.v1.auth.workspace.post({ workspaceId });
     if (error) throw new Error(errorText(error));
     return data.workspace;
+  },
+  /** Accept a team's invite: a member from now on, and this session works there. The caller reloads. */
+  async acceptInvite(workspaceId: string): Promise<SessionWorkspace> {
+    const { data, error } = await client.v1.auth.invites({ workspaceId }).post();
+    if (error) throw new Error(errorText(error));
+    return data.workspace;
+  },
+  async declineInvite(workspaceId: string): Promise<void> {
+    const { error } = await client.v1.auth.invites({ workspaceId }).delete();
+    if (error) throw new Error(errorText(error));
   },
   /** End a view as a trainer; where to go next (the ticket, else the admin console). */
   async stopViewing(): Promise<string> {
