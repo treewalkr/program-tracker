@@ -27,6 +27,8 @@ const EXPECTED: Record<string, PlatformCapability> = {
   "PUT /v1/admin/trainers/:id/role": "roles.manage",
   "DELETE /v1/admin/trainers/:id": "trainers.manage",
   "GET /v1/admin/trainers/:id/access-log": "trainers.manage",
+  "GET /v1/admin/trainers/:id/features": "flags.manage",
+  "PUT /v1/admin/trainers/:id/features/:feature": "flags.manage",
   "PUT /v1/admin/login-theme": "platform.settings",
   "GET /v1/admin/clients": "platform.settings",
   "GET /v1/admin/clients/:id": "platform.settings",

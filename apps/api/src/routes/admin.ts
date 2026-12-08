@@ -2,10 +2,11 @@ import { MEMBER_NOT_FOUND } from "../lib/messages";
 import { Elysia, t } from "elysia";
 import { and, asc, count, desc, eq, inArray, isNull, max, min } from "drizzle-orm";
 import { clients, db, emailLog, feedbackItems, programs, sessionLogs, trainers, type ProgramRow } from "@pt/db";
-import { ageOn, localDateOf, weekOf, type ProgramWeek } from "@pt/shared";
+import { FEATURE_VALUES, TRAINER_FEATURES, ageOn, isFeatureValue, localDateOf, weekOf, type ProgramWeek } from "@pt/shared";
 import { toSignalProgram } from "../lib/signals-service";
 import { SESSION_COOKIE, authDisabled, deleteTrainerSessions, isAdminEmail, resolveSession } from "../lib/auth";
 import { FLAGS, FLAG_VALUES, flagEnabled, isFlagValue, listFlags, setFlag } from "../lib/flags";
+import { featureStates, overridesFor, setFeatureOverride } from "../lib/features";
 import { accessLog, startView } from "../lib/impersonation";
 import { withExerciseNames } from "../lib/exercise-names";
 import { trainerContext } from "../lib/trainer-context";
@@ -111,8 +112,16 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
   .get(
     "/trainers",
     async () => {
-      const [rows, counts] = await Promise.all([db.select().from(trainers).orderBy(trainers.createdAt), clientCounts()]);
-      return { trainers: rows.map((r) => toDto(r, counts.get(r.id) ?? 0)) };
+      const rows = await db.select().from(trainers).orderBy(trainers.createdAt);
+      // the overrides for the whole list in one query: a row says which features it sets apart
+      const [counts, overrides] = await Promise.all([clientCounts(), overridesFor(rows.map((r) => r.id))]);
+      return {
+        trainers: rows.map((r) => ({
+          ...toDto(r, counts.get(r.id) ?? 0),
+          /** This trainer's feature overrides, `feature → value`; empty = every feature inherits. */
+          featureOverrides: overrides.get(r.id) ?? {},
+        })),
+      };
     },
     { requires: "trainers.read", detail: { summary: "List trainer accounts" } },
   )
@@ -374,6 +383,41 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
       params: t.Object({ id: t.String({ format: "uuid" }) }),
       requires: "trainers.manage",
       detail: { summary: "A trainer's access log: every admin view of their account" },
+    },
+  )
+  /** One trainer's features: what they get, their override (or inherit), the global value and the env kill. */
+  .get(
+    "/trainers/:id/features",
+    async ({ params, status }) => {
+      const [row] = await db.select({ id: trainers.id, name: trainers.name }).from(trainers).where(eq(trainers.id, params.id));
+      if (!row) return status(404, { error: "trainer not found" });
+      return { trainer: row, features: await featureStates(row.id) };
+    },
+    {
+      params: t.Object({ id: t.String({ format: "uuid" }) }),
+      requires: "flags.manage",
+      detail: { summary: "A trainer's features (plan chat, AI drafts, paste import, client portal)" },
+    },
+  )
+  /** Set one trainer's override of a feature, or clear it (`value: null` = inherit the global value). */
+  .put(
+    "/trainers/:id/features/:feature",
+    async ({ params, body, status, trainerId }) => {
+      const [row] = await db.select({ id: trainers.id, name: trainers.name }).from(trainers).where(eq(trainers.id, params.id));
+      if (!row) return status(404, { error: "trainer not found" });
+      if (body.value !== null && !isFeatureValue(params.feature, body.value))
+        return status(422, { error: `${params.feature} takes ${FEATURE_VALUES[params.feature].join(", ")} (or null to inherit)` });
+      await setFeatureOverride(row.id, params.feature, body.value, trainerId);
+      return { trainer: row, features: await featureStates(row.id) };
+    },
+    {
+      params: t.Object({ id: t.String({ format: "uuid" }), feature: t.UnionEnum(TRAINER_FEATURES) }),
+      requires: "flags.manage",
+      body: AdminModel.setFeature,
+      detail: {
+        summary: "Set or clear a trainer's feature override (an env kill switch still wins)",
+        description: "`value` is one of the feature's values (plan_chat: off, both, only; the others: off, on); null clears the override so the trainer inherits the global value.",
+      },
     },
   )
   /** Feature flags: each one's state, the env kill switch included. */

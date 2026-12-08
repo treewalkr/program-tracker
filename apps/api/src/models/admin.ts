@@ -16,4 +16,6 @@ export const AdminModel = {
   setRole: t.Object({ role: t.Nullable(oneOf(PLATFORM_ROLES)) }),
   /** A flag's new value; the route checks it is one this flag takes. `on` is the older on/off body. */
   setFlag: t.Object({ value: t.Optional(oneOf(ALL_FLAG_VALUES)), on: t.Optional(t.Boolean()) }),
+  /** A trainer's feature override; null = inherit. The route checks it is one this feature takes. */
+  setFeature: t.Object({ value: t.Nullable(t.String({ maxLength: 20 })) }),
 };
