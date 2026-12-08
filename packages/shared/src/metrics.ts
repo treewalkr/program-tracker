@@ -52,6 +52,8 @@ export interface SignalLog {
   /** The log's id and its session's name, when the caller has them (client-log signal). */
   id?: string;
   sessionName?: string | null;
+  /** The program session it was logged against; null/absent = freestyle (see `blockWeekOfLog`). */
+  programSessionId?: string | null;
 }
 
 export interface WeekMetrics {
@@ -138,6 +140,29 @@ export function blockDayOfDate(program: SignalProgram, logs: SignalLog[], date: 
  *  Week 1 starts on the anchor's day; dates before it clamp to week 1. */
 export function blockWeekOfDate(program: SignalProgram, logs: SignalLog[], date: string): number {
   return Math.max(1, Math.floor(blockDayOfDate(program, logs, date) / 7) + 1);
+}
+
+/** Each session's week in the program, by session id. */
+export function sessionWeeks(program: Pick<SignalProgram, "weeks">): Map<string, number> {
+  return new Map((program.weeks ?? []).flatMap((w) => (w.sessions ?? []).map((s) => [s.id, w.week] as const)));
+}
+
+/**
+ * The block week a log counts for: the block week of its date, except a late log — one
+ * that names an earlier week's session of this program (Week 1's session done in Week 2,
+ * or logged after the block ended) — counts for that session's week. A log naming a
+ * later week's session (the wrong week picked) stays on its date's week (F08).
+ * Pass `weekOfSession` (`sessionWeeks(program)`) when calling it in a loop.
+ */
+export function blockWeekOfLog(
+  program: SignalProgram,
+  logs: SignalLog[],
+  log: Pick<SignalLog, "programId" | "date" | "programSessionId">,
+  weekOfSession: Map<string, number> = sessionWeeks(program),
+): number {
+  const dated = blockWeekOfDate(program, logs, log.date);
+  const own = log.programId === program.id && log.programSessionId ? weekOfSession.get(log.programSessionId) : undefined;
+  return own !== undefined && own < dated ? own : dated;
 }
 
 /** Whole calendar days since the block anchor, up to today (runtime-local). */

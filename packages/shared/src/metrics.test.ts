@@ -8,6 +8,7 @@ import {
   startsOnWindow,
   blockPulse,
   blockWeekOfDate,
+  blockWeekOfLog,
   chainBalanceText,
   chainSetCounts,
   chainsForExercise,
@@ -848,5 +849,34 @@ describe("pulse rows follow the written weeks (#3)", () => {
     const rows = blockPulse(short, [L("2026-11-03"), L("2026-12-29")], now);
     expect(rows.map((w) => w.week)).toEqual([1, 2, 9]);
     expect(rows[2].overallVolume).toBe(500);
+  });
+});
+
+describe("blockWeekOfLog (#11)", () => {
+  // 3 written weeks from Mon 23 Nov 2026: W1 23–29 Nov, W2 30 Nov–6 Dec, W3 7–13 Dec.
+  const sess = (id: string) => ({ id, name: id, seq: 1, order: 0, weekday: 5, kind: "exercises", exercises: [] }) as unknown as ProgramWeek["sessions"][number];
+  const program: SignalProgram = {
+    id: "pg-late",
+    clientId: "c1",
+    name: "Base",
+    status: "active",
+    weeks: [1, 2, 3].map((week) => ({ week, sessions: [sess(`w${week}s3`)] })) as ProgramWeek[],
+    startsOn: "2026-11-23",
+    createdAt: "2026-11-01T00:00:00.000Z",
+  };
+  const log = (date: string, programSessionId: string | null, programId = "pg-late"): SignalLog => ({ programId, date, programSessionId, sets: [] });
+
+  test("a late log counts for its own session's week", () => {
+    expect(blockWeekOfLog(program, [], log("2026-11-30", "w1s3"))).toBe(1);
+    // After the block's last week: still the last week's session.
+    expect(blockWeekOfLog(program, [], log("2026-12-15", "w3s3"))).toBe(3);
+  });
+
+  test("on time, picked ahead (F08), freestyle or another program's: its date's week", () => {
+    expect(blockWeekOfLog(program, [], log("2026-11-27", "w1s3"))).toBe(1);
+    expect(blockWeekOfLog(program, [], log("2026-11-27", "w3s3"))).toBe(1);
+    expect(blockWeekOfLog(program, [], log("2026-12-02", null))).toBe(2);
+    expect(blockWeekOfLog(program, [], log("2026-12-02", "w1s3", "other"))).toBe(2);
+    expect(blockWeekOfLog(program, [], log("2026-12-02", "gone"))).toBe(2);
   });
 });
