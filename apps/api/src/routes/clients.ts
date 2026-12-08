@@ -182,6 +182,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       return status(201, clientDto(created, await trainerDeloadSettings(trainerId)));
     },
     {
+      requires: "clients.write",
       body: ClientModel.create,
       response: { 201: ClientModel.dto, 422: ErrorBody },
     }
@@ -206,6 +207,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       return clientDto(updated, await trainerDeloadSettings(trainerId));
     },
     {
+      requires: "clients.write",
       params: t.Object({ id: t.String() }),
       body: ClientModel.update,
       response: { 200: ClientModel.dto, 404: ErrorBody, 422: ErrorBody },
@@ -220,6 +222,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       return clientDto(updated, await trainerDeloadSettings(trainerId));
     },
     {
+      requires: "clients.write",
       params: t.Object({ id: t.String() }),
       body: DeloadSettings,
       response: { 200: ClientModel.dto, 404: ErrorBody },
@@ -234,6 +237,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       return clientDto(updated, await trainerDeloadSettings(trainerId));
     },
     {
+      requires: "clients.write",
       params: t.Object({ id: t.String() }),
       response: { 200: ClientModel.dto, 404: ErrorBody },
       detail: { summary: "Back to your default deload rule for this client" },
@@ -267,6 +271,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
     },
     {
       feature: "client_portal",
+      requires: "clients.write",
       params: t.Object({ id: t.String() }),
       response: { 200: PortalStatus, 404: ErrorBody },
       detail: { summary: "Turn the client portal on (creates the access link)" },
@@ -286,6 +291,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
     },
     {
       feature: "client_portal",
+      requires: "clients.write",
       params: t.Object({ id: t.String() }),
       response: { 200: PortalStatus, 404: ErrorBody },
       detail: { summary: "New access link; the old one stops working and every portal session signs out" },
@@ -304,6 +310,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       return portalStatus(updated);
     },
     {
+      requires: "clients.write",
       params: t.Object({ id: t.String() }),
       response: { 200: PortalStatus, 404: ErrorBody },
       detail: { summary: "Turn the client portal off and sign the client out" },
