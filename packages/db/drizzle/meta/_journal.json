@@ -540,6 +540,13 @@
       "when": 1799700000000,
       "tag": "0077_program_approved_by",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1799800000000,
+      "tag": "0078_team_invites",
+      "breakpoints": true
     }
   ]
 }
