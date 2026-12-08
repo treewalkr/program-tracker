@@ -142,11 +142,11 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
   )
   .patch(
     "/trainers/:id",
-    async ({ params, body, status, trainerId }) => {
+    async ({ params, body, status, personId }) => {
       const [row] = await db.select().from(trainers).where(eq(trainers.id, params.id));
       if (!row) return status(404, { error: "trainer not found" });
       if (body.disabled && isAdminEmail(row.email)) return status(409, { error: "the admin account can't be disabled" });
-      if (body.disabled && row.id === trainerId) return status(409, { error: "you can't turn off your own access" });
+      if (body.disabled && row.id === personId) return status(409, { error: "you can't turn off your own access" });
 
       const patch: Partial<typeof trainers.$inferInsert> = {};
       if (body.name !== undefined) patch.name = body.name.trim();
@@ -171,11 +171,11 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
    */
   .put(
     "/trainers/:id/role",
-    async ({ params, body, status, trainerId }) => {
+    async ({ params, body, status, personId }) => {
       const [row] = await db.select().from(trainers).where(eq(trainers.id, params.id));
       if (!row) return status(404, { error: "trainer not found" });
       if (isAdminEmail(row.email)) return status(409, { error: "the admin account's role can't be changed" });
-      if (row.id === trainerId) return status(409, { error: "you can't change your own role" });
+      if (row.id === personId) return status(409, { error: "you can't change your own role" });
       const [updated] = await db.update(trainers).set({ platformRole: body.role }).where(eq(trainers.id, row.id)).returning();
       return toDto(updated, (await clientCounts()).get(row.id) ?? 0);
     },
@@ -187,7 +187,7 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
     },
   )
   /** The login page's layout and accent — read back by the public GET /v1/public/login-theme. */
-  .put("/login-theme", ({ body, trainerId }) => setLoginTheme(body, trainerId), {
+  .put("/login-theme", ({ body, personId }) => setLoginTheme(body, personId), {
     requires: "platform.settings",
     body: LoginThemeBody,
     response: LoginThemeBody,
@@ -402,12 +402,12 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
   /** Set one trainer's override of a feature, or clear it (`value: null` = inherit the global value). */
   .put(
     "/trainers/:id/features/:feature",
-    async ({ params, body, status, trainerId }) => {
+    async ({ params, body, status, personId }) => {
       const [row] = await db.select({ id: trainers.id, name: trainers.name }).from(trainers).where(eq(trainers.id, params.id));
       if (!row) return status(404, { error: "trainer not found" });
       if (body.value !== null && !isFeatureValue(params.feature, body.value))
         return status(422, { error: `${params.feature} takes ${FEATURE_VALUES[params.feature].join(", ")} (or null to inherit)` });
-      await setFeatureOverride(row.id, params.feature, body.value, trainerId);
+      await setFeatureOverride(row.id, params.feature, body.value, personId);
       return { trainer: row, features: await featureStates(row.id) };
     },
     {
@@ -427,13 +427,13 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
   })
   .put(
     "/flags/:name",
-    ({ params, body, trainerId, status }) => {
+    ({ params, body, personId, status }) => {
       // `value` sets any flag's value (plan_chat: off, both, only); a plain `on` is its on/off, as before the mode.
       const value = body.value ?? body.on;
       if (value === undefined) return status(422, { error: "send value (or on)" });
       if (typeof value === "string" && !isFlagValue(params.name, value))
         return status(422, { error: `${params.name} takes ${FLAG_VALUES[params.name].join(", ")}` });
-      return setFlag(params.name, value, trainerId);
+      return setFlag(params.name, value, personId);
     },
     {
       params: t.Object({ name: t.UnionEnum(FLAGS) }),

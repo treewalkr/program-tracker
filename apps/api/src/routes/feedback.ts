@@ -120,9 +120,9 @@ const NOT_FOUND = { error: "feedback not found" } as const;
  */
 export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedback"] })
   .use(trainerContext)
-  .resolve(({ trainerId, can, impersonating }) => ({
+  .resolve(({ personId, can, impersonating }) => ({
     /** Query scope: whoever answers feedback (`feedback.answer`) sees everything, a trainer their own items. */
-    who: { ownerId: can("feedback.answer") ? null : trainerId, viewerId: trainerId } satisfies FeedbackViewer,
+    who: { ownerId: can("feedback.answer") ? null : personId, viewerId: personId } satisfies FeedbackViewer,
     /** Emails for a ticket event — never while the admin views as a trainer, even with edits allowed. */
     notify: (event: FeedbackEvent) => {
       if (!impersonating) notifyFeedback(event);
@@ -170,7 +170,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
    */
   .post(
     "/",
-    async ({ notify, body, status, trainerId }) => {
+    async ({ notify, body, status, personId }) => {
       const { kinds, ...files } = body;
       if (body.context.runtime !== undefined) {
         const runtime = FeedbackRuntimeSchema.safeParse(body.context.runtime);
@@ -191,7 +191,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
         const [row] = await tx
           .insert(feedbackItems)
           .values({
-            trainerId,
+            trainerId: personId,
             kind,
             comment: body.comment.trim(),
             route: context.route.path,
@@ -231,7 +231,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
    */
   .patch(
     "/:id",
-    async ({ notify, params, body, status, trainerId, who, can }) => {
+    async ({ notify, params, body, status, personId, who, can }) => {
       // the triage note is the owner's word to the coding agent: support moves status only
       if (body.triageNote !== undefined && !can("feedback.manage")) return status(403, FORBIDDEN);
       const { reason: rawReason, silent: quiet, ...patch } = body;
@@ -264,14 +264,14 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
         const [why] = reason
           ? await tx
               .insert(feedbackComments)
-              .values({ itemId: params.id, trainerId, kind: "reply", body: reason, silent, createdAt: new Date(at) })
+              .values({ itemId: params.id, trainerId: personId, kind: "reply", body: reason, silent, createdAt: new Date(at) })
               .returning({ id: feedbackComments.id })
           : [];
         const [entry] = await tx
           .insert(feedbackComments)
           .values({
             itemId: params.id,
-            trainerId,
+            trainerId: personId,
             kind: "status",
             status: patch.status,
             silent,
@@ -284,7 +284,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
             ? await closeDuplicates(tx, params.id, {
                 status: patch.status,
                 shippedIn: patch.status === "done" ? API_VERSION : null,
-                trainerId,
+                trainerId: personId,
                 authorKind: "human",
                 reason,
                 silent,
@@ -302,7 +302,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
       for (const d of silent ? [] : found.duplicates) {
         notify({ kind: "status", itemId: d.itemId, commentId: d.statusId, reasonId: d.reasonId });
       }
-      await markSeen(trainerId, params.id);
+      await markSeen(personId, params.id);
       return (await getFeedback(params.id, who))!;
     },
     {
@@ -327,7 +327,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
    */
   .patch(
     "/:id/content",
-    async ({ params, body, status, can, trainerId, who }) => {
+    async ({ params, body, status, can, personId, who }) => {
       const comment = body.comment.trim();
       if (!comment) return status(422, { error: "comment is empty" });
       let bodyReport: FeedbackReport | undefined;
@@ -355,7 +355,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
           .where(eq(feedbackItems.id, params.id))
           .for("update");
         // Same rule as reading it: a trainer may only touch their own tickets.
-        if (!row || (!can("feedback.manage") && row.trainerId !== trainerId)) return { fail: 404 } as const;
+        if (!row || (!can("feedback.manage") && row.trainerId !== personId)) return { fail: 404 } as const;
         if (!isOpenFeedback(row.status)) return { fail: "closed" } as const;
         if (body.version !== (row.editedAt ?? row.createdAt).toISOString()) return { fail: "stale" } as const;
         const current = await ticketImages(tx, params.id);
@@ -386,7 +386,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
             kind,
             ...(sameReport ? {} : { context: nextReport ? { ...context, report: nextReport } : context }),
             editedAt: now,
-            editedBy: trainerId,
+            editedBy: personId,
             updatedAt: now,
           })
           .where(eq(feedbackItems.id, params.id));
@@ -399,7 +399,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
       }
       if ("invalid" in out) return status(422, { error: out.invalid });
       // No email for an edit; the unread dot tells the other side.
-      if (out.saved) await markSeen(trainerId, params.id);
+      if (out.saved) await markSeen(personId, params.id);
       return (await getFeedback(params.id, who))!;
     },
     {
@@ -419,7 +419,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
   /** Reply on an item's thread — its reporter or the admin — with up to FEEDBACK_MAX_IMAGES images. */
   .post(
     "/:id/comments",
-    async ({ notify, params, body, status, trainerId, who }) => {
+    async ({ notify, params, body, status, personId, who }) => {
       if (!(await getFeedback(params.id, who))) return status(404, NOT_FOUND);
       const text = body.body.trim();
       const read = await readImages({ images: body.images });
@@ -428,13 +428,13 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
       const row = await db.transaction(async (tx) => {
         const [row] = await tx
           .insert(feedbackComments)
-          .values({ itemId: params.id, trainerId, kind: "reply", body: text })
+          .values({ itemId: params.id, trainerId: personId, kind: "reply", body: text })
           .returning({ id: feedbackComments.id });
         await saveAttachments(tx, params.id, row.id, read.images);
         return row;
       });
       notify({ kind: "reply", itemId: params.id, commentId: row.id });
-      await markSeen(trainerId, params.id);
+      await markSeen(personId, params.id);
       const item = (await getFeedback(params.id, who))!;
       return status(201, item.thread.find((c) => c.id === row.id)!);
     },
@@ -451,7 +451,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
    */
   .post(
     "/:id/comments/:cid/publish",
-    async ({ notify, params, body, status, trainerId, who }) => {
+    async ({ notify, params, body, status, personId, who }) => {
       const text = body.body?.trim();
       if (body.body !== undefined && !text) return status(422, { error: "reply is empty" });
       const [before] = await db
@@ -473,15 +473,15 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
       if (before?.authorKind === "ai") {
         const edited = text !== undefined && text !== before.body?.trim();
         await recordDraftVerdict({
-          trainerId,
+          trainerId: personId,
           commentId: row.id,
           signal: edited ? "draft_approved_edited" : "draft_approved_unedited",
           original: before.body,
           sent: edited ? text : null,
         });
       }
-      notify({ kind: "reply", itemId: params.id, commentId: row.id, by: trainerId });
-      await markSeen(trainerId, params.id);
+      notify({ kind: "reply", itemId: params.id, commentId: row.id, by: personId });
+      await markSeen(personId, params.id);
       return (await getFeedback(params.id, who))!;
     },
     {
@@ -494,7 +494,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
   /** Admin: discard an AI draft or private note. Sent replies stay. */
   .delete(
     "/:id/comments/:cid",
-    async ({ params, status, trainerId, who }) => {
+    async ({ params, status, personId, who }) => {
       const [row] = await db
         .delete(feedbackComments)
         .where(
@@ -507,7 +507,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
         .returning({ id: feedbackComments.id, visibility: feedbackComments.visibility, authorKind: feedbackComments.authorKind });
       if (!row) return status(404, { error: "draft not found" });
       if (row.authorKind === "ai" && row.visibility === "draft") {
-        await recordDraftVerdict({ trainerId, commentId: row.id, signal: "draft_rejected" });
+        await recordDraftVerdict({ trainerId: personId, commentId: row.id, signal: "draft_rejected" });
       }
       return (await getFeedback(params.id, who))!;
     },
@@ -522,13 +522,13 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
    */
   .put(
     "/:id/comments/:cid/rating",
-    async ({ params, body, status, trainerId, who }) => {
+    async ({ params, body, status, personId, who }) => {
       const item = await getFeedback(params.id, who);
       if (!item) return status(404, NOT_FOUND);
       const answer = item.thread.find((c) => c.id === params.cid);
       if (!answer?.aiPublic) return status(404, { error: "AI answer not found" });
       if (!answer.aiPublic.canRate) return status(403, { error: "only the reporter can rate this answer" });
-      await rateAnswer({ trainerId, commentId: answer.id, score: body.score, tags: body.tags, comment: body.comment });
+      await rateAnswer({ trainerId: personId, commentId: answer.id, score: body.score, tags: body.tags, comment: body.comment });
       return (await getFeedback(params.id, who))!;
     },
     {
@@ -550,7 +550,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
    */
   .put(
     "/:id/comments/:cid/fix-rating",
-    async ({ notify, params, body, status, trainerId, who }) => {
+    async ({ notify, params, body, status, personId, who }) => {
       const item = await getFeedback(params.id, who);
       if (!item) return status(404, NOT_FOUND);
       const note = item.thread.find((c) => c.id === params.cid);
@@ -561,11 +561,11 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
       const repeat = body.score === -1 && before?.score === -1 && before.comment === comment;
       const out = await db.transaction(async (tx) => {
         const now = Date.now();
-        await rateFix(tx, { trainerId, commentId: note.id, score: body.score, comment, at: new Date(now) });
+        await rateFix(tx, { trainerId: personId, commentId: note.id, score: body.score, comment, at: new Date(now) });
         if (body.score === 1 || repeat) return { replyId: null };
         const [reply] = await tx
           .insert(feedbackComments)
-          .values({ itemId: params.id, trainerId, kind: "reply", body: comment ?? notFixedNote(item.comment), createdAt: new Date(now + 1) })
+          .values({ itemId: params.id, trainerId: personId, kind: "reply", body: comment ?? notFixedNote(item.comment), createdAt: new Date(now + 1) })
           .returning({ id: feedbackComments.id });
         // Reopen only a closed-as-done ticket; one the owner already reopened stays as it is.
         const [moved] = await tx
@@ -576,12 +576,12 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
         if (moved) {
           await tx
             .insert(feedbackComments)
-            .values({ itemId: params.id, trainerId, kind: "status", status: "new", createdAt: new Date(now + 2) });
+            .values({ itemId: params.id, trainerId: personId, kind: "status", status: "new", createdAt: new Date(now + 2) });
         }
         return { replyId: reply.id };
       });
       if (out.replyId) notify({ kind: "reply", itemId: params.id, commentId: out.replyId });
-      await markSeen(trainerId, params.id);
+      await markSeen(personId, params.id);
       return (await getFeedback(params.id, who))!;
     },
     {
@@ -632,9 +632,9 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
   /** The caller has looked at this item: clears it from their unread count. */
   .post(
     "/:id/seen",
-    async ({ params, status, trainerId, who }) => {
+    async ({ params, status, personId, who }) => {
       if (!(await getFeedback(params.id, who))) return status(404, NOT_FOUND);
-      await markSeen(trainerId, params.id);
+      await markSeen(personId, params.id);
       return { ok: true };
     },
     { params: IdParams, detail: { summary: "Mark a feedback item seen" } },
@@ -642,20 +642,20 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
   /** Stop emails about one item, for the caller only. Unread dots still work. */
   .put(
     "/:id/mute",
-    async ({ params, status, trainerId, who }) => {
+    async ({ params, status, personId, who }) => {
       if (!(await getFeedback(params.id, who))) return status(404, NOT_FOUND);
-      await db.insert(feedbackMutes).values({ trainerId, itemId: params.id }).onConflictDoNothing();
+      await db.insert(feedbackMutes).values({ trainerId: personId, itemId: params.id }).onConflictDoNothing();
       return { muted: true };
     },
     { params: IdParams, detail: { summary: "Mute emails about a feedback item" } },
   )
   .delete(
     "/:id/mute",
-    async ({ params, status, trainerId, who }) => {
+    async ({ params, status, personId, who }) => {
       if (!(await getFeedback(params.id, who))) return status(404, NOT_FOUND);
       await db
         .delete(feedbackMutes)
-        .where(and(eq(feedbackMutes.trainerId, trainerId), eq(feedbackMutes.itemId, params.id)));
+        .where(and(eq(feedbackMutes.trainerId, personId), eq(feedbackMutes.itemId, params.id)));
       return { muted: false };
     },
     { params: IdParams, detail: { summary: "Unmute emails about a feedback item" } },

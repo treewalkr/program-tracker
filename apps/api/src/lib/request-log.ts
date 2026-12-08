@@ -45,7 +45,7 @@ export interface RequestLogEntry {
   status: number;
   durationMs: number;
   trainerId: string | null;
-  /** The admin behind the request when they were viewing as `trainerId`. */
+  /** The person behind the request when it isn't the account: the admin viewing as `trainerId`, or a team member. */
   actorId?: string | null;
   error: string | null;
 }
@@ -137,9 +137,9 @@ export const requestLog = new Elysia({ name: "request-log" })
     const durationMs = Math.round(performance.now() - m.start);
     if (!shouldLogRequest(status, durationMs)) return;
     const trainerId = (ctx as { trainerId?: unknown }).trainerId;
-    const actorId = (ctx as { impersonating?: unknown; actorId?: unknown }).impersonating
-      ? (ctx as { actorId?: unknown }).actorId
-      : null;
+    // who did it, whenever that isn't the account (a view, or a team member)
+    const rawActor = (ctx as { actorId?: unknown }).actorId;
+    const actorId = rawActor !== trainerId ? rawActor : null;
     const p = writeRequestLog({
       requestId: m.id,
       method: ctx.request.method,

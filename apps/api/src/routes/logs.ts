@@ -19,7 +19,7 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
   /** Log a completed session on behalf of a client (trainer-entered in MVP). */
   .post(
     "/sessions",
-    async ({ body, status, trainerId }) => {
+    async ({ body, status, trainerId, personId }) => {
       const parsed = SessionLogInput.safeParse(body);
       if (!parsed.success) {
         return status(422, { error: "invalid log", issues: z.treeifyError(parsed.error) });
@@ -27,7 +27,7 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
       // never in the future: the portal's rule too. A trainer's phone can be a day ahead of the
       // server (Thai time), so — like the portal for an app that sends no date — a day of slack.
       if (parsed.data.date > addDays(localDateOf(Date.now()), 1)) return status(422, { error: "date is in the future" });
-      const result = await createSessionLog({ trainerId, input: parsed.data });
+      const result = await createSessionLog({ trainerId, personId, input: parsed.data });
       switch (result.outcome) {
         case "program_not_found":
           return status(404, { error: "program not found" });
@@ -57,13 +57,14 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
   /** Coach review: stamp (or clear) reviewed, and set the feedback the member sees in the portal. */
   .patch(
     "/sessions/:id/review",
-    async ({ params, body, status, trainerId }) => {
+    async ({ params, body, status, trainerId, personId }) => {
       const feedback = body.feedback === undefined ? {} : { trainerFeedback: body.feedback?.trim() ? body.feedback.trim() : null };
       const [row] = await db
         .update(sessionLogs)
         .set({
           reviewedAt: body.reviewed ? new Date() : null,
-          reviewedBy: body.reviewed ? trainerId : null,
+          // who reviewed: the person; the log is still found through the account (below)
+          reviewedBy: body.reviewed ? personId : null,
           ...feedback,
         })
         .where(and(eq(sessionLogs.id, params.id), ofTrainer(trainerId)))

@@ -249,14 +249,18 @@ export type ReplacePolicy = "any" | "own";
  * Write a validated session log for a client of `trainerId`: checks the
  * program and exercises, takes the per-session lock, handles a duplicate per
  * `input.onDuplicate`, and queues signals once the write is committed.
+ * `personId` is who saved it (`entered_by`, and `reviewed_by` on an Undo
+ * write-back); null for a log the client saved in the portal.
  */
 export async function createSessionLog({
   trainerId,
+  personId = null,
   input,
   loggedBy = "trainer",
   replacePolicy = "any",
 }: {
   trainerId: string;
+  personId?: string | null;
   input: SessionLogInput;
   loggedBy?: LoggedBy;
   replacePolicy?: ReplacePolicy;
@@ -328,7 +332,7 @@ export async function createSessionLog({
         ? {
             trainerFeedback: input.review.trainerFeedback,
             reviewedAt: input.review.reviewedAt ? new Date(input.review.reviewedAt) : null,
-            reviewedBy: input.review.reviewedAt ? trainerId : null,
+            reviewedBy: input.review.reviewedAt ? (personId ?? trainerId) : null,
           }
         : carriedReview<Date>(replaced, loggedBy);
     const [log] = await tx
@@ -349,6 +353,7 @@ export async function createSessionLog({
         prepDone,
         prescription,
         loggedBy,
+        enteredBy: personId,
         ...review,
       })
       .returning();

@@ -34,26 +34,29 @@ async function notificationSettings(trainerId: string, isAdmin: boolean) {
   };
 }
 
-/** The signed-in trainer's own settings: which feedback emails reach them, and their deload rule. */
+/**
+ * Settings. Personal ones (feedback emails, the Weeks choice, display units) belong to the
+ * person (`personId`); the default deload rule belongs to the account (`trainerId`).
+ */
 export const accountRoutes = new Elysia({ prefix: "/v1/account", tags: ["account"] })
   .use(trainerContext)
-  .get("/notifications", ({ trainerId, isAdmin }) => notificationSettings(trainerId, isAdmin), {
+  .get("/notifications", ({ personId, isAdmin }) => notificationSettings(personId, isAdmin), {
     detail: { summary: "Your email notification settings" },
   })
   .patch(
     "/notifications",
-    async ({ trainerId, isAdmin, body }) => {
+    async ({ personId, isAdmin, body }) => {
       const set: Partial<typeof trainers.$inferInsert> = {};
       if (body.feedbackEmails !== undefined) set.feedbackEmails = body.feedbackEmails;
       if (body.prefs) {
         const [row] = await db
           .select({ prefs: trainers.feedbackEmailPrefs })
           .from(trainers)
-          .where(eq(trainers.id, trainerId));
+          .where(eq(trainers.id, personId));
         set.feedbackEmailPrefs = { ...feedbackEmailPrefs(row?.prefs), ...body.prefs };
       }
-      if (Object.keys(set).length) await db.update(trainers).set(set).where(eq(trainers.id, trainerId));
-      return notificationSettings(trainerId, isAdmin);
+      if (Object.keys(set).length) await db.update(trainers).set(set).where(eq(trainers.id, personId));
+      return notificationSettings(personId, isAdmin);
     },
     {
       body: t.Object({
@@ -98,34 +101,34 @@ export const accountRoutes = new Elysia({ prefix: "/v1/account", tags: ["account
   )
   .get(
     "/weeks-choice",
-    async ({ trainerId }) => {
-      const [row] = await db.select({ choice: trainers.lastWeeksChoice }).from(trainers).where(eq(trainers.id, trainerId));
+    async ({ personId }) => {
+      const [row] = await db.select({ choice: trainers.lastWeeksChoice }).from(trainers).where(eq(trainers.id, personId));
       return { choice: row?.choice ?? ("same" as const) };
     },
     { detail: { summary: "Your last Weeks choice on the generate page (same every week until you pick)" } },
   )
   .put(
     "/weeks-choice",
-    async ({ trainerId, body }) => {
-      await db.update(trainers).set({ lastWeeksChoice: body.choice }).where(eq(trainers.id, trainerId));
+    async ({ personId, body }) => {
+      await db.update(trainers).set({ lastWeeksChoice: body.choice }).where(eq(trainers.id, personId));
       return { choice: body.choice };
     },
     { body: AccountModel.weeksChoice, detail: { summary: "Remember your Weeks choice for the next block draft" } },
   )
   .get(
     "/units",
-    async ({ trainerId }) => {
-      const [row] = await db.select({ units: trainers.displayUnits }).from(trainers).where(eq(trainers.id, trainerId));
+    async ({ personId }) => {
+      const [row] = await db.select({ units: trainers.displayUnits }).from(trainers).where(eq(trainers.id, personId));
       return displayUnitsOf(row?.units);
     },
     { response: { 200: UnitsModel.dto }, detail: { summary: "Your display units (metric until you pick)" } },
   )
   .put(
     "/units",
-    async ({ trainerId, body, status }) => {
+    async ({ personId, body, status }) => {
       const parsed = DisplayUnits.safeParse(body);
       if (!parsed.success) return status(422, { error: "invalid units", issues: z.treeifyError(parsed.error) });
-      await db.update(trainers).set({ displayUnits: parsed.data }).where(eq(trainers.id, trainerId));
+      await db.update(trainers).set({ displayUnits: parsed.data }).where(eq(trainers.id, personId));
       return parsed.data;
     },
     {
