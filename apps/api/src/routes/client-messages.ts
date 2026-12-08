@@ -139,6 +139,7 @@ export const clientMessageRoutes = new Elysia({ prefix: "/v1/client-messages", t
     },
     {
       body: ClientMessageModel.create,
+      feature: "ai_drafts",
     }
   )
   .get(

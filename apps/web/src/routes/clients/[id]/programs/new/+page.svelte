@@ -61,6 +61,7 @@
   import SkeletonPanel from "$lib/ui/SkeletonPanel.svelte";
   import ClientLoadError from "$lib/components/ClientLoadError.svelte";
   import Tabs from "$lib/ui/Tabs.svelte";
+  import { featureEntries } from "$lib/featureGates";
   import Note from "$lib/ui/Note.svelte";
   import PasteImport from "$lib/components/PasteImport.svelte";
   import Segmented from "$lib/ui/Segmented.svelte";
@@ -101,6 +102,8 @@
   let schemes = $state<PeriodizationSchemeDto[]>([]);
   let saving = $state(false);
   let error = $state<string | null>(null);
+  /** This account's features: Paste notes needs paste import, Save & fill and "Generate with AI" need AI drafts. */
+  const entries = $derived(featureEntries(page.data.session));
   /** Build by hand (the editor) or Paste notes (read a plain-text program into it). */
   let mode = $state<"hand" | "paste">("hand");
   let filledFrom = $state<string | null>(null);
@@ -538,7 +541,7 @@
     await tick(); // let derived fields (scheme weeks → plannedWeeks) settle first
     defaults = formSnapshot();
     // an import still being read (or waiting for review) reopens Paste notes
-    if (readDraft<{ importId: string | null }>(`pt.draft.paste-import.${id}`)?.data.importId) mode = "paste";
+    if (entries.paste && readDraft<{ importId: string | null }>(`pt.draft.paste-import.${id}`)?.data.importId) mode = "paste";
     const kept = readDraft<DraftForm>(draftKey);
     if (kept) {
       applyForm(kept.data);
@@ -572,9 +575,11 @@
     actions={["175px", "169px", "120px"]}
     label="Loading member…"
   />
-  <div class="mode" inert>
-    <Tabs label="How to write it" idPrefix="np-mode-skel" value="hand" onchange={() => {}} items={[{ id: "hand", label: "Build by hand" }, { id: "paste", label: "Paste notes" }]} />
-  </div>
+  {#if entries.paste}
+    <div class="mode" inert>
+      <Tabs label="How to write it" idPrefix="np-mode-skel" value="hand" onchange={() => {}} items={[{ id: "hand", label: "Build by hand" }, { id: "paste", label: "Paste notes" }]} />
+    </div>
+  {/if}
   <div class="cols" aria-hidden="true">
     <SkeletonPanel title="Basics" label="Loading member…">
       <div class="panel-body basics-body">
@@ -615,7 +620,7 @@
       </section>
       <div class="builder-foot"><Skeleton h="26px" w="126px" /></div>
       <p class="subtle hint"><Skeleton shape="line" h="10px" w="min(470px, 90%)" /></p>
-      <p class="subtle hint">Prefer help? <a href={`/clients/${id}/generate`} tabindex="-1">Generate with AI</a> instead.</p>
+      {#if entries.aiDraft}<p class="subtle hint">Prefer help? <a href={`/clients/${id}/generate`} tabindex="-1">Generate with AI</a> instead.</p>{/if}
     </div>
   </div>
 {:else}
@@ -629,6 +634,7 @@
     {#snippet actions()}
       {#if mode === "hand"}
       {#if blocker && !saving}<span class="blocker" id="np-blocker">{blocker}</span>{/if}
+      {#if entries.aiDraft}
       <Button
         onclick={() => save(true)}
         disabled={saving || blocker !== null || fillBlocker !== null}
@@ -641,6 +647,7 @@
         {#snippet icon()}<Icon name="sparkle" />{/snippet}
         Save & fill with AI
       </Button>
+      {/if}
       <Button
         variant="primary"
         onclick={() => save()}
@@ -653,20 +660,22 @@
     {/snippet}
   </PageHead>
 
-  <div class="mode">
-    <Tabs
-      label="How to write it"
-      idPrefix="np-mode"
-      value={mode}
-      onchange={(m) => (mode = m as "hand" | "paste")}
-      items={[
-        { id: "hand", label: "Build by hand" },
-        { id: "paste", label: "Paste notes" },
-      ]}
-    />
-  </div>
+  {#if entries.paste}
+    <div class="mode">
+      <Tabs
+        label="How to write it"
+        idPrefix="np-mode"
+        value={mode}
+        onchange={(m) => (mode = m as "hand" | "paste")}
+        items={[
+          { id: "hand", label: "Build by hand" },
+          { id: "paste", label: "Paste notes" },
+        ]}
+      />
+    </div>
+  {/if}
 
-  {#if mode === "paste"}
+  {#if mode === "paste" && entries.paste}
   <div role="tabpanel" id="panel-paste" aria-labelledby="np-mode-paste">
     <PasteImport clientId={id} {catalog} trainingDays={client.trainingDays ?? null} base={formSnapshot} oncreate={addToLibrary} onuse={useImport} />
   </div>
@@ -910,9 +919,11 @@
           Sessions start unscheduled. Place them on the calendar after saving.
         {/if}
       </p>
-      <p class="subtle hint">
-        Prefer help? <a href={`/clients/${id}/generate`}>Generate with AI</a> instead.
-      </p>
+      {#if entries.aiDraft}
+        <p class="subtle hint">
+          Prefer help? <a href={`/clients/${id}/generate`}>Generate with AI</a> instead.
+        </p>
+      {/if}
     </div>
   </div>
   </div>

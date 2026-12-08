@@ -11,6 +11,7 @@ import { ProgramModel } from "../models/programs";
 import { ErrorBody } from "../models/shared";
 import { deleteClientSessions, newPortalToken, portalLink } from "../lib/client-auth";
 import { loadLogsWithSets } from "../lib/log-service";
+import { featureFor } from "../lib/features";
 import {
   birthDateError,
   startedOnError,
@@ -101,9 +102,11 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
   .get(
     "/overview",
     async ({ trainerId }) => {
-      const [rows, mine] = await Promise.all([
+      const [rows, mine, portal] = await Promise.all([
         db.select().from(clients).where(and(eq(clients.trainerId, trainerId), ne(clients.status, "archived"))),
         trainerDeloadSettings(trainerId),
+        // once per request: while this account's client portal is off, no row carries a link
+        featureFor(trainerId, "client_portal"),
       ]);
       if (rows.length === 0) return [];
       const ids = rows.map((c) => c.id);
@@ -124,7 +127,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
           client: clientDto(c, mine),
           currentProgram: program ? toProgramDto(program) : null,
           logs: logsOf.get(c.id) ?? [],
-          portalLink: portalStatus(c).link,
+          portalLink: portal === "on" ? portalStatus(c).link : null,
         };
       });
     },
@@ -240,6 +243,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       return portalStatus(client);
     },
     {
+      feature: "client_portal",
       params: t.Object({ id: t.String() }),
       response: { 200: PortalStatus, 404: ErrorBody },
       detail: { summary: "This client's portal access: on/off, the access link, Google and last seen" },
@@ -258,6 +262,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       return portalStatus(updated);
     },
     {
+      feature: "client_portal",
       params: t.Object({ id: t.String() }),
       response: { 200: PortalStatus, 404: ErrorBody },
       detail: { summary: "Turn the client portal on (creates the access link)" },
@@ -276,6 +281,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       return portalStatus(updated);
     },
     {
+      feature: "client_portal",
       params: t.Object({ id: t.String() }),
       response: { 200: PortalStatus, 404: ErrorBody },
       detail: { summary: "New access link; the old one stops working and every portal session signs out" },

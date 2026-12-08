@@ -1,7 +1,8 @@
 import { Elysia, StatusMap } from "elysia";
 import { db, impersonationWrites } from "@pt/db";
 import { SESSION_COOKIE, authDisabled, resolveSession, viewWritable } from "./auth";
-import type { PlatformCapability, PlatformRole } from "@pt/shared";
+import type { PlatformCapability, PlatformRole, TrainerFeature } from "@pt/shared";
+import { requireFeature } from "./features";
 import { foreignReference } from "./ownership";
 import { ALL_CAPABILITIES, canFrom, requireCapability } from "./permissions";
 import { getDefaultTrainerId } from "./trainer";
@@ -36,6 +37,8 @@ export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
  * - platform rights: `can(cap)` and `capabilities` are the signed-in actor's
  *   (lib/permissions); `isAdmin` = a full admin, kept for older callers.
  *   Routes declare theirs with `{ requires: "<capability>" }` (the macro below).
+ * - per-trainer features: a route declares `{ feature: "<name>" }` and answers
+ *   404 while it is off for `trainerId` (may combine with `requires`).
  * - the admin viewing as a trainer: `trainerId` is that trainer, `actorId` the
  *   admin, no platform rights (`can` is false for everything, `isAdmin` false:
  *   they see the trainer's app), and writes answer 403 unless Allow edits is
@@ -87,6 +90,13 @@ export const trainerContext = new Elysia({ name: "trainer-context" })
   })
   /** `{ requires: "trainers.manage" }` on a route: 403 unless this request `can` do that. */
   .macro({ requires: (cap: PlatformCapability) => ({ beforeHandle: requireCapability(cap) }) })
+  /**
+   * `{ feature: "imports" }` on a route: 404 while that feature is off for this
+   * account (lib/features: env kill → the trainer's override → the global value).
+   * Resolved on `trainerId`, so during a view it is the viewed trainer's; only
+   * routes that declare one pay the read.
+   */
+  .macro({ feature: (f: TrainerFeature) => ({ beforeHandle: requireFeature(f) }) })
   // Allow edits: every write made during the view is recorded — what and when, never the body.
   .onAfterResponse({ as: "scoped" }, (ctx) => {
     // from the map, not ctx: a write the guard itself refused (a foreign id → 404) is recorded too

@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import { page } from "$app/state";
+  import { goto } from "$app/navigation";
+  import { featureOn } from "$lib/access";
+  import { aiScreenRedirect, failedDraftAction } from "$lib/featureGates";
   import { api } from "$lib/api";
   import { DEFAULT_PROVIDER_ID, INSTRUCTION_PRESETS, MAX_AI_BLOCK_WEEKS, MIN_BLOCK_WEEKS, NOTE_MAX, fillLockedWeeks, localDateOf, loggedWeeks, mentionsAlternating, profileOn, selectExamples, weekRangeLabel, type HrZone, type SignalProgram, type WeeksChoice } from "@pt/shared";
   import type { ClientDto, DraftEditResultDto, ExerciseDto, GenerationDto, InstructionTemplateDto, ProgramDto, ProgramExampleDto, ProgramPhasingDto, ProviderDto, SessionLogDto } from "$lib/api/types";
@@ -585,6 +588,16 @@
   onMount(() => {
     firstLoad().catch(onLoadError);
   });
+
+  /** AI drafts off for this account: a draft that exists still opens for review; the form to start one sends a direct visit to the member's page. */
+  const aiDraft = $derived(featureOn(page.data.session, "aiDrafts"));
+  /** A failed draft's way on; with AI writing off, never one that starts a new draft. */
+  const failedWay = $derived(failedDraftAction(aiDraft, { hasParent: !!gen?.parentGenerationId, startedHere: !!startedAtIso }));
+  $effect(() => {
+    if (aiDraft || client === null || phase !== "form") return;
+    const to = aiScreenRedirect(page.data.session, id);
+    if (to) void goto(to, { replaceState: true });
+  });
 </script>
 
 <svelte:head><title>Generate program{client ? ` · ${client.name}` : ""} · Program Tracker</title></svelte:head>
@@ -891,7 +904,7 @@
     <section class="panel narrow">
       <div class="panel-body stack">
         <p class="err">Generation failed. {shortReason(failReason) ?? "Provider error or the draft failed validation."}</p>
-        {#if gen?.parentGenerationId}
+        {#if failedWay === "previous"}
           <Button
             variant="ghost"
             onclick={() => {
@@ -906,14 +919,17 @@
           >
             Back to previous draft
           </Button>
-        {:else if startedAtIso}
+        {:else if failedWay === "retry"}
           <!-- Failed in this visit: the brief and settings are still in the form, so re-run them as they are. -->
           <div class="retry">
             <Button variant="primary" onclick={start}>Try again</Button>
             <Button variant="ghost" onclick={() => (phase = "form")}>Change settings</Button>
           </div>
-        {:else}
+        {:else if failedWay === "settings"}
           <Button variant="ghost" onclick={() => (phase = "form")}>Back to settings</Button>
+        {:else}
+          <!-- AI writing is off for this account: nothing here can start a new draft -->
+          <Button variant="ghost" href={`/clients/${id}`}>Back to member</Button>
         {/if}
       </div>
     </section>
@@ -939,6 +955,7 @@
     onsaveplan={savePlan}
     onrevised={showRevision}
     oneditsaved={showEdit}
+    aiDrafts={aiDraft}
   />
 {/if}
 

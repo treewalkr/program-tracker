@@ -30,7 +30,7 @@
     plan_chat: {
       label: "Plan chat",
       help: [
-        { text: "How every trainer builds programs. Each choice applies to everyone." },
+        { text: "How trainers build programs: the default for everyone. Platform → Trainers › Features can set one trainer apart, such as a pilot." },
         { term: "Old builder", text: "No Plan in the sidebar. AI Generate, Draft chat, Write program and the program page work as they always have." },
         { term: "Both", text: "Plan sits under Members in the sidebar, next to the old screens, which stay as they are." },
         {

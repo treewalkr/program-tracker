@@ -78,6 +78,7 @@ export const chatRoutes = new Elysia({ prefix: "/v1/ai/chat", tags: ["chat"] })
       return status(201, { messages: res.messages });
     },
     {
+      feature: "ai_drafts",
       body: ChatModel.ask,
     }
   )
@@ -144,6 +145,7 @@ export const chatRoutes = new Elysia({ prefix: "/v1/ai/chat", tags: ["chat"] })
       return status(201, { messages: [trainerRow, assistantRow], generation: null });
     },
     {
+      feature: "ai_drafts",
       body: ChatModel.turn,
     }
   )
@@ -228,6 +230,7 @@ export const chatRoutes = new Elysia({ prefix: "/v1/ai/chat", tags: ["chat"] })
       return status(201, { messages: [assistantRow], generation: gen });
     },
     {
+      feature: "ai_drafts",
       params: t.Object({ messageId: t.String() }),
       body: ChatModel.retry,
     }

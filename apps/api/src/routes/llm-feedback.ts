@@ -193,6 +193,7 @@ export const llmFeedbackRoutes = new Elysia({ prefix: "/v1/ai/feedback", tags: [
       }
     },
     {
+      feature: "ai_drafts",
       params: t.Object({ id: t.String({ format: "uuid" }) }),
       detail: { summary: "Revise the noted draft with the note as the request" },
     }

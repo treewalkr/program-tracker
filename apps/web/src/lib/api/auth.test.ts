@@ -3,6 +3,8 @@ import { describe, expect, mock, test } from "bun:test";
 // the Eden client reads SvelteKit env modules; these helpers never call it
 mock.module("./treaty", () => ({ client: {} }));
 const { planChatModeOf, planChatOn, planChatOnly, safeReturnTo, toLogin } = await import("./auth");
+import type { Session, SessionFeatures } from "./auth";
+import { featureOn } from "../access";
 
 const u = (s: string) => new URL(s, "https://pt.test");
 
@@ -88,5 +90,29 @@ describe("planChatModeOf / planChatOnly", () => {
     expect(planChatOnly({ kind: "open", flags: { impersonation: false, planChat: true, planChatMode: "only" } })).toBe(true);
     expect(planChatOnly({ kind: "open", flags: { impersonation: false, planChat: true, planChatMode: "both" } })).toBe(false);
     expect(planChatOnly(undefined)).toBe(false);
+  });
+});
+
+describe("per-trainer features on the session", () => {
+  const ALL_ON: SessionFeatures = { aiDrafts: true, imports: true, clientPortal: true };
+  const open = (features?: Partial<SessionFeatures>): Session => ({
+    kind: "open",
+    flags: { impersonation: false, planChat: true, planChatMode: "only" },
+    features: features && { ...ALL_ON, ...features },
+  });
+
+  test("on unless the session says off; an older API without features has everything on", () => {
+    expect(featureOn(open(), "imports")).toBe(true);
+    expect(featureOn(open({}), "clientPortal")).toBe(true);
+    expect(featureOn(open({ imports: false }), "imports")).toBe(false);
+    expect(featureOn(open({ imports: false }), "aiDrafts")).toBe(true);
+    expect(featureOn({ kind: "signedOut" }, "imports")).toBe(false);
+    expect(featureOn(undefined, "imports")).toBe(false);
+  });
+
+  test("the plan chat drafts with AI: without AI drafts it falls back to the old builder", () => {
+    expect(planChatModeOf(open())).toBe("only");
+    expect(planChatOn(open({ aiDrafts: false }))).toBe(false);
+    expect(planChatModeOf(open({ aiDrafts: false }))).toBe("off");
   });
 });

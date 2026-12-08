@@ -148,6 +148,7 @@ export const preferenceRoutes = new Elysia({
     },
     {
       body: PreferenceModel.distill,
+      feature: "ai_drafts",
     }
   )
   .delete(

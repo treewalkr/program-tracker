@@ -203,6 +203,7 @@ export const coachingRuleRoutes = new Elysia({ prefix: "/v1/ai/rules", tags: ["a
     {
       body: t.Object({ generationId: t.String({ format: "uuid" }), scope: t.Optional(RuleScope) }),
       detail: { summary: "Propose a rule from a chat-built revision" },
+      feature: "ai_drafts",
     }
   );
 

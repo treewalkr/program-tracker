@@ -67,6 +67,8 @@
     onsaveplan: (phasing: ProgramPhasingDto) => Promise<void>;
     /** A note was applied: show this new version. Without it, notes can't be applied. */
     onrevised?: (child: GenerationDto) => Promise<void> | void;
+    /** This account has AI drafts: off hides what starts a new AI version (Draft again, Draft chat, applying a note); review, approve and hand edits stay. */
+    aiDrafts?: boolean;
     /** A hand edit saved the next version: show it. Without it, sessions are read-only. */
     oneditsaved?: (res: DraftEditResultDto) => void;
     /** The member's bpm zones in effect now, for the interval breakdown; null = zones only. */
@@ -92,6 +94,7 @@
     onrevised,
     oneditsaved,
     zones = null,
+    aiDrafts = true,
   }: Props = $props();
 
   let rejectOpen = $state(false);
@@ -167,7 +170,7 @@
     };
   }
 
-  const canApply = $derived(gen.status === "validated" && !newProgram && !approving && !rejecting && !!onrevised);
+  const canApply = $derived(aiDrafts && gen.status === "validated" && !newProgram && !approving && !rejecting && !!onrevised);
   /** Fill: the weeks Apply rewrites, and the trainer's weeks it keeps. */
   const isFill = $derived(gen.kind === "fill");
   const fillWrites = $derived(isFill ? draft.weeks.filter((w) => !w.locked).map((w) => w.week) : []);
@@ -373,7 +376,7 @@
 
 {#snippet actions()}
   {#if gen.status === "rejected"}
-    <div class="row"><Button onclick={onreset}>Draft again</Button><Button variant="ghost" href={`/clients/${client.id}`}>Back to {firstName}</Button></div>
+    <div class="row">{#if aiDrafts}<Button onclick={onreset}>Draft again</Button>{/if}<Button variant="ghost" href={`/clients/${client.id}`}>Back to {firstName}</Button></div>
   {:else if newProgram}
     <div class="row">
       <Button variant="primary" href={`/programs/${newProgram.id}`}>{#snippet icon()}<Icon name="layers" />{/snippet}Open in builder</Button>
@@ -620,7 +623,7 @@
   {:else if editLock}
     <span class="subtle edit-lock"><Icon name="lock" />{editLock}</span>
   {/if}
-  {#if gen.status === "validated" && !newProgram}
+  {#if aiDrafts && gen.status === "validated" && !newProgram}
     <a class="ask" href={`/clients/${client.id}/chat`}><Icon name="sparkle" />Ask for exercise changes in Draft chat →</a>
   {/if}
 </div>

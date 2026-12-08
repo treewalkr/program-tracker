@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { featureOn } from "$lib/access";
   import type { OldScreenData } from "$lib/oldScreenLoad";
   import { onMount, tick } from "svelte";
   import { page } from "$app/state";
@@ -104,6 +105,8 @@
   let { data }: { data: OldScreenData } = $props();
   /** The first load reuses what the route's load read; a reload after a change asks again. */
   let reused = false;
+  /** Fill remaining weeks with AI needs AI drafts (this account's features). */
+  const aiDraft = $derived(featureOn(page.data.session, "aiDrafts"));
   const id = $derived(page.params.id ?? "");
 
   let program = $state<ProgramDto | null>(null);
@@ -700,7 +703,7 @@
       {#if editable && program.weeks.length > 1}
         <OverflowMenu items={copyItems} label="Copy week {currentWeek.week} to other weeks" text="Copy this week to…" icon="layers" />
       {/if}
-      {#if editable && program.weeks.length > 1 && program.weeks.length <= MAX_AI_BLOCK_WEEKS && program.clientId}
+      {#if aiDraft && editable && program.weeks.length > 1 && program.weeks.length <= MAX_AI_BLOCK_WEEKS && program.clientId}
         <a
           class="btn ghost small"
           href={`/clients/${program.clientId}/generate?fill=${program.id}`}

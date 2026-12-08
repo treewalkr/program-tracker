@@ -1,4 +1,4 @@
-import type { ClientExperience, ClientSex, ClientStatus, PlatformRole, ProgramWeek } from "@pt/shared";
+import type { ClientExperience, ClientSex, ClientStatus, PlatformRole, ProgramWeek, TrainerFeature } from "@pt/shared";
 import { client } from "./treaty";
 import { apiErrorText } from "./errors";
 
@@ -18,6 +18,30 @@ export interface TrainerAccount {
   lastSignInAt: string | null;
   /** When access was turned off; null while it's on. */
   disabledAt: string | null;
+  /** This trainer's feature overrides (`feature → value`); empty = every feature inherits. On the list only; missing from an older API. */
+  featureOverrides?: Partial<Record<TrainerFeature, string>>;
+}
+
+/** One feature for one trainer, as the admin sees it (Platform → Trainers › Features). */
+export interface TrainerFeatureState {
+  feature: TrainerFeature;
+  /** What the trainer gets now. */
+  value: string;
+  /** Their override; null = inherit the global value. */
+  override: string | null;
+  /** What every trainer without an override gets. */
+  global: string;
+  /** The env kill switch forces it off, whatever the override says. */
+  killed: boolean;
+  /** The values an override may take, off first. */
+  values: string[];
+  updatedAt: string | null;
+}
+
+/** A trainer's features, as read and as saved. */
+export interface TrainerFeatures {
+  trainer: { id: string; name: string };
+  features: TrainerFeatureState[];
 }
 
 /** One client in the admin's read-only directory — no contact details or client notes. */
@@ -232,6 +256,18 @@ export const adminApi = {
   /** `legacy`: the API is older than the plan chat mode (its flags had no `value`), so it takes `{ on }`. */
   async setFlag<N extends FeatureFlag["name"]>(name: N, value: FeatureFlagValues[N], legacy = false): Promise<FeatureFlag> {
     const { data, error } = await client.v1.admin.flags({ name }).put(legacy ? { on: value !== "off" } : { value });
+    if (error) throw new Error(message(error));
+    return data;
+  },
+  /** One trainer's features: effective value, override (or inherit), global value, env kill. */
+  async trainerFeatures(id: string): Promise<TrainerFeatures> {
+    const { data, error } = await client.v1.admin.trainers({ id }).features.get();
+    if (error) throw new Error(message(error));
+    return data;
+  },
+  /** Set one trainer's override of a feature; null = inherit the global value again. */
+  async setTrainerFeature(id: string, feature: TrainerFeature, value: string | null): Promise<TrainerFeatures> {
+    const { data, error } = await client.v1.admin.trainers({ id }).features({ feature }).put({ value });
     if (error) throw new Error(message(error));
     return data;
   },

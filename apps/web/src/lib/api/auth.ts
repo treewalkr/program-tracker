@@ -2,6 +2,7 @@ import type { PlatformCapability, PlatformRole } from "@pt/shared";
 import { client } from "./treaty";
 import { apiErrorText } from "./errors";
 import { splitLang, withLang } from "../portal/lang";
+import { featureOn } from "../access";
 
 export interface SessionTrainer {
   id: string;
@@ -44,6 +45,20 @@ export interface SessionFlags {
 }
 
 /**
+ * This account's per-trainer features (`/auth/me` › `features`; the platform admin sets them per
+ * trainer). Off = hidden, never shown locked. Missing from an older API, where everything is on.
+ */
+export interface SessionFeatures {
+  /** AI generate, fill and revise, Draft chat (and so the plan chat, which drafts with AI). */
+  aiDrafts: boolean;
+  /** Paste import. */
+  imports: boolean;
+  /** The client portal: a member's portal card and links. */
+  clientPortal: boolean;
+}
+export type SessionFeature = keyof SessionFeatures;
+
+/**
  * Platform rights on a session (`/auth/me`): the person's role and what this
  * session may do now (none during a live view). Missing from an older API.
  */
@@ -54,13 +69,17 @@ export interface SessionAccess {
 
 /** `signedOut` = the API answered 401; `open` = auth is off server-side (AUTH_DISABLED), or the demo. */
 export type Session =
-  | ({ kind: "signedIn"; trainer: SessionTrainer; impersonator?: Impersonator | null; flags?: SessionFlags } & SessionAccess)
+  | ({ kind: "signedIn"; trainer: SessionTrainer; impersonator?: Impersonator | null; flags?: SessionFlags; features?: SessionFeatures } & SessionAccess)
   | { kind: "signedOut" }
-  | ({ kind: "open"; flags?: SessionFlags } & SessionAccess);
+  | ({ kind: "open"; flags?: SessionFlags; features?: SessionFeatures } & SessionAccess);
 
-/** Whether the /plan chat is switched on for this session. */
+/**
+ * Whether the /plan chat is switched on for this session: this account's plan chat (its override,
+ * else the flag), and AI drafts, which the plan chat builds with — without them its links and
+ * screens fall back to the old builder, where writing by hand and reviewing drafts still work.
+ */
 export const planChatOn = (session: Session | undefined): boolean =>
-  session?.kind !== "signedOut" && session?.flags?.planChat === true;
+  session?.kind !== "signedOut" && session?.flags?.planChat === true && featureOn(session, "aiDrafts");
 
 /** The plan chat's mode for this session: off unless it's on; on without a mode (an older API) is both. */
 export const planChatModeOf = (session: Session | undefined): PlanChatMode =>
@@ -87,8 +106,8 @@ export const authApi = {
     }
     const access = { platformRole: data.platformRole, capabilities: data.capabilities };
     return data.trainer
-      ? { kind: "signedIn", trainer: data.trainer, impersonator: data.impersonator, flags: data.flags, ...access }
-      : { kind: "open", flags: data.flags, ...access };
+      ? { kind: "signedIn", trainer: data.trainer, impersonator: data.impersonator, flags: data.flags, features: data.features, ...access }
+      : { kind: "open", flags: data.flags, features: data.features, ...access };
   },
   /** End a view as a trainer; where to go next (the ticket, else the admin console). */
   async stopViewing(): Promise<string> {

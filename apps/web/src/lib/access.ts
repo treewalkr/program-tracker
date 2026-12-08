@@ -1,5 +1,5 @@
 import { PLATFORM_CAPABILITIES, can, type PlatformCapability } from "@pt/shared";
-import type { Session } from "./api/auth";
+import type { Session, SessionFeature } from "./api/auth";
 
 /**
  * What this session may do on the platform — the same capability map as the
@@ -34,3 +34,11 @@ const PLATFORM_NAV: PlatformNavItem[] = [
 /** The sidebar's Platform entries this session may open; empty = no Platform group. */
 export const platformNav = (caps: readonly PlatformCapability[]): PlatformNavItem[] =>
   PLATFORM_NAV.filter((i) => can(caps, i.cap));
+
+/**
+ * Whether one of this account's features is on (`/auth/me` › `features`, set per trainer by the
+ * platform admin; during a view, the viewed trainer's). On unless the session says off: an older
+ * API sends none. A feature that is off is hidden, never shown locked; the API 404s its routes.
+ */
+export const featureOn = (session: Session | undefined, feature: SessionFeature): boolean =>
+  !!session && session.kind !== "signedOut" && session.features?.[feature] !== false;
