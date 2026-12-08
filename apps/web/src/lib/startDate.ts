@@ -1,4 +1,4 @@
-import { blockWeekOfDate, startsOnIssue, type SignalProgram } from "@pt/shared";
+import { blockWeekOfLog, logWeekIndex, startsOnIssue, type SignalProgram } from "@pt/shared";
 import { weekdayDayMonth, weekRangeLabel } from "./programEdit";
 
 /** "Week 1 starts on" dialog: shortcuts, the live line, and which logs move. Pure. */
@@ -54,14 +54,19 @@ export interface MovedLog {
   to: number;
 }
 
-type AnchorLog = { programId: string; date: string };
+type AnchorLog = { programId: string; date: string; programSessionId?: string | null; id?: string };
 
-/** Logs whose block week changes when Week 1 moves to `startsOn`, oldest first. */
+/** Logs whose block week changes when Week 1 moves to `startsOn`, oldest first — the week each
+ *  counts for in the pulse (`blockWeekOfLog`: a make-up keeps its session's week), before and after. */
 export function movedLogs(program: SignalProgram, logs: readonly AnchorLog[], startsOn: string): MovedLog[] {
-  const signal = logs.filter((l) => l.programId === program.id).map((l) => ({ programId: l.programId, date: l.date, sets: [] }));
+  const signal = logs
+    .filter((l) => l.programId === program.id)
+    .map((l) => ({ programId: l.programId, date: l.date, programSessionId: l.programSessionId ?? null, id: l.id, sets: [] }));
   const moved = { ...program, startsOn };
+  const before = logWeekIndex(program, signal);
+  const after = logWeekIndex(moved, signal);
   return signal
-    .map((l) => ({ date: l.date.slice(0, 10), from: blockWeekOfDate(program, signal, l.date), to: blockWeekOfDate(moved, signal, l.date) }))
+    .map((l) => ({ date: l.date.slice(0, 10), from: blockWeekOfLog(program, signal, l, before), to: blockWeekOfLog(moved, signal, l, after) }))
     .filter((m) => m.from !== m.to)
     .sort((a, b) => a.date.localeCompare(b.date));
 }
