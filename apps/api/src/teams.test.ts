@@ -1871,6 +1871,22 @@ describe.skipIf(!dbUp)("teams", () => {
       expect(await waitingFor(made)).toEqual(["kai:member"]);
     });
 
+    test("the admin sees a withdrawn invite's row for what it is, and can remove it", async () => {
+      const view = (await json(kaiCall("POST", "/v1/team/members", { email: SAMPLE, role: "coach" }))) as View;
+      const made = memberOf(view, SAMPLE).id;
+      const admin = await tokenFor("admin");
+      const listed = async () => ((await json(get("/v1/admin/trainers", admin))).trainers as { id: string; access: string; memberOnly: boolean; teams: unknown[] }[]).find((r) => r.id === made);
+      // waiting: an invite, not a member
+      expect(await listed()).toMatchObject({ access: "invited", memberOnly: true, teams: [{ workspaceId: id.kai, role: "coach", invited: true }] });
+      await kaiCall("DELETE", `/v1/team/members/${made}`);
+      expect(await listed()).toMatchObject({ access: "invited", memberOnly: true, teams: [] });
+      expect((await call("DELETE", `/v1/admin/trainers/${made}`, admin)).status).toBe(204);
+      expect(await listed()).toBeUndefined();
+      // signed in once: never removed, only disabled
+      const [zed] = await db.insert(trainers).values({ name: "Zed Ito", email: ZED, googleSub: "sub-teams-zed", memberOnly: true }).returning({ id: trainers.id });
+      expect((await call("DELETE", `/v1/admin/trainers/${zed.id}`, admin)).status).toBe(409);
+    });
+
     test("a team holds 10 invites waiting and 50 people: one refusal each, whatever the email", async () => {
       const filler = (n: number, from = 0) =>
         Array.from({ length: n }, (_, i) => ({ name: `Cap ${from + i}`, email: `teams-cap-${from + i}@example.com`, memberOnly: true }));

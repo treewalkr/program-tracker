@@ -26,6 +26,7 @@
   import LinkButton from "$lib/ui/LinkButton.svelte";
   import TrainerFeatures from "$lib/components/TrainerFeatures.svelte";
   import TrainerTeam from "$lib/components/TrainerTeam.svelte";
+  import { leftoverInvite, strandedOf, teamSizesOf } from "$lib/adminTeamRows";
   import type { TrainerFeatures as TrainerFeaturesDto } from "$lib/api/admin";
 
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -184,15 +185,9 @@
   let teamOpen = $state<string | null>(null);
   /** Each team's name by its owner's id, for "in Kai's Studio". */
   const teamNames = $derived(new Map((trainers ?? []).filter((t) => t.teamName).map((t) => [t.id, t.teamName as string])));
-  /** How many people are in each team, by its owner's id. */
-  const teamSizes = $derived.by(() => {
-    const n = new Map<string, number>();
-    for (const t of trainers ?? []) for (const m of t.teams ?? []) n.set(m.workspaceId, (n.get(m.workspaceId) ?? 0) + 1);
-    return n;
-  });
+  /** How many members each team has, by its owner's id (invites still waiting not counted). */
+  const teamSizes = $derived(teamSizesOf(trainers ?? []));
   const ROLE_WORD: Record<string, string> = { coach: "coach", assistant: "assistant" };
-  /** Team-only and in no team: signed in, they meet the "no team" page. */
-  const strandedOf = (t: TrainerAccount) => !!t.memberOnly && !(t.teams ?? []).length;
   /** Team-only back to an ordinary trainer with an account of their own. */
   const makeRegular = (t: TrainerAccount) =>
     run(t, "regular", () => accounts.updateTrainer(t.id, { memberOnly: false }), `${t.name} is a regular trainer now, with an account of their own`);
@@ -578,10 +573,17 @@
                       >
                     {/if}
                     {#each t.teams ?? [] as m (m.workspaceId)}
-                      · <span class="inteam">in {teamNames.get(m.workspaceId) ?? "a team"} ({ROLE_WORD[m.role] ?? m.role})</span>
+                      · <span class="inteam"
+                        >{m.invited ? "invited to" : "in"} {teamNames.get(m.workspaceId) ?? "a team"} ({ROLE_WORD[m.role] ?? m.role})</span
+                      >
                     {/each}
                     {#if strandedOf(t)}· <span class="idle" title="Signed in, they see the no-team page">No team</span>{/if}
-                    {#if t.memberOnly && canManage}·
+                    {#if leftoverInvite(t)}·
+                      <span class="idle" title="An owner's invite, taken back before they signed in: this email can't sign in. Remove it, or invite them again."
+                        >Invite withdrawn</span
+                      >
+                    {/if}
+                    {#if t.memberOnly && canManage && !leftoverInvite(t)}·
                       <LinkButton
                         disabled={busy?.id === t.id}
                         aria-label="Make {t.name} a regular trainer"
