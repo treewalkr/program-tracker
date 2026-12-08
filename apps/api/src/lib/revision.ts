@@ -161,7 +161,7 @@ export async function runRevision(
         const targetPlan = basedProg?.phasing?.weeks?.find((w) => w.week === parent.targetWeek);
         const targetDirective = targetPlan?.directive ?? null;
         const target = targetPlan?.target ?? null;
-        const plannedWeeks = basedProg?.phasing?.plannedWeeks ?? basedProg?.sessions.length ?? 4;
+        const plannedWeeks = basedProg?.sessions.length ?? 4;
         const week = {
           targetWeek: parent.targetWeek ?? 1,
           plannedWeeks,

@@ -131,7 +131,7 @@ export async function loadContext(
     const program = toSignalProgram(basedOnProgram);
     const week = focus?.focusWeek ? focus.focusWeek + 1 : weekOf(program, signalLogs);
     const summary = pulseSummary(blockPulse(program, signalLogs));
-    periodization = periodizationContext(ph, week, summary);
+    periodization = periodizationContext(ph, week, summary, basedOnProgram.sessions.length);
   }
 
   const logPrograms = await loadLogPrograms(logs);

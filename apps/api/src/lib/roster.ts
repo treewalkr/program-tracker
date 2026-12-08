@@ -94,7 +94,7 @@ export async function clientRoster(trainerId: string, query: RosterQuery, now = 
     const p = active.find((a) => a.clientId === clientId);
     if (!p) return null;
     const own = logs.filter((l) => l.programId === p.id).map((l) => ({ ...l, sets: [] }));
-    const weeks = p.phasing?.plannedWeeks ?? p.sessions.length;
+    const weeks = p.sessions.length;
     return { id: p.id, name: p.name, week: weekOf(toSignalProgram(p), own, now), weeks };
   };
 

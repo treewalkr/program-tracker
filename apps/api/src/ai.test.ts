@@ -888,6 +888,15 @@ describe("periodizationContext", () => {
       "week 2 of 4 · accumulation · this week's directive: +volume · target overall volume +5% · weekly overall volume 1.0t → 1.2t (+20%)"
     );
   });
+
+  test("periodizationContext counts the written weeks", () => {
+    // A plan of 8 rows over 6 written weeks: the block is 6 weeks long.
+    const ph = { plannedWeeks: 8, phase: "accumulation", weeks: [{ week: 5, directive: "+volume" as const }] };
+    expect(periodizationContext(ph, 5, null, 6)).toBe("week 5 of 6 · accumulation · this week's directive: +volume");
+    expect(periodizationContext(ph, 7, "weekly overall volume 1.0t → 1.2t (+20%)", 6)).toBe(
+      "block ended (ran 6 weeks) · accumulation · weekly overall volume 1.0t → 1.2t (+20%)"
+    );
+  });
 });
 
 describe("draftToWeeks", () => {
