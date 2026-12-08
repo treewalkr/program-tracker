@@ -102,7 +102,7 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
       // a member-only person with nowhere to work gets the global values
       const [features, teams] = await Promise.all([
         featuresFor(workspace?.id ?? null),
-        teamsOn && !live ? teamsOf(session.actor.id) : Promise.resolve([]),
+        teamsOn && !live ? teamsOf({ id: session.actor.id, platform: session.actor.platformRole !== null }) : Promise.resolve([]),
       ]);
       const planChatMode = features.plan_chat;
       const own = live ? [] : session.memberOnly ? [] : [session.home];
@@ -160,7 +160,7 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
         if (session.memberOnly) return status(409, { error: "you work only inside a team" });
         next = session.home;
       } else {
-        next = (await flagEnabled("teams")) ? await liveMembership(session.actor.id, body.workspaceId!) : null;
+        next = (await flagEnabled("teams")) ? await liveMembership({ id: session.actor.id, platform: session.actor.platformRole !== null }, body.workspaceId!) : null;
         if (!next) return status(404, { error: "team not found" });
       }
       await db

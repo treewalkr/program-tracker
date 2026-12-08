@@ -217,11 +217,12 @@ export async function createSession(trainerId: string): Promise<{ token: string;
   const token = randomToken();
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
   const [person] = await db
-    .select({ memberOnly: trainers.memberOnly, email: trainers.email })
+    .select({ memberOnly: trainers.memberOnly, email: trainers.email, platformRole: trainers.platformRole })
     .from(trainers)
     .where(eq(trainers.id, trainerId));
+  const platform = !!person && !!roleOf(isAdminEmail(person.email), person.platformRole);
   const landing =
-    person?.memberOnly && !isAdminEmail(person.email) && (await flagEnabled("teams")) ? await landingWorkspace(trainerId) : null;
+    person?.memberOnly && !platform && (await flagEnabled("teams")) ? await landingWorkspace({ id: trainerId, platform }) : null;
   await db.insert(authSessions).values({ id: await sha256(token), trainerId, expiresAt, workspaceTrainerId: landing?.id ?? null });
   return { token, expiresAt };
 }
@@ -347,7 +348,13 @@ export async function resolveSession(token: string | undefined, now = new Date()
     capabilities: capabilitiesOf(platformRole),
   };
   const place = await resolveWorkspace(
-    { id: row.actor.id, name: row.actor.name, teamName: row.actorTeamName, memberOnly: row.actorMemberOnly && !envAdmin },
+    {
+      id: row.actor.id,
+      name: row.actor.name,
+      teamName: row.actorTeamName,
+      memberOnly: row.actorMemberOnly && !envAdmin,
+      platform: platformRole !== null,
+    },
     row.workspaceId && row.workspace?.id
       ? { id: row.workspace.id, teamName: row.workspace.teamName, ownerDisabledAt: row.workspace.disabledAt, role: row.memberRole }
       : null,
@@ -377,7 +384,7 @@ export async function resolveSession(token: string | undefined, now = new Date()
  * person's own account or to nowhere (member-only), never to the stored id.
  */
 async function resolveWorkspace(
-  person: { id: string; name: string; teamName: string | null; memberOnly: boolean },
+  person: { id: string; name: string; teamName: string | null; memberOnly: boolean; platform: boolean },
   stored: { id: string; teamName: string | null; ownerDisabledAt: Date | null; role: string | null } | null,
 ): Promise<Pick<ResolvedSession, "workspace" | "workspaceEnded" | "memberOnly" | "home">> {
   const { memberOnly } = person;
@@ -388,7 +395,7 @@ async function resolveWorkspace(
   const flagOn = await flagEnabled("teams");
   let ended: WorkspaceEnded | null = null;
   if (team) {
-    ended = !flagOn ? "flag_off" : membershipProblem(team);
+    ended = !flagOn ? "flag_off" : membershipProblem({ ...team, memberIsPlatform: person.platform });
     if (!ended) {
       return {
         workspace: { id: team.id, name: team.teamName!.trim(), own: false, role: team.role as Workspace["role"] },
@@ -401,7 +408,7 @@ async function resolveWorkspace(
   if (!memberOnly) return { workspace: home, workspaceEnded: ended, memberOnly, home };
   // member-only: their oldest live team, computed (never written), else nowhere
   if (!flagOn) return { workspace: null, workspaceEnded: "flag_off", memberOnly, home };
-  const landing = await landingWorkspace(person.id);
+  const landing = await landingWorkspace(person);
   return { workspace: landing, workspaceEnded: landing ? ended : (ended ?? "removed"), memberOnly, home };
 }
 

@@ -86,6 +86,8 @@ async function trainerList() {
 }
 
 const TEAMS_OFF = { error: "not found" } as const;
+/** Platform accounts own teams but never join one: inside someone else's account they'd work with no View as record. */
+const PLATFORM_MEMBER = "a platform admin or support account can't join a team — use View as to look inside an account";
 
 /**
  * Why `person` can't be member-only (work only inside a team), or null. Never the env admin or a
@@ -231,6 +233,11 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
       if (isAdminEmail(row.email)) return status(409, { error: "the admin account's role can't be changed" });
       if (row.id === personId) return status(409, { error: "you can't change your own role" });
       if (body.role && row.memberOnly) return status(409, { error: "a team-only person can't hold a platform role" });
+      // platform accounts never work inside a team (they look in through View as, which leaves a record)
+      if (body.role) {
+        const [member] = await db.select({ id: teamMembers.memberTrainerId }).from(teamMembers).where(eq(teamMembers.memberTrainerId, row.id)).limit(1);
+        if (member) return status(409, { error: "they're in a team — remove them from the team first" });
+      }
       const [updated] = await db.update(trainers).set({ platformRole: body.role }).where(eq(trainers.id, row.id)).returning();
       return trainerDto(updated);
     },
@@ -294,6 +301,8 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
         [person] = await db.select().from(trainers).where(eq(trainers.id, body.trainerId));
         if (!person) return status(404, { error: "trainer not found" });
         if (person.id === team.id) return status(409, { error: "the owner is already in their own team" });
+        if (person.id === personId) return status(409, { error: "you can't add yourself to a team" });
+        if (isAdminEmail(person.email) || roleOf(false, person.platformRole)) return status(409, { error: PLATFORM_MEMBER });
         const [already] = await db
           .select({ id: teamMembers.memberTrainerId })
           .from(teamMembers)
@@ -306,7 +315,7 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
       } else {
         const [taken] = await db.select({ id: trainers.id }).from(trainers).where(eq(trainers.email, email!)).limit(1);
         if (taken) return status(409, { error: `${email} already has an account — add them from the list` });
-        if (body.memberOnly && isAdminEmail(email!)) return status(409, { error: "a platform admin or support account can't be team-only" });
+        if (isAdminEmail(email!)) return status(409, { error: PLATFORM_MEMBER });
       }
       await db.transaction(async (tx) => {
         let memberId = person?.id;
@@ -360,8 +369,13 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
         .where(and(eq(teamMembers.workspaceTrainerId, params.id), eq(teamMembers.memberTrainerId, params.memberId)))
         .returning({ id: teamMembers.memberTrainerId });
       if (!row) return status(404, { error: "member not found" });
-      const [person] = await db.select({ memberOnly: trainers.memberOnly }).from(trainers).where(eq(trainers.id, row.id));
-      const lockedOut = !!person?.memberOnly && (await teamsOf(row.id)).length === 0;
+      const [person] = await db
+        .select({ memberOnly: trainers.memberOnly, email: trainers.email, platformRole: trainers.platformRole })
+        .from(trainers)
+        .where(eq(trainers.id, row.id));
+      const lockedOut =
+        !!person?.memberOnly &&
+        (await teamsOf({ id: row.id, platform: !!roleOf(isAdminEmail(person.email), person.platformRole) })).length === 0;
       return { ...(await trainerList()), lockedOut };
     },
     {

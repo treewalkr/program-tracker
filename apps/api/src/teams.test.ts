@@ -152,7 +152,8 @@ describe.skipIf(!dbUp)("teams", () => {
     await db.update(trainers).set({ teamName: null, memberOnly: false }).where(inArray(trainers.id, [id.sol, id.mia]));
     await db.delete(trainers).where(inArray(trainers.email, [EMAIL("new"), EMAIL("loner")]));
     await db.update(trainers).set({ memberOnly: true }).where(eq(trainers.id, id.lee));
-    await db.delete(teamMembers).where(inArray(teamMembers.workspaceTrainerId, [id.kai, id.bo, id.mia, id.sol]));
+    await db.update(trainers).set({ platformRole: null }).where(inArray(trainers.id, [id.kai, id.bo, id.mia, id.lee, id.sol]));
+    await db.delete(teamMembers).where(inArray(teamMembers.workspaceTrainerId, [id.kai, id.bo, id.mia, id.lee, id.sol, id.admin]));
     await db.insert(teamMembers).values([
       { workspaceTrainerId: id.kai, memberTrainerId: id.mia, role: "coach", createdAt: new Date(Date.now() - 2000) },
       { workspaceTrainerId: id.bo, memberTrainerId: id.mia, role: "coach", createdAt: new Date(Date.now() - 1000) },
@@ -455,12 +456,13 @@ describe.skipIf(!dbUp)("teams", () => {
       expect((await get("/v1/clients", token)).status).toBe(200);
     });
 
-    test("leak 11: a view wins over a workspace, and the workspace is back after Stop", async () => {
+    test("leak 11: a view wins over a stored workspace, and after Stop the admin is back in their own account", async () => {
       await setFlag("impersonation", true, null);
+      // a row the admin routes now refuse (a platform account never joins a team), as left by a direct edit
       await db.insert(teamMembers).values({ workspaceTrainerId: id.bo, memberTrainerId: id.admin, role: "coach" });
       const token = await tokenFor("admin");
       await setWorkspace(token, id.bo);
-      expect(await clientIds(token)).toContain(client.bo);
+      expect(await clientIds(token)).not.toContain(client.bo);
 
       const started = await call("POST", "/v1/admin/impersonate", token, { trainerId: id.sol });
       expect(started.status).toBe(200);
@@ -468,11 +470,35 @@ describe.skipIf(!dbUp)("teams", () => {
       expect(ids).toContain(client.sol);
       expect(ids).not.toContain(client.bo);
       expect((await get(`/v1/clients/${client.bo}`, token)).status).toBe(404);
+      // a tab still claiming the admin's own account during the view: refused
+      expect((await call("GET", "/v1/clients", token, undefined, { "x-pt-workspace": id.admin })).status).toBe(409);
+      expect((await call("GET", "/v1/clients", token, undefined, { "x-pt-workspace": id.sol })).status).toBe(200);
       expect((await sessionRow(token)).workspaceTrainerId).toBe(id.bo);
 
       expect((await call("POST", "/v1/auth/impersonate/stop", token)).status).toBe(200);
-      expect(await clientIds(token)).toContain(client.bo);
+      const after = await clientIds(token);
+      expect(after).not.toContain(client.bo);
+      expect(after).not.toContain(client.sol);
       await setFlag("impersonation", false, null);
+    });
+
+    test("a platform account never works inside a team as a member, even with a stored row", async () => {
+      await db.update(trainers).set({ platformRole: "support" }).where(eq(trainers.id, id.sol));
+      await db.insert(teamMembers).values([
+        { workspaceTrainerId: id.kai, memberTrainerId: id.sol, role: "coach" },
+        { workspaceTrainerId: id.kai, memberTrainerId: id.admin, role: "coach" },
+      ]);
+      for (const who of ["sol", "admin"] as const) {
+        const token = await tokenFor(who);
+        await setWorkspace(token, id.kai);
+        expect(await clientIds(token)).not.toContain(client.kai);
+        expect((await get(`/v1/clients/${client.kai}`, token)).status).toBe(404);
+        const me = await json(get("/v1/auth/me", token));
+        expect(me.workspace).toMatchObject({ id: id[who], own: true });
+        expect(me.workspaceEnded).toBe("removed");
+        expect(me.workspaces.map((w: { id: string }) => w.id)).toEqual([id[who]]);
+        expect((await call("POST", "/v1/auth/workspace", token, { workspaceId: id.kai })).status).toBe(404);
+      }
     });
 
     test("a member's failed request is logged with the account and the member", async () => {
@@ -722,6 +748,31 @@ describe.skipIf(!dbUp)("teams", () => {
       } finally {
         await db.update(trainers).set({ platformRole: null }).where(eq(trainers.id, id.sol));
       }
+    });
+
+    test("platform accounts and teams don't mix: no adding yourself or a platform account, no role for a member", async () => {
+      const add = (team: string, body: unknown) => adminCall("POST", `/v1/admin/trainers/${team}/team/members`, body);
+      // yourself (the env admin here)
+      const self = await add(id.kai, { trainerId: id.admin, role: "coach" });
+      expect(self.status).toBe(409);
+      expect((await json(self)).error).toBe("you can't add yourself to a team");
+      // another platform account: support, and the env admin added by another admin
+      await db.update(trainers).set({ platformRole: "support" }).where(eq(trainers.id, id.sol));
+      await db.update(trainers).set({ platformRole: "admin" }).where(eq(trainers.id, id.bo));
+      const support = await add(id.kai, { trainerId: id.sol, role: "coach" });
+      expect(support.status).toBe(409);
+      expect((await json(support)).error).toContain("can't join a team");
+      expect((await call("POST", `/v1/admin/trainers/${id.kai}/team/members`, await tokenFor("bo"), { trainerId: id.admin, role: "coach" })).status).toBe(409);
+      expect(await db.select().from(teamMembers).where(inArray(teamMembers.memberTrainerId, [id.sol, id.admin]))).toEqual([]);
+      // a platform account may still own a team: the owner has no member row
+      expect((await adminCall("PUT", `/v1/admin/trainers/${id.sol}/team`, { name: "Sol's Box" })).status).toBe(200);
+      // the reverse door: no platform role for someone in a team
+      const role = await adminCall("PUT", `/v1/admin/trainers/${id.mia}/role`, { role: "support" });
+      expect(role.status).toBe(409);
+      expect((await json(role)).error).toContain("remove them from the team first");
+      expect((await db.select().from(trainers).where(eq(trainers.id, id.mia)))[0].platformRole).toBeNull();
+      // clearing a role is never refused
+      expect((await adminCall("PUT", `/v1/admin/trainers/${id.sol}/role`, { role: null })).status).toBe(200);
     });
 
     test("every team route answers 404 with the flag off", async () => {
