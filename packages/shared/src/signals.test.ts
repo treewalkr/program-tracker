@@ -847,7 +847,7 @@ describe("after the last written week the block has ended (#2)", () => {
     const signals = computeSignals(program, logs, () => "Squat", 3, at(11, 30));
     const ended = signals.filter((s) => s.kind === "block-ending");
     expect(ended).toHaveLength(1);
-    expect(ended[0].id).toBe("block-ending:pg-end");
+    expect(ended[0].id).toBe("block-ended:pg-end");
     expect(ended[0].severity).toBe("urgent");
     expect(ended[0].title).toBe("Block ended Nov 29 — plan the next block");
     expect(ended[0].evidence).toBe("“Strength Base A” ran its 2 weeks. Nothing is planned after Nov 29.");
@@ -869,7 +869,7 @@ describe("after the last written week the block has ended (#2)", () => {
     expect(last?.title).toBe("Block complete — plan intensification");
     const after = computeSignals(planned, logs, () => "Squat", 3, at(11, 30)).filter((s) => s.kind === "block-ending");
     expect(after).toHaveLength(1);
-    expect(after[0].id).toBe("block-ending:pg-end");
+    expect(after[0].id).toBe("block-ended:pg-end");
     expect(after[0].title).toBe("Block ended Nov 29 — plan intensification");
     expect(after[0].evidence).toContain("(accumulation) ran its 2 weeks");
     // No week rule for a week that doesn't exist.

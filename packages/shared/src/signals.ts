@@ -32,7 +32,7 @@ export type SignalKind =
 export const FEED_ONLY_KINDS: ReadonlySet<SignalKind> = new Set<SignalKind>(["client-log"]);
 
 export interface Signal {
-  /** Deterministic id, e.g. `block-ending:<programId>` — PK for snooze/outbox. */
+  /** Deterministic id, e.g. `block-ending:<programId>` (`block-ended:` once it has ended) — PK for snooze/outbox. */
   id: string;
   kind: SignalKind;
   severity: "info" | "attention" | "urgent";
@@ -205,7 +205,9 @@ export function computeSignals(
     const summary = pulseSummary(blockPulse(program, programLogs, now));
     signals.push({
       ...owner,
-      id: `block-ending:${program.id}`,
+      // Its own id, not `block-ending:`: a snooze on the milder "ends soon" card mustn't hide
+      // it, and the outbox (deduped by id) takes it once even after that card was queued.
+      id: `block-ended:${program.id}`,
       kind: "block-ending",
       severity: "urgent",
       title: `Block ended ${shortDate(endsOn)} — plan ${ph?.nextPhase ?? "the next block"}`,
