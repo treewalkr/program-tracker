@@ -78,4 +78,52 @@ export function assertDeclared<T extends { routes: { method: string; path: strin
   return app;
 }
 
+/** Marks `trainerContext`'s resolver, so a check can tell which routes run behind it. */
+export const TRAINER_CONTEXT = Symbol("trainer-context");
+
+/** Whether a compiled route runs behind `trainerContext` (its resolver is in the route's hooks). */
+export function underTrainerContext(route: { hooks: unknown }): boolean {
+  const hooks = (route.hooks as { beforeHandle?: { fn?: Record<symbol, unknown> }[] }).beforeHandle ?? [];
+  return hooks.some((h) => h.fn?.[TRAINER_CONTEXT] === true);
+}
+
+const isWriteMethod = (method: string) => !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
+
+/**
+ * Writes that need no capability because they touch only the caller's own things, never the
+ * account's: their feedback tickets and comments, email prefs, units, the generate page's weeks
+ * choice. Every role holds them, assistants included. Anything else that writes behind
+ * `trainerContext` must declare a capability (`assertWritesDeclared`).
+ */
+export const PERSONAL_WRITES: ReadonlySet<string> = new Set([
+  "POST /v1/feedback/",
+  "PATCH /v1/feedback/:id/content",
+  "POST /v1/feedback/:id/comments",
+  "PUT /v1/feedback/:id/comments/:cid/rating",
+  "PUT /v1/feedback/:id/comments/:cid/fix-rating",
+  "DELETE /v1/feedback/:id/comments/:cid/rating",
+  "POST /v1/feedback/:id/seen",
+  "PUT /v1/feedback/:id/mute",
+  "DELETE /v1/feedback/:id/mute",
+  "PATCH /v1/account/notifications",
+  "PUT /v1/account/weeks-choice",
+  "PUT /v1/account/units",
+]);
+
+/**
+ * Fails closed at boot: throws unless every write route behind `trainerContext` declares a
+ * capability with `requires` or is listed in PERSONAL_WRITES. A new route can't ship open to
+ * every team role (an assistant) by accident: the API refuses to start instead.
+ */
+export function assertWritesDeclared<T extends { routes: { method: string; path: string; hooks: unknown }[] }>(app: T): T {
+  const open = app.routes
+    .filter((r) => isWriteMethod(r.method) && underTrainerContext(r) && !declaredCapability(r))
+    .map((r) => `${r.method} ${r.path}`)
+    .filter((k) => !PERSONAL_WRITES.has(k));
+  if (open.length) {
+    throw new Error(`write routes that don't say who may call them (add { requires: "…" }, or list a personal one in PERSONAL_WRITES): ${open.join(", ")}`);
+  }
+  return app;
+}
+
 export { capabilitiesOf };

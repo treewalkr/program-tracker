@@ -13,7 +13,7 @@ import {
 } from "@pt/shared";
 import { requireFeature } from "./features";
 import { foreignReference } from "./ownership";
-import { ALL_CAPABILITIES, canFrom, requireCapability } from "./permissions";
+import { ALL_CAPABILITIES, TRAINER_CONTEXT, canFrom, requireCapability } from "./permissions";
 import { getDefaultTrainerId } from "./trainer";
 
 /** A live "view as trainer" on this request. */
@@ -136,6 +136,8 @@ export const trainerContext = new Elysia({ name: "trainer-context" })
       impersonating,
     };
   })
+  // a no-op that marks every route behind this guard, so the boot check (assertWritesDeclared) can find them
+  .onBeforeHandle({ as: "scoped" }, Object.assign(() => undefined, { [TRAINER_CONTEXT]: true }))
   /** `{ requires: "trainers.manage" }` (platform) or `{ requires: "workspace.manage" }` (team): 403 unless this request `can` do that. */
   .macro({ requires: (cap: Capability) => ({ beforeHandle: requireCapability(cap) }) })
   /**

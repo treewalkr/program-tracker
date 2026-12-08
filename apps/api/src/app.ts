@@ -37,6 +37,7 @@ import { publicRoutes } from "./routes/public";
 import { portalRoutes } from "./routes/portal";
 import { portalPermissionRoutes } from "./routes/portal-permissions";
 import { trainerContext } from "./lib/trainer-context";
+import { assertWritesDeclared } from "./lib/permissions";
 import { requestLog } from "./lib/request-log";
 import { validationErrors } from "./lib/validation-errors";
 import { internalErrors } from "./lib/internal-errors";
@@ -76,7 +77,9 @@ const TAGS = [
 
 // Bun's max idle timeout — a held chat-revise POST (deepseek + one validation
 // retry can take 30-45s) must not be dropped by the default 30s idle timeout.
-export const app = new Elysia({ serve: { idleTimeout: 255 } })
+// assertWritesDeclared: the API refuses to start while a write route behind the trainer guard
+// doesn't say which team capability it needs (an assistant would otherwise reach it).
+export const app = assertWritesDeclared(new Elysia({ serve: { idleTimeout: 255 } })
   .use(cors({ origin: corsOrigins }))
   // x-request-id on every response; failed and slow requests logged for the feedback agent
   .use(requestLog)
@@ -175,6 +178,6 @@ export const app = new Elysia({ serve: { idleTimeout: 255 } })
   .use(promptTemplateRoutes)
   .use(notificationRoutes)
   .use(feedbackRoutes)
-  .use(accountRoutes);
+  .use(accountRoutes));
 
 export type App = typeof app;
