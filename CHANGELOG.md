@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.1.63 — 2026-12-09
+
 ### New
 - **You see when a block has ended.** The day after a program's last written week, the member gets an urgent *Block ended* item in Needs review, the roster shows *ended*, and the member page says so with a link to plan the next block. Nothing after that day counts as planned or missed. The member's portal says they've finished the program, and anything left from the last week can still be logged for a week.
   - th: **รู้ทันทีเมื่อบล็อกจบ** พอเลยสัปดาห์สุดท้ายที่เขียนไว้ในโปรแกรม เมมเบอร์คนนั้นจะขึ้นเป็นรายการด่วน *Block ended* ใน Needs review รายชื่อเมมเบอร์ขึ้นว่า *ended* และหน้าเมมเบอร์ก็บอกไว้พร้อมลิงก์ไปวางบล็อกถัดไป หลังจากนั้นจะไม่มีเซสชันที่ถือว่าวางแผนไว้หรือพลาดอีก ส่วนพอร์ทัลของเมมเบอร์จะบอกว่าจบโปรแกรมแล้ว เซสชันที่ค้างจากสัปดาห์สุดท้ายก็ยังบันทึกได้อีกหนึ่งสัปดาห์
