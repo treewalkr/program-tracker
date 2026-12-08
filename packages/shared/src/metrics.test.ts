@@ -834,9 +834,18 @@ describe("pulse rows follow the written weeks (#3)", () => {
     // Today is week 11: no empty rows after week 6.
     const now = new Date(2027, 0, 12, 12).getTime();
     expect(blockPulse(program, [L("2026-11-03")], now).map((w) => w.week)).toEqual([1, 2, 3, 4, 5, 6]);
-    // A log dated in week 8 (the trainer kept logging) adds rows up to it.
+    // A log dated in week 8 (the trainer kept logging) adds week 8's row, not an empty week 7.
     const rows = blockPulse(program, [L("2026-11-03"), L("2026-12-22")], now);
-    expect(rows.map((w) => w.week)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-    expect(rows[7].plannedOnly).toBe(false);
+    expect(rows.map((w) => w.week)).toEqual([1, 2, 3, 4, 5, 6, 8]);
+    expect(rows[6].plannedOnly).toBe(false);
+  });
+
+  test("a 2-week block with one log far later has 3 rows, not 9", () => {
+    const short: SignalProgram = { ...program, weeks: program.weeks!.slice(0, 2), phasing: { plannedWeeks: 2, phase: "accumulation", weeks: [] } };
+    const now = new Date(2027, 0, 12, 12).getTime();
+    // 2026-12-29 is week 9 of a block that started 2026-11-02
+    const rows = blockPulse(short, [L("2026-11-03"), L("2026-12-29")], now);
+    expect(rows.map((w) => w.week)).toEqual([1, 2, 9]);
+    expect(rows[2].overallVolume).toBe(500);
   });
 });

@@ -283,14 +283,19 @@ export function blockPulse(
     weeks.set(week, entry);
   }
 
-  const lastLoggedWeek = Math.max(0, ...weeks.keys());
-  const totalWeeks = Math.max(blockLength(program), lastLoggedWeek);
+  // One row per written week, then only the later weeks that have logs: a late log adds its
+  // own week, not the empty weeks between the block's end and it.
+  const length = blockLength(program);
+  const rows = [
+    ...Array.from({ length }, (_, i) => i + 1),
+    ...[...weeks.keys()].filter((w) => w > length).sort((a, b) => a - b),
+  ];
   const out: WeekMetrics[] = [];
   let prev: WeekMetrics | null = null;
   // A/B blocks compare each week with the last logged week of the same letter.
   const letterOf = (n: number) => program.weeks?.find((x) => x.week === n)?.rotation;
   const lastByLetter = new Map<string, WeekMetrics>();
-  for (let w = 1; w <= totalWeeks; w++) {
+  for (const w of rows) {
     const e = weeks.get(w);
     const weekPlan = ph.weeks?.find((x) => x.week === w);
     const directive = weekPlan?.directive ?? null;
