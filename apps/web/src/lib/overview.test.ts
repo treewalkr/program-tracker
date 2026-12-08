@@ -673,6 +673,19 @@ describe("'From last week' is the member's previous block week", () => {
       expect(weekDayTally([s], today)).toMatchObject({ unlogged: 1, carried: { missed: 3, unlogged: 0 } });
     });
 
+    test("the cardio chip has no target after the end: what was done, or nothing", () => {
+      const today = "2026-12-09";
+      const pim = { ...client, cardioTarget: { unit: "sessions", value: 2 } } as unknown as ClientDto;
+      const active = { ...tueBlock(3), status: "active" } as ProgramDto;
+      const run = { ...log("2026-12-08", null, [], "p1", "cardio"), cardio: { modality: "Run", durationSec: 1800 } } as unknown as SessionLogDto;
+      expect(buildClientStrip(pim, active, [], at(today), today).cardio).toBeNull();
+      expect(buildClientStrip(pim, active, [run], at(today), today).cardio).toMatchObject({ done: 1, since: "2026-12-08", ended: true });
+      // Still running on its last day: the target is there.
+      const running = buildClientStrip(pim, active, [], at("2026-12-07"), "2026-12-07").cardio;
+      expect(running).toMatchObject({ done: 0, target: 2 });
+      expect(running?.ended).toBeUndefined();
+    });
+
     test("a week after that, nothing is carried", () => {
       const today = "2026-12-16";
       const s = buildClientStrip(client, tueBlock(3), [], at(today), today);
