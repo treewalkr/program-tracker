@@ -1123,6 +1123,8 @@ const rawMockApi: TrainerApi = {
       ...current,
       weeks: JSON.parse(JSON.stringify(weeks)),
       version: current.version + 1,
+      // like the API: an edit to the live program puts new content live, so its editor approved it
+      ...(current.status === "active" ? { approvedBy: "me" } : {}),
     };
     if (phasing !== undefined) {
       updated.phasing = phasing == null ? phasing : JSON.parse(JSON.stringify(phasing));

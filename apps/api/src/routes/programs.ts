@@ -18,6 +18,16 @@ export function toProgramDto(row: typeof programs.$inferSelect) {
   return { ...rest, weeks: sessions };
 }
 
+/**
+ * A program as the program page reads it: the DTO plus the approver's name (teams: a teammate the
+ * web can't look up otherwise). Every route the page writes through answers this, so "Approved by"
+ * never drops after a save. One query, only when someone approved it.
+ */
+async function toProgramDetail(row: typeof programs.$inferSelect) {
+  const [by] = row.approvedBy ? await db.select({ name: trainers.name }).from(trainers).where(eq(trainers.id, row.approvedBy)) : [];
+  return { ...toProgramDto(row), approvedByName: by?.name ?? null };
+}
+
 /** null clears the phasing; a malformed document is a 422. */
 function parsePhasing(raw: unknown): { ok: true; value: Phasing | null } | { ok: false; issues: unknown } {
   if (raw === undefined || raw === null) return { ok: true, value: null };
@@ -132,13 +142,13 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
         .returning();
       if (!updated) return body.baseVersion === undefined ? status(404, { error: "program not found" }) : status(409, { error: STALE_SAVE });
       await recordProgramEdit(trainerId, current, updated);
-      return toProgramDto(updated);
+      return toProgramDetail(updated);
     },
     {
       requires: "programs.write",
       params: t.Object({ id: t.String() }),
       body: ProgramModel.replace,
-      response: { 200: ProgramModel.dto, 404: ErrorBody, 409: ErrorBody, 422: ErrorBody },
+      response: { 200: ProgramModel.detail, 404: ErrorBody, 409: ErrorBody, 422: ErrorBody },
     }
   )
   .patch(
@@ -152,13 +162,13 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
         .set({ direction: body.direction })
         .where(eq(programs.id, params.id))
         .returning();
-      return toProgramDto(updated);
+      return toProgramDetail(updated);
     },
     {
       requires: "programs.write",
       params: t.Object({ id: t.String() }),
       body: ProgramModel.direction,
-      response: { 200: ProgramModel.dto, 404: ErrorBody },
+      response: { 200: ProgramModel.detail, 404: ErrorBody },
     }
   )
   /** Status transitions; activating a program archives the client's other active ones
@@ -195,13 +205,13 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
         .set({ status: body.status, ...stamp, ...start, ...approved })
         .where(eq(programs.id, params.id))
         .returning();
-      return toProgramDto(updated);
+      return toProgramDetail(updated);
     },
     {
       requires: "programs.write",
       params: t.Object({ id: t.String() }),
       body: ProgramModel.status,
-      response: { 200: ProgramModel.dto, 404: ErrorBody, 422: ErrorBody },
+      response: { 200: ProgramModel.detail, 404: ErrorBody, 422: ErrorBody },
     }
   )
   /** Delete a program that was never used. Session logs cascade from programs, so one with any logs
@@ -263,12 +273,12 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
         .set({ startsOn: body.startsOn })
         .where(eq(programs.id, params.id))
         .returning();
-      return toProgramDto(updated);
+      return toProgramDetail(updated);
     },
     {
       requires: "programs.write",
       params: t.Object({ id: t.String() }),
       body: ProgramModel.startsOn,
-      response: { 200: ProgramModel.dto, 404: ErrorBody, 422: ErrorBody },
+      response: { 200: ProgramModel.detail, 404: ErrorBody, 422: ErrorBody },
     }
   );

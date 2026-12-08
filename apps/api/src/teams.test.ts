@@ -868,7 +868,7 @@ describe.skipIf(!dbUp)("teams", () => {
       // the owner's hand edit of the live program changes what the member trains: the owner approved it
       const edited = await call("PUT", `/v1/programs/${kaiProgram.id}`, kai, { weeks: before.weeks });
       expect(edited.status).toBe(200);
-      expect(await json(edited)).toMatchObject({ approvedBy: id.kai });
+      expect(await json(edited)).toMatchObject({ approvedBy: id.kai, approvedByName: "Kai Tan" });
       expect((await read()).approvedBy).toBe(id.kai);
       // the coach activating again restamps it
       expect((await call("PATCH", `/v1/programs/${kaiProgram.id}/status`, mia, { status: "active" })).status).toBe(200);
@@ -881,6 +881,22 @@ describe.skipIf(!dbUp)("teams", () => {
       } finally {
         await db.update(programs).set({ status: "active" }).where(eq(programs.id, kaiProgram.id));
       }
+    });
+
+    test("every program write the page makes answers the approver's name with it", async () => {
+      const mia = await tokenFor("mia");
+      await setWorkspace(mia, id.kai);
+      const kai = await tokenFor("kai");
+      const named = { approvedBy: id.mia, approvedByName: "Mia Wong" };
+      expect(await json(call("PATCH", `/v1/programs/${kaiProgram.id}/status`, mia, { status: "active" }))).toMatchObject(named);
+      const today = new Date().toISOString().slice(0, 10);
+      expect(await json(call("PATCH", `/v1/programs/${kaiProgram.id}/starts-on`, kai, { startsOn: today }))).toMatchObject(named);
+      expect(await json(call("PATCH", `/v1/programs/${kaiProgram.id}/direction`, kai, { direction: null }))).toMatchObject(named);
+      const { weeks } = await json(get(`/v1/programs/${kaiProgram.id}`, kai));
+      expect(await json(call("PUT", `/v1/programs/${kaiProgram.id}`, mia, { weeks }))).toMatchObject(named);
+      // nobody approved: the name is null, not missing
+      await db.update(programs).set({ approvedBy: null }).where(eq(programs.id, kaiProgram.id));
+      expect(await json(call("PATCH", `/v1/programs/${kaiProgram.id}/direction`, kai, { direction: null }))).toMatchObject({ approvedBy: null, approvedByName: null });
     });
 
     test("approving an AI draft records the coach who approved it", async () => {
