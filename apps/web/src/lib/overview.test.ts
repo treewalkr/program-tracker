@@ -275,7 +275,7 @@ describe("Monday carry-over (7-day look-back)", () => {
   const monday = stripWeeks(new Date(2026, 10, 9, 9));
   const lastWeekDone = ["2026-11-06", "2026-11-07", "2026-11-08"];
   /** Last Mon 2 is exactly seven days back, so inside the window: logged here to isolate Fri–Sun. */
-  const lastMon = log("2026-11-02", "w1-1");
+  const lastMon = log("2026-11-02", "w3-1");
 
   test("the window is the seven days before today: last Monday itself is inside", () => {
     expect(LOOKBACK_DAYS).toBe(7);
@@ -333,7 +333,7 @@ describe("Monday carry-over (7-day look-back)", () => {
       return { ...m, weeks: m.weeks.map((w) => ({ ...w, sessions: [session(`w${w.week}-3`, 3, 3)] })) } as ProgramDto;
     })();
     // Last Wed 4 missed; this Wed 11 logged.
-    const s = buildClientStrip(client, q, [log("2026-11-11", "w3-3")], thursday, "2026-11-12");
+    const s = buildClientStrip(client, q, [log("2026-11-11", "w4-3")], thursday, "2026-11-12");
     expect(day(s, "2026-11-04").status).toBe("missed");
     expect(s.exception).toBe("on-track");
     expect(weekCounter([s], "2026-11-12")).toEqual([{ text: "all on track" }]);
@@ -509,5 +509,45 @@ describe("after the block's last written week (#2)", () => {
     expect(buildClientStrip(client, ended, [], weeks, "2026-11-01").ended).toBeUndefined();
     // A member who isn't active says so first.
     expect(idleReason({ ...s, client: { ...client, status: "paused" } as ClientDto })).toBe("paused");
+  });
+});
+
+describe("a late log counts for its own session (#11)", () => {
+  // Three weeks from Mon 23 Nov: Session 3 is on Fridays. Fri 27 Nov (W1) was missed and
+  // logged on Mon 30 Nov (W2). Today is Sat 5 Dec.
+  const p = multiWeek("2026-11-23T08:00:00.000Z");
+  const strip = stripWeeks(new Date(2026, 11, 5, 9));
+
+  test("a late log for last week's session ticks that session, not this week's same slot", () => {
+    const s = buildClientStrip(client, p, [log("2026-11-30", "w1c")], strip, "2026-12-05");
+    expect(day(s, "2026-11-27").sessions[0]).toMatchObject({ id: "w1c", status: "logged", loggedOn: "2026-11-30" });
+    expect(day(s, "2026-12-04").sessions[0]).toMatchObject({ id: "w2c", status: "unlogged" });
+    expect(day(s, "2026-12-04").openSessionId).toBe("w2c");
+  });
+
+  test("a late log shows on its own date as an extra named with its week", () => {
+    const s = buildClientStrip(client, p, [log("2026-11-30", "w1c")], strip, "2026-12-05");
+    expect(day(s, "2026-11-30").sessions.map((x) => [x.id, x.name, x.status, x.planned])).toEqual([
+      ["w2a", "Session 1", "missed", true],
+      ["w1c", "Session 3 (W1)", "logged", false],
+    ]);
+  });
+
+  test("a late skip marks last week's session not done", () => {
+    const runs = {
+      ...p,
+      weeks: [1, 2, 3].map((w) => ({ week: w, sessions: [session(`w${w}r`, 5, 1, "cardio")] })),
+    } as unknown as ProgramDto;
+    const skip = { ...log("2026-11-30", "w1r", []), kind: "cardio", cardio: { skipped: { reason: "pain" } } } as unknown as SessionLogDto;
+    const s = buildClientStrip(client, runs, [skip], strip, "2026-12-05");
+    expect(day(s, "2026-11-27").sessions[0]).toMatchObject({ id: "w1r", status: "skipped", skipReason: "pain" });
+    expect(day(s, "2026-11-30").sessions).toEqual([]);
+    expect(day(s, "2026-12-04").sessions[0]).toMatchObject({ id: "w2r", status: "unlogged" });
+  });
+
+  test("this week's own log of the slot still ticks it beside a late one", () => {
+    const s = buildClientStrip(client, p, [log("2026-11-30", "w1c"), log("2026-12-04", "w2c")], strip, "2026-12-05");
+    expect(day(s, "2026-11-27").sessions[0].status).toBe("logged");
+    expect(day(s, "2026-12-04").sessions[0]).toMatchObject({ id: "w2c", status: "logged" });
   });
 });
