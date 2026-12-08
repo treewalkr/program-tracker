@@ -679,6 +679,23 @@ describe.skipIf(!dbUp)("teams", () => {
       await setFlag("impersonation", false, null);
     });
 
+    test("a dead stored workspace, once cleared, stays cleared: re-adding the member doesn't move the old session", async () => {
+      const token = await tokenFor("mia");
+      await setWorkspace(token, id.kai);
+      await db.delete(teamMembers).where(and(eq(teamMembers.workspaceTrainerId, id.kai), eq(teamMembers.memberTrainerId, id.mia)));
+      const me = await json(get("/v1/auth/me", token));
+      expect(me.workspace).toMatchObject({ id: id.mia, own: true });
+      expect(me.workspaceEnded).toBe("removed");
+      // what the web does on seeing workspaceEnded: switch to where it is now
+      expect((await switchTo(token, null)).status).toBe(200);
+      expect((await sessionRow(token)).workspaceTrainerId).toBeNull();
+      expect((await json(get("/v1/auth/me", token))).workspaceEnded).toBeNull();
+      // added back: the old session stays in Mia's own account until she switches
+      await db.insert(teamMembers).values({ workspaceTrainerId: id.kai, memberTrainerId: id.mia, role: "coach" });
+      expect(await clientIds(token)).not.toContain(client.kai);
+      expect((await json(get("/v1/auth/me", token))).workspace).toMatchObject({ id: id.mia, own: true });
+    });
+
     test("switch with the flag off: a team answers 404, your own account still works", async () => {
       const token = await tokenFor("mia");
       await setWorkspace(token, id.kai);
