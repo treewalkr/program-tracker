@@ -24,6 +24,7 @@ import {
   sameDraft,
   aiDraftToDiffSource,
   cardioBehindSignal,
+  cardioTargetEnded,
   cardioWeekStart,
   painFlagSignals,
   lowReadinessSignals,
@@ -3040,8 +3041,9 @@ function openSignals(): SignalDto[] {
         clientLogs,
         Date.now(),
         client.createdAt ?? null,
-        // like the API: the block week of the active program, else Mon–Sun
-        cardioWeekStart(current, clientLogs, localDateOf(Date.now()))
+        // like the API: the block week of the active program, else Mon–Sun; quiet after the block ends
+        cardioWeekStart(current, clientLogs, localDateOf(Date.now())),
+        cardioTargetEnded(current, clientLogs, localDateOf(Date.now()))
       );
       if (behind) signals.push(behind);
     }

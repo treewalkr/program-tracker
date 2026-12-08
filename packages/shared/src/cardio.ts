@@ -16,7 +16,7 @@ import {
 } from "./domain";
 import { HrZones } from "./hr";
 import { addDays, isoWeekday } from "./importHistory";
-import { blockAnchorDate, blockWeekOfDate, type SignalLog, type SignalProgram } from "./metrics";
+import { blockAnchorDate, blockPosition, blockWeekOfDate, type SignalLog, type SignalProgram } from "./metrics";
 
 /**
  * Weekly cardio math: "this week" is the active program's block week (the same
@@ -35,6 +35,17 @@ export function cardioWeekStart(program: SignalProgram | null | undefined, logs:
     if (anchor <= today) return addDays(anchor, (blockWeekOfDate(program, logs, today) - 1) * 7);
   }
   return addDays(today, 1 - isoWeekday(today));
+}
+
+/** Whether the weekly cardio target is off on `today` (YYYY-MM-DD): the active program's block
+ *  has ended (`blockPosition`, after the last written week's last day). After the end nothing is
+ *  asked for: the portal (`portalCardio`), the member page and Overview show only what was done,
+ *  and the cardio-behind signal stays quiet. The one place this rule lives. */
+export function cardioTargetEnded(program: SignalProgram | null | undefined, logs: SignalLog[], today: string): boolean {
+  if (!program || program.status !== "active") return false;
+  const [y, m, d] = today.split("-").map(Number);
+  const programLogs = logs.filter((l) => l.programId === program.id);
+  return blockPosition(program, programLogs, new Date(y, m - 1, d, 12).getTime()).state === "ended";
 }
 
 /** YYYY-MM-DD of the ISO week's Monday containing `now`. */
