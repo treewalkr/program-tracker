@@ -793,3 +793,28 @@ describe("client logs reach the coach", () => {
     expect(FEED_ONLY_KINDS.has("client-note")).toBe(false);
   });
 });
+
+describe("the written weeks set the block's length (#3)", () => {
+  // Plan of 8 rows, 6 weeks written; Week 1 on Mon 2 Nov 2026 → week 6 is 7–13 Dec.
+  const program: SignalProgram = {
+    id: "pg-len",
+    clientId: "cl-1",
+    name: "Base",
+    status: "active",
+    weeks: [1, 2, 3, 4, 5, 6].map((week) => ({ week, sessions: [] })),
+    startsOn: "2026-11-02",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    phasing: { plannedWeeks: 8, phase: "accumulation", nextPhase: "intensification" },
+  };
+  const ending = (now: number) => computeSignals(program, [], () => "Squat", null, now).find((s) => s.kind === "block-ending");
+
+  test("a plan of 8 with 6 written weeks: week 6 is the last week", () => {
+    const wk5 = ending(new Date(2026, 11, 2, 12).getTime());
+    expect(wk5?.title).toBe("accumulation block ends after next week");
+    expect(wk5?.evidence).toContain("Week 5 of 6");
+    const wk6 = ending(new Date(2026, 11, 9, 12).getTime());
+    expect(wk6?.severity).toBe("urgent");
+    expect(wk6?.evidence).toContain("6");
+    expect(wk6?.evidence).not.toContain("8");
+  });
+});

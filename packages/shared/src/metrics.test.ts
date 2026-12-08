@@ -816,3 +816,27 @@ describe("blockPosition", () => {
     expect(pos.endsOn).toBeNull();
   });
 });
+
+describe("pulse rows follow the written weeks (#3)", () => {
+  const program: SignalProgram = {
+    id: "pg-rows",
+    clientId: "c1",
+    name: "Base",
+    status: "active",
+    weeks: [1, 2, 3, 4, 5, 6].map((week) => ({ week, sessions: [] })),
+    startsOn: "2026-11-02",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    phasing: { plannedWeeks: 8, phase: "accumulation", weeks: [] },
+  };
+  const L = (date: string): SignalLog => ({ programId: "pg-rows", date, sets: [{ exerciseId: "sq", type: "working", weightKg: 100, reps: 5 }] });
+
+  test("pulse has one row per written week, plus later weeks that have logs", () => {
+    // Today is week 11: no empty rows after week 6.
+    const now = new Date(2027, 0, 12, 12).getTime();
+    expect(blockPulse(program, [L("2026-11-03")], now).map((w) => w.week)).toEqual([1, 2, 3, 4, 5, 6]);
+    // A log dated in week 8 (the trainer kept logging) adds rows up to it.
+    const rows = blockPulse(program, [L("2026-11-03"), L("2026-12-22")], now);
+    expect(rows.map((w) => w.week)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(rows[7].plannedOnly).toBe(false);
+  });
+});

@@ -245,10 +245,12 @@ export function timedSlotIds(program: Pick<SignalProgram, "weeks">): Set<string>
   return ids;
 }
 
+/** One row per written week (blockLength), plus any later week that has logs. `_now` is
+ *  kept for callers: the rows no longer grow with today's week, so an ended block stops. */
 export function blockPulse(
   program: SignalProgram,
   logs: SignalLog[],
-  now = Date.now()
+  _now = Date.now()
 ): WeekMetrics[] {
   const ph = program.phasing;
   if (!ph) return [];
@@ -275,7 +277,8 @@ export function blockPulse(
     weeks.set(week, entry);
   }
 
-  const totalWeeks = Math.max(ph.plannedWeeks, weekOf(program, logs, now));
+  const lastLoggedWeek = Math.max(0, ...weeks.keys());
+  const totalWeeks = Math.max(blockLength(program), lastLoggedWeek);
   const out: WeekMetrics[] = [];
   let prev: WeekMetrics | null = null;
   // A/B blocks compare each week with the last logged week of the same letter.

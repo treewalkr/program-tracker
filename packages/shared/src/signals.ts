@@ -3,7 +3,7 @@ import type { CardioTarget } from "./domain";
 import { DELOAD_RULES } from "./deload";
 import { shortDate } from "./autoreg";
 import { cardioDone, cardioUnitLabel, cardioWeekTotals, isoWeekStart, type CardioCountLog } from "./cardio";
-import { blockPulse, blockWeekOfDate, daysIntoBlock, daysTracked, localDateOf, mainLiftIds, pulseSummary, timedExerciseIds, trackingStartDate, weekOf } from "./metrics";
+import { blockPosition, blockPulse, blockWeekOfDate, daysIntoBlock, daysTracked, localDateOf, mainLiftIds, pulseSummary, timedExerciseIds, trackingStartDate } from "./metrics";
 import type { SignalLog, SignalProgram } from "./metrics";
 
 /**
@@ -187,10 +187,13 @@ export function computeSignals(
   deloadRules = DELOAD_RULES
 ): Signal[] {
   if (!program || program.status !== "active") return [];
+  // The block's length is its written weeks (blockLength), never the plan's row count.
+  const pos = blockPosition(program, logs, now);
   // Week 1 hasn't started yet (a future start date): nothing is due, nothing to flag.
-  if (daysIntoBlock(program, logs, now) < 0) return [];
+  if (pos.state === "upcoming") return [];
   const signals: Signal[] = [];
-  const week = weekOf(program, logs, now);
+  const week = pos.week;
+  const weeks = pos.weeks;
   const ph = program.phasing;
   const programLogs = logs.filter((l) => l.programId === program.id);
   const owner = { programId: program.id, clientId: program.clientId };
@@ -203,7 +206,7 @@ export function computeSignals(
     const summary = pulseSummary(pulse);
     const isDeloadWeek = directive === "deload";
     const next = ph.nextPhase ?? "next";
-    if (isDeloadWeek && week >= ph.plannedWeeks) {
+    if (isDeloadWeek && week >= weeks) {
       // The block's last week is its deload: the block ends — the card says so and
       // briefs the NEXT block (the deload is already planned; it isn't the brief).
       signals.push({
@@ -212,8 +215,8 @@ export function computeSignals(
         kind: "block-ending",
         severity: "attention",
         title: `${ph.phase} block ends this week — deload, then ${ph.nextPhase ?? "the next block"}`,
-        evidence: `Week ${week} of ${ph.plannedWeeks} on “${program.name}” is the planned deload (${deloadRules}). Next: ${ph.nextPhase ?? "new block"}.${summary ? ` Block so far: ${summary}.` : ""}`,
-        prefillNote: `The ${ph.phase} block (${ph.plannedWeeks} weeks) ends with this week's deload. Draft the ${next} block, progressing loads from the last full training week's logged numbers.`,
+        evidence: `Week ${week} of ${weeks} on “${program.name}” is the planned deload (${deloadRules}). Next: ${ph.nextPhase ?? "new block"}.${summary ? ` Block so far: ${summary}.` : ""}`,
+        prefillNote: `The ${ph.phase} block (${weeks} weeks) ends with this week's deload. Draft the ${next} block, progressing loads from the last full training week's logged numbers.`,
         templateHint: "tpl-block-structure",
       });
     } else {
@@ -224,37 +227,37 @@ export function computeSignals(
           id: `deload-week:${program.id}`,
           kind: "deload-week",
           severity: "info",
-          title: `Deload week — week ${week} of ${ph.plannedWeeks}`,
+          title: `Deload week — week ${week} of ${weeks}`,
           evidence: `Planned light week for “${program.name}”. Deload: ${deloadRules}.`,
         });
       }
-      if (!isDeloadWeek && week >= ph.plannedWeeks) {
+      if (!isDeloadWeek && week >= weeks) {
         signals.push({
           ...owner,
           id: `block-ending:${program.id}`,
           kind: "block-ending",
           severity: "urgent",
           title: `Block complete — plan ${ph.nextPhase ?? "next block"}`,
-          evidence: `“${program.name}” (${ph.phase}) ran its ${ph.plannedWeeks} planned weeks.${summary ? ` Block delivered: ${summary}.` : ""}`,
-          prefillNote: `The ${ph.phase} block (${ph.plannedWeeks} weeks) is complete. Draft the ${next} block, progressing loads from the final week's logged numbers.`,
+          evidence: `“${program.name}” (${ph.phase}) ran its ${weeks} planned weeks.${summary ? ` Block delivered: ${summary}.` : ""}`,
+          prefillNote: `The ${ph.phase} block (${weeks} weeks) is complete. Draft the ${next} block, progressing loads from the final week's logged numbers.`,
           templateHint: "tpl-block-structure",
         });
-      } else if (!hasTransition && week >= ph.plannedWeeks - 1) {
+      } else if (!hasTransition && week >= weeks - 1) {
         signals.push({
           ...owner,
           id: `block-ending:${program.id}`,
           kind: "block-ending",
           severity: "attention",
           title: `${ph.phase} block ends after next week`,
-          evidence: `Week ${week} of ${ph.plannedWeeks} on “${program.name}”. Next: ${ph.nextPhase ?? "new block"}.${summary ? ` So far: ${summary}.` : ""}`,
-          prefillNote: `The ${ph.phase} block reaches its ${ph.plannedWeeks}-week limit after next week. Draft the ${next} block now, progressing loads from the most recent logged numbers.`,
+          evidence: `Week ${week} of ${weeks} on “${program.name}”. Next: ${ph.nextPhase ?? "new block"}.${summary ? ` So far: ${summary}.` : ""}`,
+          prefillNote: `The ${ph.phase} block reaches its ${weeks}-week limit after next week. Draft the ${next} block now, progressing loads from the most recent logged numbers.`,
           templateHint: "tpl-block-structure",
         });
       }
     }
 
     // Scheme-aware rules: the plan says what each week SHOULD do — compare with reality.
-    if (directive === "transition" && week < ph.plannedWeeks) {
+    if (directive === "transition" && week < weeks) {
       signals.push({
         ...owner,
         id: `transition:${program.id}:w${week}`,
@@ -262,20 +265,20 @@ export function computeSignals(
         severity: "attention",
         title: `Transition week ${week} — draft the shift`,
         evidence: `Scheme says transition: introduce movement variants, cut volume ~20%.${summary ? ` Block so far: ${summary}.` : ""}`,
-        prefillNote: `Transition week (${week}/${ph.plannedWeeks}) of the ${ph.phase} block: shift toward ${ph.nextPhase ?? "the next phase"}. Cut volume ~20%, introduce variant movements, hold loads steady.`,
+        prefillNote: `Transition week (${week}/${weeks}) of the ${ph.phase} block: shift toward ${ph.nextPhase ?? "the next phase"}. Cut volume ~20%, introduce variant movements, hold loads steady.`,
         templateHint: "tpl-block-structure",
       });
     }
 
     const daysIn = daysIntoBlock(program, logs, now);
-    if (week < ph.plannedWeeks && daysIn % 7 >= 5) {
+    if (week < weeks && daysIn % 7 >= 5) {
       const next = scheme.find((w) => w.week === week + 1) ?? null;
       signals.push({
         ...owner,
         id: `week-ending:${program.id}:w${week + 1}`,
         kind: "week-ending",
         severity: "info",
-        title: `Week ${week} of ${ph.plannedWeeks} ends soon — draft week ${week + 1}`,
+        title: `Week ${week} of ${weeks} ends soon — draft week ${week + 1}`,
         evidence:
           `“${program.name}” rolls into week ${week + 1}` +
           (next ? ` — directive ${next.directive}` +
