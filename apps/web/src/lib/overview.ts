@@ -5,10 +5,9 @@ import {
   blockDayOfDate,
   blockWeekOfDate,
   blockWeekOfLog,
-  cardioDone,
+  cardioTargetEnded,
   cardioUnitLabel,
   cardioWeekStart,
-  cardioWeekTotals,
   dayIntensityLevels,
   logWeekIndex,
   dayVolume,
@@ -16,6 +15,7 @@ import {
   sessionsByWeekday,
   timedExerciseIds,
   nowOfDate,
+  portalCardio,
   type DayVolume,
   type SkipReason,
 } from "@pt/shared";
@@ -67,7 +67,7 @@ export interface StripDay {
 }
 
 /** missed → not logged yet → due today → on track → nothing this week. Missed and not-logged
- *  look back `LOOKBACK_DAYS` (so Monday still sees last Fri–Sun); the rest read this week. */
+ *  look back to `carriedFrom` (the previous block week; so Monday still sees last Fri–Sun); the rest read this week. */
 export type ClientException = "missed" | "unlogged" | "today" | "on-track" | "none";
 
 export interface ClientStrip {
@@ -78,9 +78,14 @@ export interface ClientStrip {
   /** This week's sessions with no weekday ("any day") — they get no cell. */
   unscheduled: number;
   /** This week's cardio progress vs the client target — hidden when unset. `since` is the
-   *  week's first day: the block week (`cardioWeekStart`), else this row's Monday. */
-  cardio?: { done: number; target: number; unitLabel: string; since: string } | null;
+   *  week's first day: the block week (`cardioWeekStart`), else this row's Monday. After the
+   *  block has ended (`ended`) there is no target: only what was done (`cardioDoneLabel`), hidden
+   *  when nothing was (the portal's rule, `portalCardio`). */
+  cardio?: { done: number; target: number; unitLabel: string; since: string; sessions: number; minutes: number; ended?: true } | null;
   exception: ClientException;
+  /** First day of the look-back (`carriedFromDate`): missed / not-logged days from here to
+   *  yesterday count for the exception, the counter and "From last week". */
+  carriedFrom: string;
   /** The block's last day, once it has passed: nothing is planned (or missed) after it. */
   ended?: string;
 }
@@ -116,12 +121,28 @@ export function weekRangeLabel(weekDates: string[]): string {
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** After the block has ended, the week's cardio as done, no target (the portal's wording):
+ *  "1 session · 30 min". */
+export const cardioDoneLabel = (c: { sessions: number; minutes: number }) => `${plural(c.sessions, "session")} · ${Math.round(c.minutes)} min`;
+
 /** Days after its date a planned session stays `unlogged` before it reads as `missed`. */
 export const GRACE_DAYS = 2;
 
-/** Days the exception sort and the counter look back for missed / not-logged days, today excluded:
- *  this week's past days always fall inside, and on Monday last Tue–Sun carry over. */
-export const LOOKBACK_DAYS = 7;
+/**
+ * First day of the look-back for missed / not-logged days (the exception sort, the counter and
+ * "From last week"): the first day of the member's previous block week (the same anchor as the
+ * grid, pulse and portal), so a block week is shown whole until the next one ends. With no
+ * program, or before Week 1, the previous Mon–Sun calendar week. The window runs to yesterday,
+ * so the current block week's past days are always inside too.
+ */
+export function carriedFromDate(program: ProgramDto | null, logs: OverviewLogDto[], today: string): string {
+  if (program) {
+    const programLogs = logs.filter((l) => l.programId === program.id);
+    const anchor = blockAnchorDate(program, programLogs).slice(0, 10);
+    if (anchor <= today) return addDays(anchor, (blockWeekOfDate(program, programLogs, today) - 2) * 7);
+  }
+  return addDays(weekDatesOf(new Date(nowOfDate(today)))[0], -7);
+}
 
 /** Calendar date `days` away from an ISO date (local, DST-safe). */
 export function addDays(iso: string, days: number): string {
@@ -161,19 +182,32 @@ export function buildClientStrip(
   today: string
 ): ClientStrip {
   const graceFrom = addDays(today, -GRACE_DAYS);
-  const strip: ClientStrip = { client, program: program?.name ?? null, weeks: [], unscheduled: 0, exception: "none" };
+  const strip: ClientStrip = {
+    client,
+    program: program?.name ?? null,
+    weeks: [],
+    unscheduled: 0,
+    exception: "none",
+    carriedFrom: carriedFromDate(program, logs, today),
+  };
 
   const hasPlan = !!program?.weeks?.length;
   const programLogs = program ? logs.filter((l) => l.programId === program.id) : [];
   if (client.cardioTarget) {
     // "This week's cardio" is the block week (any program's cardio counts), like the portal and the pace signal.
     const since = cardioWeekStart(program, programLogs, today);
-    strip.cardio = {
-      done: cardioDone(client.cardioTarget, cardioWeekTotals(logs, since)),
-      target: client.cardioTarget.value,
-      unitLabel: cardioUnitLabel(client.cardioTarget.unit),
-      since,
-    };
+    const c = portalCardio(client.cardioTarget, logs, nowOfDate(today), since, cardioTargetEnded(program, programLogs, today));
+    strip.cardio = c
+      ? {
+          done: c.done,
+          target: c.target,
+          unitLabel: cardioUnitLabel(client.cardioTarget.unit),
+          since,
+          sessions: c.sessions ?? 0,
+          minutes: c.minutes ?? 0,
+          ...(c.ended ? { ended: true as const } : {}),
+        }
+      : null;
   }
   // After the last written week's last day the block has ended: no planned sessions there.
   const pos = hasPlan && program ? blockPosition(program, programLogs, nowOfDate(today)) : null;
@@ -371,10 +405,9 @@ export function isPartial(sessions: StripSession[]): boolean {
   );
 }
 
-/** The look-back window: the `LOOKBACK_DAYS` before today, oldest first. */
+/** The look-back window: `carriedFrom` up to yesterday, oldest first. */
 function recentDays(strip: ClientStrip, today: string): StripDay[] {
-  const from = addDays(today, -LOOKBACK_DAYS);
-  return strip.weeks.flat().filter((d) => d.date >= from && d.date < today);
+  return strip.weeks.flat().filter((d) => d.date >= strip.carriedFrom && d.date < today);
 }
 
 const EXCEPTION_RANK: Record<ClientException, number> = { missed: 0, unlogged: 1, today: 2, "on-track": 3, none: 4 };
@@ -423,8 +456,8 @@ export function weekTally(strips: ClientStrip[]): {
 
 /**
  * Client-days (cells) by state — what the grid draws, one per day: this week's
- * cells, plus `carried` missed / not-logged days from last week that fall in the
- * look-back window (on Monday, last Tue–Sun; they show in the latest history week).
+ * cells, plus `carried` missed / not-logged days before this week's row that fall in
+ * the look-back window (the previous block week; they show in the history weeks).
  */
 export function weekDayTally(
   strips: ClientStrip[],
@@ -528,21 +561,19 @@ export function idleReason(s: ClientStrip): string {
   return s.program ? "nothing planned" : "no program";
 }
 
-/** One client's earlier-week days still open inside the look-back, oldest first. */
+/** One client's days before this week's row still open inside the look-back, oldest first. */
 export interface CarriedClient {
   strip: ClientStrip;
   days: StripDay[];
 }
 
-/** Last week's missed / not-logged days inside the look-back, one entry per client
- *  (in strip order) — the board's "From last week" line. */
+/** The previous block week's missed / not-logged days (the look-back, `carriedFrom`) not
+ *  already in this week's row, one entry per client (in strip order) — the board's
+ *  "From last week" line. Shown until the current block week ends. */
 export function carriedOver(strips: ClientStrip[], today: string): CarriedClient[] {
-  const since = addDays(today, -LOOKBACK_DAYS);
   return strips.flatMap((strip) => {
-    const days = strip.weeks
-      .slice(0, -1)
-      .flat()
-      .filter((d) => (d.status === "missed" || d.status === "unlogged") && d.date >= since);
+    const rowStart = strip.weeks[strip.weeks.length - 1]?.[0]?.date ?? today;
+    const days = recentDays(strip, today).filter((d) => (d.status === "missed" || d.status === "unlogged") && d.date < rowStart);
     return days.length ? [{ strip, days }] : [];
   });
 }

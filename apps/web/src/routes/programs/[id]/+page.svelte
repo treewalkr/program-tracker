@@ -707,7 +707,7 @@
   {/if}
 
   {#if currentWeek}
-    {#if ended}<Note tone="warn" role="note" class="ended-note">{ended}</Note>{/if}
+    {#if ended}<Note tone="warn" role="note" class="program-ended-note">{ended}</Note>{/if}
     <div class="week-bar">
       <p class="balance">Week {currentWeek.week} balance — {formatPatternBalance(sessionsPatternBalance(currentWeek.sessions, patternOf))}</p>
       {#if editable && program.weeks.length > 1}
@@ -1053,7 +1053,7 @@
     background: var(--pulse-now-bg);
     color: var(--blue);
   }
-  :global(.ended-note) { margin: -6px 0 14px; max-width: 640px; }
+  :global(.program-ended-note) { margin: -6px 0 14px; max-width: 640px; }
   .tab-letter { margin-left: 4px; font: 500 11px var(--font-mono); color: var(--muted); }
   .tab-btn.active .tab-letter { color: inherit; }
   /* The copy toast and the save bar float together, toast on top, so the toast clears the bar at any height. */

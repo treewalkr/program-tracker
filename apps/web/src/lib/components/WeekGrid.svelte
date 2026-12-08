@@ -19,6 +19,7 @@
   import type { ClientStrip, StripDay } from "$lib/overview";
   import {
     LEVEL_WORDS,
+    cardioDoneLabel,
     dayDateLabel,
     daySentence,
     foldsOnTrack,
@@ -97,7 +98,8 @@
       s.program ? `${s.client.sessionsPerWeek ?? "—"}/wk` : null,
       s.unscheduled ? `+${s.unscheduled} any day` : null,
       s.cardio
-        ? `cardio ${s.cardio.done}/${s.cardio.target} ${s.cardio.unitLabel}` +
+        ? // after the block ends: what was done, no target
+          (s.cardio.ended ? `cardio ${cardioDoneLabel(s.cardio)}` : `cardio ${s.cardio.done}/${s.cardio.target} ${s.cardio.unitLabel}`) +
           // a block week that doesn't start on this row's Monday says where it starts
           (s.cardio.since !== s.weeks[s.weeks.length - 1]?.[0]?.date ? ` · since ${weekdayDayMonth(s.cardio.since)}` : "")
         : null,

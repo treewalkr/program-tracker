@@ -402,15 +402,18 @@ export function computeSignals(
  *  (`cardioWeekStart`: the block week, else Mon–Sun; Monday by default). Pace is
  *  pro-rated from the later of `weekStart` and the client's creation day (today
  *  counts), and the rule fires when done < 0.6 × target × elapsed/7 — no rounding —
- *  from day 4 of the week. Nothing is due on the day the client was created. */
+ *  from day 4 of the week. Nothing is due on the day the client was created. After the
+ *  block has ended (`ended`: `cardioTargetEnded`) there is no target to be behind on. */
 export function cardioBehindSignal(
   owner: { programId: string | null; clientId: string | null },
   target: CardioTarget,
   logs: CardioCountLog[],
   now: number = Date.now(),
   clientCreatedAt?: string | null,
-  weekStart: string = isoWeekStart(new Date(now))
+  weekStart: string = isoWeekStart(new Date(now)),
+  ended = false
 ): Signal | null {
+  if (ended) return null;
   const today = localDateOf(now);
   const dayOfWeek = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${weekStart}T00:00:00Z`)) / 86_400_000) + 1;
   if (dayOfWeek < 4) return null; // from day 4 of the week

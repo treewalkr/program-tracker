@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  cardioTargetEnded,
   cardioWeekStart,
   cardioDone,
   cardioIssues,
@@ -316,5 +317,29 @@ describe("cardioWeekStart", () => {
   test("a program without a start date uses the usual fallback anchor", () => {
     const legacy = { ...program, startsOn: null, activatedAt: "2026-12-01T09:00:00.000Z" }; // a Tuesday
     expect(cardioWeekStart(legacy, [], "2026-12-10")).toBe("2026-12-08");
+  });
+});
+
+describe("cardioTargetEnded", () => {
+  // Two weeks from Thu 3 Dec: the block's last day is Wed 16 Dec.
+  const program = {
+    id: "pg-c",
+    clientId: "c1",
+    name: "Base",
+    status: "active",
+    weeks: [1, 2].map((week) => ({ week, sessions: [] })),
+    startsOn: "2026-12-03",
+    createdAt: "2026-11-20T00:00:00.000Z",
+  };
+
+  test("off only after the active block's last day", () => {
+    expect(cardioTargetEnded(program, [], "2026-12-16")).toBe(false);
+    expect(cardioTargetEnded(program, [], "2026-12-17")).toBe(true);
+    expect(cardioTargetEnded(program, [], "2026-12-01")).toBe(false);
+  });
+
+  test("never with no program or one that isn't active", () => {
+    expect(cardioTargetEnded(null, [], "2026-12-20")).toBe(false);
+    expect(cardioTargetEnded({ ...program, status: "archived" }, [], "2026-12-20")).toBe(false);
   });
 });

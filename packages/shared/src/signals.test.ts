@@ -40,6 +40,12 @@ describe("cardioBehindSignal", () => {
     expect(signal!.evidence).toBe("30 of 150 min logged this week — pace expects ≥ 65 by Fri.");
   });
 
+  test("silent after the block has ended: no target to be behind on", () => {
+    const logs = [cardioLog("2026-10-27", 30)];
+    expect(cardioBehindSignal(owner, { unit: "minutes", value: 150 }, logs, THU, null, undefined, true)).toBeNull();
+    expect(cardioBehindSignal(owner, { unit: "minutes", value: 150 }, logs, THU, null, undefined, false)).not.toBeNull();
+  });
+
   test("silent before day 4 of the week (Thursday, from Monday)", () => {
     const logs = [cardioLog("2026-10-26", 30)];
     expect(cardioBehindSignal(owner, { unit: "minutes", value: 150 }, logs, MON)).toBeNull();

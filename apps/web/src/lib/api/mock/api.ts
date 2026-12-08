@@ -24,6 +24,7 @@ import {
   sameDraft,
   aiDraftToDiffSource,
   cardioBehindSignal,
+  cardioTargetEnded,
   cardioWeekStart,
   painFlagSignals,
   lowReadinessSignals,
@@ -348,7 +349,7 @@ function swapExerciseIds<T>(v: T, map: (id: string) => string): T {
 
 /** `?mock=plan`: the demo three plus a member with no program (the plan chat's first-block story). */
 const planScenario = mockScenarioName() === "plan";
-/** `?mock=ended`: Maya's six-week block started 45 days ago, so it ended three days ago. */
+/** `?mock=ended`: Maya's six-week block started 45 days ago, so it ended three days ago (Maya also gets a cardio target). */
 const endedScenario = mockScenarioName() === "ended";
 const endedBlock = (p: ProgramDto): ProgramDto => {
   if (p.id !== "pg-maya-a") return p;
@@ -356,14 +357,23 @@ const endedBlock = (p: ProgramDto): ProgramDto => {
   return { ...p, activatedAt: start.toISOString(), startsOn: localDateOf(start.getTime()) };
 };
 
+/** In `?mock=ended` Maya also has a cardio target and a ride yesterday, after her block's end,
+ *  so the after-the-end cardio card (done only, no target) shows. */
+const endedClient = (c: ClientDto): ClientDto => (c.id === "cl-maya" ? { ...c, cardioTarget: { unit: "sessions", value: 2 } } : c);
+function endedRide(): (typeof seedLogs)[number] {
+  const ride = seedLogs.find((l) => l.clientId === "cl-nok" && l.kind === "cardio")!;
+  const date = localDateOf(Date.now() - 86400_000);
+  return { ...ride, sessionLogId: `lg-maya-${date}-ride`, clientId: "cl-maya", programId: "pg-maya-a", programSessionId: null, prescription: null, loggedBy: "trainer", date };
+}
+
 const state = {
   /** The trainer's deload rule; null = the default. */
   deload: null as DeloadSettings | null,
   /** The generate page's last Weeks choice (trainers.last_weeks_choice). */
   weeksChoice: "same" as WeeksChoice,
-  clients: roster ? roster.clients : planScenario ? [...seedClients, planScenarioClient] : [...seedClients],
+  clients: roster ? roster.clients : planScenario ? [...seedClients, planScenarioClient] : endedScenario ? seedClients.map(endedClient) : [...seedClients],
   programs: roster ? roster.programs : endedScenario ? seedPrograms.map(endedBlock) : [...seedPrograms],
-  logs: roster ? roster.logs : [...seedLogs],
+  logs: roster ? roster.logs : endedScenario ? [...seedLogs, endedRide()] : [...seedLogs],
   templates: [...seedTemplates],
   schemes: [...seedSchemes],
   /** Built-in scheme presets the trainer hid. */
@@ -3040,8 +3050,9 @@ function openSignals(): SignalDto[] {
         clientLogs,
         Date.now(),
         client.createdAt ?? null,
-        // like the API: the block week of the active program, else Mon–Sun
-        cardioWeekStart(current, clientLogs, localDateOf(Date.now()))
+        // like the API: the block week of the active program, else Mon–Sun; quiet after the block ends
+        cardioWeekStart(current, clientLogs, localDateOf(Date.now())),
+        cardioTargetEnded(current, clientLogs, localDateOf(Date.now()))
       );
       if (behind) signals.push(behind);
     }

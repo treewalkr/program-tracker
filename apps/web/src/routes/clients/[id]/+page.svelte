@@ -33,10 +33,10 @@
   import { blockPosition, FEED_ONLY_KINDS, oneRepMaxKg, type BlockPosition, plannedVolume, profileOn, pulseCellSets, type PulseCell, type SignalProgram } from "@pt/shared";
   import { maxHrUntested } from "$lib/hrProfile";
   import PulseDrill from "$lib/components/PulseDrill.svelte";
-  import { addDays, cardioDone, cardioUnitLabel, cardioWeekStart, cardioWeekTotals, placedWeekdays, sessionTag, sessionsByWeekday } from "@pt/shared";
+  import { addDays, cardioTargetEnded, cardioUnitLabel, cardioWeekStart, nowOfDate, placedWeekdays, portalCardio, sessionTag, sessionsByWeekday } from "@pt/shared";
   import { fmtDate, weekOptions } from "$lib/format";
   import { chainPanel } from "$lib/chainPanel";
-  import { localIso } from "$lib/overview";
+  import { cardioDoneLabel, localIso } from "$lib/overview";
   import StatusPill from "$lib/components/StatusPill.svelte";
   import SessionCard from "$lib/components/SessionCard.svelte";
   import SignalRow from "$lib/components/SignalRow.svelte";
@@ -268,13 +268,12 @@
   /** "This week's cardio": the active block's week containing today, else Mon–Sun (one rule, `cardioWeekStart`). */
   const cardioSince = $derived(cardioWeekStart(current, sessionLogRows, todayStr));
   const cardioRange = $derived(weekRangeLabel(cardioSince, addDays(cardioSince, 6)));
-  const cardioTotals = $derived(cardioWeekTotals(sessionLogRows, cardioSince));
-  const cardioDoneVal = $derived(
-    client?.cardioTarget ? cardioDone(client.cardioTarget, cardioTotals) : 0
+  /** Done vs target; after the block has ended only what was done, null when nothing was
+   *  (the portal's rule: `portalCardio` + `cardioTargetEnded`). */
+  const cardioWeek = $derived(
+    portalCardio(client?.cardioTarget, sessionLogRows, nowOfDate(todayStr), cardioSince, cardioTargetEnded(current, sessionLogRows, todayStr))
   );
-  const cardioPct = $derived(
-    client?.cardioTarget ? Math.round((cardioDoneVal / client.cardioTarget.value) * 100) : 0
-  );
+  const cardioPct = $derived(cardioWeek ? Math.round((cardioWeek.done / Math.max(1, cardioWeek.target)) * 100) : 0);
   const cardioLabel = $derived(client?.cardioTarget ? cardioUnitLabel(client.cardioTarget.unit) : "");
 
   async function load() {
@@ -773,15 +772,20 @@
             {/each}
           </div>
         </div>
-        {#if client.cardioTarget}
+        {#if cardioWeek}
           <div>
             <h3 class="side-h">Cardio this week <span class="side-range">{cardioRange}</span></h3>
             <div class="panel cardio-box">
-              <p class="cardio-line">
-                {cardioDoneVal} / {client.cardioTarget.value} {cardioLabel} · {cardioPct}%
-              </p>
-              <div class="bar"><i style:width={`${Math.min(cardioPct, 100)}%`}></i></div>
-              {#if cardioPct >= 100}<p class="cardio-met">target met ✓</p>{/if}
+              {#if cardioWeek.ended}
+                <!-- The block has ended: no target, just what was done. -->
+                <p class="cardio-line">{cardioDoneLabel({ sessions: cardioWeek.sessions ?? 0, minutes: cardioWeek.minutes ?? 0 })}</p>
+              {:else}
+                <p class="cardio-line">
+                  {cardioWeek.done} / {cardioWeek.target} {cardioLabel} · {cardioPct}%
+                </p>
+                <div class="bar"><i style:width={`${Math.min(cardioPct, 100)}%`}></i></div>
+                {#if cardioPct >= 100}<p class="cardio-met">target met ✓</p>{/if}
+              {/if}
             </div>
           </div>
         {/if}

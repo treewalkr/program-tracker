@@ -11,7 +11,7 @@ import {
   FOLD_MIN_ROWS,
   foldsOnTrack,
   GRACE_DAYS,
-  LOOKBACK_DAYS,
+  carriedFromDate,
   idleReason,
   localIso,
   plural,
@@ -221,8 +221,9 @@ describe("grace period", () => {
     const s = buildClientStrip(client, daily, [log("2026-11-03", "d2")], weeks, "2026-11-05");
     expect(current(s)[1].status).toBe("logged");
     expect(current(s)[2].status).toBe("unlogged");
-    expect(buildClientStrip(client, program([session("b", 3, 1)]), [], weeks, "2026-11-05").exception).toBe("unlogged");
-    expect(buildClientStrip(client, program([session("b", 3, 1)]), [log("2026-11-04", "b")], weeks, "2026-11-05").exception).toBe("on-track");
+    // Last block week's Wed 28 Oct logged: it would carry over as missed (the previous block week counts).
+    expect(buildClientStrip(client, program([session("b", 3, 1)]), [log("2026-10-28", "b")], weeks, "2026-11-05").exception).toBe("unlogged");
+    expect(buildClientStrip(client, program([session("b", 3, 1)]), [log("2026-10-28", "b"), log("2026-11-04", "b")], weeks, "2026-11-05").exception).toBe("on-track");
   });
 });
 
@@ -259,12 +260,13 @@ test("the counter counts client-days (cells), not sessions, one toned Label per 
   expect(weekCounter([s, s], "2026-11-05")).toEqual([{ text: "2 missed", tone: "bad" }, { text: "2 to log", tone: "warn" }, { text: "2 due today" }]);
   expect(weekCounter([buildClientStrip(client, p, [], weeks, "2026-11-03")], "2026-11-03")).toEqual([{ text: "1 to log", tone: "warn" }]);
   expect(weekCounter([buildClientStrip(client, p, [], weeks, "2026-11-02")], "2026-11-02")).toEqual([{ text: "1 due today" }]);
-  const done = buildClientStrip(client, program([session("a", 1, 1)]), [log("2026-11-02", "a")], weeks, "2026-11-05");
+  // Last block week's Mon 26 Oct logged too, so nothing carries over.
+  const done = buildClientStrip(client, program([session("a", 1, 1)]), [log("2026-10-26", "a"), log("2026-11-02", "a")], weeks, "2026-11-05");
   expect(weekCounter([done], "2026-11-05")).toEqual([{ text: "all on track" }]);
   expect(weekCounter([buildClientStrip(client, null, [], weeks, "2026-11-05")], "2026-11-05")).toBeUndefined();
 });
 
-describe("Monday carry-over (7-day look-back)", () => {
+describe("Monday carry-over (a Monday-start block: the look-back is last Mon–Sun)", () => {
   // Block from Mon 19 Oct, four written weeks (the current week is its last); Fri/Sat/Sun
   // planned every week, plus Mon of the current week.
   const p = (() => {
@@ -277,8 +279,8 @@ describe("Monday carry-over (7-day look-back)", () => {
   /** Last Mon 2 is exactly seven days back, so inside the window: logged here to isolate Fri–Sun. */
   const lastMon = log("2026-11-02", "w3-1");
 
-  test("the window is the seven days before today: last Monday itself is inside", () => {
-    expect(LOOKBACK_DAYS).toBe(7);
+  test("the window is the previous block week: last Monday itself is inside", () => {
+    expect(carriedFromDate(p, [], "2026-11-09")).toBe("2026-11-02");
     const s = buildClientStrip(client, p, lastWeekDone.map((d, i) => log(d, `w3-${5 + i}`)), monday, "2026-11-09");
     expect(day(s, "2026-11-02").status).toBe("missed");
     expect(s.exception).toBe("missed");
@@ -325,8 +327,8 @@ describe("Monday carry-over (7-day look-back)", () => {
     expect(exceptionOrder([clean, carried]).map((s) => s.client.id)).toEqual(["late", "clean"]);
   });
 
-  test("Thursday: last week's Wed is outside the window, last Thu–Sun inside", () => {
-    // Today Thu 12 Nov: window is Thu 5 … Wed 11.
+  test("Thursday: last week's Wed is still inside the window (the whole previous block week)", () => {
+    // Today Thu 12 Nov: window is Mon 2 … Wed 11 (was Thu 5 … under the old rolling 7 days).
     const thursday = stripWeeks(new Date(2026, 10, 12, 9));
     const q = (() => {
       const m = multiWeek("2026-10-19T08:00:00.000Z", 4);
@@ -335,8 +337,9 @@ describe("Monday carry-over (7-day look-back)", () => {
     // Last Wed 4 missed; this Wed 11 logged.
     const s = buildClientStrip(client, q, [log("2026-11-11", "w4-3")], thursday, "2026-11-12");
     expect(day(s, "2026-11-04").status).toBe("missed");
-    expect(s.exception).toBe("on-track");
-    expect(weekCounter([s], "2026-11-12")).toEqual([{ text: "all on track" }]);
+    expect(s.exception).toBe("missed");
+    expect(weekCounter([s], "2026-11-12")).toEqual([{ text: "1 from last week", tone: "bad" }]);
+    expect(carriedOver([s], "2026-11-12").map((c) => c.days.map((d) => d.date))).toEqual([["2026-11-04"]]);
     // Planned on Thu instead: last Thu 5 is exactly seven days back — inside.
     const r = (() => {
       const m = multiWeek("2026-10-19T08:00:00.000Z", 4);
@@ -429,7 +432,7 @@ test("a session-load target counts RPE × minutes this week, labelled AU", () =>
   const nok = { ...client, cardioTarget: { unit: "session_load", value: 600 } } as unknown as ClientDto;
   const ride = { ...log("2026-11-03", null, [], "p1", "cardio"), cardio: { modality: "Cycling", durationSec: 3600, rpe: 4 } } as unknown as SessionLogDto;
   const s = buildClientStrip(nok, program([session("a", 1, 1)]), [ride], weeks, "2026-11-04");
-  expect(s.cardio).toEqual({ done: 240, target: 600, unitLabel: "AU", since: "2026-11-02" });
+  expect(s.cardio).toEqual({ done: 240, target: 600, unitLabel: "AU", since: "2026-11-02", sessions: 1, minutes: 60 });
 });
 
 test("the cardio chip counts the block week (#9)", () => {
@@ -439,7 +442,7 @@ test("the cardio chip counts the block week (#9)", () => {
   const run = (date: string) => ({ ...log(date, null, [], "p1", "cardio"), cardio: { modality: "Run", durationSec: 1800 } }) as unknown as SessionLogDto;
   const s = buildClientStrip(pim, p, ["2026-12-03", "2026-12-05", "2026-12-08"].map(run), stripWeeks(new Date(2026, 11, 8, 9)), "2026-12-08");
   // Mon–Sun would count only Tue 8.
-  expect(s.cardio).toEqual({ done: 3, target: 3, unitLabel: "sessions", since: "2026-12-03" });
+  expect(s.cardio).toEqual({ done: 3, target: 3, unitLabel: "sessions", since: "2026-12-03", sessions: 3, minutes: 90 });
   // Without a program it is the calendar week.
   expect(buildClientStrip(pim, null, ["2026-12-03", "2026-12-05", "2026-12-08"].map(run), stripWeeks(new Date(2026, 11, 8, 9)), "2026-12-08").cardio?.since).toBe("2026-12-07");
 });
@@ -594,6 +597,103 @@ describe("each day plans its own block week (#11)", () => {
       const s = buildClientStrip(client, thu, [log("2026-12-14", "w2a")], strip, "2026-12-15");
       expect(ids(s, "2026-12-14")).toEqual([["w2a", "logged"]]);
       expect(ids(s, "2026-12-07")).toEqual([["w1a", "missed"]]);
+    });
+  });
+});
+
+describe("'From last week' is the member's previous block week", () => {
+  // Marcus's case: a block from Tue 17 Nov (W1 17–23, W2 24–30, W3 1–7 Dec, W4 8–14 Dec).
+  // Sessions Mon, Tue (Upper), Thu, Sat every week.
+  const tueBlock = (count: number) =>
+    ({
+      id: "p1",
+      name: "Base",
+      weeks: Array.from({ length: count }, (_, i) => i + 1).map((w) => ({
+        week: w,
+        sessions: [session(`w${w}-mon`, 1, 1), session(`w${w}-tue`, 2, 2), session(`w${w}-thu`, 4, 3), session(`w${w}-sat`, 6, 4)],
+      })),
+      activatedAt: "2026-11-17T08:00:00.000Z",
+      createdAt: "2026-10-01T00:00:00.000Z",
+      phasing: null,
+    }) as unknown as ProgramDto;
+  const at = (iso: string) => stripWeeks(new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)), 9));
+  const carriedDates = (s: ClientStrip, today: string) => carriedOver([s], today).flatMap((c) => c.days.map((d) => d.date));
+
+  test("Wed 9 Dec: all of W3 (Tue 1 – Mon 7) counts, Tue 1 included; Mon 7 stays in this week's row", () => {
+    const today = "2026-12-09";
+    const s = buildClientStrip(client, tueBlock(8), [], at(today), today);
+    expect(s.carriedFrom).toBe("2026-12-01");
+    expect(carriedDates(s, today)).toEqual(["2026-12-01", "2026-12-03", "2026-12-05"]);
+    expect(day(s, "2026-12-07").status).toBe("unlogged");
+    // Mon 7 and Tue 8 are counted once, in the row; the three carried days on their own.
+    expect(weekDayTally([s], today)).toMatchObject({ unlogged: 2, carried: { missed: 3, unlogged: 0 } });
+    expect(weekCounter([s], today)).toEqual([{ text: "2 to log", tone: "warn" }, { text: "3 from last week", tone: "bad" }]);
+    expect(s.exception).toBe("missed");
+  });
+
+  test("Mon 14 Dec, W4's last day: Tue 1 is still carried, with W4's days before this row", () => {
+    const today = "2026-12-14";
+    const s = buildClientStrip(client, tueBlock(8), [], at(today), today);
+    expect(s.carriedFrom).toBe("2026-12-01");
+    expect(carriedDates(s, today)).toEqual(["2026-12-01", "2026-12-03", "2026-12-05", "2026-12-07", "2026-12-08", "2026-12-10", "2026-12-12"]);
+  });
+
+  test("Tue 15 Dec, W5 begins: W3 drops out, W4 is the carried week", () => {
+    const today = "2026-12-15";
+    const s = buildClientStrip(client, tueBlock(8), [], at(today), today);
+    expect(s.carriedFrom).toBe("2026-12-08");
+    expect(carriedDates(s, today)).toEqual(["2026-12-08", "2026-12-10", "2026-12-12"]);
+  });
+
+  test("a logged day is not carried", () => {
+    const today = "2026-12-09";
+    const s = buildClientStrip(client, tueBlock(8), [log("2026-12-01", "w3-tue"), log("2026-12-03", "w3-thu"), log("2026-12-05", "w3-sat")], at(today), today);
+    expect(carriedDates(s, today)).toEqual([]);
+    expect(s.exception).toBe("unlogged");
+  });
+
+  test("no program, or before Week 1: the previous Mon–Sun calendar week", () => {
+    expect(carriedFromDate(null, [], "2026-12-09")).toBe("2026-11-30");
+    expect(carriedFromDate(null, [], "2026-12-13")).toBe("2026-11-30");
+    expect(carriedFromDate(null, [], "2026-12-14")).toBe("2026-12-07");
+    const later = { ...tueBlock(4), startsOn: "2026-12-15" } as ProgramDto;
+    expect(carriedFromDate(later, [], "2026-12-09")).toBe("2026-11-30");
+    expect(buildClientStrip(client, null, [], at("2026-12-09"), "2026-12-09").carriedFrom).toBe("2026-11-30");
+  });
+
+  describe("a block that has ended (3 weeks: last day Mon 7 Dec)", () => {
+    test("the week after the end carries only the last week's leftovers, each day once", () => {
+      const today = "2026-12-09";
+      const s = buildClientStrip(client, tueBlock(3), [], at(today), today);
+      expect(s.ended).toBe("2026-12-07");
+      expect(carriedDates(s, today)).toEqual(["2026-12-01", "2026-12-03", "2026-12-05"]);
+      // Mon 7 (W3's last day) is in this week's row, never in the carried list too; after it nothing is planned.
+      expect(day(s, "2026-12-07").status).toBe("unlogged");
+      expect(day(s, "2026-12-08").status).toBe("rest");
+      expect(weekDayTally([s], today)).toMatchObject({ unlogged: 1, carried: { missed: 3, unlogged: 0 } });
+    });
+
+    test("the cardio chip has no target after the end: what was done, or nothing", () => {
+      const today = "2026-12-09";
+      const pim = { ...client, cardioTarget: { unit: "sessions", value: 2 } } as unknown as ClientDto;
+      const active = { ...tueBlock(3), status: "active" } as ProgramDto;
+      const run = { ...log("2026-12-08", null, [], "p1", "cardio"), cardio: { modality: "Run", durationSec: 1800 } } as unknown as SessionLogDto;
+      expect(buildClientStrip(pim, active, [], at(today), today).cardio).toBeNull();
+      const after = buildClientStrip(pim, active, [run], at(today), today).cardio;
+      expect(after).toMatchObject({ done: 1, sessions: 1, minutes: 30, since: "2026-12-08", ended: true });
+      // Still running on its last day: the target is there.
+      const running = buildClientStrip(pim, active, [], at("2026-12-07"), "2026-12-07").cardio;
+      expect(running).toMatchObject({ done: 0, target: 2 });
+      expect(running?.ended).toBeUndefined();
+    });
+
+    test("a week after that, nothing is carried", () => {
+      const today = "2026-12-16";
+      const s = buildClientStrip(client, tueBlock(3), [], at(today), today);
+      expect(s.carriedFrom).toBe("2026-12-08");
+      expect(carriedDates(s, today)).toEqual([]);
+      expect(weekCounter([s], today)).toBeUndefined();
+      expect(s.exception).toBe("none");
     });
   });
 });

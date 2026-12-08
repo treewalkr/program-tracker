@@ -537,7 +537,7 @@
     {/if}
     <ReleaseBanner />
     {#if endedNote}
-      <Note tone="warn" role="status" class="ended-note">
+      <Note tone="warn" role="status" class="ended-banner">
         <span>{endedNote}</span>
         <CloseButton small label="Dismiss" onclick={() => (endedNote = null)} />
       </Note>
@@ -929,7 +929,8 @@
     flex: none;
   }
 
-  .main :global(.ended-note) {
+  /* The dismissable "block ended" banner: its own class, so a page's ended note (prose with links) never turns into flex columns. */
+  .main :global(.ended-banner) {
     display: flex;
     align-items: center;
     justify-content: space-between;
