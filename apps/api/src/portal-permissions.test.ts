@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 import { authSessions, clients, db, exercises, impersonations, programs, sessionLogs, trainers } from "@pt/db";
-import { localDateOf, type PortalPermission, type PortalPermissions } from "@pt/shared";
+import { addDays, localDateOf, type PortalPermission, type PortalPermissions } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { CLIENT_COOKIE, createClientSession } from "./lib/client-auth";
 import { createSession, sha256, SESSION_COOKIE } from "./lib/auth";
@@ -268,6 +268,19 @@ describe.skipIf(!dbUp)("portal permissions", () => {
     expect((await call("PATCH", `/v1/clients/${strangerId}/portal/permissions`, { body: { log: false } })).status).toBe(404);
     const [row] = await db.select({ p: clients.portalPermissions }).from(clients).where(eq(clients.id, strangerId));
     expect(row.p).toBeNull();
+  });
+
+  test("trainer: two switches flipped at once both stick (one atomic merge, no lost update)", async () => {
+    for (let i = 0; i < 10; i++) {
+      await store(null);
+      const [a, b] = await Promise.all([
+        call("PATCH", `/v1/clients/${clientId}/portal/permissions`, { body: { log: false } }),
+        call("PATCH", `/v1/clients/${clientId}/portal/permissions`, { body: { nextWeek: false } }),
+      ]);
+      expect([a.status, b.status]).toEqual([200, 200]);
+      expect((await call("GET", `/v1/clients/${clientId}/portal`)).body.permissions).toEqual({ log: false, nextWeek: false, history: true });
+    }
+    await store(null);
   });
 
   describe("during a view as trainer", () => {

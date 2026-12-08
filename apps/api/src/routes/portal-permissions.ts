@@ -1,6 +1,6 @@
 import { Elysia, t } from "elysia";
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { clients, db } from "@pt/db";
 import { PortalPermissions, portalPermissionsOf } from "@pt/shared";
 import { MEMBER_NOT_FOUND } from "../lib/messages";
@@ -19,15 +19,19 @@ import { PortalPermissionsModel } from "../models/portal-permissions";
  */
 export const portalPermissionRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"] }).use(trainerContext).patch(
   "/:id/portal/permissions",
-  async ({ params, body, status }) => {
+  async ({ params, body, status, trainerId }) => {
     const parsed = PortalPermissions.safeParse(body);
     if (!parsed.success) return status(422, { error: "invalid portal permissions", issues: z.treeifyError(parsed.error) });
-    const [client] = await db.select({ stored: clients.portalPermissions }).from(clients).where(eq(clients.id, params.id));
-    if (!client) return status(404, { error: MEMBER_NOT_FOUND });
-    // the full set is stored once a trainer changes anything; keys added later still default on
-    const permissions = { ...portalPermissionsOf(client.stored), ...parsed.data };
-    await db.update(clients).set({ portalPermissions: permissions }).where(eq(clients.id, params.id));
-    return { permissions };
+    // One statement: the change merges into what's stored inside Postgres, so two switches
+    // flipped at once both stick (a read-then-write here lost one). Keys never set stay
+    // absent and keep defaulting on. Scoped to the trainer as well as the ownership guard.
+    const [row] = await db
+      .update(clients)
+      .set({ portalPermissions: sql`coalesce(case when jsonb_typeof(${clients.portalPermissions}) = 'object' then ${clients.portalPermissions} end, '{}'::jsonb) || ${JSON.stringify(parsed.data)}::jsonb` })
+      .where(and(eq(clients.id, params.id), eq(clients.trainerId, trainerId)))
+      .returning({ stored: clients.portalPermissions });
+    if (!row) return status(404, { error: MEMBER_NOT_FOUND });
+    return { permissions: portalPermissionsOf(row.stored) };
   },
   {
     params: t.Object({ id: t.String() }),
