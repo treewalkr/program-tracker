@@ -37,6 +37,9 @@
   <div style="max-width: 340px; min-height: 260px"><SelectDescribed label="Progression scheme" options={schemes} bind:value={scheme} bind:open /></div>
 </Story>
 
-<Story name="Platform role in a row (label hidden)" asChild>
-  <div style="max-width: 220px; min-height: 260px"><SelectDescribed label="Platform role for Sue Park" hideLabel maxWidth="200px" options={roles} bind:value={role} /></div>
+<Story name="Compact: platform role in a row" asChild>
+  <div style="display: flex; gap: 8px; align-items: center; max-width: 420px; min-height: 260px">
+    <span style="flex: 1; font: 13px var(--font-ui)">Sue Park</span>
+    <div style="width: 160px"><SelectDescribed label="Platform role for Sue Park" hideLabel compact maxWidth="160px" options={roles} bind:value={role} /></div>
+  </div>
 </Story>

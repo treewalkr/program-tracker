@@ -27,9 +27,15 @@
 		maxWidth?: string;
 		/** Keep the label for screen readers only (an inline add or edit row). */
 		hideLabel?: boolean;
+		/**
+		 * One line at the control height: the closed field shows only the chosen
+		 * option's label (truncated); descriptions stay in the open list. For a
+		 * picker in a list row.
+		 */
+		compact?: boolean;
 	}
 
-	let { options, value = $bindable(), onchange, label, placeholder = 'Choose…', disabled = false, invalid = false, describedby, open = $bindable(false), maxWidth = '300px', hideLabel = false }: Props = $props();
+	let { options, value = $bindable(), onchange, label, placeholder = 'Choose…', disabled = false, invalid = false, describedby, open = $bindable(false), maxWidth = '300px', hideLabel = false, compact = false }: Props = $props();
 
 	const uid = $props.id();
 	const chosen = $derived(options.find((o) => o.value === value));
@@ -57,6 +63,7 @@
 				type="button"
 				class="sel"
 				class:err={invalid}
+				class:compact
 				role="combobox"
 				aria-haspopup="listbox"
 				aria-expanded={open}
@@ -74,7 +81,7 @@
 						{#if chosen.avatar}<span class="av" aria-hidden="true">{chosen.avatar}</span>{/if}
 						<span class="t">
 							<span>{chosen.label}</span>
-							{#if chosen.description}<span class="d">{chosen.description}</span>{/if}
+							{#if chosen.description && !compact}<span class="d">{chosen.description}</span>{/if}
 						</span>
 					</span>
 				{:else}
@@ -119,6 +126,10 @@
 	.val { display: flex; align-items: center; gap: 8px; min-width: 0; }
 	.t { display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
 	.d { font-size: 12px; color: var(--muted); }
+	/* compact: exactly the control height, one truncated line */
+	.sel.compact { height: var(--field-h, 32px); padding-block: 0; }
+	.sel.compact .val { flex: 1; }
+	.sel.compact .t { flex: 1; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.ph { color: var(--muted); }
 	.av {
 		width: 20px; height: 20px; flex: none; border-radius: 99px;

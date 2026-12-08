@@ -5,7 +5,8 @@
 	/**
 	 * Select 07 · Described options — two lines per option: name, then what it
 	 * does. For choices where the label alone invites a wrong pick. Give every
-	 * option a `description`.
+	 * option a `description`. `compact` (in a list row) keeps the closed field
+	 * to the chosen name on one line; the descriptions show when it opens.
 	 */
 	interface Props {
 		options: SelectOption<T>[];
@@ -18,6 +19,8 @@
 		open?: boolean;
 		/** Keep the label for screen readers only (a picker in a list row). */
 		hideLabel?: boolean;
+		/** A picker in a list row: the closed field is one line at the control height, descriptions only in the open list. */
+		compact?: boolean;
 		maxWidth?: string;
 	}
 

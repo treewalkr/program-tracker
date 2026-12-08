@@ -542,12 +542,13 @@
               </div>
               <div class="acts">
                 {#if canRoles}
-                  <div class="role">
+                  <div class="rolepick">
                     {#key pickerRev[t.id] ?? 0}
                     <SelectDescribed
                       label="Platform role for {t.name}"
                       hideLabel
-                      maxWidth="200px"
+                      compact
+                      maxWidth="160px"
                       options={ROLE_OPTIONS}
                       value={roleOf(t) ?? "none"}
                       disabled={t.isAdmin || t.id === meId || busy?.id === t.id}
@@ -893,11 +894,15 @@
   }
   .acts {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
     align-items: center;
+    min-width: 0;
   }
-  .role {
-    min-width: 150px;
+  /* not `.role`: that's the global exercise-role chip */
+  .rolepick {
+    width: 132px;
+    flex: none;
   }
   .grant {
     display: flex;
