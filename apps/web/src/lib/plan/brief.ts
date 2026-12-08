@@ -8,7 +8,9 @@ import {
   weekRangeLabel,
   type SignalProgram,
   type WeeksChoice,
+  blockEndedWords,
   blockLength,
+  blockPosition,
 } from "@pt/shared";
 import { SCHEME_PRESETS } from "@pt/shared";
 import type { InstructionTemplateDto, PeriodizationSchemeDto, ProgramDto, SessionLogDto, TrainerApi } from "$lib/api/types";
@@ -341,13 +343,16 @@ export function briefPreview(b: PlanBrief, check: BriefCheck, current: Pick<Prog
 
 /**
  * The ledger's block-plan line for a program: its week, the week's directive and target, and (for
- * a whole block) how the block has gone. The Generate page builds the same line.
+ * a whole block) how the block has gone. The Generate page shows the same line.
  */
 export function periodContextLine(current: ProgramDto | null, logs: SessionLogDto[], targetWeek: number | null): string | null {
   if (!current) return null;
+  // After the last written week the line says the block ended, as the API prompt does. A
+  // target week (drafting week N) is named as asked, even one past the end.
+  const pos = targetWeek ? null : blockPosition(current, logs);
   const w = targetWeek ?? weekOf(current, logs);
-  const plan = current.phasing?.weeks?.find((x) => x.week === w) ?? null;
-  const bits = [`week ${w} of ${blockLength(current)}`];
+  const plan = pos?.state === "ended" ? null : (current.phasing?.weeks?.find((x) => x.week === w) ?? null);
+  const bits = [pos?.state === "ended" ? blockEndedWords(pos.weeks) : `week ${w} of ${blockLength(current)}`];
   if (plan?.directive) bits.push(`directive ${plan.directive}`);
   if (plan?.target) {
     const labels: Record<string, string> = { overall_volume: "overall volume", rep_volume: "rep volume", intensity: "intensity" };

@@ -1,4 +1,5 @@
 import {
+  blockEndedWords,
   BUILTIN_ROLE_LABELS,
   isPrep,
   isRetiredRole,
@@ -1201,7 +1202,7 @@ export function periodizationContext(
     targetPart = ` · target ${label} ${sign}${currentPlan.target.deltaPercent}%`;
   }
   const summaryPart = summary ? ` · ${summary}` : "";
-  if (weeks > 0 && week > weeks) return `block ended (ran ${weeks} weeks) · ${ph.phase}${summaryPart}`;
+  if (weeks > 0 && week > weeks) return `${blockEndedWords(weeks)} · ${ph.phase}${summaryPart}`;
   return `week ${week} of ${weeks} · ${ph.phase}${directivePart}${targetPart}${summaryPart}`;
 }
 

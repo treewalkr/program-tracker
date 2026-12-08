@@ -159,6 +159,12 @@ export function weekOf(program: SignalProgram, logs: SignalLog[], now = Date.now
   return blockWeekOfDate(program, logs, localDateOf(now));
 }
 
+/** How a block-plan line names a block that has ended, in the AI prompt and the trainer's
+ *  Generate / plan pages alike — never "week 9 of 8". */
+export function blockEndedWords(weeks: number): string {
+  return `block ended (ran ${weeks} weeks)`;
+}
+
 /** The block's length in weeks: the weeks written in the program. The block plan's
  *  `plannedWeeks` is only its own row count. A program read without its weeks (a thin
  *  projection, some tests) falls back to the plan's count; 0 = unknown. */

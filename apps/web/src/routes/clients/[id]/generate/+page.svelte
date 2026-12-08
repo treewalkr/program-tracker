@@ -5,11 +5,10 @@
   import { featureOn } from "$lib/access";
   import { aiScreenRedirect, failedDraftAction } from "$lib/featureGates";
   import { api } from "$lib/api";
+  import { periodContextLine } from "$lib/plan/brief";
   import { blockLength, DEFAULT_PROVIDER_ID, INSTRUCTION_PRESETS, MAX_AI_BLOCK_WEEKS, MIN_BLOCK_WEEKS, NOTE_MAX, fillLockedWeeks, localDateOf, loggedWeeks, mentionsAlternating, profileOn, selectExamples, weekRangeLabel, type HrZone, type SignalProgram, type WeeksChoice } from "@pt/shared";
   import type { ClientDto, DraftEditResultDto, ExerciseDto, GenerationDto, InstructionTemplateDto, ProgramDto, ProgramExampleDto, ProgramPhasingDto, ProviderDto, SessionLogDto } from "$lib/api/types";
   import { generationPhase, isLivePending } from "$lib/generation";
-  import { blockPulse, pulseSummary } from "$lib/metrics";
-  import { weekOf } from "$lib/signals";
   import { effectivePreferences } from "$lib/preferences";
   import {
     briefMeter,
@@ -437,26 +436,7 @@
       periodContext = null;
       return;
     }
-    const pulse = blockPulse(current, logs);
-    const w = weekMode ?? weekOf(current, logs);
-    const currentPlan = current.phasing?.weeks?.find((x) => x.week === w) ?? null;
-    const directive = currentPlan?.directive ?? null;
-    const target = currentPlan?.target ?? null;
-    const pulseLine = pulseSummary(pulse);
-    const bits = [`week ${w} of ${blockLength(current)}`];
-    if (directive) bits.push(`directive ${directive}`);
-    if (target) {
-      const metricLabels: Record<string, string> = {
-        overall_volume: "overall volume",
-        rep_volume: "rep volume",
-        intensity: "intensity",
-      };
-      const label = metricLabels[target.metric] ?? target.metric.replace("_", " ");
-      const sign = target.deltaPercent >= 0 ? "+" : "";
-      bits.push(`target ${label} ${sign}${target.deltaPercent}%`);
-    }
-    if (!weekMode && pulseLine) bits.push(pulseLine);
-    periodContext = bits.join(" · ");
+    periodContext = periodContextLine(current, logs, weekMode);
   }
 
   /** Activate asks when Week 1 starts first (StartDateDialog). */
