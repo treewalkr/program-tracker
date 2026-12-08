@@ -1,5 +1,5 @@
 import { Elysia, t } from "elysia";
-import { PLATFORM_CAPABILITIES, type PlatformCapability, type PlatformRole } from "@pt/shared";
+import { PLATFORM_CAPABILITIES, type PlatformCapability, type PlatformRole, type ResolvedFeatures } from "@pt/shared";
 import {
   OAUTH_COOKIE,
   SESSION_COOKIE,
@@ -17,7 +17,9 @@ import {
   secureCookies,
   sha256,
 } from "../lib/auth";
-import { flagEnabled, flagValue } from "../lib/flags";
+import { flagEnabled } from "../lib/flags";
+import { featuresFor } from "../lib/features";
+import { getDefaultTrainerId } from "../lib/trainer";
 import { allowEdits, impersonatorOf, lockEdits, stopView } from "../lib/impersonation";
 import { ImpersonationModel } from "../models/impersonation";
 import { CLIENT_COOKIE, claimClient, clientCookieSecure, createClientSession } from "../lib/client-auth";
@@ -39,6 +41,16 @@ const loginError = (code: string, back?: string) => `${langOf(back)}/login?error
 /** The client portal's sign-in page — a client never sees the trainer login. */
 const clientLoginError = (code: string, back?: string) => `${langOf(back)}/me/login?error=${code}`;
 
+/** The `/auth/me` features block: on/off for the web to show or hide each feature. */
+const featureFlags = (f: ResolvedFeatures) => ({
+  /** AI generate, fill and revise, Draft chat. */
+  aiDrafts: f.ai_drafts === "on",
+  /** Paste import. */
+  imports: f.imports === "on",
+  /** The client portal (its card, links and the portal itself). */
+  clientPortal: f.client_portal === "on",
+});
+
 /** Who is signing in: a trainer (default) or a portal client. Rides in the OAuth cookie. */
 type SignInAs = "trainer" | "client";
 
@@ -52,7 +64,9 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
     "/me",
     async ({ cookie, status }) => {
       if (authDisabled()) {
-        const planChatMode = await flagValue("plan_chat");
+        // AUTH_DISABLED acts as the oldest trainer (trainerContext): their features
+        const features = await featuresFor(await getDefaultTrainerId());
+        const planChatMode = features.plan_chat;
         return {
           trainer: null,
           authDisabled: true,
@@ -61,12 +75,15 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
           platformRole: "admin" as PlatformRole | null,
           capabilities: [...PLATFORM_CAPABILITIES] as PlatformCapability[],
           flags: { impersonation: false, planChat: planChatMode !== "off", planChatMode },
+          features: featureFlags(features),
         };
       }
       const session = await resolveSession(cookie[SESSION_COOKIE].value as string | undefined);
       if (!session) return status(401, { error: "signed out" });
       const live = session.view && !session.ended ? session.view : null;
-      const planChatMode = await flagValue("plan_chat");
+      // features belong to the account: the viewed trainer's during a live view
+      const features = await featuresFor(live ? live.trainer.id : session.actor.id);
+      const planChatMode = features.plan_chat;
       return {
         // the trainer whose app this is: the viewed one during a live view
         trainer: live ? { ...live.trainer, ...NO_PLATFORM } : session.actor,
@@ -81,11 +98,13 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
         flags: {
           /** View as trainer is on and this person may start one. */
           impersonation: session.actor.capabilities.includes("impersonate.view") && (await flagEnabled("impersonation")),
-          /** The /plan chat, for every trainer while it's on (both or only). Kept for older web builds. */
+          /** The /plan chat is on for this account (both or only). Kept for older web builds. */
           planChat: planChatMode !== "off",
-          /** off = old builder only; both = plan chat beside it; only = plan chat replaces the old builder screens. */
+          /** This account's plan chat (its override, else the flag): off = old builder only; both = beside it; only = replaces the old builder screens. */
           planChatMode,
         },
+        /** This account's other features (env kill → its override → the default, on). */
+        features: featureFlags(features),
       };
     },
     { detail: { summary: "Current signed-in trainer (and who is viewing as them)" } },
