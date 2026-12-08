@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mockAccess, mockFlags } from "./scenario";
+import { mockAccess, mockFeatures, mockFlags } from "./scenario";
 
 const q = (s: string) => new URLSearchParams(s);
 
@@ -53,5 +53,28 @@ describe("mockAccess", () => {
     expect(mockAccess(q("")).platformRole).toBe("support");
     expect(mockAccess(q("role=off"))).toEqual({});
     expect(mockAccess(q(""))).toEqual({});
+  });
+});
+
+describe("mockFeatures", () => {
+  const g = globalThis as { sessionStorage?: unknown };
+  afterEach(() => delete g.sessionStorage);
+  const ALL_ON = { aiDrafts: true, imports: true, clientPortal: true };
+
+  test("every feature on by default; ?features=-name turns one off", () => {
+    expect(mockFeatures(q(""))).toEqual(ALL_ON);
+    expect(mockFeatures(q("features=-imports,-ai_drafts,-client_portal"))).toEqual({ aiDrafts: false, imports: false, clientPortal: false });
+    expect(mockFeatures(q("features=-imports"))).toEqual({ ...ALL_ON, imports: false });
+    expect(mockFeatures(q("features=imports, -nope ,plan_chat"))).toEqual(ALL_ON);
+    expect(mockFeatures(q("features=off"))).toEqual(ALL_ON);
+  });
+
+  test("kept for the tab until ?features=off", () => {
+    const store = new Map<string, string>();
+    g.sessionStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+    expect(mockFeatures(q("features=-client_portal")).clientPortal).toBe(false);
+    expect(mockFeatures(q("")).clientPortal).toBe(false);
+    expect(mockFeatures(q("features=off")).clientPortal).toBe(true);
+    expect(mockFeatures(q(""))).toEqual(ALL_ON);
   });
 });

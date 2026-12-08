@@ -1,5 +1,5 @@
 import { capabilitiesOf, isPlatformRole } from "@pt/shared";
-import type { PlanChatMode, SessionAccess, SessionFlags } from "../auth";
+import type { PlanChatMode, SessionAccess, SessionFeatures, SessionFlags } from "../auth";
 
 /**
  * The raw `?mock=` demo choice, kept for the tab in sessionStorage (its own key, apart from the
@@ -40,6 +40,40 @@ export function mockFlags(params: URLSearchParams): SessionFlags & { planChatMod
   const names = on.split(",").map((s) => s.trim());
   const planChatMode: PlanChatMode = names.includes("plan_chat_only") ? "only" : names.includes("plan_chat") ? "both" : "off";
   return { impersonation: false, planChat: planChatMode !== "off", planChatMode };
+}
+
+const FEATURES_KEY = "pt.mock.features";
+
+/** `?features=` names: the API's feature names, as the admin's Features panel shows them. */
+const FEATURE_KEYS: Record<string, keyof SessionFeatures> = {
+  ai_drafts: "aiDrafts",
+  imports: "imports",
+  client_portal: "clientPortal",
+};
+
+/**
+ * This account's features in the demo, kept for the tab like the flags: every one on, as on a
+ * fresh server; `?features=-imports,-ai_drafts,-client_portal` turns those off (a plain name turns
+ * one back on), `?features=off` clears the choice. Plan chat stays on `?flags=`. Unknown names are
+ * ignored.
+ */
+export function mockFeatures(params: URLSearchParams): SessionFeatures {
+  const asked = params.get("features");
+  let list = asked && asked !== "off" ? asked : "";
+  try {
+    if (asked) sessionStorage.setItem(FEATURES_KEY, list);
+    list = sessionStorage.getItem(FEATURES_KEY) ?? "";
+  } catch {
+    // no storage: the URL alone decides
+  }
+  const out: SessionFeatures = { aiDrafts: true, imports: true, clientPortal: true };
+  for (const raw of list.split(",")) {
+    const name = raw.trim();
+    const off = name.startsWith("-");
+    const key = FEATURE_KEYS[off ? name.slice(1) : name];
+    if (key) out[key] = !off;
+  }
+  return out;
 }
 
 const ROLE_KEY = "pt.mock.role";
