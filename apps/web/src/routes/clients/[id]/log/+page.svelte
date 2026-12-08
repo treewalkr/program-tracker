@@ -1604,10 +1604,10 @@
               {#if mismatch.kind !== "after-end" && (mismatch.dateIn || mismatchSlot)}
                 <span class="week-note-acts">
                   {#if mismatch.dateIn}
-                    <Button variant="ghost" small type="button" onclick={dateInSessionWeek}>Date it in Week {selectedWeekNumber}</Button>
+                    <Button small type="button" onclick={dateInSessionWeek}>Date it in Week {selectedWeekNumber}</Button>
                   {/if}
                   {#if mismatchSlot}
-                    <Button variant="ghost" small type="button" onclick={() => logInDateWeek(mismatchSlot.week)}>
+                    <Button small type="button" onclick={() => logInDateWeek(mismatchSlot.week)}>
                       Log Week {mismatchSlot.week}'s {mismatchSlot.name}
                     </Button>
                   {/if}
@@ -2207,7 +2207,11 @@
   .tick :global(svg) { width: 13px; height: 13px; }
   .sheet-notes { display: grid; gap: 8px; padding-bottom: 0; }
   .sheet-notes :global(.week-note) { display: grid; gap: 6px; }
+  /* Bordered buttons on the tinted note: side by side when they fit, stacked on a phone. */
   .week-note-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+  @media (max-width: 520px) {
+    .week-note-acts { flex-direction: column; align-items: flex-start; }
+  }
   .sheet-notes :global(.draft-note) { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
   .link-btn {
     padding: 0;
