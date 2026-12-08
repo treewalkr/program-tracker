@@ -55,8 +55,8 @@ export const sessionTypeRoutes = new Elysia({ prefix: "/v1/session-types", tags:
   .use(trainerContext)
   /** Every type the trainer has (archived included, flagged), missing presets seeded on read. */
   // A view as this trainer never seeds the presets: GETs don't write while the admin looks.
-  .get("/", async ({ trainerId, impersonating }) => {
-    const [rows, uses] = await Promise.all([ensureSessionTypes(trainerId, { write: !impersonating }), usageCounts(trainerId)]);
+  .get("/", async ({ trainerId, impersonating, can }) => {
+    const [rows, uses] = await Promise.all([ensureSessionTypes(trainerId, { write: !impersonating && can("library.write") }), usageCounts(trainerId)]);
     return rows.map((r) => toDto(r, uses.get(r.id) ?? 0));
   })
   .post(

@@ -284,13 +284,12 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
   /**
    * Add a member to a team: an existing trainer (`trainerId`), or a new email and name (creates the
    * trainer and the membership in one transaction, like an invite). `memberOnly` = they work only
-   * in teams. Only coaches until role limits exist: `assistant` answers 422.
+   * in teams. `role`: coach or assistant.
    */
   .post(
     "/trainers/:id/team/members",
     async ({ params, body, status, personId }) => {
       if (!(await flagEnabled("teams"))) return status(404, TEAMS_OFF);
-      if (body.role !== "coach") return status(422, { error: "only coaches for now: assistants come with role limits" });
       const [team] = await db.select().from(trainers).where(eq(trainers.id, params.id));
       if (!team) return status(404, { error: "trainer not found" });
       if (!team.teamName) return status(409, { error: "make this account a team first" });
@@ -345,7 +344,6 @@ export const adminRoutes = assertDeclared(new Elysia({ prefix: "/v1/admin", tags
     "/trainers/:id/team/members/:memberId",
     async ({ params, body, status }) => {
       if (!(await flagEnabled("teams"))) return status(404, TEAMS_OFF);
-      if (body.role !== "coach") return status(422, { error: "only coaches for now: assistants come with role limits" });
       const [row] = await db
         .update(teamMembers)
         .set({ role: body.role })

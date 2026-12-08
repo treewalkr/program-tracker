@@ -54,8 +54,8 @@ export const modalityRoutes = new Elysia({ prefix: "/v1/modalities", tags: ["mod
   .use(trainerContext)
   .get(
     "/",
-    async ({ trainerId, impersonating }) => {
-      const [rows, uses] = await Promise.all([ensureModalities(trainerId, { write: !impersonating }), usageCounts(trainerId)]);
+    async ({ trainerId, impersonating, can }) => {
+      const [rows, uses] = await Promise.all([ensureModalities(trainerId, { write: !impersonating && can("library.write") }), usageCounts(trainerId)]);
       return rows.map((r) => toDto(r, uses.get(r.id) ?? 0));
     },
     { response: { 200: t.Array(ModalityModel.dto) }, detail: { summary: "Every modality (archived flagged), presets seeded" } }

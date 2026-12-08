@@ -19,7 +19,7 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
   /** Log a completed session on behalf of a client (trainer-entered in MVP). */
   .post(
     "/sessions",
-    async ({ body, status, trainerId, personId }) => {
+    async ({ body, status, trainerId, personId, can }) => {
       const parsed = SessionLogInput.safeParse(body);
       if (!parsed.success) {
         return status(422, { error: "invalid log", issues: z.treeifyError(parsed.error) });
@@ -27,7 +27,10 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
       // never in the future: the portal's rule too. A trainer's phone can be a day ahead of the
       // server (Thai time), so — like the portal for an app that sends no date — a day of slack.
       if (parsed.data.date > addDays(localDateOf(Date.now()), 1)) return status(422, { error: "date is in the future" });
-      const result = await createSessionLog({ trainerId, personId, input: parsed.data });
+      // the review is the coach's word to the member (clients.write): without it (an assistant) an
+      // Undo's review is ignored and a replace keeps the one the log had
+      const input = can("clients.write") ? parsed.data : { ...parsed.data, review: undefined };
+      const result = await createSessionLog({ trainerId, personId, input });
       switch (result.outcome) {
         case "program_not_found":
           return status(404, { error: "program not found" });
