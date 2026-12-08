@@ -1,8 +1,10 @@
 import { Elysia, t } from "elysia";
 import { and, eq } from "drizzle-orm";
-import { db, teamMembers, trainers } from "@pt/db";
+import { authSessions, db, teamMembers, trainers } from "@pt/db";
 import { flagEnabled } from "../lib/flags";
 import { isAdminEmail } from "../lib/auth";
+import { roleOf } from "../lib/permissions";
+import { teamsOf } from "../lib/workspace";
 import { recordTeamEvents } from "../lib/team-events";
 import { asInvited, lockedMember, teamOf, teamView } from "../lib/team";
 import { trainerContext } from "../lib/trainer-context";
@@ -29,6 +31,40 @@ const nameFromEmail = (email: string) => email.slice(0, Math.max(1, email.indexO
  */
 export const teamRoutes = new Elysia({ prefix: "/v1/team", tags: ["team"] })
   .use(trainerContext)
+  /**
+   * Leave the team this session works in: a personal write (the person's own membership, any role,
+   * no capability). Answers `lockedOut` when a team-only person now has no team at all — the web
+   * says so before they confirm. Their sessions that worked in this team go back to their own
+   * account (or, team-only, to their next team), so none of them meets "you were removed".
+   */
+  .delete(
+    "/membership",
+    async ({ trainerId, personId, actorId, status }) => {
+      if (!(await flagEnabled("teams"))) return status(404, NOT_FOUND);
+      // the person's own account (and during a view, the viewed trainer's): no membership to leave
+      if (trainerId === personId) return status(409, { error: "you're in your own account: there's no team to leave" });
+      const left = await db.transaction(async (tx) => {
+        const current = await lockedMember(tx, trainerId, personId);
+        if (!current || current.invitedAt) return null;
+        await tx.delete(teamMembers).where(and(eq(teamMembers.workspaceTrainerId, trainerId), eq(teamMembers.memberTrainerId, personId)));
+        await tx
+          .update(authSessions)
+          .set({ workspaceTrainerId: null })
+          .where(and(eq(authSessions.trainerId, personId), eq(authSessions.workspaceTrainerId, trainerId)));
+        await recordTeamEvents(tx, [{ workspaceId: trainerId, action: "member_left", actorId, member: current, from: current.role }]);
+        return current;
+      });
+      if (!left) return status(404, { error: "team not found" });
+      const [person] = await db
+        .select({ memberOnly: trainers.memberOnly, email: trainers.email, platformRole: trainers.platformRole })
+        .from(trainers)
+        .where(eq(trainers.id, personId));
+      const lockedOut =
+        !!person?.memberOnly && (await teamsOf({ id: personId, platform: !!roleOf(isAdminEmail(person.email), person.platformRole) })).length === 0;
+      return { lockedOut };
+    },
+    { detail: { summary: "Leave the team you work in (a team-only person with no other team is then locked out)" } },
+  )
   // teams off, or this account isn't a team: nothing here
   .resolve(async ({ trainerId, status }) => {
     if (!(await flagEnabled("teams"))) return status(404, NOT_FOUND);

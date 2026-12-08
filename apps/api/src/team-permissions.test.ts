@@ -123,6 +123,7 @@ const WRITES: Record<string, Capability | "personal"> = {
   "PATCH /v1/account/notifications": "personal",
   "PUT /v1/account/weeks-choice": "personal",
   "PUT /v1/account/units": "personal",
+  "DELETE /v1/team/membership": "personal",
   // platform (permissions.test.ts pins these; listed so the set is whole)
   "PATCH /v1/feedback/:id": "feedback.answer",
   "POST /v1/feedback/:id/comments/:cid/publish": "feedback.answer",

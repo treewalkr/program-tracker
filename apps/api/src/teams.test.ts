@@ -1650,6 +1650,72 @@ describe.skipIf(!dbUp)("teams", () => {
         await setFlag("impersonation", false, null);
       }
     });
+
+    test("a member leaves the team they work in: any role, one line, every session of theirs moves out", async () => {
+      await db.update(teamMembers).set({ role: "assistant" }).where(and(eq(teamMembers.workspaceTrainerId, id.kai), eq(teamMembers.memberTrainerId, id.mia)));
+      const mia = await tokenFor("mia");
+      const other = await tokenFor("mia");
+      const inBo = await tokenFor("mia");
+      await setWorkspace(mia, id.kai);
+      await setWorkspace(other, id.kai);
+      await setWorkspace(inBo, id.bo);
+      const res = await call("DELETE", "/v1/team/membership", mia);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ lockedOut: false });
+      expect(await lastEvent(id.kai)).toMatchObject({ action: "member_left", actor: id.mia, memberName: "Mia Wong", from: "assistant" });
+      expect(await db.select({ w: teamMembers.workspaceTrainerId }).from(teamMembers).where(eq(teamMembers.memberTrainerId, id.mia))).toEqual([{ w: id.bo }]);
+      // both sessions in Kai's Studio are back in her own account, with nothing to explain; Bo's stays
+      expect((await sessionRow(mia)).workspaceTrainerId).toBeNull();
+      expect((await sessionRow(other)).workspaceTrainerId).toBeNull();
+      expect((await sessionRow(inBo)).workspaceTrainerId).toBe(id.bo);
+      const me = await json(get("/v1/auth/me", other));
+      expect(me.workspace).toMatchObject({ id: id.mia, own: true });
+      expect(me.workspaceEnded).toBeNull();
+      expect(await clientIds(mia)).not.toContain(client.kai);
+      // nothing left to leave there
+      expect((await call("DELETE", "/v1/team/membership", mia)).status).toBe(409);
+    });
+
+    test("a team-only person who leaves their only team is locked out, and is told so", async () => {
+      const lee = await tokenFor("lee");
+      expect((await sessionRow(lee)).workspaceTrainerId).toBe(id.kai);
+      const res = await call("DELETE", "/v1/team/membership", lee);
+      expect(await res.json()).toEqual({ lockedOut: true });
+      const after = await get("/v1/clients", lee);
+      expect(after.status).toBe(403);
+      expect(await after.json()).toEqual({ error: "no team access" });
+      expect((await json(get("/v1/auth/me", lee))).workspace).toBeNull();
+      // in another team too: they land there instead
+      await db.insert(teamMembers).values([
+        { workspaceTrainerId: id.kai, memberTrainerId: id.lee, role: "coach", createdAt: new Date("2026-11-01T00:00:00Z") },
+        { workspaceTrainerId: id.bo, memberTrainerId: id.lee, role: "coach", createdAt: new Date("2026-11-02T00:00:00Z") },
+      ]);
+      const again = await tokenFor("lee");
+      expect(await json(call("DELETE", "/v1/team/membership", again))).toEqual({ lockedOut: false });
+      expect((await json(get("/v1/auth/me", again))).workspace).toMatchObject({ id: id.bo });
+    });
+
+    test("leave: your own account 409, an owner in their team 409, a view 409, teams off 404", async () => {
+      const sol = await tokenFor("sol");
+      expect((await call("DELETE", "/v1/team/membership", sol)).status).toBe(409);
+      expect((await call("DELETE", "/v1/team/membership", await tokenFor("kai"))).status).toBe(409);
+      await setFlag("impersonation", true, null);
+      try {
+        const admin = await tokenFor("admin");
+        expect((await call("POST", "/v1/admin/impersonate", admin, { trainerId: id.mia })).status).toBe(200);
+        expect((await call("POST", "/v1/auth/impersonate/allow-edits", admin, { confirm: "Mia" })).status).toBe(200);
+        expect((await call("DELETE", "/v1/team/membership", admin)).status).toBe(409);
+        await call("POST", "/v1/auth/impersonate/stop", admin);
+      } finally {
+        await setFlag("impersonation", false, null);
+      }
+      const mia = await tokenFor("mia");
+      await setWorkspace(mia, id.kai);
+      await setFlag("teams", false, null);
+      expect((await call("DELETE", "/v1/team/membership", mia)).status).toBe(404);
+      expect(await db.select().from(teamMembers).where(eq(teamMembers.memberTrainerId, id.mia))).toHaveLength(2);
+      expect(await eventCount(id.kai)).toBe(0);
+    });
   });
 
   describe("view as knows about teams", () => {
