@@ -208,6 +208,9 @@ export async function claimTrainer(
     // the admin can't be locked out of their own console
     if (target.disabledAt && !admin) return { rejection: "disabled" };
     const first = !target.googleSub;
+    // an owner's invite of a new email made a team-only row; with every invite since cancelled or
+    // declined it lets no one in — the answer an unknown email gets (teams, 4c)
+    if (first && target.memberOnly && !admin && !(await hasTeamRow(target.id))) return { rejection: "not_allowed" };
     await db.update(trainers).set(admin ? { ...patch, disabledAt: null } : patch).where(eq(trainers.id, target.id));
     // the invite that made this team-only row: signing in is how its person says yes (lib/team).
     // A regular trainer — one the admin added — answers every invite in the app.
@@ -224,6 +227,10 @@ export async function claimTrainer(
     .returning({ id: trainers.id });
   return { trainerId: created.id };
 }
+
+/** Any team row at all for the person: a membership or an invite still waiting. */
+const hasTeamRow = async (personId: string) =>
+  (await db.select({ id: teamMembers.memberTrainerId }).from(teamMembers).where(eq(teamMembers.memberTrainerId, personId)).limit(1)).length > 0;
 
 /**
  * New session for a trainer; returns the raw cookie token. A member-only person lands in

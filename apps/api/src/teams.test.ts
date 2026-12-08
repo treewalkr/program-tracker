@@ -1856,6 +1856,21 @@ describe.skipIf(!dbUp)("teams", () => {
       expect((await json(get("/v1/auth/me", token))).workspace).toMatchObject({ id: id.kai });
     });
 
+    test("an invite cancelled before the first sign-in leaves a row that lets no one in", async () => {
+      const view = (await json(kaiCall("POST", "/v1/team/members", { email: SAMPLE, role: "coach" }))) as View;
+      const made = memberOf(view, SAMPLE).id;
+      expect((await kaiCall("DELETE", `/v1/team/members/${made}`)).status).toBe(200);
+      // the row stays (an id never tells a new email from an existing one) but signs no one in
+      expect(await db.select({ id: trainers.id }).from(trainers).where(eq(trainers.email, SAMPLE))).toEqual([{ id: made }]);
+      expect(await signIn(SAMPLE, "Ana Lim")).toEqual({ rejection: "not_allowed" });
+      expect(await signIn("teams-nobody@example.com", "Nobody")).toEqual({ rejection: "not_allowed" });
+      expect((await db.select({ sub: trainers.googleSub }).from(trainers).where(eq(trainers.id, made)))[0].sub).toBeNull();
+      // invited again: it signs in, and the new invite is the one accepted
+      await kaiCall("POST", "/v1/team/members", { email: SAMPLE, role: "assistant" });
+      expect(await signIn(SAMPLE, "Ana Lim")).toEqual({ trainerId: made });
+      expect(await waitingFor(made)).toEqual(["kai:member"]);
+    });
+
     test("/auth/me says whether this session works in a team", async () => {
       expect((await json(get("/v1/auth/me", await tokenFor("kai")))).inTeam).toBe(true);
       expect((await json(get("/v1/auth/me", await tokenFor("sol")))).inTeam).toBe(false);
