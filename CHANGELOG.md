@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### New
+- **You see when a block has ended.** The day after a program's last written week, the member gets an urgent *Block ended* item in Needs review, the roster shows *ended*, and the member page says so with a link to plan the next block. Nothing after that day counts as planned or missed. The member's portal says they've finished the program, and anything left from the last week can still be logged for a week.
+  - th: **รู้ทันทีเมื่อบล็อกจบ** พอเลยสัปดาห์สุดท้ายที่เขียนไว้ในโปรแกรม เมมเบอร์คนนั้นจะขึ้นเป็นรายการด่วน *Block ended* ใน Needs review รายชื่อเมมเบอร์ขึ้นว่า *ended* และหน้าเมมเบอร์ก็บอกไว้พร้อมลิงก์ไปวางบล็อกถัดไป หลังจากนั้นจะไม่มีเซสชันที่ถือว่าวางแผนไว้หรือพลาดอีก ส่วนพอร์ทัลของเมมเบอร์จะบอกว่าจบโปรแกรมแล้ว เซสชันที่ค้างจากสัปดาห์สุดท้ายก็ยังบันทึกได้อีกหนึ่งสัปดาห์
+- **The logger warns when a date is outside its session's week.** Pick a Week 1 session and date it in Week 2, and the logger tells you which week it will count for, with a button to move the date into Week 1 or to log this week's session instead. It never stops you saving.
+  - th: **หน้าบันทึกเตือนเมื่อวันที่ไม่ตรงกับสัปดาห์ของเซสชัน** ถ้าเลือกเซสชันของสัปดาห์ที่ 1 แต่ลงวันที่ในสัปดาห์ที่ 2 หน้าบันทึกจะบอกว่าจะนับเป็นของสัปดาห์ไหน แล้วมีปุ่มให้ย้ายวันที่กลับไปสัปดาห์ที่ 1 หรือเปลี่ยนไปบันทึกเซสชันของสัปดาห์นี้แทน แต่จะกดบันทึกเลยก็ได้เหมือนเดิม
+
+### Fixed
+- **A week follows the block, not the calendar.** For a program that starts on, say, a Thursday, the training week grid, *Cardio this week*, the cardio pace signal and the member's portal now all run Thursday to Wednesday. Before a block starts, or with no active program, they still run Monday to Sunday.
+  - th: **สัปดาห์นับตามบล็อก ไม่ใช่ตามปฏิทิน** ถ้าโปรแกรมเริ่มวันพฤหัส ตารางสัปดาห์ฝึก *Cardio this week* สัญญาณคาร์ดิโอตามไม่ทัน และพอร์ทัลของเมมเบอร์ ก็นับพฤหัสถึงพุธเหมือนกันหมดแล้ว ส่วนก่อนบล็อกเริ่มหรือตอนที่ไม่มีโปรแกรมเปิดใช้อยู่ ยังนับจันทร์ถึงอาทิตย์เหมือนเดิม
+- **A session logged late counts for its own week.** Log last week's session on Monday and it ticks last week, not this week's same slot. A repeat of a session counts on the day it was done, and so does anything logged more than a week after the block ended.
+  - th: **เซสชันที่บันทึกย้อนหลังนับเป็นของสัปดาห์ตัวเอง** บันทึกเซสชันของสัปดาห์ก่อนในวันจันทร์ ก็จะติ๊กให้สัปดาห์ก่อน ไม่ไปทับช่องเดียวกันของสัปดาห์นี้ ส่วนเซสชันที่ทำซ้ำ หรือบันทึกหลังบล็อกจบไปเกินหนึ่งสัปดาห์ จะนับตามวันที่ทำจริง
+- **A block's length is its written weeks everywhere.** The member page, roster, AI prompts and admin directory no longer say "week 4 of 8" for a block with 6 written weeks. The default length for drafting the next block still keeps the weeks you planned.
+  - th: **ความยาวบล็อกนับจากสัปดาห์ที่เขียนไว้จริงทุกที่** หน้าเมมเบอร์ รายชื่อเมมเบอร์ พรอมต์ AI และหน้าแอดมินจะไม่ขึ้น "week 4 of 8" กับบล็อกที่เขียนไว้ 6 สัปดาห์อีกแล้ว แต่ตอนร่างบล็อกถัดไป ความยาวตั้งต้นยังเท่ากับจำนวนสัปดาห์ที่วางแผนไว้
+
 ## v0.1.62 — 2026-12-08
 
 ### New
