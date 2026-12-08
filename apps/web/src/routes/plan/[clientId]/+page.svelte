@@ -597,6 +597,8 @@
   /** A draft built by hand in the canvas, kept on this device until it is saved; reload-safe. */
   /** Paste notes needs paste import (this account's features): off, every paste start opens a blank draft instead. */
   const pasteOn = $derived(featureOn(page.data.session, "imports"));
+  /** "Remember this for next time?" asks the AI to write a rule: AI writing only. */
+  const aiOn = $derived(featureOn(page.data.session, "aiDrafts"));
   const handParam = $derived.by(() => {
     const hand = loading ? null : (page.url.searchParams.get("hand") as "blank" | "paste" | null);
     return hand === "paste" && !pasteOn ? "blank" : hand;
@@ -1848,7 +1850,7 @@
             <Button small onclick={() => showDraft(stamp.generationId)}>{#snippet icon()}<Icon name="layers" />{/snippet}Open v{stamp.version}</Button>
           </div>
         {/if}
-        {#if r?.asked || canRemember(m, gens, messages, rules, id)}
+        {#if r?.asked || (aiOn && canRemember(m, gens, messages, rules, id))}
           <p class="remember">
             {#if r?.asked}
               <span class="muted"><Icon name="sparkle" />Rule suggested below. Keep it, change the wording or dismiss it.</span>

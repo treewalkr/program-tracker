@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Session, SessionFeatures } from "./api/auth";
-import { aiScreenLoadRedirect, aiScreenRedirect, draftAction, featureEntries } from "./featureGates";
+import { aiScreenLoadRedirect, aiScreenRedirect, draftAction, failedDraftAction, featureEntries } from "./featureGates";
 
 const ALL_ON: SessionFeatures = { aiDrafts: true, imports: true, clientPortal: true };
 const open = (off: Partial<SessionFeatures> = {}): Session => ({ kind: "open", features: { ...ALL_ON, ...off } });
@@ -41,5 +41,15 @@ describe("feature entry points", () => {
     expect(aiScreenLoadRedirect("chat", open(), "c1", u("/en/clients/c1/chat"))).toBeNull();
     expect(aiScreenLoadRedirect("generate", off, "c1", u("/en/clients/c1/generate"))).toBeNull();
     expect(aiScreenLoadRedirect("new", off, "c1", u("/en/clients/c1/programs/new"))).toBeNull();
+  });
+
+  test("a failed AI draft never offers a new draft with AI writing off: back to the version it revised, else the member", () => {
+    const at = (hasParent: boolean, startedHere: boolean) => ({ hasParent, startedHere });
+    expect(failedDraftAction(true, at(false, true))).toBe("retry");
+    expect(failedDraftAction(true, at(false, false))).toBe("settings");
+    expect(failedDraftAction(true, at(true, true))).toBe("previous");
+    expect(failedDraftAction(false, at(false, true))).toBe("member");
+    expect(failedDraftAction(false, at(false, false))).toBe("member");
+    expect(failedDraftAction(false, at(true, false))).toBe("previous");
   });
 });

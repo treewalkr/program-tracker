@@ -52,7 +52,7 @@
     return "Everyone's default";
   }
 
-  /** The plan chat drafts with AI: with AI drafts off its links fall back to the old builder. */
+  /** The plan chat drafts with AI: with AI writing off its links fall back to the old builder. */
   const planChatNeedsAi = $derived.by(() => {
     const f = feats?.features;
     const plan = f?.find((x) => x.feature === "plan_chat");
@@ -116,7 +116,7 @@
             </div>
             <p class="subtle">{FEATURE_INFO[s.feature].description}</p>
             {#if s.feature === "plan_chat" && planChatNeedsAi}
-              <p class="subtle warn">AI drafts are off for {first}, so their links open the old builder.</p>
+              <p class="subtle warn">AI writing is off for {first}, so their plan chat links open the old builder.</p>
             {/if}
             {#if saveError?.feature === s.feature}<p class="err" role="alert">Couldn't save — {saveError.text}</p>{/if}
           </div>

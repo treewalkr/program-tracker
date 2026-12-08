@@ -23,8 +23,11 @@
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import LeaveGuard from "$lib/ui/LeaveGuard.svelte";
   import { createLeaveGuard } from "$lib/leaveGuard.svelte";
+  import { featureEntries } from "$lib/featureGates";
 
   const id = $derived(page.params.id ?? "");
+  /** AI writing off for this account: no new drafts; past messages stay to copy. */
+  const aiDraft = $derived(featureEntries(page.data.session).aiDraft);
   const paramWeek = $derived(new URLSearchParams(page.url.search).get("week"));
 
   let client = $state<ClientDto | null>(null);
@@ -235,6 +238,24 @@
       <Button href={`/clients/${id}`}>Back to member</Button>
     {/snippet}
   </EmptyState>
+{:else if !aiDraft}
+  <!-- AI writing is off for this account: a draft lives only in the visit that wrote it, so all
+       that's left is the history to copy from -->
+  <PageHead
+    title={`Message ${firstName}`}
+    crumbs={[{ href: `/clients/${id}`, label: client.name }, { label: "Message" }]}
+    sub={`“${current.name}” · AI writing is off for this account, so no new drafts. Approved messages stay here to copy into LINE.`}
+  />
+  {#if messages.length === 0}
+    <EmptyState>
+      <p>No messages for {firstName} yet.</p>
+      {#snippet actions()}
+        <Button href={`/clients/${id}`}>Back to member</Button>
+      {/snippet}
+    </EmptyState>
+  {:else}
+    {@render history()}
+  {/if}
 {:else}
   <PageHead
     title={`Message ${firstName}`}
@@ -357,6 +378,11 @@
   {/if}
 
   {#if messages.length > 0}
+    {@render history()}
+  {/if}
+{/if}
+
+{#snippet history()}
     <div class="mt-16">
       <Panel title="Message history" count={`${messages.length} for ${firstName}`}>
         <div class="panel-body">
@@ -380,8 +406,7 @@
         </div>
       </Panel>
     </div>
-  {/if}
-{/if}
+{/snippet}
 
 <style>
   .weekbar {

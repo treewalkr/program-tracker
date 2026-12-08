@@ -22,6 +22,7 @@
   import Icon from "$lib/ui/Icon.svelte";
   import LeaveGuard from "$lib/ui/LeaveGuard.svelte";
   import { createLibraryGuard } from "$lib/libraryGuard.svelte";
+  import { featureEntries } from "$lib/featureGates";
   import { editChanged, hasDraft } from "$lib/libraryDraft";
 
   /** Below this library width the list and the reader stop sitting side by side. */
@@ -34,6 +35,8 @@
   let clients = $state<ClientDto[]>([]);
   let pickedClientId = $state("");
   let distilling = $state(false);
+  /** Distilling is AI writing: off for this account, what's distilled stays (and can be deleted), nothing new is. */
+  const aiDraft = $derived(featureEntries(page.data.session).aiDraft);
   let distillingClient = $state(false);
   let prefError = $state<string | null>(null);
   /** The API's 422 when a distill has nothing to learn from yet: an empty state, not a failure. */
@@ -557,8 +560,12 @@
   <Panel title="Learned preferences" count={prefs.length}>
     <div class="panel-body">
       <p class="lede">
-        Distilling reads your instructions, revision notes, reject reasons, and post-approval edits, and writes
-        them up as one standing style document the AI follows.
+        {#if aiDraft}
+          Distilling reads your instructions, revision notes, reject reasons, and post-approval edits, and writes
+          them up as one standing style document the AI follows.
+        {:else}
+          AI writing is off for this account, so nothing new is distilled. What's here stays, and you can delete it.
+        {/if}
       </p>
 
       <section class="pref-group" aria-labelledby="pref-trainer">
@@ -571,18 +578,22 @@
             </div>
             <pre class="body">{trainerPref.document}</pre>
             <div class="row-actions">
-              <Button small onclick={() => distill(null)} disabled={distilling}>
-                {distilling ? "Distilling…" : "Re-distill"}
-              </Button>
+              {#if aiDraft}
+                <Button small onclick={() => distill(null)} disabled={distilling}>
+                  {distilling ? "Distilling…" : "Re-distill"}
+                </Button>
+              {/if}
               <ConfirmButton label="Delete" confirmLabel="Really delete?" onconfirm={() => removePref(trainerPref!.id)} small variant="ghost" class="danger" />
             </div>
           </div>
         {:else}
           <div class="pref-empty">
             <p>Nothing distilled yet.</p>
-            <Button variant="primary" small onclick={() => distill(null)} disabled={distilling}>
-              {distilling ? "Distilling…" : "Distill trainer style"}
-            </Button>
+            {#if aiDraft}
+              <Button variant="primary" small onclick={() => distill(null)} disabled={distilling}>
+                {distilling ? "Distilling…" : "Distill trainer style"}
+              </Button>
+            {/if}
           </div>
         {/if}
       </section>
@@ -599,28 +610,33 @@
             </div>
             <pre class="body">{cp.document}</pre>
             <div class="row-actions">
-              <Button small onclick={() => distill(cp.clientId!)} disabled={distillingClient}>
-                {distillingClient ? "Distilling…" : "Re-distill"}
-              </Button>
+              {#if aiDraft}
+                <Button small onclick={() => distill(cp.clientId!)} disabled={distillingClient}>
+                  {distillingClient ? "Distilling…" : "Re-distill"}
+                </Button>
+              {/if}
               <ConfirmButton label="Delete" confirmLabel="Really delete?" onconfirm={() => removePref(cp.id)} small variant="ghost" class="danger" />
             </div>
           </div>
         {/each}
+        {#if !aiDraft && clientPrefs.length === 0}<p class="subtle">Nothing distilled for a member yet.</p>{/if}
 
-        <div class="picker">
-          <div class="pick">
-            <SelectCombobox
-              label="Member to distill for"
-              placeholder="Choose a member…"
-              options={clientOptions}
-              bind:value={pickedClientId}
-              emptyText="No members match"
-            />
+        {#if aiDraft}
+          <div class="picker">
+            <div class="pick">
+              <SelectCombobox
+                label="Member to distill for"
+                placeholder="Choose a member…"
+                options={clientOptions}
+                bind:value={pickedClientId}
+                emptyText="No members match"
+              />
+            </div>
+            <Button small onclick={() => pickedClient && distill(pickedClient.id)} disabled={!pickedClient || distillingClient}>
+              {distillingClient ? "Distilling…" : "Distill for member"}
+            </Button>
           </div>
-          <Button small onclick={() => pickedClient && distill(pickedClient.id)} disabled={!pickedClient || distillingClient}>
-            {distillingClient ? "Distilling…" : "Distill for member"}
-          </Button>
-        </div>
+        {/if}
       </section>
 
       {#if prefNothing}<p class="subtle" role="status">{prefNothing}</p>{/if}

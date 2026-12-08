@@ -9,7 +9,11 @@ import { splitLang, withLang } from "$lib/portal/lang";
  * member's portal off (the API keeps that route open).
  */
 export interface FeatureEntries {
-  /** Starting AI drafting: Ask AI (Draft chat), Generate / Draft next block / Generate week N, Fill with AI, Draft again. */
+  /**
+   * AI writing (the `ai_drafts` feature): Ask AI (Draft chat), Generate / Draft next block / Generate
+   * week N, Fill with AI, Draft again, drafting a weekly message, distilling preferences, "Remember
+   * this for next time?". What was written stays: review, approve, edit, copy, delete.
+   */
   aiDraft: boolean;
   /** Paste notes: Write program's Paste tab, the plan chat's paste start. */
   paste: boolean;
@@ -48,4 +52,15 @@ export function aiScreenLoadRedirect(screen: string, session: Session | undefine
   if (!to) return null;
   const { lang } = splitLang(url.pathname);
   return lang ? withLang(to, lang) : to;
+}
+
+/**
+ * A failed AI draft's way on (AI Generate): back to the version it revised, else run the same brief
+ * again in this visit, else back to the settings — or, with AI writing off, back to the member,
+ * since both of the last two only lead to starting a new draft.
+ */
+export function failedDraftAction(aiDraft: boolean, state: { hasParent: boolean; startedHere: boolean }): "previous" | "retry" | "settings" | "member" {
+  if (state.hasParent) return "previous";
+  if (!aiDraft) return "member";
+  return state.startedHere ? "retry" : "settings";
 }
