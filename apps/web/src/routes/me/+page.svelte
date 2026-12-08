@@ -302,7 +302,8 @@
 
   <div class="tabs wk" role="tablist" aria-label={t("app.title")}>
     <button type="button" role="tab" id="wk-this" aria-selected={tab === "this"} aria-controls="wk-panel" tabindex={tab === "this" ? 0 : -1} class:on={tab === "this"} onclick={() => (picked = "this")} onkeydown={onTabKey}>
-      {t("week.this")}
+      <!-- before the start date the first tab previews Week 1: call it by its name, not "this week" -->
+      {startsOn ? t("week.first") : t("week.this")}
     </button>
     {#if tabs.includes("next")}
       <button type="button" role="tab" id="wk-next" aria-selected={tab === "next"} aria-controls="wk-panel" tabindex={tab === "next" ? 0 : -1} class:on={tab === "next"} onclick={() => (picked = "next")} onkeydown={onTabKey}>

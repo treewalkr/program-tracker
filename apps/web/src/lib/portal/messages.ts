@@ -17,6 +17,7 @@ export const en = {
   "header.signOutFailed": "Couldn't sign out. Check your connection and try again.",
 
   "week.this": "This week",
+  "week.first": "Week 1",
   "week.next": "Next week",
   "week.range": "{from} – {to}",
   "week.anyDay": "Any day",
@@ -379,6 +380,7 @@ export const th: Record<MessageKey, string> = {
   "header.signOutFailed": "ออกจากระบบไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง",
 
   "week.this": "สัปดาห์นี้",
+  "week.first": "สัปดาห์ที่ 1",
   "week.next": "สัปดาห์หน้า",
   "week.range": "{from} – {to}",
   "week.anyDay": "วันไหนก็ได้",
