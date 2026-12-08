@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { localDateOf } from "@pt/shared";
 import { mockApi } from "./api";
 
 const isoWeekday = () => (new Date().getDay() + 6) % 7 + 1; // 1=Mon … 7=Sun
@@ -40,10 +41,10 @@ describe("mockApi cardio", () => {
     expect(before.some((l) => l.kind === "cardio" && l.cardio?.durationMin === 35)).toBe(true);
     expect(before.every((l) => l.kind === "exercises" || l.kind === "cardio")).toBe(true);
 
-    await mockApi.logSession({
+    const saved = await mockApi.logSession({
       clientId: "cl-nat",
       programId: "pg-nat-a",
-      date: new Date().toISOString().slice(0, 10),
+      date: localDateOf(Date.now()),
       kind: "cardio",
       cardio: { modality: "Bike", durationMin: 45, hrZone: 2 },
       sets: [],
@@ -56,5 +57,8 @@ describe("mockApi cardio", () => {
     // stored like the API: seconds filled from an old build's minutes
     expect(logged!.cardio).toEqual({ modality: "Bike", durationMin: 45, durationSec: 2700, hrZone: 2 });
     expect(logged!.sets).toEqual([]);
+    // the mock state is shared by every test file in the run: leave Nat's week as seeded
+    await mockApi.deleteSessionLog(saved.id);
+    expect((await mockApi.sessionLogs("cl-nat")).some((l) => l.cardio?.modality === "Bike")).toBe(false);
   });
 });
