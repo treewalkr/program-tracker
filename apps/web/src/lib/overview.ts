@@ -4,6 +4,7 @@ import {
   blockWeekOfDate,
   cardioDone,
   cardioUnitLabel,
+  cardioWeekStart,
   cardioWeekTotals,
   dayIntensityLevels,
   dayVolume,
@@ -72,8 +73,9 @@ export interface ClientStrip {
   weeks: StripDay[][];
   /** This week's sessions with no weekday ("any day") — they get no cell. */
   unscheduled: number;
-  /** This week's cardio progress vs the client target — hidden when unset. */
-  cardio?: { done: number; target: number; unitLabel: string } | null;
+  /** This week's cardio progress vs the client target — hidden when unset. `since` is the
+   *  week's first day: the block week (`cardioWeekStart`), else this row's Monday. */
+  cardio?: { done: number; target: number; unitLabel: string; since: string } | null;
   exception: ClientException;
   /** The block's last day, once it has passed: nothing is planned (or missed) after it. */
   ended?: string;
@@ -154,16 +156,19 @@ export function buildClientStrip(
   const currentWeek = weeks[weeks.length - 1];
   const graceFrom = addDays(today, -GRACE_DAYS);
   const strip: ClientStrip = { client, program: program?.name ?? null, weeks: [], unscheduled: 0, exception: "none" };
-  if (client.cardioTarget) {
-    strip.cardio = {
-      done: cardioDone(client.cardioTarget, cardioWeekTotals(logs, currentWeek[0])),
-      target: client.cardioTarget.value,
-      unitLabel: cardioUnitLabel(client.cardioTarget.unit),
-    };
-  }
 
   const hasPlan = !!program?.weeks?.length;
   const programLogs = program ? logs.filter((l) => l.programId === program.id) : [];
+  if (client.cardioTarget) {
+    // "This week's cardio" is the block week (any program's cardio counts), like the portal and the pace signal.
+    const since = cardioWeekStart(program, programLogs, today);
+    strip.cardio = {
+      done: cardioDone(client.cardioTarget, cardioWeekTotals(logs, since)),
+      target: client.cardioTarget.value,
+      unitLabel: cardioUnitLabel(client.cardioTarget.unit),
+      since,
+    };
+  }
   // After the last written week's last day the block has ended: no planned sessions there.
   const pos = hasPlan && program ? blockPosition(program, programLogs, nowOfDate(today)) : null;
   const endsOn = pos?.endsOn ?? null;

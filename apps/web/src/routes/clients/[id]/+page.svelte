@@ -29,11 +29,11 @@
   import DraftBanner from "$lib/components/DraftBanner.svelte";
   import StartDateDialog from "$lib/components/StartDateDialog.svelte";
   import { blockPulse, type WeekMetrics } from "$lib/metrics";
-  import { weekdayDayMonth } from "$lib/programEdit";
+  import { weekdayDayMonth, weekRangeLabel } from "$lib/programEdit";
   import { blockPosition, FEED_ONLY_KINDS, oneRepMaxKg, type BlockPosition, plannedVolume, profileOn, pulseCellSets, type PulseCell, type SignalProgram } from "@pt/shared";
   import { maxHrUntested } from "$lib/hrProfile";
   import PulseDrill from "$lib/components/PulseDrill.svelte";
-  import { cardioDone, cardioUnitLabel, cardioWeekTotals, isoWeekStart, placedWeekdays, sessionTag, sessionsByWeekday } from "@pt/shared";
+  import { addDays, cardioDone, cardioUnitLabel, cardioWeekStart, cardioWeekTotals, placedWeekdays, sessionTag, sessionsByWeekday } from "@pt/shared";
   import { fmtDate, weekOptions } from "$lib/format";
   import { chainPanel } from "$lib/chainPanel";
   import { localIso } from "$lib/overview";
@@ -262,7 +262,10 @@
   const weekCardio = $derived(currentWeek ? currentWeek.sessions.filter((s) => s.kind === "cardio").length : 0);
   const weekDays = $derived(currentWeek ? placedWeekdays(currentWeek.sessions) : []);
 
-  const cardioTotals = $derived(cardioWeekTotals(sessionLogRows, isoWeekStart(new Date())));
+  /** "This week's cardio": the active block's week containing today, else Mon–Sun (one rule, `cardioWeekStart`). */
+  const cardioSince = $derived(cardioWeekStart(current, sessionLogRows, todayStr));
+  const cardioRange = $derived(weekRangeLabel(cardioSince, addDays(cardioSince, 6)));
+  const cardioTotals = $derived(cardioWeekTotals(sessionLogRows, cardioSince));
   const cardioDoneVal = $derived(
     client?.cardioTarget ? cardioDone(client.cardioTarget, cardioTotals) : 0
   );
@@ -308,12 +311,12 @@
   }
 
   // ---- Cardio tab ----
-  const thisMonday = isoWeekStart(new Date());
   const cardioRows = $derived(cardioLogRows(sessionLogRows));
   const cardioToReview = $derived(cardioRows.filter((r) => r.state === "to_review").length);
-  const cardioWeekBars = $derived(cardioWeeks(sessionLogRows, thisMonday, 6));
-  const cardioTile = $derived(cardioTiles(sessionLogRows, current, thisMonday, todayStr));
-  const cardioDistance = $derived(distanceByModality(sessionLogRows, thisMonday));
+  // past bars are re-cut to the same weekday, so the last bar is "this week"
+  const cardioWeekBars = $derived(cardioWeeks(sessionLogRows, cardioSince, 6));
+  const cardioTile = $derived(cardioTiles(sessionLogRows, current, cardioSince, todayStr));
+  const cardioDistance = $derived(distanceByModality(sessionLogRows, cardioSince));
   let cardioModalities = $state<ModalityDto[]>([]);
   let reviewing = $state<string | null>(null);
   let allCardioLogs = $state(false);
@@ -762,7 +765,7 @@
         </div>
         {#if client.cardioTarget}
           <div>
-            <h3 class="side-h">Cardio this week</h3>
+            <h3 class="side-h">Cardio this week <span class="side-range">{cardioRange}</span></h3>
             <div class="panel cardio-box">
               <p class="cardio-line">
                 {cardioDoneVal} / {client.cardioTarget.value} {cardioLabel} · {cardioPct}%
@@ -1050,7 +1053,7 @@
             <p class="cardio-foot">Session load = session RPE × minutes. It measures training load, not fitness gained.</p>
           </div>
         </Panel>
-        <Panel title="Distance by modality" count="this week">
+        <Panel title="Distance by modality" count={`this week · ${cardioRange}`}>
           {#if cardioDistance.length}
             <table class="dist">
               <thead><tr><th>Modality</th><th class="r">Sessions</th><th class="r">Distance</th></tr></thead>
@@ -1234,6 +1237,7 @@
     letter-spacing: 0.04em;
     margin: 0 0 8px;
   }
+  .side-range { margin-left: 6px; font-weight: 500; text-transform: none; letter-spacing: 0; }
   .prog-box { padding: 4px 14px; }
   .prog-meta { display: inline-flex; align-items: center; gap: 8px; }
   .prog-row {

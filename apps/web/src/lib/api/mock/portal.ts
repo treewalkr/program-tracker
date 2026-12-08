@@ -2,6 +2,7 @@ import {
   addDays,
   blockPosition,
   blockWeekStart,
+  cardioWeekStart,
   lastSetsOf,
   lastWeightsOf,
   loadStep,
@@ -19,7 +20,6 @@ import {
   DisplayUnits,
   displayUnitsOf,
   cardioWeekTotals,
-  isoWeekStart,
   portalCardioLog,
   PortalProgressDto,
   type Vo2Protocol,
@@ -210,14 +210,26 @@ export function mockPortalWeek(now = Date.now(), scenario = mockScenario()): Por
     });
   }
   const target = mockState.clients.find((c) => c.id === CLIENT_ID)?.cardioTarget ?? null;
-  const cardio = portalCardio(target, mockState.logs.filter((l) => l.clientId === CLIENT_ID).map((l) => ({ date: l.date, kind: l.kind, cardio: l.cardio ?? null })), now);
+  const cardio = portalCardio(
+    target,
+    mockState.logs.filter((l) => l.clientId === CLIENT_ID).map((l) => ({ date: l.date, kind: l.kind, cardio: l.cardio ?? null })),
+    now,
+    mockCardioSince(CLIENT_ID, now),
+  );
   return { program: { id: program.id, name: program.name, startsOn: program.startsOn ?? null }, currentWeek, weeks, lastWeek, cardio, endedOn: ctx.endedOn };
+}
+
+/** First day of "this week's cardio", like the API: the active block's week, else Monday. */
+export function mockCardioSince(clientId: string, now = Date.now()): string {
+  const program = activeProgram(clientId);
+  const logs = program ? mockState.logs.filter((l) => l.programId === program.id).map((l) => ({ programId: l.programId, date: l.date, sets: [] })) : [];
+  return cardioWeekStart(program, logs, localDateOf(now));
 }
 
 /** Same shape and rules as `GET /v1/portal/progress`: this week, the recent cardio, one VO₂max trend. */
 export function mockPortalProgress(now = Date.now(), asked?: Vo2Protocol | null, scenario = mockScenario()): PortalProgressDto {
   const client = demoClient(scenario);
-  const weekStart = isoWeekStart(new Date(now));
+  const weekStart = mockCardioSince(client.id, now);
   const cardio = mockState.logs.filter((l) => l.clientId === client.id && l.kind === "cardio");
   const thisWeek = cardio.filter((l) => l.date >= weekStart).map((l) => ({ date: l.date, kind: l.kind, cardio: l.cardio ?? null }));
   const { minutes, sessions, load, byModality } = cardioWeekTotals(thisWeek, weekStart);
@@ -238,8 +250,8 @@ export function mockPortalProgress(now = Date.now(), asked?: Vo2Protocol | null,
   const protocols = [...new Set([...tests].reverse().map((a) => a.protocol))];
   const protocol = asked && protocols.includes(asked) ? asked : (protocols[0] ?? null);
   return PortalProgressDto.parse({
-    week: { minutes, sessions, load, byModality },
-    target: portalCardio(client.cardioTarget ?? null, thisWeek, now),
+    week: { minutes, sessions, load, byModality, since: weekStart },
+    target: portalCardio(client.cardioTarget ?? null, thisWeek, now, weekStart),
     recent,
     vo2: { protocols, protocol, points: tests.filter((a) => a.protocol === protocol).map((a) => ({ testedOn: a.testedOn, value: a.result })) },
   });

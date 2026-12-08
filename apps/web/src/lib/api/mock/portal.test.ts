@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { addDays, localDateOf, MEMBER_EDIT_CLEARS_REVIEW } from "@pt/shared";
+import { addDays, cardioWeekStart, localDateOf, MEMBER_EDIT_CLEARS_REVIEW } from "@pt/shared";
+import { nokClient } from "./data";
 import { mockApi, mockState } from "./api";
 import { EXPIRED_TOKEN, SIGNED_IN_TOKEN, mockPortalApi, mockPortalProgress, mockPortalWeek } from "./portal";
 import { PortalDuplicateError } from "../portalTypes";
@@ -177,6 +178,14 @@ describe("mock portal (the demo client over the trainer mock)", () => {
     expect(dto.lastWeek!.sessions.length).toBeGreaterThan(0);
     // the running demo has not ended
     expect(mockPortalWeek().endedOn).toBeNull();
+  });
+
+  test("this week's cardio is the same window as the API helper (the block week)", () => {
+    const program = mockState.programs.find((p) => p.clientId === nokClient.id && p.status === "active") ?? null;
+    const logs = program ? mockState.logs.filter((l) => l.programId === program.id).map((l) => ({ programId: l.programId, date: l.date, sets: [] })) : [];
+    const since = cardioWeekStart(program, logs, localDateOf(Date.now()));
+    expect(mockPortalProgress(Date.now(), null, "cardio").week.since).toBe(since);
+    expect(mockPortalWeek(Date.now(), "cardio").cardio?.since).toBe(since);
   });
 
   test("cardio demo: Nok's intervals with bpm from her HR zones, nothing of the profile itself", () => {

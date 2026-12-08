@@ -429,7 +429,19 @@ test("a session-load target counts RPE × minutes this week, labelled AU", () =>
   const nok = { ...client, cardioTarget: { unit: "session_load", value: 600 } } as unknown as ClientDto;
   const ride = { ...log("2026-11-03", null, [], "p1", "cardio"), cardio: { modality: "Cycling", durationSec: 3600, rpe: 4 } } as unknown as SessionLogDto;
   const s = buildClientStrip(nok, program([session("a", 1, 1)]), [ride], weeks, "2026-11-04");
-  expect(s.cardio).toEqual({ done: 240, target: 600, unitLabel: "AU" });
+  expect(s.cardio).toEqual({ done: 240, target: 600, unitLabel: "AU", since: "2026-11-02" });
+});
+
+test("the cardio chip counts the block week (#9)", () => {
+  // Week 1 starts Thu 3 Dec; cardio on Thu 3, Sat 5 and Tue 8 Dec — all three in block Week 1.
+  const pim = { ...client, cardioTarget: { unit: "sessions", value: 3 } } as unknown as ClientDto;
+  const p = { ...program([session("a", 1, 1)]), status: "active", startsOn: "2026-12-03", activatedAt: "2026-12-01T08:00:00.000Z" } as ProgramDto;
+  const run = (date: string) => ({ ...log(date, null, [], "p1", "cardio"), cardio: { modality: "Run", durationSec: 1800 } }) as unknown as SessionLogDto;
+  const s = buildClientStrip(pim, p, ["2026-12-03", "2026-12-05", "2026-12-08"].map(run), stripWeeks(new Date(2026, 11, 8, 9)), "2026-12-08");
+  // Mon–Sun would count only Tue 8.
+  expect(s.cardio).toEqual({ done: 3, target: 3, unitLabel: "sessions", since: "2026-12-03" });
+  // Without a program it is the calendar week.
+  expect(buildClientStrip(pim, null, ["2026-12-03", "2026-12-05", "2026-12-08"].map(run), stripWeeks(new Date(2026, 11, 8, 9)), "2026-12-08").cardio?.since).toBe("2026-12-07");
 });
 
 describe("skipped cardio (a neutral 'not done', never logged)", () => {
