@@ -29,3 +29,24 @@ export function sessionWorkspaces(session: Session | undefined): { current: Sess
  */
 export const brandSubLabel = (current: SessionWorkspace | null): string =>
   current && !current.own ? current.name : "Trainer workspace";
+
+const ENDED_WHY = {
+  removed: "you were removed from the team",
+  disabled: "the team was closed",
+  flag_off: "teams were turned off",
+} as const;
+
+/**
+ * A stored team stopped applying (`/auth/me` › `workspaceEnded`): the line the app shows once, and
+ * where to switch so the dead id is cleared — a re-add or a flag flip must never drop this session
+ * back into the team mid-work. `to` is the switch route's argument: null = your own account, or the
+ * team a team-only person landed in. Nothing for the no-team dead end (it has its own page).
+ */
+export function workspaceEndedNote(session: Session | undefined): { text: string; to: string | null } | null {
+  if (!session || session.kind === "signedOut") return null;
+  const ended = session.workspaceEnded;
+  const current = session.workspace;
+  if (!ended || !current) return null;
+  const where = current.own ? "your own account" : current.name;
+  return { text: `You're in ${where} now: ${ENDED_WHY[ended]}.`, to: current.own ? null : current.id };
+}

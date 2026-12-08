@@ -118,6 +118,17 @@ describe("mockTeam", () => {
     expect(mockTeam(q(""))).toBeNull();
   });
 
+  test("?team=ended: back in your own account with the note, until the app clears the dead team", () => {
+    storage();
+    const ended = mockTeam(q("team=ended"))!;
+    expect(ended.workspace).toMatchObject({ own: true, role: "owner" });
+    expect(ended.workspaces).toHaveLength(1);
+    expect(ended.workspaceEnded).toBe("removed");
+    mockSwitchWorkspace("mock-ws-own");
+    expect(mockTeam(q(""))!.workspaceEnded).toBeNull();
+    expect(mockTeam(q("team=ended"))!.workspaceEnded).toBe("removed");
+  });
+
   test("?flags=teams turns teams on alone", () => {
     expect(mockFlags(q("flags=teams")).teams).toBe(true);
     expect(mockFlags(q("")).teams).toBeUndefined();

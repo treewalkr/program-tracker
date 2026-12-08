@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { render } from "svelte/server";
 import type { Session, SessionWorkspace } from "$lib/api/auth";
-import { brandSubLabel, sessionWorkspaces, showSwitcher, workspaceOptions } from "$lib/workspaces";
+import { brandSubLabel, sessionWorkspaces, showSwitcher, workspaceEndedNote, workspaceOptions } from "$lib/workspaces";
 import WorkspaceSwitcher from "./WorkspaceSwitcher.svelte";
 
 const own: SessionWorkspace = { id: "me", name: "Mia Wong", own: true, role: "owner" };
@@ -40,5 +40,40 @@ describe("workspace switcher", () => {
     expect(body).toContain("Kai's Studio");
     const rail = render(WorkspaceSwitcher, { props: { workspaces: [own, kai], current: own, compact: true, onswitch: () => {} } }).body;
     expect(rail).toContain('aria-label="Team, Your account"');
+  });
+});
+
+describe("a team that stopped applying", () => {
+  const signedIn = (extra: Partial<Extract<Session, { kind: "signedIn" }>>): Session => ({
+    kind: "signedIn",
+    trainer: { id: "me", name: "Mia Wong", email: "mia@example.com", avatarUrl: null, isAdmin: false },
+    ...extra,
+  });
+  const at = (w: SessionWorkspace) => ({ ...w, capabilities: [] });
+
+  test("says why, once, and switches to where the session is now", () => {
+    expect(workspaceEndedNote(signedIn({ workspace: at(own), workspaceEnded: "removed" }))).toEqual({
+      text: "You're in your own account now: you were removed from the team.",
+      to: null,
+    });
+    expect(workspaceEndedNote(signedIn({ workspace: at(own), workspaceEnded: "disabled" }))?.text).toBe(
+      "You're in your own account now: the team was closed.",
+    );
+    expect(workspaceEndedNote(signedIn({ workspace: at(own), workspaceEnded: "flag_off" }))?.text).toBe(
+      "You're in your own account now: teams were turned off.",
+    );
+    // a team-only person lands in another team: the switch stores that one
+    expect(workspaceEndedNote(signedIn({ workspace: at(kai), workspaceEnded: "removed", memberOnly: true }))).toEqual({
+      text: "You're in Kai's Studio now: you were removed from the team.",
+      to: "kai",
+    });
+  });
+
+  test("nothing when the team still applies, for the no-team dead end, or signed out", () => {
+    expect(workspaceEndedNote(signedIn({ workspace: at(kai), workspaceEnded: null }))).toBeNull();
+    expect(workspaceEndedNote(signedIn({ workspace: null, workspaceEnded: "removed" }))).toBeNull();
+    expect(workspaceEndedNote(signedIn({}))).toBeNull();
+    expect(workspaceEndedNote({ kind: "signedOut" })).toBeNull();
+    expect(workspaceEndedNote(undefined)).toBeNull();
   });
 });

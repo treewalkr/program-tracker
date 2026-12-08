@@ -100,7 +100,7 @@ export function mockAccess(params: URLSearchParams): SessionAccess {
 
 const TEAM_KEY = "pt.mock.team";
 const PLACE_KEY = "pt.mock.workspace";
-export const MOCK_TEAMS = ["owner", "coach", "assistant", "member-only"] as const;
+export const MOCK_TEAMS = ["owner", "coach", "assistant", "member-only", "ended"] as const;
 export type MockTeam = (typeof MOCK_TEAMS)[number];
 
 /** The demo's places to work: your own account, Kai's Studio (Kai's account, a team) and Mia's Gym. */
@@ -119,12 +119,16 @@ function placesOf(demo: MockTeam): { all: SessionWorkspace[]; landing: string } 
     // no account of your own: two teams, never "Your account"
     case "member-only":
       return { all: [team("mock-ws-kai", "Kai's Studio", "coach"), team("mock-ws-mia", "Mia's Gym", "coach")], landing: "mock-ws-kai" };
+    // removed from Kai's Studio: back in your own account, the only place left
+    case "ended":
+      return { all: [OWN], landing: OWN.id };
   }
 }
 
 /**
  * The demo's team, kept for the tab like the role: `?team=owner|coach|assistant|member-only` fills
  * the session's workspace and workspaces (two places, so the switcher shows) and turns teams on;
+ * `?team=ended` is a coach just removed from Kai's Studio (the one-line note, until it's cleared);
  * `?team=off` clears it. Composes with `?role=` (the platform role) and `?flags=`. Where the demo
  * works now is kept apart (`mockSwitchWorkspace`), so a switch survives the reload.
  */
@@ -142,18 +146,20 @@ export function mockTeam(params: URLSearchParams): SessionTeams | null {
   }
   if (!(MOCK_TEAMS as readonly string[]).includes(demo)) return null;
   const { all, landing } = placesOf(demo as MockTeam);
-  let at = landing;
+  let stored: string | null = null;
   try {
-    at = sessionStorage.getItem(PLACE_KEY) ?? landing;
+    stored = sessionStorage.getItem(PLACE_KEY);
   } catch {
     // no storage: where the demo lands
   }
+  const at = stored ?? landing;
   const current = all.find((w) => w.id === at) ?? all.find((w) => w.id === landing)!;
   return {
     workspace: { ...current, capabilities: [...teamCapabilitiesOf(current.role)] },
     workspaces: all,
     memberOnly: demo === "member-only",
-    workspaceEnded: null,
+    // the stored team is gone until the app clears it (a switch: mockSwitchWorkspace)
+    workspaceEnded: demo === "ended" && stored === null ? "removed" : null,
   };
 }
 

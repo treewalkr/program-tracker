@@ -33,7 +33,8 @@
   import ViewAsBanner from "$lib/components/ViewAsBanner.svelte";
   import WorkspaceSwitcher from "$lib/components/WorkspaceSwitcher.svelte";
   import { mockSwitchWorkspace } from "$lib/api/mock/scenario";
-  import { brandSubLabel, sessionWorkspaces, showSwitcher } from "$lib/workspaces";
+  import { brandSubLabel, sessionWorkspaces, showSwitcher, workspaceEndedNote } from "$lib/workspaces";
+  import CloseButton from "$lib/ui/CloseButton.svelte";
   import type { SessionWorkspace } from "$lib/api/auth";
   import { viewAs } from "$lib/viewAs.svelte";
 
@@ -63,6 +64,25 @@
       switching = false;
     }
   }
+  /**
+   * A team that stopped applying (removed, closed, teams off): said once, and the dead id cleared
+   * with a switch to where the session already is, so a re-add or a flag flip never drops it back
+   * into the team mid-work (lib/workspaces).
+   */
+  let endedNote = $state<string | null>(null);
+  let endedCleared = false;
+  $effect(() => {
+    const note = workspaceEndedNote(data.session);
+    if (!note || endedCleared) return;
+    endedCleared = true;
+    const here = places.current?.id;
+    untrack(() => {
+      endedNote = note.text;
+      // a failed clear costs nothing: the next load says it again and retries
+      if (apiMode === "live") authApi.switchWorkspace(note.to).catch(() => (endedCleared = false));
+      else if (here) mockSwitchWorkspace(here);
+    });
+  });
   /** The Platform entries this session may open (by capability); none = no Platform group. */
   const platform = $derived(platformNav(sessionCapabilities(data.session)));
 
@@ -504,6 +524,12 @@
       </Note>
     {/if}
     <ReleaseBanner />
+    {#if endedNote}
+      <Note tone="warn" role="status" class="ended-note">
+        <span>{endedNote}</span>
+        <CloseButton small label="Dismiss" onclick={() => (endedNote = null)} />
+      </Note>
+    {/if}
     <!-- Pages without crumbs (menu pages) still get Back when reached from
          another page; a page's own crumbs Back takes over when it has one. -->
     {#if backNav.can && !planRoute}<p class="history-back"><BackButton fallback="/" /></p>{/if}
@@ -888,6 +914,16 @@
     margin: 8px 12px 0;
     padding: 6px 12px;
     flex: none;
+  }
+
+  .main :global(.ended-note) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px 6px 16px;
+    margin-bottom: 22px;
+    max-width: 100%;
   }
 
   /* layout placement for the global note component */
