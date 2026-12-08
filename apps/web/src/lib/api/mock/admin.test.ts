@@ -86,4 +86,11 @@ describe("demo teams", () => {
     expect(mockAdminApi.setRole("mock-t-lee", "support")).rejects.toThrow("platform role");
     expect(mockAdminApi.setTeam("mock-t-lee", "Lee's")).rejects.toThrow("can't own a team");
   });
+
+  test("platform accounts own teams but never join one; nobody adds themself; no role for a member", async () => {
+    expect(mockAdminApi.addMember("mock-t-kai", { trainerId: "mock-t-you", role: "coach", memberOnly: false })).rejects.toThrow("yourself");
+    expect(mockAdminApi.addMember("mock-t-kai", { trainerId: "mock-t-sue", role: "coach", memberOnly: false })).rejects.toThrow("can't join a team");
+    expect(mockAdminApi.setRole("mock-t-mia", "support")).rejects.toThrow("remove them from the team first");
+    expect((await mockAdminApi.setTeam("mock-t-sue", "Sue's Desk")).find((r) => r.id === "mock-t-sue")?.teamName).toBe("Sue's Desk");
+  });
 });

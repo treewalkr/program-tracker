@@ -77,6 +77,9 @@ function featuresOf(id: string): TrainerFeatures {
   };
 }
 
+/** The API's refusal for a platform account as a member (routes/admin.ts). */
+const PLATFORM_MEMBER = "a platform admin or support account can't join a team — use View as to look inside an account";
+
 /** The API's refusals for team-only (lib/admin memberOnlyProblem). */
 function memberOnlyProblem(person: TrainerAccount, inTeam: boolean): string | null {
   if (person.isAdmin || person.platformRole) return "a platform admin or support account can't be team-only";
@@ -166,6 +169,8 @@ export const mockAdminApi = {
     if ("trainerId" in body) {
       const person = find(body.trainerId);
       if (person.id === team.id) throw new Error("the owner is already in their own team");
+      if (person.id === "mock-t-you") throw new Error("you can't add yourself to a team");
+      if (person.isAdmin || person.platformRole) throw new Error(PLATFORM_MEMBER);
       if (members.some(([w, m]) => w === teamId && m === person.id)) throw new Error(`${person.name} is already in this team`);
       if (body.memberOnly && !person.memberOnly) {
         const problem = memberOnlyProblem(person, true);
@@ -202,6 +207,7 @@ export const mockAdminApi = {
     const row = find(id);
     if (row.isAdmin) throw new Error("the admin account's role can't be changed");
     if (role && row.memberOnly) throw new Error("a team-only person can't hold a platform role");
+    if (role && members.some(([, m]) => m === id)) throw new Error("they're in a team — remove them from the team first");
     return withTeams(put({ ...row, platformRole: role }));
   },
 };

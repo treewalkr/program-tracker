@@ -67,6 +67,7 @@
     if (/own access/i.test(detail)) return "You can't turn off your own access.";
     if (/admin only/i.test(detail)) return "Your role can't do that — ask an admin.";
     if (/team-only|platform role/i.test(detail)) return "Someone who works only in a team can't hold a platform role — make them a regular trainer first.";
+    if (/in a team/i.test(detail)) return "They're in a team: remove them from it first. Admin and support look inside accounts through View as.";
     if (act === "role") return "Couldn't change the role — check your connection and try again.";
     if (act === "regular") return "Couldn't make them a regular trainer — check your connection and try again.";
     const what = act === "remove" ? "remove the invite" : `turn access ${act}`;
@@ -705,7 +706,7 @@
               {/if}
               {#if teamsOn && canManage && teamOpen === t.id}
                 <div class="featp" id="t-team-{t.id}">
-                  <TrainerTeam team={t} trainers={trainers ?? []} calls={accounts} onlist={(list) => (trainers = list)} onsay={say} />
+                  <TrainerTeam team={t} trainers={trainers ?? []} calls={accounts} onlist={(list) => (trainers = list)} onsay={say} {meId} />
                 </div>
               {/if}
             </li>

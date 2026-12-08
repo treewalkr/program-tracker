@@ -41,9 +41,11 @@
     onlist: (trainers: TrainerAccount[]) => void;
     /** Polite announcement of what happened. */
     onsay?: (text: string) => void;
+    /** Who is signed in: never offered as a member (nobody adds themself). */
+    meId?: string | null;
   }
 
-  let { team, trainers, calls, onlist, onsay }: Props = $props();
+  let { team, trainers, calls, onlist, onsay, meId = null }: Props = $props();
 
   const ROLE_OPTIONS: SelectOption<MemberRole>[] = [
     { value: "coach", label: MEMBER_ROLE_INFO.coach.label, description: MEMBER_ROLE_INFO.coach.description },
@@ -56,10 +58,13 @@
       .flatMap((t) => (t.teams ?? []).filter((m) => m.workspaceId === team.id).map((m) => ({ person: t, role: m.role as MemberRole })))
       .sort((a, b) => a.person.name.localeCompare(b.person.name)),
   );
-  /** Anyone may join but the owner and whoever is already in. */
+  /**
+   * Who may join: not the owner, not whoever is already in, not yourself, and never a platform
+   * account (admin or support look inside an account through View as, which leaves a record).
+   */
   const candidates = $derived(
     trainers
-      .filter((t) => t.id !== team.id && !members.some((m) => m.person.id === t.id))
+      .filter((t) => t.id !== team.id && t.id !== meId && !t.isAdmin && !t.platformRole && !members.some((m) => m.person.id === t.id))
       .map((t) => ({ value: t.id, label: t.name, hint: t.email })),
   );
 
