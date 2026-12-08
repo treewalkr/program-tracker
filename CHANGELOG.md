@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### New
+- **You choose what each member can do in their portal.** A member's portal card has three switches: *Log sessions*, *See next week* and *Progress tab*. Turn one off and that part leaves the member's portal on their next tap, with no need to sign them out. Members you haven't changed keep everything on. The member portal guide covers the three switches.
+  - th: **เลือกได้แล้วว่าเมมเบอร์แต่ละคนทำอะไรในพอร์ทัลได้บ้าง** บนการ์ดพอร์ทัลของเมมเบอร์มีสวิตช์ 3 ตัว คือ *Log sessions*, *See next week* และ *Progress tab* พอปิดตัวไหน ส่วนนั้นก็หายจากพอร์ทัลของเมมเบอร์ตั้งแต่การแตะครั้งถัดไป ไม่ต้องให้เขาออกจากระบบก่อน ส่วนเมมเบอร์ที่ยังไม่ได้ตั้งอะไรก็ใช้ได้ครบเหมือนเดิม คู่มือพอร์ทัลเมมเบอร์ก็อธิบายสวิตช์ทั้งสามไว้แล้วด้วย
+- **More than one admin, and a support role.** On Platform › Trainers, an admin can make another trainer an *Admin* or *Support*. Support reads the trainer list, answers feedback and can view a trainer's account read-only. Support can't change trainers, roles, features or settings.
+  - th: **มีแอดมินได้มากกว่าหนึ่งคน และมีบทบาท Support เพิ่มมา** ที่ Platform › Trainers แอดมินตั้งเทรนเนอร์คนอื่นเป็น *Admin* หรือ *Support* ได้ Support ดูรายชื่อเทรนเนอร์ ตอบฟีดแบ็ก และเปิดดูบัญชีของเทรนเนอร์แบบอ่านอย่างเดียวได้ แต่แก้เทรนเนอร์ บทบาท ฟีเจอร์ หรือการตั้งค่าไม่ได้
+- **Features can be set per trainer.** Each trainer on Platform › Trainers has a *Features* panel. Plan chat, AI writing, Paste import and Client portal either follow everyone's default or are set for that trainer only, and a feature that's off is hidden in that trainer's app. While Client portal is off for a trainer, their members can't sign in to the portal; they get back in as soon as it's on again.
+  - th: **ตั้งฟีเจอร์แยกรายเทรนเนอร์ได้แล้ว** เทรนเนอร์แต่ละคนใน Platform › Trainers มีแผง *Features* ของตัวเอง Plan chat, AI writing, Paste import และ Client portal จะใช้ค่าเดียวกับทุกคนหรือตั้งเฉพาะเทรนเนอร์คนนั้นก็ได้ ฟีเจอร์ไหนปิดอยู่ก็จะไม่ขึ้นในแอปของเทรนเนอร์คนนั้น ถ้าปิด Client portal ของเทรนเนอร์คนไหน เมมเบอร์ของเขาจะเข้าพอร์ทัลไม่ได้ พอเปิดกลับมาก็เข้าได้เหมือนเดิมทันที
+
 ## v0.1.61 — 2026-12-03
 
 ### New
