@@ -12,7 +12,7 @@
   import { errorText, saveErrorText } from "$lib/api/errors";
   import { fmtSet } from "$lib/format";
   import { localIso } from "$lib/overview";
-  import { weekRangeLabel, weekTabDates } from "$lib/programEdit";
+  import { weekdayDayMonth, weekRangeLabel, weekTabDates } from "$lib/programEdit";
   import { recapCounts, recapNotes, saveRecap, type RecapNote } from "$lib/logRecap";
   import SaveRecap, { type NextState } from "$lib/components/SaveRecap.svelte";
   import {
@@ -586,6 +586,15 @@
     if (!mismatch?.dateIn) return;
     date = mismatch.dateIn;
     dateTyped = null;
+    pickNote = null;
+  }
+
+  /** "Log Week 2's Session 3": the same slot in the date's week, keeping the date the trainer chose. */
+  async function logInDateWeek(week: number) {
+    const keep = date;
+    await changeWeek(String(week));
+    if (selectedWeekNumber !== week) return;
+    date = keep;
     pickNote = null;
   }
 
@@ -1573,9 +1582,9 @@
             <Note tone="warn" role="note" class="week-note">
               <span>
                 {#if mismatch.kind === "after-end"}
-                  The block ended {fmtLongDay(mismatch.endsOn)}. This logs against Week {selectedWeekNumber}.
+                  The block ended {weekdayDayMonth(mismatch.endsOn)}. This logs against Week {selectedWeekNumber}.
                 {:else}
-                  {fmtLongDay(date)} is in Week {mismatch.dateWeek}, but this is a Week {selectedWeekNumber} session ({weekRangeLabel(mismatch.start, mismatch.end)}).
+                  {weekdayDayMonth(date)} is in Week {mismatch.dateWeek}, but this is a Week {selectedWeekNumber} session ({weekRangeLabel(mismatch.start, mismatch.end)}).
                   {mismatch.kind === "late" ? `It will count for Week ${selectedWeekNumber}.` : `On the training week it will count for Week ${mismatch.dateWeek}.`}
                 {/if}
               </span>
@@ -1585,7 +1594,7 @@
                     <Button variant="ghost" small type="button" onclick={dateInSessionWeek}>Date it in Week {selectedWeekNumber}</Button>
                   {/if}
                   {#if mismatchSlot}
-                    <Button variant="ghost" small type="button" onclick={() => changeWeek(String(mismatchSlot.week))}>
+                    <Button variant="ghost" small type="button" onclick={() => logInDateWeek(mismatchSlot.week)}>
                       Log Week {mismatchSlot.week}'s {mismatchSlot.name}
                     </Button>
                   {/if}
