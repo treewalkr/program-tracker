@@ -177,6 +177,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
       }
     },
     {
+      feature: "ai_drafts",
       body: AiGenerationModel.generate,
     }
   )
@@ -197,7 +198,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
         throw err;
       }
     },
-    { body: AiGenerationModel.fill }
+    { feature: "ai_drafts", body: AiGenerationModel.fill }
   )
   .get(
     "/generations",
@@ -374,6 +375,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
       }
     },
     {
+      feature: "ai_drafts",
       params: t.Object({ id: t.String() }),
       body: AiGenerationModel.revise,
     }

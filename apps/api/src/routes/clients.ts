@@ -240,6 +240,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       return portalStatus(client);
     },
     {
+      feature: "client_portal",
       params: t.Object({ id: t.String() }),
       response: { 200: PortalStatus, 404: ErrorBody },
       detail: { summary: "This client's portal access: on/off, the access link, Google and last seen" },
@@ -258,6 +259,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       return portalStatus(updated);
     },
     {
+      feature: "client_portal",
       params: t.Object({ id: t.String() }),
       response: { 200: PortalStatus, 404: ErrorBody },
       detail: { summary: "Turn the client portal on (creates the access link)" },
@@ -276,6 +278,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       return portalStatus(updated);
     },
     {
+      feature: "client_portal",
       params: t.Object({ id: t.String() }),
       response: { 200: PortalStatus, 404: ErrorBody },
       detail: { summary: "New access link; the old one stops working and every portal session signs out" },
