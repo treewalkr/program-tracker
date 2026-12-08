@@ -145,11 +145,23 @@ describe("portalCardio", () => {
   const MON = new Date(2026, 10, 16, 12).getTime(); // Monday
   const WED = new Date(2026, 10, 18, 12).getTime();
   const run = (date: string, min: number) => ({ date, kind: "cardio", cardio: { modality: "Run", durationMin: min, hrZone: 2 } });
-  test("this ISO week's cardio against the coach's weekly target, the same count the coach's signal uses", () => {
+  test("by default the calendar week's cardio (from Monday) against the coach's weekly target, the same count the coach's signal uses", () => {
     const logs = [run("2026-11-15", 60), run("2026-11-16", 30), run("2026-11-18", 60)];
-    expect(portalCardio({ unit: "minutes", value: 120 }, logs, WED)).toEqual({ unit: "minutes", target: 120, done: 90, sessions: 2, minutes: 90 });
-    expect(portalCardio({ unit: "sessions", value: 3 }, logs.slice(0, 2), MON)).toEqual({ unit: "sessions", target: 3, done: 1, sessions: 1, minutes: 30 });
+    expect(portalCardio({ unit: "minutes", value: 120 }, logs, WED)).toEqual({ unit: "minutes", target: 120, done: 90, sessions: 2, minutes: 90, since: "2026-11-16" });
+    expect(portalCardio({ unit: "sessions", value: 3 }, logs.slice(0, 2), MON)).toEqual({ unit: "sessions", target: 3, done: 1, sessions: 1, minutes: 30, since: "2026-11-16" });
     expect(portalCardio(null, logs, WED)).toBeNull();
+  });
+
+  test("portalCardio counts from the given start", () => {
+    // A block week that began on Sunday 15 Nov: Sunday's run is this week's.
+    const logs = [run("2026-11-14", 45), run("2026-11-15", 60), run("2026-11-18", 30)];
+    expect(portalCardio({ unit: "minutes", value: 120 }, logs, WED, "2026-11-15")).toEqual({ unit: "minutes", target: 120, done: 90, sessions: 2, minutes: 90, since: "2026-11-15" });
+  });
+
+  test("after the block has ended there is no target: what was done is marked ended, nothing done is no card", () => {
+    const logs = [run("2026-11-16", 35)];
+    expect(portalCardio({ unit: "minutes", value: 180 }, logs, WED, "2026-11-16", true)).toEqual({ unit: "minutes", target: 180, done: 35, sessions: 1, minutes: 35, since: "2026-11-16", ended: true });
+    expect(portalCardio({ unit: "minutes", value: 180 }, [], WED, "2026-11-16", true)).toBeNull();
   });
 });
 

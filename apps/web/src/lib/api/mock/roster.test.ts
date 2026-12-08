@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mockApi } from "./api";
+import { mockApi, mockState } from "./api";
 
 describe("mockApi roster (mirrors /v1/clients/roster)", () => {
   test("pages every client with counts; `all` leaves archived out, the archived filter shows them", async () => {
@@ -41,5 +41,17 @@ describe("mockApi roster (mirrors /v1/clients/roster)", () => {
     expect(withProgram?.program?.week).toBeGreaterThanOrEqual(1);
     expect(items[0].lastSessionAt).not.toBeNull();
     expect(mockApi.roster({ limit: 20 })).rejects.toThrow();
+  });
+
+  test("weeks is the written weeks, not the block plan's row count", async () => {
+    const p = mockState.programs.find((x) => x.status === "active" && x.clientId && x.weeks.length > 0)!;
+    const saved = p.phasing;
+    p.phasing = { plannedWeeks: p.weeks.length + 2, phase: "accumulation" };
+    try {
+      const { items } = await mockApi.roster({ limit: 50 });
+      expect(items.find((c) => c.id === p.clientId)?.program?.weeks).toBe(p.weeks.length);
+    } finally {
+      p.phasing = saved;
+    }
   });
 });

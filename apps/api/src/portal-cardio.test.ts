@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 import { assessments, clientHrProfiles, clients, db, programs, sessionLogs, trainers } from "@pt/db";
-import { computeHrZones, localDateOf } from "@pt/shared";
+import { addDays, computeHrZones, localDateOf, nowOfDate } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { CLIENT_COOKIE, createClientSession } from "./lib/client-auth";
+import { loadPortalProgress, loadPortalWeek } from "./lib/portal";
 import { app } from "./app";
 
 assertTestDatabaseUrl(process.env.DATABASE_URL);
@@ -182,7 +183,7 @@ describe.skipIf(!dbUp)("portal cardio", () => {
     expect(r.status).toBe(200);
     expect(r.body.week).toMatchObject({ minutes: 33, sessions: 1, load: 231 });
     expect(r.body.week.byModality.Running).toEqual({ minutes: 33, sessions: 1, load: 231, distanceKm: 5.2 });
-    expect(r.body.target).toEqual({ unit: "session_load", target: 600, done: 231, sessions: 1, minutes: 33 });
+    expect(r.body.target).toEqual({ unit: "session_load", target: 600, done: 231, sessions: 1, minutes: 33, since: today });
     expect(r.body.recent[0]).toMatchObject({ modality: "Running", durationSec: 1980, load: 231, trainerFeedback: "Strong last rep.", skipped: false });
     expect(r.body.vo2).toEqual({ protocols: ["run_1_5mile", "cooper_12min"], protocol: "run_1_5mile", points: [{ testedOn: "2026-10-15", value: 43.8 }] });
     const cooper = await call("GET", "/v1/portal/progress?protocol=cooper_12min", { token });
@@ -210,5 +211,74 @@ describe.skipIf(!dbUp)("portal cardio", () => {
     expect(cross.status).toBe(422);
     const mine = await db.select().from(sessionLogs).where(eq(sessionLogs.clientId, otherId));
     expect(mine).toHaveLength(0);
+  });
+});
+
+describe.skipIf(!dbUp)("this week's cardio follows the block week (#9)", () => {
+  let trainerId = "";
+  let runningId = "";
+  let endedId = "";
+  // Week 1 starts Thu 3 Dec: on Tue 8 Dec the block week is 3–9 Dec, the calendar week 7–13 Dec.
+  const startsOn = "2026-12-03";
+  const TUE = nowOfDate("2026-12-08");
+  const SAT_AFTER_END = nowOfDate("2026-12-12");
+
+  beforeAll(async () => {
+    const [tr] = await db.insert(trainers).values({ name: "Coach Block", email: `${RUN}-block@coach.dev` }).returning();
+    trainerId = tr.id;
+    const target = { unit: "sessions" as const, value: 3 };
+    const [running, ended] = await db
+      .insert(clients)
+      .values([
+        { trainerId, name: "Pim", portalEnabledAt: new Date(), cardioTarget: target },
+        { trainerId, name: "Mew", portalEnabledAt: new Date(), cardioTarget: target },
+      ])
+      .returning();
+    runningId = running.id;
+    endedId = ended.id;
+    // one written week: the block runs 3–9 Dec and has ended by Sat 12 Dec
+    const block = (clientId: string, name: string) => ({
+      trainerId,
+      clientId,
+      name,
+      status: "active" as const,
+      activatedAt: new Date(`${startsOn}T09:00:00`),
+      startsOn,
+      sessions: [{ week: 1, sessions: [{ id: crypto.randomUUID(), name: "Run", seq: 1, order: 0, weekday: null, kind: "cardio", exercises: [], cardio: { modality: "Running", durationMin: 30 } }] }] as never,
+    });
+    const [p, q] = await db.insert(programs).values([block(running.id, "Pim block"), block(ended.id, "Mew block")]).returning();
+    const run = (clientId: string, programId: string, date: string) => ({ clientId, programId, date, kind: "cardio" as const, cardio: { modality: "Running", durationSec: 1800 } });
+    await db.insert(sessionLogs).values([
+      // the day before Week 1 (not counted), its first day (a Thursday: before the calendar week), and Tuesday
+      run(running.id, p.id, "2026-12-02"),
+      run(running.id, p.id, "2026-12-03"),
+      run(running.id, p.id, "2026-12-08"),
+      // Mew: a run in Week 1 and one on Fri 11 Dec, after the end
+      run(ended.id, q.id, "2026-12-05"),
+      run(ended.id, q.id, "2026-12-11"),
+    ]);
+  });
+  afterAll(async () => {
+    await db.delete(trainers).where(inArray(trainers.id, [trainerId]));
+  });
+
+  test("/week counts the block week's cardio, from its first day", async () => {
+    const w = await loadPortalWeek(runningId, TUE);
+    expect(w.cardio).toEqual({ unit: "sessions", target: 3, done: 2, sessions: 2, minutes: 60, since: "2026-12-03" });
+    expect(w.endedOn).toBeNull();
+  });
+
+  test("/progress counts the same week and says where it starts", async () => {
+    const r = await loadPortalProgress(runningId, TUE);
+    expect(r.week).toMatchObject({ sessions: 2, minutes: 60, since: "2026-12-03" });
+    expect(r.target).toEqual({ unit: "sessions", target: 3, done: 2, sessions: 2, minutes: 60, since: "2026-12-03" });
+  });
+
+  test("after the block has ended the week keeps the block's weekday and has no target", async () => {
+    const w = await loadPortalWeek(endedId, SAT_AFTER_END);
+    expect(w.endedOn).toBe("2026-12-09");
+    expect(w.cardio).toEqual({ unit: "sessions", target: 3, done: 1, sessions: 1, minutes: 30, since: "2026-12-10", ended: true });
+    const r = await loadPortalProgress(endedId, SAT_AFTER_END);
+    expect(r.target).toMatchObject({ since: "2026-12-10", sessions: 1, ended: true });
   });
 });

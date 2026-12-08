@@ -2,12 +2,12 @@ import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
 import { assessments, clientHrProfiles, clients, db, exercises, programs, sessionLogs, setLogs, type ProgramRow } from "@pt/db";
 import {
   addDays,
-  blockAnchorDate,
+  blockPosition,
   blockWeekStart,
+  cardioWeekStart,
   lastSetsOf,
   lastWeightsOf,
   loadStep,
-  isoWeekStart,
   latestLogBySession,
   localDateOf,
   portalLogEntry,
@@ -19,7 +19,6 @@ import {
   cardioWeekTotals,
   profileOn,
   sessionDateIn,
-  weekOf,
   weekSessions,
   type CardioTarget,
   type Equipment,
@@ -62,6 +61,10 @@ export interface PortalWeekContext {
   lastWeekStart: string | null;
   /** Program session ids planned in the previous block week: still loggable as a grace window. */
   lastWeekSessionIds: Set<string>;
+  /** The block's last day once it has passed (after the last written week); null while it runs. */
+  endedOn: string | null;
+  /** First day of "this week's cardio": the block week containing today (`cardioWeekStart`). */
+  cardioSince: string;
 }
 
 /** Block-week math for the active program — the same anchor as signals and the client page. */
@@ -71,8 +74,10 @@ export async function portalWeekContext(clientId: string, now = Date.now()): Pro
   const logs = await db.select({ date: sessionLogs.date }).from(sessionLogs).where(eq(sessionLogs.programId, program.id));
   const signalLogs = logs.map((l) => ({ programId: program.id, date: l.date, sets: [] }));
   const sp = toSignalProgram(program);
-  const currentWeek = weekOf(sp, signalLogs, now);
-  const startDate = blockWeekStart(blockAnchorDate(sp, signalLogs).slice(0, 10), currentWeek);
+  // Not clamped: after the last written week the current week keeps counting (and is empty).
+  const pos = blockPosition(sp, signalLogs, now);
+  const currentWeek = pos.week;
+  const startDate = blockWeekStart(pos.startsOn, currentWeek);
   return {
     program,
     currentWeek,
@@ -82,6 +87,8 @@ export async function portalWeekContext(clientId: string, now = Date.now()): Pro
     currentSessionIds: new Set(weekSessions(program.sessions, currentWeek).map((s) => s.id)),
     lastWeekStart: currentWeek > 1 ? addDays(startDate, -7) : null,
     lastWeekSessionIds: new Set(currentWeek > 1 ? weekSessions(program.sessions, currentWeek - 1).map((s) => s.id) : []),
+    endedOn: pos.state === "ended" ? pos.endsOn : null,
+    cardioSince: cardioWeekStart(sp, signalLogs, localDateOf(now)),
   };
 }
 
@@ -90,7 +97,7 @@ export async function portalWeekContext(clientId: string, now = Date.now()): Pro
 export async function loadPortalWeek(clientId: string, now = Date.now(), opts: { nextWeek?: boolean } = {}): Promise<PortalWeekDto> {
   const ctx = await portalWeekContext(clientId, now);
   if (!ctx) return { program: null, currentWeek: null, weeks: [] };
-  const { program, currentWeek, startDate, started, lastWeekStart } = ctx;
+  const { program, currentWeek, startDate, started, lastWeekStart, endedOn } = ctx;
   const [client] = await db
     .select({ oneRepMaxes: clients.oneRepMaxes, cardioTarget: clients.cardioTarget })
     .from(clients)
@@ -155,19 +162,28 @@ export async function loadPortalWeek(clientId: string, now = Date.now(), opts: {
     });
   }
   const lastWeek = await lastWeekCatchUp();
-  return { program: { id: program.id, name: program.name, startsOn: program.startsOn ?? null }, currentWeek, weeks, lastWeek, cardio: await cardioThisWeek(clientId, client?.cardioTarget ?? null, now) };
+  return {
+    program: { id: program.id, name: program.name, startsOn: program.startsOn ?? null },
+    currentWeek,
+    weeks,
+    lastWeek,
+    cardio: await cardioThisWeek(clientId, client?.cardioTarget ?? null, now, ctx.cardioSince, endedOn != null),
+    endedOn,
+  };
 }
 
 /** How many recent cardio logs the progress tab lists. */
 const RECENT_CARDIO = 12;
 
 /**
- * `GET /v1/portal/progress`: this ISO week's cardio (totals and the coach's
- * target), the recent cardio logs with the coach's feedback, and one VO₂max
- * trend (the asked protocol, else the newest test's). Any program counts.
+ * `GET /v1/portal/progress`: this week's cardio (the block week, else Mon–Sun:
+ * totals and the coach's target), the recent cardio logs with the coach's feedback,
+ * and one VO₂max trend (the asked protocol, else the newest test's). Any program's
+ * cardio counts.
  */
 export async function loadPortalProgress(clientId: string, now: number, asked?: Vo2Protocol): Promise<PortalProgressDto> {
-  const weekStart = isoWeekStart(new Date(now));
+  const ctx = await portalWeekContext(clientId, now);
+  const weekStart = ctx?.cardioSince ?? cardioWeekStart(null, [], localDateOf(now));
   const [client] = await db.select({ cardioTarget: clients.cardioTarget }).from(clients).where(eq(clients.id, clientId));
   const [weekLogs, recentRows, tests] = await Promise.all([
     db
@@ -197,8 +213,8 @@ export async function loadPortalProgress(clientId: string, now: number, asked?: 
   const protocols = [...new Set([...tests].reverse().map((t) => t.protocol))];
   const protocol = asked && protocols.includes(asked) ? asked : (protocols[0] ?? null);
   return {
-    week: { minutes, sessions, load, byModality },
-    target: portalCardio(client?.cardioTarget ?? null, weekLogs, now),
+    week: { minutes, sessions, load, byModality, since: weekStart },
+    target: portalCardio(client?.cardioTarget ?? null, weekLogs, now, weekStart, ctx?.endedOn != null),
     recent: recentRows.map(portalCardioLog),
     vo2: {
       protocols,
@@ -208,14 +224,14 @@ export async function loadPortalProgress(clientId: string, now: number, asked?: 
   };
 }
 
-/** This ISO week's cardio against the coach's target — any program, as the coach's pace check counts it. */
-async function cardioThisWeek(clientId: string, target: CardioTarget | null, now: number) {
+/** This week's cardio (from `since`, the block week) against the coach's target — any program, as the coach's pace check counts it. */
+async function cardioThisWeek(clientId: string, target: CardioTarget | null, now: number, since: string, ended: boolean) {
   if (!target) return null;
   const logs = await db
     .select({ date: sessionLogs.date, kind: sessionLogs.kind, cardio: sessionLogs.cardio })
     .from(sessionLogs)
-    .where(and(eq(sessionLogs.clientId, clientId), eq(sessionLogs.kind, "cardio"), gte(sessionLogs.date, isoWeekStart(new Date(now)))));
-  return portalCardio(target, logs, now);
+    .where(and(eq(sessionLogs.clientId, clientId), eq(sessionLogs.kind, "cardio"), gte(sessionLogs.date, since)));
+  return portalCardio(target, logs, now, since, ended);
 }
 
 /**

@@ -12,7 +12,7 @@ import {
   type SessionLogRow,
   type SetLogRow,
 } from "@pt/db";
-import { bySeverity, cardioBehindSignal, clientLogSignals, clientNoteSignals, FEED_ONLY_KINDS, computeSignals, lowReadinessSignals, painFlagSignals, deloadRulesText, effectiveDeload, timedExerciseIds, timedSlotIds, weekOf } from "@pt/shared";
+import { bySeverity, cardioBehindSignal, cardioWeekStart, localDateOf, clientLogSignals, clientNoteSignals, FEED_ONLY_KINDS, computeSignals, lowReadinessSignals, painFlagSignals, deloadRulesText, effectiveDeload, timedExerciseIds, timedSlotIds, weekOf } from "@pt/shared";
 import { trainerDeloadSettings } from "./deload";
 import type { Signal, SignalLog, SignalProgram } from "@pt/shared";
 
@@ -164,7 +164,9 @@ export async function computeTrainerSignals(
         client.cardioTarget,
         clientLogs,
         now,
-        client.createdAt.toISOString()
+        client.createdAt.toISOString(),
+        // the block week of the active program, else Mon–Sun
+        cardioWeekStart(program ? toSignalProgram(program) : null, clientLogs, localDateOf(now))
       );
       if (behind) signals.push(behind);
     }

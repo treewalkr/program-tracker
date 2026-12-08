@@ -30,10 +30,22 @@
   });
 
   let nullPhasing = $state<ProgramPhasingDto | null>(null);
+
+  /** Planned ahead: eight plan rows over six written weeks. */
+  let aheadPhasing = $state<ProgramPhasingDto | null>({
+    plannedWeeks: 8,
+    phase: "accumulation",
+    nextPhase: "intensification",
+    weeks: Array.from({ length: 8 }, (_, i) => ({ week: i + 1, directive: i === 7 ? ("deload" as const) : i === 0 ? ("base" as const) : ("+volume" as const) })),
+  });
 </script>
 
 <Story name="Active Phasing" asChild>
   <PhasingEditor bind:phasing={samplePhasing} weeksCount={4} />
+</Story>
+
+<Story name="Plan longer than the written weeks" asChild>
+  <PhasingEditor bind:phasing={aheadPhasing} weeksCount={6} />
 </Story>
 
 <Story name="Disabled Phasing" asChild>

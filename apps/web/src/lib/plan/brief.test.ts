@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { INSTRUCTIONS_MAX } from "@pt/shared";
+import { INSTRUCTIONS_MAX, addDays, localDateOf } from "@pt/shared";
 import type { GenerationDto, InstructionTemplateDto, ProgramDto } from "$lib/api/types";
-import { briefAsk, briefCheck, briefDefaults, briefEvidence, briefHeading, briefSchemes, briefSetup, briefTemplates, fillPlan, ledgerFold, schemeAsk, sendBrief, upcomingWeek, weekNotice, type PlanBrief } from "./brief";
+import { briefAsk, briefCheck, briefDefaults, briefEvidence, briefHeading, briefSchemes, briefSetup, briefTemplates, fillPlan, ledgerFold, periodContextLine, schemeAsk, sendBrief, upcomingWeek, weekNotice, type PlanBrief } from "./brief";
 
 const week = (n: number, rotation?: "A" | "B") => ({ week: n, ...(rotation ? { rotation } : {}), sessions: [] });
 
@@ -310,5 +310,25 @@ describe("the brief's block setup (no API field: told to the AI in the instructi
     ] as never;
     const figs = briefEvidence(p, logs, Date.parse("2026-11-12T12:00:00Z"));
     expect(figs.find((f) => f.label === "Sessions")).toMatchObject({ value: "2 / 4", src: "through week 2" });
+  });
+});
+
+describe("periodContextLine", () => {
+  const startedAgo = (days: number) => {
+    const startsOn = addDays(localDateOf(Date.now()), -days);
+    return program({ startsOn, activatedAt: `${startsOn}T00:00:00Z`, phasing: { plannedWeeks: 6, phase: "accumulation", weeks: [{ week: 6, directive: "deload" }] } as unknown as ProgramDto["phasing"] });
+  };
+
+  test("a running block names its week", () => {
+    expect(periodContextLine(startedAgo(8), [], null)).toBe("week 2 of 6");
+  });
+
+  test("after the last written week it says the block ended, as the AI prompt does — never week 9 of 6", () => {
+    const line = periodContextLine(startedAgo(60), [], null);
+    expect(line).toBe("block ended (ran 6 weeks)");
+  });
+
+  test("a target week is named as asked", () => {
+    expect(periodContextLine(startedAgo(60), [], 6)).toBe("week 6 of 6 · directive deload");
   });
 });

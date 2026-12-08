@@ -1,7 +1,8 @@
 import {
   addDays,
-  blockAnchorDate,
+  blockPosition,
   blockWeekStart,
+  cardioWeekStart,
   lastSetsOf,
   lastWeightsOf,
   loadStep,
@@ -16,11 +17,9 @@ import {
   portalWeekLabel,
   profileOn,
   sessionDateIn,
-  weekOf,
   DisplayUnits,
   displayUnitsOf,
   cardioWeekTotals,
-  isoWeekStart,
   portalCardioLog,
   PortalProgressDto,
   type Vo2Protocol,
@@ -58,13 +57,14 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * kept for the tab: `empty` (no program yet), `midweek` (the block week
  * started 3 days ago, so earlier days are open), `lastweek` (Week 2 began yesterday: Week 1's
  * unlogged sessions sit in "Last week — not logged"), `cardio` (Nok, the cardio
- * member: intervals with bpm targets, coach feedback, VO₂max tests), `off`
- * clears it. Link token `expired` (`/me/link/expired`) is always the dead-link page;
+ * member: intervals with bpm targets, coach feedback, VO₂max tests), `ended` (the
+ * block's last written week ended two days ago: "finished", last week's leftovers
+ * still loggable), `off` clears it. Link token `expired` (`/me/link/expired`) is always the dead-link page;
  * `again` is a link this browser already opened (straight to the week). Any other
  * token shows "Open my program", as in a browser that isn't signed in yet.
  */
-export type MockPortalScenario = "empty" | "midweek" | "lastweek" | "cardio" | null;
-const SCENARIOS = ["empty", "midweek", "lastweek", "cardio"] as const;
+export type MockPortalScenario = "empty" | "midweek" | "lastweek" | "cardio" | "ended" | null;
+const SCENARIOS = ["empty", "midweek", "lastweek", "cardio", "ended"] as const;
 const isScenario = (v: string | null): v is Exclude<MockPortalScenario, null> => (SCENARIOS as readonly (string | null)[]).includes(v);
 const SCENARIO_KEY = "pt.mock.portal";
 export const EXPIRED_TOKEN = "expired";
@@ -115,11 +115,17 @@ function context(now = Date.now(), scenario = mockScenario()) {
   if (!program) return null;
   const logs = mockState.logs.filter((l) => l.programId === program.id).map((l) => ({ programId: l.programId, date: l.date, sets: [] }));
   const lastweek = scenario === "lastweek";
-  const currentWeek = lastweek ? 2 : weekOf(program, logs, now);
-  const anchored = blockWeekStart(blockAnchorDate(program, logs).slice(0, 10), currentWeek);
-  const startDate = scenario === "midweek" ? addDays(localDateOf(now), -3) : lastweek ? addDays(localDateOf(now), -1) : anchored;
+  const ended = scenario === "ended";
+  // like the API: not clamped, so after the last written week the current week is empty
+  const pos = blockPosition(program, logs, now);
+  const currentWeek = lastweek ? 2 : ended ? program.weeks.length + 1 : pos.week;
+  const anchored = blockWeekStart(pos.startsOn, currentWeek);
+  const today = localDateOf(now);
+  const startDate = scenario === "midweek" ? addDays(today, -3) : lastweek || ended ? addDays(today, -1) : anchored;
   // before Week 1's start date nothing is loggable, like the API
   return {
+    /** The block's last day once it has passed; null while it runs. */
+    endedOn: ended ? addDays(today, -2) : lastweek || scenario === "midweek" ? null : pos.state === "ended" ? pos.endsOn : null,
     program,
     currentWeek,
     startDate,
@@ -204,14 +210,27 @@ export function mockPortalWeek(now = Date.now(), scenario = mockScenario()): Por
     });
   }
   const target = mockState.clients.find((c) => c.id === CLIENT_ID)?.cardioTarget ?? null;
-  const cardio = portalCardio(target, mockState.logs.filter((l) => l.clientId === CLIENT_ID).map((l) => ({ date: l.date, kind: l.kind, cardio: l.cardio ?? null })), now);
-  return { program: { id: program.id, name: program.name, startsOn: program.startsOn ?? null }, currentWeek, weeks, lastWeek, cardio };
+  const cardio = portalCardio(
+    target,
+    mockState.logs.filter((l) => l.clientId === CLIENT_ID).map((l) => ({ date: l.date, kind: l.kind, cardio: l.cardio ?? null })),
+    now,
+    mockCardioSince(CLIENT_ID, now),
+    ctx.endedOn != null,
+  );
+  return { program: { id: program.id, name: program.name, startsOn: program.startsOn ?? null }, currentWeek, weeks, lastWeek, cardio, endedOn: ctx.endedOn };
+}
+
+/** First day of "this week's cardio", like the API: the active block's week, else Monday. */
+export function mockCardioSince(clientId: string, now = Date.now()): string {
+  const program = activeProgram(clientId);
+  const logs = program ? mockState.logs.filter((l) => l.programId === program.id).map((l) => ({ programId: l.programId, date: l.date, sets: [] })) : [];
+  return cardioWeekStart(program, logs, localDateOf(now));
 }
 
 /** Same shape and rules as `GET /v1/portal/progress`: this week, the recent cardio, one VO₂max trend. */
 export function mockPortalProgress(now = Date.now(), asked?: Vo2Protocol | null, scenario = mockScenario()): PortalProgressDto {
   const client = demoClient(scenario);
-  const weekStart = isoWeekStart(new Date(now));
+  const weekStart = mockCardioSince(client.id, now);
   const cardio = mockState.logs.filter((l) => l.clientId === client.id && l.kind === "cardio");
   const thisWeek = cardio.filter((l) => l.date >= weekStart).map((l) => ({ date: l.date, kind: l.kind, cardio: l.cardio ?? null }));
   const { minutes, sessions, load, byModality } = cardioWeekTotals(thisWeek, weekStart);
@@ -232,8 +251,8 @@ export function mockPortalProgress(now = Date.now(), asked?: Vo2Protocol | null,
   const protocols = [...new Set([...tests].reverse().map((a) => a.protocol))];
   const protocol = asked && protocols.includes(asked) ? asked : (protocols[0] ?? null);
   return PortalProgressDto.parse({
-    week: { minutes, sessions, load, byModality },
-    target: portalCardio(client.cardioTarget ?? null, thisWeek, now),
+    week: { minutes, sessions, load, byModality, since: weekStart },
+    target: portalCardio(client.cardioTarget ?? null, thisWeek, now, weekStart, context(now, scenario)?.endedOn != null),
     recent,
     vo2: { protocols, protocol, points: tests.filter((a) => a.protocol === protocol).map((a) => ({ testedOn: a.testedOn, value: a.result })) },
   });

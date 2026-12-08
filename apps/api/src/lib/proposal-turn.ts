@@ -117,7 +117,7 @@ export async function runProposalTurn(
     const targetPlan = basedProg?.phasing?.weeks?.find((w) => w.week === parent.targetWeek);
     const week = {
       targetWeek: parent.targetWeek ?? 1,
-      plannedWeeks: basedProg?.phasing?.plannedWeeks ?? basedProg?.sessions.length ?? 4,
+      plannedWeeks: basedProg?.sessions.length ?? 4,
       targetDirective: targetPlan?.directive ?? null,
       target: targetPlan?.target ?? null,
       direction: parent.direction ?? ctx.programDirection,

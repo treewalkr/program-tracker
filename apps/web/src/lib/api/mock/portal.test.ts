@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { localDateOf, MEMBER_EDIT_CLEARS_REVIEW } from "@pt/shared";
+import { addDays, localDateOf, MEMBER_EDIT_CLEARS_REVIEW, nowOfDate } from "@pt/shared";
+import { nokClient } from "./data";
 import { mockApi, mockState } from "./api";
-import { EXPIRED_TOKEN, SIGNED_IN_TOKEN, mockPortalApi, mockPortalProgress, mockPortalWeek } from "./portal";
+import { EXPIRED_TOKEN, SIGNED_IN_TOKEN, mockCardioSince, mockPortalApi, mockPortalProgress, mockPortalWeek } from "./portal";
 import { PortalDuplicateError } from "../portalTypes";
 
 describe("mock portal (the demo client over the trainer mock)", () => {
@@ -156,15 +157,56 @@ describe("mock portal (the demo client over the trainer mock)", () => {
   });
 
   test("last-week demo: Week 1's unlogged sessions come as a separate loggable list, none in Week 1 itself", () => {
-    const today = localDateOf(Date.now());
-    const dto = mockPortalWeek(Date.now(), "lastweek");
+    // one clock for the whole test (the demo data is built from the real clock, so no fixed date)
+    const now = Date.now();
+    const today = localDateOf(now);
+    const dto = mockPortalWeek(now, "lastweek");
     expect(dto.currentWeek).toBe(2);
     expect(dto.lastWeek).toMatchObject({ week: 1, loggable: true });
     expect(dto.lastWeek!.endDate < today).toBe(true);
     expect(dto.lastWeek!.sessions.length).toBeGreaterThan(0);
     expect(dto.lastWeek!.sessions.every((s) => s.log === null && /^ps-nat-last-\d+$/.test(s.id))).toBe(true);
     // the ordinary demo is in Week 1: nothing to catch up on
-    expect(mockPortalWeek().lastWeek ?? null).toBeNull();
+    expect(mockPortalWeek(now).lastWeek ?? null).toBeNull();
+  });
+
+  test("the ended scenario sends endedOn, an empty current week and last week's leftovers", () => {
+    const today = localDateOf(Date.now());
+    const dto = mockPortalWeek(Date.now(), "ended");
+    const written = dto.lastWeek!.week;
+    expect(dto.endedOn).toBe(addDays(today, -2));
+    expect(dto.currentWeek).toBe(written + 1);
+    expect(dto.weeks.map((w) => [w.week, w.sessions.length, w.loggable])).toEqual([[written + 1, 0, true]]);
+    expect(dto.lastWeek!.sessions.length).toBeGreaterThan(0);
+    // no target after the end (Nat logged a 35-min run today): what was done only
+    expect(dto.cardio).toMatchObject({ minutes: 35, ended: true });
+    expect(mockPortalProgress(Date.now(), null, "ended").target).toMatchObject({ minutes: 35, ended: true });
+    // the running demo has not ended
+    expect(mockPortalWeek().endedOn).toBeNull();
+    expect(mockPortalWeek().cardio?.ended).toBeUndefined();
+  });
+
+  test("this week's cardio counts from the block's weekday: literal dates for a block that starts Thu 3 Dec", () => {
+    // A block of its own with fixed dates (the demo data moves with the clock).
+    const pin = { ...mockState.programs.find((p) => p.status === "active")!, id: "pg-zz-pin", clientId: "cl-zz-pin", startsOn: "2026-12-03", activatedAt: "2026-12-03T02:00:00.000Z" };
+    mockState.programs.push(pin);
+    try {
+      // in Week 1 (Tue 8 Dec): from Thursday, not this calendar week's Monday (7 Dec)
+      expect(mockCardioSince("cl-zz-pin", nowOfDate("2026-12-08"))).toBe("2026-12-03");
+      // in Week 2 (Mon 14 Dec): still from Thursday
+      expect(mockCardioSince("cl-zz-pin", nowOfDate("2026-12-14"))).toBe("2026-12-10");
+      // before Week 1 starts: Monday to Sunday
+      expect(mockCardioSince("cl-zz-pin", nowOfDate("2026-12-02"))).toBe("2026-11-30");
+    } finally {
+      mockState.programs.splice(mockState.programs.indexOf(pin), 1);
+    }
+  });
+
+  test("the week and progress demos both count from mockCardioSince", () => {
+    const now = Date.now();
+    const since = mockCardioSince(nokClient.id, now);
+    expect(mockPortalProgress(now, null, "cardio").week.since).toBe(since);
+    expect(mockPortalWeek(now, "cardio").cardio?.since).toBe(since);
   });
 
   test("cardio demo: Nok's intervals with bpm from her HR zones, nothing of the profile itself", () => {

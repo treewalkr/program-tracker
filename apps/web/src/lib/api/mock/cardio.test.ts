@@ -14,16 +14,13 @@ describe("mockApi cardio", () => {
   test("notifications surfaces cardio-behind for a behind client", async () => {
     const feed = await mockApi.notifications();
     const find = () => feed.find((s) => s.id === "cardio-behind:cl-nat");
-    // cl-nat: target 180 min, seeded 35-min run this week. Pro-rata thresholds
-    // Thu=62 … Sun=108 — 35 min is short of pace every day it can fire.
-    if (isoWeekday() >= 4) {
-      expect(find()).toBeDefined();
-      expect(find()!.kind).toBe("cardio-behind");
-      expect(find()!.title).toBe("Cardio behind weekly target");
-      expect(find()!.altHref).toBe("/clients/cl-nat");
-    } else {
-      expect(find()).toBeUndefined();
-    }
+    // cl-nat: target 180 min, seeded 35-min run today. The week counts from the block start
+    // (#9) and Nat's block started 6 days ago, so today is always day 7 of the block week:
+    // 35 min is short of the pace on any calendar day.
+    expect(find()).toBeDefined();
+    expect(find()!.kind).toBe("cardio-behind");
+    expect(find()!.title).toBe("Cardio behind weekly target");
+    expect(find()!.altHref).toBe("/clients/cl-nat");
   });
 
   test("notifications raise cardio-behind for a client without a program (F18)", async () => {

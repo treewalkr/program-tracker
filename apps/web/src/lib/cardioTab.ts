@@ -6,6 +6,7 @@ import {
   cardioTotals,
   cardioWeekTotals,
   isSkippedCardio,
+  sessionDateIn,
   sessionLoad,
   zoneBpm,
   type CardioLog,
@@ -59,7 +60,7 @@ const isCardio = (l: Log) => l.kind === "cardio" && !!l.cardio;
 const day = (iso: string) => iso.slice(0, 10);
 
 export interface CardioWeek {
-  /** Monday, YYYY-MM-DD. */
+  /** The week's first day, YYYY-MM-DD: the block's weekday (`cardioWeekStart`), else Monday. */
   start: string;
   label: string;
   load: number;
@@ -67,11 +68,12 @@ export interface CardioWeek {
   sessions: number;
 }
 
-/** Session load, minutes and sessions for each of the last `count` calendar weeks, oldest first. */
-export function cardioWeeks(logs: readonly Log[], thisMonday: string, count = 6): CardioWeek[] {
+/** Session load, minutes and sessions for each of the last `count` weeks ending with the one
+ *  that starts `weekStart` ("this week's cardio"), oldest first. */
+export function cardioWeeks(logs: readonly Log[], weekStart: string, count = 6): CardioWeek[] {
   const rows = logs.filter(isCardio).map((l) => ({ kind: "cardio" as const, date: day(l.date), cardio: l.cardio! }));
   return Array.from({ length: count }, (_, i) => {
-    const start = addDays(thisMonday, -7 * (count - 1 - i));
+    const start = addDays(weekStart, -7 * (count - 1 - i));
     const end = addDays(start, 7);
     const t = cardioWeekTotals(rows.filter((r) => r.date < end), start);
     return { start, label: dayMonth(start), load: t.load, minutes: t.minutes, sessions: t.sessions };
@@ -83,13 +85,14 @@ export function plannedCardio(program: Program | null | undefined, from: string,
   if (!program?.startsOn) return [];
   const out: { session: ProgramSession; date: string | null }[] = [];
   for (const w of program.weeks) {
-    const monday = addDays(program.startsOn, (w.week - 1) * 7);
-    if (addDays(monday, 6) < from || monday > to) continue;
+    // the block week's 7 days start on the start date's weekday, not on a Monday
+    const weekStart = addDays(program.startsOn, (w.week - 1) * 7);
+    if (addDays(weekStart, 6) < from || weekStart > to) continue;
     for (const s of w.sessions) {
       if (s.kind !== "cardio") continue;
-      const date = s.weekday ? addDays(monday, s.weekday - 1) : null;
+      const date = s.weekday ? sessionDateIn(weekStart, s.weekday) : null;
       // an unscheduled one counts in its week once the week has started
-      if (date ? date >= from && date <= to : monday <= to && addDays(monday, 6) >= from) out.push({ session: s, date });
+      if (date ? date >= from && date <= to : weekStart <= to && addDays(weekStart, 6) >= from) out.push({ session: s, date });
     }
   }
   return out;
@@ -105,13 +108,14 @@ export interface CardioTiles {
   completion: { done: number; due: number; pct: number | null };
 }
 
-export function cardioTiles(logs: readonly Log[], program: Program | null | undefined, thisMonday: string, today: string): CardioTiles {
+/** `weekStart`: the first day of "this week's cardio" (`cardioWeekStart`). */
+export function cardioTiles(logs: readonly Log[], program: Program | null | undefined, weekStart: string, today: string): CardioTiles {
   const rows = logs.filter(isCardio).map((l) => ({ kind: "cardio" as const, date: day(l.date), cardio: l.cardio! }));
-  const week = cardioWeekTotals(rows, thisMonday);
-  const planned = plannedCardio(program, thisMonday, addDays(thisMonday, 6));
+  const week = cardioWeekTotals(rows, weekStart);
+  const planned = plannedCardio(program, weekStart, addDays(weekStart, 6));
   const plannedSec = planned.reduce((n, p) => n + (p.session.cardio ? (cardioTotals(p.session.cardio).durationSec ?? 0) : 0), 0);
 
-  const from = addDays(thisMonday, -21);
+  const from = addDays(weekStart, -21);
   const due = plannedCardio(program, from, today);
   const done = new Set(
     logs.filter((l) => isCardio(l) && !isSkippedCardio(l.cardio) && l.programId === program?.id && l.programSessionId && day(l.date) >= from).map((l) => l.programSessionId!),
@@ -126,9 +130,9 @@ export function cardioTiles(logs: readonly Log[], program: Program | null | unde
 }
 
 /** Distance per modality this week, never added across modalities. */
-export function distanceByModality(logs: readonly Log[], thisMonday: string): { modality: string; sessions: number; distanceKm: number }[] {
+export function distanceByModality(logs: readonly Log[], weekStart: string): { modality: string; sessions: number; distanceKm: number }[] {
   const rows = logs.filter(isCardio).map((l) => ({ kind: "cardio" as const, date: day(l.date), cardio: l.cardio! }));
-  const t = cardioWeekTotals(rows, thisMonday);
+  const t = cardioWeekTotals(rows, weekStart);
   return Object.entries(t.byModality)
     .map(([modality, m]) => ({ modality, sessions: m.sessions, distanceKm: m.distanceKm }))
     .sort((a, b) => b.sessions - a.sessions || a.modality.localeCompare(b.modality));

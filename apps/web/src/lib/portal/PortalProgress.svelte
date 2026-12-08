@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { PortalProgressDto, Vo2Protocol } from "@pt/shared";
+  import { addDays, type PortalProgressDto, type Vo2Protocol } from "@pt/shared";
   import Icon from "$lib/ui/Icon.svelte";
   import Segmented from "$lib/ui/Segmented.svelte";
   import { fmtShortDate, i18n, latinLang, t } from "./i18n.svelte";
@@ -31,14 +31,17 @@
 
 <div class="progress">
   <section class="card" aria-labelledby="pg-week">
-    <h3 id="pg-week">{t("progress.week")}</h3>
+    <h3 id="pg-week">
+      {t("progress.week")}
+      {#if week.since}<span class="range tnum">{t("week.range", { from: fmtShortDate(week.since), to: fmtShortDate(addDays(week.since, 6)) })}</span>{/if}
+    </h3>
     {#if progress.target}
       {@const c = progress.target}
       {@const sum = cardioSummary(c, t)}
       <p class="target">
         <strong class="tnum">{sum.lead}</strong>
       </p>
-      <div class="cbar" aria-hidden="true"><span style:width={`${Math.min(100, (c.done / Math.max(1, c.target)) * 100)}%`}></span></div>
+      {#if !c.ended}<div class="cbar" aria-hidden="true"><span style:width={`${Math.min(100, (c.done / Math.max(1, c.target)) * 100)}%`}></span></div>{/if}
       {#if sum.second}<p class="quiet tnum">{sum.second}</p>{/if}
     {/if}
     <dl class="rows">
@@ -137,6 +140,7 @@
     border-radius: var(--radius);
   }
   h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font: 600 14px/1.3 var(--font-ui); color: var(--muted); }
+  h3 .range { font-weight: 400; }
   .sub-h { margin: 8px 0 8px; }
   .pill { display: inline-flex; align-items: center; gap: 4px; }
   .pill :global(svg) { width: 12px; height: 12px; }

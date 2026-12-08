@@ -1,14 +1,17 @@
 import {
   trackingStartDate,
+  blockPosition,
   blockWeekOfDate,
   cardioDone,
   cardioUnitLabel,
+  cardioWeekStart,
   cardioWeekTotals,
   dayIntensityLevels,
   dayVolume,
   isSkippedCardio,
   sessionsByWeekday,
   timedExerciseIds,
+  nowOfDate,
   type DayVolume,
   type SkipReason,
 } from "@pt/shared";
@@ -70,9 +73,12 @@ export interface ClientStrip {
   weeks: StripDay[][];
   /** This week's sessions with no weekday ("any day") — they get no cell. */
   unscheduled: number;
-  /** This week's cardio progress vs the client target — hidden when unset. */
-  cardio?: { done: number; target: number; unitLabel: string } | null;
+  /** This week's cardio progress vs the client target — hidden when unset. `since` is the
+   *  week's first day: the block week (`cardioWeekStart`), else this row's Monday. */
+  cardio?: { done: number; target: number; unitLabel: string; since: string } | null;
   exception: ClientException;
+  /** The block's last day, once it has passed: nothing is planned (or missed) after it. */
+  ended?: string;
 }
 
 /** Local calendar date as YYYY-MM-DD. `toISOString()` is UTC and reads as
@@ -136,7 +142,8 @@ const STATUS_RANK: SessionStatus[] = ["missed", "unlogged", "today", "upcoming",
  * the same calendar week names its slot (kind + session number) in any program
  * week (F08); logs without a resolvable session satisfy their own date.
  * Nothing before the block anchor or the client's creation is ever missed —
- * those days show logs only (F07). Logs from other programs show as logged.
+ * those days show logs only (F07). Nothing is planned after the block's last
+ * written week, so nothing there is missed either. Logs from other programs show as logged.
  * A past session not logged is `unlogged` for `GRACE_DAYS`, then `missed`.
  */
 export function buildClientStrip(
@@ -149,16 +156,23 @@ export function buildClientStrip(
   const currentWeek = weeks[weeks.length - 1];
   const graceFrom = addDays(today, -GRACE_DAYS);
   const strip: ClientStrip = { client, program: program?.name ?? null, weeks: [], unscheduled: 0, exception: "none" };
-  if (client.cardioTarget) {
-    strip.cardio = {
-      done: cardioDone(client.cardioTarget, cardioWeekTotals(logs, currentWeek[0])),
-      target: client.cardioTarget.value,
-      unitLabel: cardioUnitLabel(client.cardioTarget.unit),
-    };
-  }
 
   const hasPlan = !!program?.weeks?.length;
   const programLogs = program ? logs.filter((l) => l.programId === program.id) : [];
+  if (client.cardioTarget) {
+    // "This week's cardio" is the block week (any program's cardio counts), like the portal and the pace signal.
+    const since = cardioWeekStart(program, programLogs, today);
+    strip.cardio = {
+      done: cardioDone(client.cardioTarget, cardioWeekTotals(logs, since)),
+      target: client.cardioTarget.value,
+      unitLabel: cardioUnitLabel(client.cardioTarget.unit),
+      since,
+    };
+  }
+  // After the last written week's last day the block has ended: no planned sessions there.
+  const pos = hasPlan && program ? blockPosition(program, programLogs, nowOfDate(today)) : null;
+  const endsOn = pos?.endsOn ?? null;
+  if (pos?.state === "ended" && endsOn) strip.ended = endsOn;
   // Days before tracking started (a Week 1 moved before activation) are never missed.
   const anchorDay = program ? trackingStartDate(program, programLogs).slice(0, 10) : null;
   const clientDay = client.createdAt ? localIso(new Date(client.createdAt)) : null;
@@ -206,7 +220,7 @@ export function buildClientStrip(
       const weekNum = Math.max(1, Math.min(blockWeekOfDate(program, programLogs, probe), program.weeks.length));
       const week = program.weeks.find((w) => w.week === weekNum) ?? program.weeks[0];
       byDay = sessionsByWeekday(week.sessions);
-      if (dates === currentWeek) strip.unscheduled = byDay.get(0)?.length ?? 0;
+      if (dates === currentWeek) strip.unscheduled = strip.ended ? 0 : (byDay.get(0)?.length ?? 0);
     }
 
     strip.weeks.push(
@@ -216,7 +230,8 @@ export function buildClientStrip(
         const due = !startDay || date >= startDay;
         const sessions: StripSession[] = [];
         const plannedSlots = new Set<string>();
-        for (const s of byDay.get(weekday) ?? []) {
+        const afterEnd = !!endsOn && date > endsOn;
+        for (const s of afterEnd ? [] : (byDay.get(weekday) ?? [])) {
           const on = slotLoggedOn.get(slot(s));
           const kinds = unresolvedKinds.get(date);
           const sKind = s.kind === "cardio" ? "cardio" : "exercises";
@@ -464,6 +479,7 @@ export function daySentence(clientName: string, d: StripDay): string {
 /** Why a client has no sessions this week, as a short label: their status when not active, else no program / nothing planned. */
 export function idleReason(s: ClientStrip): string {
   if (s.client.status && s.client.status !== "active") return s.client.status;
+  if (s.ended) return "block ended";
   return s.program ? "nothing planned" : "no program";
 }
 

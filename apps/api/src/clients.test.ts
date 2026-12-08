@@ -263,7 +263,8 @@ describe.skipIf(!dbUp)("client roster", () => {
     const weeks = Array.from({ length: 6 }, (_, i) => ({ week: i + 1, sessions: [] })) as never;
     const [ada] = await db
       .insert(programs)
-      .values({ trainerId: me, clientId: ids.Ada, name: "Hypertrophy", status: "active", sessions: weeks, activatedAt: new Date(Date.now() - 10 * DAY) })
+      // A block plan of 8 rows over 6 written weeks: the roster reports the written 6.
+      .values({ trainerId: me, clientId: ids.Ada, name: "Hypertrophy", status: "active", sessions: weeks, phasing: { plannedWeeks: 8, phase: "hypertrophy" }, activatedAt: new Date(Date.now() - 10 * DAY) })
       .returning();
     adaProgramId = ada.id;
     const pain = (exerciseId: string) => ({ programExerciseId: null, exerciseId, kind: "pain" as const });

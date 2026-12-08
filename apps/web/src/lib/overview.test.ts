@@ -28,8 +28,10 @@ const client = { id: "c1", name: "Ada", status: "active", sessionsPerWeek: 3, ca
 const session = (id: string, weekday: number | null, seq: number, kind: "exercises" | "cardio" = "exercises") => ({
   id, name: `Session ${seq}`, seq, weekday, order: 0, kind, exercises: [], cardio: null,
 });
+// Eight written weeks of the same sessions: the cases below run inside the block (after its
+// last written week nothing is planned).
 const program = (sessions: ReturnType<typeof session>[]) =>
-  ({ id: "p1", name: "Base", weeks: [{ week: 1, sessions }], activatedAt: "2026-10-26T08:00:00.000Z", createdAt: "2026-10-01T00:00:00.000Z", phasing: null }) as unknown as ProgramDto;
+  ({ id: "p1", name: "Base", weeks: [1, 2, 3, 4, 5, 6, 7, 8].map((week) => ({ week, sessions })), activatedAt: "2026-10-26T08:00:00.000Z", createdAt: "2026-10-01T00:00:00.000Z", phasing: null }) as unknown as ProgramDto;
 const set = (weightKg: number | null, reps: number) => ({ exerciseId: "squat", setNumber: 1, type: "working", weightKg, reps });
 const log = (date: string, programSessionId: string | null, sets = [set(100, 5)], programId = "p1", kind = "exercises") =>
   ({ id: `${date}-${programSessionId}`, clientId: "c1", programId, programSessionId, date, kind, sets }) as unknown as SessionLogDto;
@@ -101,12 +103,12 @@ test("any-day sessions get no cell but are counted", () => {
   expect(s.exception).toBe("on-track");
 });
 
-// A 3-week program: same three slots each week, ids differ per week.
-const multiWeek = (activatedAt: string) =>
+// A 3-week program (or `count` weeks): same three slots each week, ids differ per week.
+const multiWeek = (activatedAt: string, count = 3) =>
   ({
     id: "p1",
     name: "Base",
-    weeks: [1, 2, 3].map((w) => ({
+    weeks: Array.from({ length: count }, (_, i) => i + 1).map((w) => ({
       week: w,
       sessions: [session(`w${w}a`, 1, 1), session(`w${w}b`, 3, 2), session(`w${w}c`, 5, 3)],
     })),
@@ -263,9 +265,10 @@ test("the counter counts client-days (cells), not sessions, one toned Label per 
 });
 
 describe("Monday carry-over (7-day look-back)", () => {
-  // Block from Mon 19 Oct; Fri/Sat/Sun planned every week, plus Mon of the current week.
+  // Block from Mon 19 Oct, four written weeks (the current week is its last); Fri/Sat/Sun
+  // planned every week, plus Mon of the current week.
   const p = (() => {
-    const m = multiWeek("2026-10-19T08:00:00.000Z");
+    const m = multiWeek("2026-10-19T08:00:00.000Z", 4);
     return { ...m, weeks: m.weeks.map((w) => ({ ...w, sessions: [1, 5, 6, 7].map((wd) => session(`w${w.week}-${wd}`, wd, wd)) })) } as ProgramDto;
   })();
   // Today Mon 9 Nov: last Fri 6 is past grace (missed), Sat 7 / Sun 8 within it (to log).
@@ -326,7 +329,7 @@ describe("Monday carry-over (7-day look-back)", () => {
     // Today Thu 12 Nov: window is Thu 5 … Wed 11.
     const thursday = stripWeeks(new Date(2026, 10, 12, 9));
     const q = (() => {
-      const m = multiWeek("2026-10-19T08:00:00.000Z");
+      const m = multiWeek("2026-10-19T08:00:00.000Z", 4);
       return { ...m, weeks: m.weeks.map((w) => ({ ...w, sessions: [session(`w${w.week}-3`, 3, 3)] })) } as ProgramDto;
     })();
     // Last Wed 4 missed; this Wed 11 logged.
@@ -336,7 +339,7 @@ describe("Monday carry-over (7-day look-back)", () => {
     expect(weekCounter([s], "2026-11-12")).toEqual([{ text: "all on track" }]);
     // Planned on Thu instead: last Thu 5 is exactly seven days back — inside.
     const r = (() => {
-      const m = multiWeek("2026-10-19T08:00:00.000Z");
+      const m = multiWeek("2026-10-19T08:00:00.000Z", 4);
       return { ...m, weeks: m.weeks.map((w) => ({ ...w, sessions: [session(`w${w.week}-4`, 4, 4)] })) } as ProgramDto;
     })();
     const t = buildClientStrip(client, r, [], thursday, "2026-11-12");
@@ -426,7 +429,19 @@ test("a session-load target counts RPE × minutes this week, labelled AU", () =>
   const nok = { ...client, cardioTarget: { unit: "session_load", value: 600 } } as unknown as ClientDto;
   const ride = { ...log("2026-11-03", null, [], "p1", "cardio"), cardio: { modality: "Cycling", durationSec: 3600, rpe: 4 } } as unknown as SessionLogDto;
   const s = buildClientStrip(nok, program([session("a", 1, 1)]), [ride], weeks, "2026-11-04");
-  expect(s.cardio).toEqual({ done: 240, target: 600, unitLabel: "AU" });
+  expect(s.cardio).toEqual({ done: 240, target: 600, unitLabel: "AU", since: "2026-11-02" });
+});
+
+test("the cardio chip counts the block week (#9)", () => {
+  // Week 1 starts Thu 3 Dec; cardio on Thu 3, Sat 5 and Tue 8 Dec — all three in block Week 1.
+  const pim = { ...client, cardioTarget: { unit: "sessions", value: 3 } } as unknown as ClientDto;
+  const p = { ...program([session("a", 1, 1)]), status: "active", startsOn: "2026-12-03", activatedAt: "2026-12-01T08:00:00.000Z" } as ProgramDto;
+  const run = (date: string) => ({ ...log(date, null, [], "p1", "cardio"), cardio: { modality: "Run", durationSec: 1800 } }) as unknown as SessionLogDto;
+  const s = buildClientStrip(pim, p, ["2026-12-03", "2026-12-05", "2026-12-08"].map(run), stripWeeks(new Date(2026, 11, 8, 9)), "2026-12-08");
+  // Mon–Sun would count only Tue 8.
+  expect(s.cardio).toEqual({ done: 3, target: 3, unitLabel: "sessions", since: "2026-12-03" });
+  // Without a program it is the calendar week.
+  expect(buildClientStrip(pim, null, ["2026-12-03", "2026-12-05", "2026-12-08"].map(run), stripWeeks(new Date(2026, 11, 8, 9)), "2026-12-08").cardio?.since).toBe("2026-12-07");
 });
 
 describe("skipped cardio (a neutral 'not done', never logged)", () => {
@@ -462,5 +477,37 @@ describe("skipped cardio (a neutral 'not done', never logged)", () => {
   test("the label says not done and why", () => {
     const s = buildClientStrip(client, p, [skip("2026-11-02", "run", "pain")], weeks, "2026-11-04");
     expect(daySentence("Ada", day(s, "2026-11-02"))).toBe("Ada, Monday, Nov 2: Session 1 not done · Pain or injury.");
+  });
+});
+
+describe("after the block's last written week (#2)", () => {
+  // Two written weeks from Mon 19 Oct: the block's last day is Sun 1 Nov.
+  const ended = multiWeek("2026-10-19T08:00:00.000Z", 2);
+  const thursday = stripWeeks(new Date(2026, 10, 12, 9));
+
+  test("after the block's last week nothing is planned or missed", () => {
+    const s = buildClientStrip(client, ended, [], thursday, "2026-11-12");
+    // The last week itself still reads missed …
+    expect(day(s, "2026-10-28").status).toBe("missed");
+    // … the weeks after it are rest, not the last week repeated and missed.
+    for (const d of ["2026-11-02", "2026-11-04", "2026-11-06", "2026-11-09", "2026-11-11"]) {
+      expect(day(s, d).status).toBe("rest");
+      expect(day(s, d).sessions).toEqual([]);
+    }
+    expect(weekDayTally([s], "2026-11-12")).toMatchObject({ missed: 0, unlogged: 0, planned: 0, carried: { missed: 0, unlogged: 0 } });
+    // A log after the end still shows, as an extra.
+    const late = buildClientStrip(client, ended, [log("2026-11-04", "w2a")], thursday, "2026-11-12");
+    expect(day(late, "2026-11-04").sessions).toMatchObject([{ status: "logged", planned: false }]);
+  });
+
+  test("an ended block's member is idle with 'block ended'", () => {
+    const s = buildClientStrip(client, ended, [], thursday, "2026-11-12");
+    expect(s.ended).toBe("2026-11-01");
+    expect(s.exception).toBe("none");
+    expect(idleReason(s)).toBe("block ended");
+    // Still running on its last day: no end yet.
+    expect(buildClientStrip(client, ended, [], weeks, "2026-11-01").ended).toBeUndefined();
+    // A member who isn't active says so first.
+    expect(idleReason({ ...s, client: { ...client, status: "paused" } as ClientDto })).toBe("paused");
   });
 });

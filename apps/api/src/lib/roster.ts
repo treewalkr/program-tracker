@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, ilike, inArray, max, ne, or, sql, type SQL } from "drizzle-orm";
 import { db, clients, programs, sessionLogs } from "@pt/db";
-import { clampPage, FEED_ONLY_KINDS, weekOf, type Page, type RosterSort, type RosterStatus } from "@pt/shared";
+import { blockLength, clampPage, FEED_ONLY_KINDS, weekOf, type Page, type RosterSort, type RosterStatus } from "@pt/shared";
 import { openSignals, toSignalProgram } from "./signals-service";
 
 export interface RosterQuery {
@@ -94,8 +94,8 @@ export async function clientRoster(trainerId: string, query: RosterQuery, now = 
     const p = active.find((a) => a.clientId === clientId);
     if (!p) return null;
     const own = logs.filter((l) => l.programId === p.id).map((l) => ({ ...l, sets: [] }));
-    const weeks = p.phasing?.plannedWeeks ?? p.sessions.length;
-    return { id: p.id, name: p.name, week: weekOf(toSignalProgram(p), own, now), weeks };
+    const program = toSignalProgram(p);
+    return { id: p.id, name: p.name, week: weekOf(program, own, now), weeks: blockLength(program) };
   };
 
   const items = rows.map(({ client: c, lastSessionAt }) => ({

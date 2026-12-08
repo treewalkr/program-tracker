@@ -3,7 +3,7 @@ import type { CardioTarget } from "./domain";
 import { DELOAD_RULES } from "./deload";
 import { shortDate } from "./autoreg";
 import { cardioDone, cardioUnitLabel, cardioWeekTotals, isoWeekStart, type CardioCountLog } from "./cardio";
-import { blockPulse, blockWeekOfDate, daysIntoBlock, daysTracked, localDateOf, mainLiftIds, pulseSummary, timedExerciseIds, trackingStartDate, weekOf } from "./metrics";
+import { blockPosition, blockPulse, blockWeekOfDate, daysIntoBlock, daysTracked, localDateOf, mainLiftIds, pulseSummary, timedExerciseIds, trackingStartDate } from "./metrics";
 import type { SignalLog, SignalProgram } from "./metrics";
 
 /**
@@ -32,7 +32,7 @@ export type SignalKind =
 export const FEED_ONLY_KINDS: ReadonlySet<SignalKind> = new Set<SignalKind>(["client-log"]);
 
 export interface Signal {
-  /** Deterministic id, e.g. `block-ending:<programId>` — PK for snooze/outbox. */
+  /** Deterministic id, e.g. `block-ending:<programId>` (`block-ended:` once it has ended) — PK for snooze/outbox. */
   id: string;
   kind: SignalKind;
   severity: "info" | "attention" | "urgent";
@@ -187,15 +187,35 @@ export function computeSignals(
   deloadRules = DELOAD_RULES
 ): Signal[] {
   if (!program || program.status !== "active") return [];
+  // The block's length is its written weeks (blockLength), never the plan's row count.
+  const pos = blockPosition(program, logs, now);
   // Week 1 hasn't started yet (a future start date): nothing is due, nothing to flag.
-  if (daysIntoBlock(program, logs, now) < 0) return [];
+  if (pos.state === "upcoming") return [];
   const signals: Signal[] = [];
-  const week = weekOf(program, logs, now);
+  const week = pos.week;
+  const weeks = pos.weeks;
   const ph = program.phasing;
   const programLogs = logs.filter((l) => l.programId === program.id);
   const owner = { programId: program.id, clientId: program.clientId };
 
-  if (ph) {
+  if (pos.state === "ended") {
+    // After the last written week the block is over, plan or no plan: one signal, and no
+    // week rule or adherence runs on weeks that don't exist. rpe creep and stall still brief.
+    const endsOn = pos.endsOn!;
+    const summary = pulseSummary(blockPulse(program, programLogs, now));
+    signals.push({
+      ...owner,
+      // Its own id, not `block-ending:`: a snooze on the milder "ends soon" card mustn't hide
+      // it, and the outbox (deduped by id) takes it once even after that card was queued.
+      id: `block-ended:${program.id}`,
+      kind: "block-ending",
+      severity: "urgent",
+      title: `Block ended ${shortDate(endsOn)} — plan ${ph?.nextPhase ?? "the next block"}`,
+      evidence: `“${program.name}”${ph ? ` (${ph.phase})` : ""} ran its ${weeks} weeks. Nothing is planned after ${shortDate(endsOn)}.${summary ? ` Block delivered: ${summary}.` : ""}`,
+      prefillNote: `The ${ph ? `${ph.phase} ` : ""}block (${weeks} weeks) is complete. Draft the ${ph?.nextPhase ?? "next"} block, progressing loads from the final week's logged numbers.`,
+      templateHint: "tpl-block-structure",
+    });
+  } else if (ph) {
     const scheme = ph.weeks ?? [];
     const hasTransition = scheme.some((w) => w.directive === "transition");
     const directive = scheme.find((w) => w.week === week)?.directive ?? null;
@@ -203,7 +223,7 @@ export function computeSignals(
     const summary = pulseSummary(pulse);
     const isDeloadWeek = directive === "deload";
     const next = ph.nextPhase ?? "next";
-    if (isDeloadWeek && week >= ph.plannedWeeks) {
+    if (isDeloadWeek && week >= weeks) {
       // The block's last week is its deload: the block ends — the card says so and
       // briefs the NEXT block (the deload is already planned; it isn't the brief).
       signals.push({
@@ -212,8 +232,8 @@ export function computeSignals(
         kind: "block-ending",
         severity: "attention",
         title: `${ph.phase} block ends this week — deload, then ${ph.nextPhase ?? "the next block"}`,
-        evidence: `Week ${week} of ${ph.plannedWeeks} on “${program.name}” is the planned deload (${deloadRules}). Next: ${ph.nextPhase ?? "new block"}.${summary ? ` Block so far: ${summary}.` : ""}`,
-        prefillNote: `The ${ph.phase} block (${ph.plannedWeeks} weeks) ends with this week's deload. Draft the ${next} block, progressing loads from the last full training week's logged numbers.`,
+        evidence: `Week ${week} of ${weeks} on “${program.name}” is the planned deload (${deloadRules}). Next: ${ph.nextPhase ?? "new block"}.${summary ? ` Block so far: ${summary}.` : ""}`,
+        prefillNote: `The ${ph.phase} block (${weeks} weeks) ends with this week's deload. Draft the ${next} block, progressing loads from the last full training week's logged numbers.`,
         templateHint: "tpl-block-structure",
       });
     } else {
@@ -224,37 +244,37 @@ export function computeSignals(
           id: `deload-week:${program.id}`,
           kind: "deload-week",
           severity: "info",
-          title: `Deload week — week ${week} of ${ph.plannedWeeks}`,
+          title: `Deload week — week ${week} of ${weeks}`,
           evidence: `Planned light week for “${program.name}”. Deload: ${deloadRules}.`,
         });
       }
-      if (!isDeloadWeek && week >= ph.plannedWeeks) {
+      if (!isDeloadWeek && week >= weeks) {
         signals.push({
           ...owner,
           id: `block-ending:${program.id}`,
           kind: "block-ending",
           severity: "urgent",
           title: `Block complete — plan ${ph.nextPhase ?? "next block"}`,
-          evidence: `“${program.name}” (${ph.phase}) ran its ${ph.plannedWeeks} planned weeks.${summary ? ` Block delivered: ${summary}.` : ""}`,
-          prefillNote: `The ${ph.phase} block (${ph.plannedWeeks} weeks) is complete. Draft the ${next} block, progressing loads from the final week's logged numbers.`,
+          evidence: `“${program.name}” (${ph.phase}) ran its ${weeks} planned weeks.${summary ? ` Block delivered: ${summary}.` : ""}`,
+          prefillNote: `The ${ph.phase} block (${weeks} weeks) is complete. Draft the ${next} block, progressing loads from the final week's logged numbers.`,
           templateHint: "tpl-block-structure",
         });
-      } else if (!hasTransition && week >= ph.plannedWeeks - 1) {
+      } else if (!hasTransition && week >= weeks - 1) {
         signals.push({
           ...owner,
           id: `block-ending:${program.id}`,
           kind: "block-ending",
           severity: "attention",
           title: `${ph.phase} block ends after next week`,
-          evidence: `Week ${week} of ${ph.plannedWeeks} on “${program.name}”. Next: ${ph.nextPhase ?? "new block"}.${summary ? ` So far: ${summary}.` : ""}`,
-          prefillNote: `The ${ph.phase} block reaches its ${ph.plannedWeeks}-week limit after next week. Draft the ${next} block now, progressing loads from the most recent logged numbers.`,
+          evidence: `Week ${week} of ${weeks} on “${program.name}”. Next: ${ph.nextPhase ?? "new block"}.${summary ? ` So far: ${summary}.` : ""}`,
+          prefillNote: `The ${ph.phase} block reaches its ${weeks}-week limit after next week. Draft the ${next} block now, progressing loads from the most recent logged numbers.`,
           templateHint: "tpl-block-structure",
         });
       }
     }
 
     // Scheme-aware rules: the plan says what each week SHOULD do — compare with reality.
-    if (directive === "transition" && week < ph.plannedWeeks) {
+    if (directive === "transition" && week < weeks) {
       signals.push({
         ...owner,
         id: `transition:${program.id}:w${week}`,
@@ -262,20 +282,20 @@ export function computeSignals(
         severity: "attention",
         title: `Transition week ${week} — draft the shift`,
         evidence: `Scheme says transition: introduce movement variants, cut volume ~20%.${summary ? ` Block so far: ${summary}.` : ""}`,
-        prefillNote: `Transition week (${week}/${ph.plannedWeeks}) of the ${ph.phase} block: shift toward ${ph.nextPhase ?? "the next phase"}. Cut volume ~20%, introduce variant movements, hold loads steady.`,
+        prefillNote: `Transition week (${week}/${weeks}) of the ${ph.phase} block: shift toward ${ph.nextPhase ?? "the next phase"}. Cut volume ~20%, introduce variant movements, hold loads steady.`,
         templateHint: "tpl-block-structure",
       });
     }
 
     const daysIn = daysIntoBlock(program, logs, now);
-    if (week < ph.plannedWeeks && daysIn % 7 >= 5) {
+    if (week < weeks && daysIn % 7 >= 5) {
       const next = scheme.find((w) => w.week === week + 1) ?? null;
       signals.push({
         ...owner,
         id: `week-ending:${program.id}:w${week + 1}`,
         kind: "week-ending",
         severity: "info",
-        title: `Week ${week} of ${ph.plannedWeeks} ends soon — draft week ${week + 1}`,
+        title: `Week ${week} of ${weeks} ends soon — draft week ${week + 1}`,
         evidence:
           `“${program.name}” rolls into week ${week + 1}` +
           (next ? ` — directive ${next.directive}` +
@@ -351,7 +371,7 @@ export function computeSignals(
   const expected = (perWeek * elapsedDays) / 7;
   const tracked = trackingStartDate(program, programLogs);
   const logged = programLogs.filter((l) => l.kind !== "cardio" && l.date.slice(0, 10) >= tracked).length;
-  if (!phaseSignalExists && elapsedDays >= 7 && expected > 0 && logged / expected < 0.6) {
+  if (pos.state === "running" && !phaseSignalExists && elapsedDays >= 7 && expected > 0 && logged / expected < 0.6) {
     signals.push({
       ...owner,
       id: `adherence:${program.id}`,
@@ -374,21 +394,22 @@ export function computeSignals(
 
 /** Cardio pace check, merged by each signal caller next to computeSignals.
  *  The target is a weekly client attribute, so it runs with or without an
- *  active program (`owner.programId` null). Pace is pro-rated from the later of
- *  the ISO week's Monday and the client's creation day (today counts), and the
- *  rule fires when done < 0.6 × target × elapsed/7 — no rounding — on Thursday
- *  or later. Nothing is due on the day the client was created. */
+ *  active program (`owner.programId` null). The week is `weekStart`'s 7 days
+ *  (`cardioWeekStart`: the block week, else Mon–Sun; Monday by default). Pace is
+ *  pro-rated from the later of `weekStart` and the client's creation day (today
+ *  counts), and the rule fires when done < 0.6 × target × elapsed/7 — no rounding —
+ *  from day 4 of the week. Nothing is due on the day the client was created. */
 export function cardioBehindSignal(
   owner: { programId: string | null; clientId: string | null },
   target: CardioTarget,
   logs: CardioCountLog[],
   now: number = Date.now(),
-  clientCreatedAt?: string | null
+  clientCreatedAt?: string | null,
+  weekStart: string = isoWeekStart(new Date(now))
 ): Signal | null {
-  const isoWeekday = (new Date(now).getDay() + 6) % 7 + 1; // 1=Mon … 7=Sun
-  if (isoWeekday < 4) return null; // only Thu–Sun
   const today = localDateOf(now);
-  const weekStart = isoWeekStart(new Date(now));
+  const dayOfWeek = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${weekStart}T00:00:00Z`)) / 86_400_000) + 1;
+  if (dayOfWeek < 4) return null; // from day 4 of the week
   const created = clientCreatedAt ? localDateOf(Date.parse(clientCreatedAt)) : null;
   if (created === today) return null;
   const start = created && created > weekStart ? created : weekStart;
@@ -397,6 +418,7 @@ export function cardioBehindSignal(
   const done = cardioDone(target, cardioWeekTotals(logs, weekStart));
   const expected = 0.6 * target.value * (elapsedDays / 7);
   if (done >= expected) return null;
+  const isoWeekday = (new Date(now).getDay() + 6) % 7 + 1; // 1=Mon … 7=Sun
   const dayName = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][isoWeekday - 1];
   return {
     id: `cardio-behind:${owner.clientId}`,

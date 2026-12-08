@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  cardioWeekStart,
   cardioDone,
   cardioIssues,
   cardioLogIssues,
@@ -278,5 +279,42 @@ describe("cardio logs", () => {
     });
     expect(log.intervals).toHaveLength(1);
     expect(isSkippedCardio(log)).toBe(false);
+  });
+});
+
+describe("cardioWeekStart", () => {
+  const program = {
+    id: "pg-c",
+    clientId: "c1",
+    name: "Base",
+    status: "active",
+    weeks: [1, 2].map((week) => ({ week, sessions: [] })),
+    startsOn: "2026-12-03", // a Thursday
+    createdAt: "2026-11-20T00:00:00.000Z",
+  };
+
+  test("follows the block week of an active program that starts mid-week", () => {
+    expect(cardioWeekStart(program, [], "2026-12-03")).toBe("2026-12-03");
+    expect(cardioWeekStart(program, [], "2026-12-08")).toBe("2026-12-03");
+    expect(cardioWeekStart(program, [], "2026-12-09")).toBe("2026-12-03");
+    expect(cardioWeekStart(program, [], "2026-12-10")).toBe("2026-12-10");
+  });
+
+  test("is the calendar Monday with no program, an archived program, or before Week 1 starts", () => {
+    expect(cardioWeekStart(null, [], "2026-12-08")).toBe("2026-12-07");
+    expect(cardioWeekStart(undefined, [], "2026-12-06")).toBe("2026-11-30");
+    expect(cardioWeekStart({ ...program, status: "archived" }, [], "2026-12-08")).toBe("2026-12-07");
+    expect(cardioWeekStart(program, [], "2026-12-02")).toBe("2026-11-30");
+  });
+
+  test("keeps the block's weekday after the last written week", () => {
+    // Two written weeks end Wed 16 Dec; the 7-day rhythm carries on from Thursday.
+    expect(cardioWeekStart(program, [], "2026-12-17")).toBe("2026-12-17");
+    expect(cardioWeekStart(program, [], "2026-12-29")).toBe("2026-12-24");
+  });
+
+  test("a program without a start date uses the usual fallback anchor", () => {
+    const legacy = { ...program, startsOn: null, activatedAt: "2026-12-01T09:00:00.000Z" }; // a Tuesday
+    expect(cardioWeekStart(legacy, [], "2026-12-10")).toBe("2026-12-08");
   });
 });
