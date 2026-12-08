@@ -78,6 +78,11 @@ export function reviewDay(at: string): string {
  * plain number; a sessions or minutes target is already the lead.
  */
 export function cardioSummary(c: PortalCardio, t: T): { lead: string; second: string | null } {
+  // After the block has ended there is no target: what was done, and nothing "of N".
+  if (c.ended && c.sessions != null && c.minutes != null) {
+    const time = hoursMinutes(c.minutes, t);
+    return { lead: c.sessions === 1 ? t("week.cardio.leadOne", { time }) : t("week.cardio.lead", { sessions: c.sessions, time }), second: null };
+  }
   const target = t(`week.cardio.${c.unit}` as MessageKey, { done: Math.round(c.done), target: c.target });
   const coachYardstick = c.unit === "session_load" || c.unit === "zone_minutes";
   if (!coachYardstick || c.sessions == null || c.minutes == null) return { lead: target, second: null };

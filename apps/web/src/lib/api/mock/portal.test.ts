@@ -176,8 +176,12 @@ describe("mock portal (the demo client over the trainer mock)", () => {
     expect(dto.currentWeek).toBe(written + 1);
     expect(dto.weeks.map((w) => [w.week, w.sessions.length, w.loggable])).toEqual([[written + 1, 0, true]]);
     expect(dto.lastWeek!.sessions.length).toBeGreaterThan(0);
+    // no target after the end (Nat logged a 35-min run today): what was done only
+    expect(dto.cardio).toMatchObject({ minutes: 35, ended: true });
+    expect(mockPortalProgress(Date.now(), null, "ended").target).toMatchObject({ minutes: 35, ended: true });
     // the running demo has not ended
     expect(mockPortalWeek().endedOn).toBeNull();
+    expect(mockPortalWeek().cardio?.ended).toBeUndefined();
   });
 
   test("this week's cardio is the same window as the API helper (the block week)", () => {

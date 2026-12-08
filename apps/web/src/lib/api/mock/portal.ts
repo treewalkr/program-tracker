@@ -215,6 +215,7 @@ export function mockPortalWeek(now = Date.now(), scenario = mockScenario()): Por
     mockState.logs.filter((l) => l.clientId === CLIENT_ID).map((l) => ({ date: l.date, kind: l.kind, cardio: l.cardio ?? null })),
     now,
     mockCardioSince(CLIENT_ID, now),
+    ctx.endedOn != null,
   );
   return { program: { id: program.id, name: program.name, startsOn: program.startsOn ?? null }, currentWeek, weeks, lastWeek, cardio, endedOn: ctx.endedOn };
 }
@@ -251,7 +252,7 @@ export function mockPortalProgress(now = Date.now(), asked?: Vo2Protocol | null,
   const protocol = asked && protocols.includes(asked) ? asked : (protocols[0] ?? null);
   return PortalProgressDto.parse({
     week: { minutes, sessions, load, byModality, since: weekStart },
-    target: portalCardio(client.cardioTarget ?? null, thisWeek, now, weekStart),
+    target: portalCardio(client.cardioTarget ?? null, thisWeek, now, weekStart, context(now, scenario)?.endedOn != null),
     recent,
     vo2: { protocols, protocol, points: tests.filter((a) => a.protocol === protocol).map((a) => ({ testedOn: a.testedOn, value: a.result })) },
   });

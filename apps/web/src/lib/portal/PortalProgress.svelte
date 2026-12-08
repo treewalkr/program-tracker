@@ -41,7 +41,7 @@
       <p class="target">
         <strong class="tnum">{sum.lead}</strong>
       </p>
-      <div class="cbar" aria-hidden="true"><span style:width={`${Math.min(100, (c.done / Math.max(1, c.target)) * 100)}%`}></span></div>
+      {#if !c.ended}<div class="cbar" aria-hidden="true"><span style:width={`${Math.min(100, (c.done / Math.max(1, c.target)) * 100)}%`}></span></div>{/if}
       {#if sum.second}<p class="quiet tnum">{sum.second}</p>{/if}
     {/if}
     <dl class="rows">

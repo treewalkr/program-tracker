@@ -167,7 +167,7 @@ export async function loadPortalWeek(clientId: string, now = Date.now(), opts: {
     currentWeek,
     weeks,
     lastWeek,
-    cardio: await cardioThisWeek(clientId, client?.cardioTarget ?? null, now, ctx.cardioSince),
+    cardio: await cardioThisWeek(clientId, client?.cardioTarget ?? null, now, ctx.cardioSince, endedOn != null),
     endedOn,
   };
 }
@@ -214,7 +214,7 @@ export async function loadPortalProgress(clientId: string, now: number, asked?: 
   const protocol = asked && protocols.includes(asked) ? asked : (protocols[0] ?? null);
   return {
     week: { minutes, sessions, load, byModality, since: weekStart },
-    target: portalCardio(client?.cardioTarget ?? null, weekLogs, now, weekStart),
+    target: portalCardio(client?.cardioTarget ?? null, weekLogs, now, weekStart, ctx?.endedOn != null),
     recent: recentRows.map(portalCardioLog),
     vo2: {
       protocols,
@@ -225,13 +225,13 @@ export async function loadPortalProgress(clientId: string, now: number, asked?: 
 }
 
 /** This week's cardio (from `since`, the block week) against the coach's target — any program, as the coach's pace check counts it. */
-async function cardioThisWeek(clientId: string, target: CardioTarget | null, now: number, since: string) {
+async function cardioThisWeek(clientId: string, target: CardioTarget | null, now: number, since: string, ended: boolean) {
   if (!target) return null;
   const logs = await db
     .select({ date: sessionLogs.date, kind: sessionLogs.kind, cardio: sessionLogs.cardio })
     .from(sessionLogs)
     .where(and(eq(sessionLogs.clientId, clientId), eq(sessionLogs.kind, "cardio"), gte(sessionLogs.date, since)));
-  return portalCardio(target, logs, now, since);
+  return portalCardio(target, logs, now, since, ended);
 }
 
 /**

@@ -157,6 +157,12 @@ describe("portalCardio", () => {
     const logs = [run("2026-11-14", 45), run("2026-11-15", 60), run("2026-11-18", 30)];
     expect(portalCardio({ unit: "minutes", value: 120 }, logs, WED, "2026-11-15")).toEqual({ unit: "minutes", target: 120, done: 90, sessions: 2, minutes: 90, since: "2026-11-15" });
   });
+
+  test("after the block has ended there is no target: what was done is marked ended, nothing done is no card", () => {
+    const logs = [run("2026-11-16", 35)];
+    expect(portalCardio({ unit: "minutes", value: 180 }, logs, WED, "2026-11-16", true)).toEqual({ unit: "minutes", target: 180, done: 35, sessions: 1, minutes: 35, since: "2026-11-16", ended: true });
+    expect(portalCardio({ unit: "minutes", value: 180 }, [], WED, "2026-11-16", true)).toBeNull();
+  });
 });
 
 describe("the client's today (time zones)", () => {

@@ -208,6 +208,9 @@ export const PortalCardio = z.object({
   minutes: z.number().optional(),
   /** First day of the 7 days counted (the block week, else Monday); optional for older API builds. */
   since: z.string().optional(),
+  /** The block has ended: there is no target to reach, so show what was done only (no
+   *  "of N", no bar). Optional: older API builds don't send it. */
+  ended: z.boolean().optional(),
 });
 export type PortalCardio = z.infer<typeof PortalCardio>;
 
@@ -231,16 +234,21 @@ export const PortalWeekDto = z.object({
 export type PortalWeekDto = z.infer<typeof PortalWeekDto>;
 
 /** This week's cardio (from `since`: `cardioWeekStart`, the block week; Monday by default) done
- *  against the target, counted exactly as the coach's cardio-behind signal counts it. */
+ *  against the target, counted exactly as the coach's cardio-behind signal counts it. After the
+ *  block has ended (`ended`) there is no target: the card shows what was done, or nothing when
+ *  nothing was done. The API and the demo both decide it here. */
 export function portalCardio(
   target: CardioTarget | null | undefined,
   logs: readonly CardioCountLog[],
   now: number,
   since: string = isoWeekStart(new Date(now)),
+  ended = false,
 ): PortalCardio | null {
   if (!target) return null;
   const totals = cardioWeekTotals([...logs], since);
-  return { unit: target.unit, target: target.value, done: cardioDone(target, totals), sessions: totals.sessions, minutes: totals.minutes, since };
+  if (ended && totals.sessions === 0) return null;
+  const done = { unit: target.unit, target: target.value, done: cardioDone(target, totals), sessions: totals.sessions, minutes: totals.minutes, since };
+  return ended ? { ...done, ended: true } : done;
 }
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;

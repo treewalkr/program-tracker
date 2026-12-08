@@ -202,7 +202,7 @@
       {@const sum = cardioSummary(c, t)}
       <div class="cardio">
         <p><span>{t("week.cardio")}</span> <strong class="tnum">{sum.lead}</strong></p>
-        <div class="cbar" aria-hidden="true"><span style:width={`${Math.min(100, (c.done / Math.max(1, c.target)) * 100)}%`}></span></div>
+        {#if !c.ended}<div class="cbar" aria-hidden="true"><span style:width={`${Math.min(100, (c.done / Math.max(1, c.target)) * 100)}%`}></span></div>{/if}
         {#if sum.second}<p class="second tnum">{sum.second}</p>{/if}
       </div>
     {/if}
