@@ -294,6 +294,9 @@ export const programs = pgTable("programs", {
   phasing: jsonb("phasing").$type<Phasing>(),
   /** Standing direction (block-level steer) — every weekly generation follows it. */
   direction: text("direction"),
+  /** The person who last put this program's content live through an approval gate: activating it
+   *  or approving an AI draft into it. Hand edits don't stamp it; null on older rows. */
+  approvedBy: uuid("approved_by").references(() => trainers.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -1240,3 +1243,33 @@ export const teamMembers = pgTable(
   ]
 );
 export type TeamMemberRow = typeof teamMembers.$inferSelect;
+
+/**
+ * Every change to a team, newest read first (Platform → Trainers › a team's history). Written in
+ * the same transaction as the change. The member's email and name are copied so the row still
+ * reads after the person is deleted (`member_trainer_id` goes null).
+ */
+export const teamMemberEvents = pgTable(
+  "team_member_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The team's account. */
+    workspaceTrainerId: uuid("workspace_trainer_id")
+      .notNull()
+      .references(() => trainers.id, { onDelete: "cascade" }),
+    /** The member the change is about; null for a team-wide change or once they are deleted. */
+    memberTrainerId: uuid("member_trainer_id").references(() => trainers.id, { onDelete: "set null" }),
+    memberEmail: text("member_email"),
+    memberName: text("member_name"),
+    /** TEAM_EVENT_ACTIONS (@pt/shared). */
+    action: text("action").notNull(),
+    /** The old and new value where the action has one (a name, a role). */
+    fromValue: text("from_value"),
+    toValue: text("to_value"),
+    /** Who made the change; null once that account is removed. */
+    actorTrainerId: uuid("actor_trainer_id").references(() => trainers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("team_member_events_workspace_idx").on(t.workspaceTrainerId, t.createdAt)]
+);
+export type TeamMemberEventRow = typeof teamMemberEvents.$inferSelect;
