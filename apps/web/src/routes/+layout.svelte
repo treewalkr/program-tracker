@@ -31,6 +31,9 @@
   import { setAppTopbar } from "$lib/nav/appTopbar";
   import BackButton from "$lib/ui/BackButton.svelte";
   import ViewAsBanner from "$lib/components/ViewAsBanner.svelte";
+  import WorkspaceSwitcher from "$lib/components/WorkspaceSwitcher.svelte";
+  import { brandSubLabel, sessionWorkspaces, showSwitcher } from "$lib/workspaces";
+  import type { SessionWorkspace } from "$lib/api/auth";
   import { viewAs } from "$lib/viewAs.svelte";
 
   let { children, data } = $props();
@@ -38,8 +41,25 @@
   /** No trainer chrome: the sign-in page and the client portal (/me). */
   /** The page without its language prefix — what nav state and route checks compare against. */
   const here = $derived(appPath(page.url));
-  const bare = $derived(here === "/login" || isPortalPath(here));
+  const bare = $derived(here === "/login" || here === "/no-team" || isPortalPath(here));
   const trainer = $derived(data.session.kind === "signedIn" ? data.session.trainer : null);
+  /** Where this session works (teams) and the places it may switch to. */
+  const places = $derived(sessionWorkspaces(data.session));
+  let switching = $state(false);
+  let switchError = $state<string | null>(null);
+  /** Another account: switch, then a full reload home — the page's ids and every cache are the old account's. */
+  async function switchTo(w: SessionWorkspace) {
+    switching = true;
+    switchError = null;
+    try {
+      await authApi.switchWorkspace(w.own ? null : w.id);
+      clearAllNewClientDrafts();
+      window.location.assign("/");
+    } catch (err) {
+      switchError = err instanceof Error ? err.message : String(err);
+      switching = false;
+    }
+  }
   /** The Platform entries this session may open (by capability); none = no Platform group. */
   const platform = $derived(platformNav(sessionCapabilities(data.session)));
 
@@ -241,6 +261,7 @@
   $effect(() => {
     runtime.role = trainer ? (trainer.isAdmin ? "admin" : sessionCapabilities(data.session).length ? "support" : "trainer") : null;
     runtime.viewingAs = viewAs.live && viewAs.view ? { actorId: viewAs.view.actor.id, trainerId: viewAs.view.trainer.id } : null;
+    runtime.workspace = places.current && !places.current.own ? { id: places.current.id, role: places.current.role } : null;
   });
 
   // The trainer's role labels, once — every picker and chip reads the shared store.
@@ -377,7 +398,7 @@
             </span>
             <span class="name">
               Program Tracker
-              <small>Trainer workspace</small>
+              <small>{brandSubLabel(places.current)}</small>
             </span>
           </a>
         {/snippet}
@@ -395,6 +416,13 @@
         </button>
       {/if}
     </div>
+
+    {#if places.current && showSwitcher(places.all)}
+      <div class="team-row">
+        <WorkspaceSwitcher workspaces={places.all} current={places.current} compact={rail} busy={switching} onswitch={switchTo} />
+        {#if switchError && !rail}<p class="team-error" role="alert">{switchError}</p>{/if}
+      </div>
+    {/if}
 
     <nav class="nav primary" aria-label="Primary">
       {#each groups as group (group.label)}
@@ -596,6 +624,10 @@
   .pin:hover { background: var(--well-2); color: var(--ink); }
   .pin[aria-pressed="true"] { background: var(--active); color: var(--blue); }
   .pin:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus); }
+
+  /* The team switcher: its own row under the brand, above the nav it scopes. */
+  .team-row { flex: none; display: flex; flex-direction: column; gap: 4px; margin-top: -8px; }
+  .team-error { margin: 0; padding: 0 4px; font-size: 12px; color: var(--bad); }
 
   /* Header: a switcher-style brand row. */
   .brand-row {

@@ -32,9 +32,29 @@
 		icon?: IconName;
 		disabled?: boolean;
 		open?: boolean;
+		/** Fill the column (a sidebar row) instead of shrink-wrapping the value. */
+		block?: boolean;
+		/** The panel hangs off the screen, not the button: inside a column that clips (the sidebar). */
+		fixed?: boolean;
 	}
 
-	let { options, value = $bindable(), onchange, label, title, note, footer, mono = false, display, compact = false, icon, disabled = false, open = $bindable(false) }: Props = $props();
+	let {
+		options,
+		value = $bindable(),
+		onchange,
+		label,
+		title,
+		note,
+		footer,
+		mono = false,
+		display,
+		compact = false,
+		icon,
+		disabled = false,
+		open = $bindable(false),
+		block = false,
+		fixed = false,
+	}: Props = $props();
 
 	const uid = $props.id();
 	const chosen = $derived(options.find((o) => o.value === value));
@@ -56,12 +76,13 @@
 	}
 </script>
 
-<Dropdown bind:open inline panelWidth="300px">
+<Dropdown bind:open inline={!block} panelWidth="300px" {fixed}>
 	{#snippet trigger()}
 		<button
 			type="button"
 			class="sel"
 			class:icon-only={iconOnly}
+			class:block
 			role="combobox"
 			aria-haspopup="listbox"
 			aria-expanded={open}
@@ -77,7 +98,7 @@
 			{:else}
 				{#if chosen?.avatar && display === undefined}<span class="av" aria-hidden="true">{chosen.avatar}</span>{/if}
 				{#if !compact}<span class="k">{label}</span>{/if}
-				<span class:mono>{shown}</span>
+				<span class="v" class:mono>{shown}</span>
 				<Icon name="chevron" />
 			{/if}
 		</button>
@@ -105,6 +126,9 @@
 	/* A phone header's icon alone: a square as tall as the field (40px on a phone or touch screen). */
 	.sel.icon-only { justify-content: center; width: var(--field-h, 32px); padding: 0; }
 	.sel.icon-only :global(svg) { width: 16px; height: 16px; color: var(--ink); }
+	/* A sidebar row: the full column, a long value ellipsed before the chevron. */
+	.sel.block { display: flex; width: 100%; }
+	.sel.block .v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 	.sel:hover:not(:disabled) { background: var(--well-2); }
 	.sel:focus-visible, .sel[aria-expanded='true'] { border-color: var(--blue); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
 	.sel:disabled { opacity: 0.55; cursor: not-allowed; }

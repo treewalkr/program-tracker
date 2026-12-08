@@ -142,6 +142,8 @@ export const FeedbackRuntimeSchema = z.object({
     standalone: z.boolean(),
     /** Filed while the admin viewed the app as a trainer: who was really looking, at whom. */
     viewingAs: z.object({ actorId: z.string().max(64), trainerId: z.string().max(64) }).optional(),
+    /** Filed from inside a team: the account and the reporter's role there. */
+    workspace: z.object({ id: z.string().max(64), role: z.string().max(20) }).optional(),
   }),
 });
 export type FeedbackRuntime = z.infer<typeof FeedbackRuntimeSchema>;

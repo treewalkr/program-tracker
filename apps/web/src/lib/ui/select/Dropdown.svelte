@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { keepInView, placePanel, shiftLeft } from './place';
+	import { GAP, keepInView, placePanel, shiftLeft } from './place';
 
 	/**
 	 * The one open-list panel every select shares: a relative anchor, the trigger,
@@ -17,9 +17,14 @@
 		maxWidth?: string;
 		/** Panel width; defaults to at least the trigger width. */
 		panelWidth?: string;
+		/**
+		 * Hang the panel off the screen instead of the anchor (`position: fixed` at the trigger), for
+		 * a select inside a column that clips its overflow, such as the sidebar and its icon rail.
+		 */
+		fixed?: boolean;
 	}
 
-	let { open = $bindable(false), trigger, children, inline = false, maxWidth = '300px', panelWidth }: Props = $props();
+	let { open = $bindable(false), trigger, children, inline = false, maxWidth = '300px', panelWidth, fixed = false }: Props = $props();
 
 	let root = $state<HTMLDivElement>();
 	let pop = $state<HTMLDivElement>();
@@ -41,7 +46,17 @@
 		// Near the screen's right edge the panel opens leftward, so it is never cut off.
 		const r = root.getBoundingClientRect();
 		const dx = shiftLeft(r.left, pop.offsetWidth, document.documentElement.clientWidth);
-		if (dx) pop.style.left = `${-dx}px`;
+		if (fixed) {
+			// off the screen, not the anchor: the trigger's corner, on the chosen side
+			pop.style.left = `${r.left - dx}px`;
+			if (up) {
+				pop.style.removeProperty('top');
+				pop.style.bottom = `${document.documentElement.clientHeight - r.top + GAP}px`;
+			} else {
+				pop.style.removeProperty('bottom');
+				pop.style.top = `${r.bottom + GAP}px`;
+			}
+		} else if (dx) pop.style.left = `${-dx}px`;
 		else pop.style.removeProperty('left');
 		pop.style.setProperty('--pop-max', `${Math.max(MIN_LIST, p.maxHeight - chrome)}px`);
 		// A shorter list can hide the active row: bring it back.
@@ -65,10 +80,13 @@
 		vv?.addEventListener('resize', place);
 		vv?.addEventListener('scroll', place);
 		window.addEventListener('resize', place);
+		// a fixed panel follows its trigger when the column under it scrolls
+		if (fixed) window.addEventListener('scroll', place, true);
 		return () => {
 			vv?.removeEventListener('resize', place);
 			vv?.removeEventListener('scroll', place);
 			window.removeEventListener('resize', place);
+			window.removeEventListener('scroll', place, true);
 		};
 	});
 
@@ -95,7 +113,7 @@
 <div class="dd" class:inline bind:this={root} style:max-width={inline ? undefined : maxWidth} {onkeydown}>
 	{@render trigger()}
 	{#if open}
-		<div class="pop" class:up style:width={panelWidth} bind:this={pop}>{@render children()}</div>
+		<div class="pop" class:up class:fixed style:width={panelWidth} bind:this={pop}>{@render children()}</div>
 	{/if}
 </div>
 
@@ -118,4 +136,6 @@
 		overflow: hidden;
 	}
 	.pop.up { top: auto; bottom: 100%; margin: 0 0 4px; }
+	/* placed by script at the trigger; its own width, never the screen's */
+	.pop.fixed { position: fixed; z-index: 50; margin: 0; min-width: 0; }
 </style>

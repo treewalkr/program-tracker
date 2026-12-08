@@ -21,7 +21,8 @@
   import { createLeaveGuard } from "$lib/leaveGuard.svelte";
 
   const session = page.data.session;
-  const draftKey = newClientDraftKey(apiMode, session?.kind === "signedIn" ? session.trainer.id : null);
+  // keyed by the account (a team's, inside one), so a draft never follows the person into another account
+  const draftKey = newClientDraftKey(apiMode, session?.kind === "signedIn" ? (session.workspace?.id ?? session.trainer.id) : null);
 
   /** Which add button is running: "page" opens the client, "generate" goes on to draft their first program. */
   let saving = $state<"page" | "generate" | null>(null);

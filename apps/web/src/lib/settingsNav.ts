@@ -1,10 +1,13 @@
 import type { IconName } from "./ui/Icon.svelte";
 import type { Session } from "./api/auth";
-import { PLATFORM_CAPABILITIES, can, type PlatformCapability } from "@pt/shared";
-import { sessionCan, sessionCapabilities } from "./access";
+import { PLATFORM_CAPABILITIES, TEAM_CAPABILITIES, can, type PlatformCapability, type TeamCapability } from "@pt/shared";
+import { sessionCan, sessionCapabilities, sessionTeamCapabilities } from "./access";
 
-/** One settings page: its rail entry and the line under the Settings title; `cap` = who sees it. */
-export type SettingsSection = { href: string; label: string; icon: IconName; sub: string; cap?: PlatformCapability };
+/**
+ * One settings page: its rail entry and the line under the Settings title; `cap` = the platform
+ * capability that shows it, `team` = the team one (account settings, which a team's coach can't change).
+ */
+export type SettingsSection = { href: string; label: string; icon: IconName; sub: string; cap?: PlatformCapability; team?: TeamCapability };
 /** A rail group; `label: null` is the unlabelled foot (About). */
 export type SettingsGroup = { label: string | null; note?: string; items: SettingsSection[] };
 
@@ -18,7 +21,14 @@ const YOU: SettingsGroup = {
       icon: "bell",
       sub: "Which feedback emails you get, and tickets you've muted",
     },
-    { href: "/settings/coaching", label: "Coaching", icon: "trending", sub: "What a deload week does for every member" },
+    // the account's rule, not the person's: only whoever manages the account (the owner) sees it
+    {
+      href: "/settings/coaching",
+      label: "Coaching",
+      icon: "trending",
+      sub: "What a deload week does for every member",
+      team: "workspace.manage",
+    },
     { href: "/settings/units", label: "Units", icon: "swap", sub: "kg or lb, km or mi — what you see and type" },
   ],
 };
@@ -67,17 +77,23 @@ export const canOpenWorkspaceSettings = (session: Session): boolean =>
   WORKSPACE.items.some((s) => !s.cap || sessionCan(session, s.cap));
 
 /**
- * The rail's groups. Trainers see their own settings; the Workspace group shows
- * the pages the session's capabilities open (`true` = all, `false` = none).
+ * The rail's groups. Trainers see their own settings (account ones only with their team
+ * capability: `team`, every one by default); the Workspace group shows the pages the session's
+ * platform capabilities open (`true` = all, `false` = none).
  */
-export function settingsGroups(access: boolean | readonly PlatformCapability[]): SettingsGroup[] {
+export function settingsGroups(
+  access: boolean | readonly PlatformCapability[],
+  team: readonly TeamCapability[] = TEAM_CAPABILITIES,
+): SettingsGroup[] {
   const caps = access === true ? PLATFORM_CAPABILITIES : access === false ? [] : access;
   const items = WORKSPACE.items.filter((s) => !s.cap || can(caps, s.cap));
-  return [YOU, ...(items.length ? [{ ...WORKSPACE, items }] : []), ABOUT];
+  const you = { ...YOU, items: YOU.items.filter((s) => !s.team || can(team, s.team)) };
+  return [you, ...(items.length ? [{ ...WORKSPACE, items }] : []), ABOUT];
 }
 
 /** The rail's groups for a session. */
-export const settingsGroupsFor = (session: Session): SettingsGroup[] => settingsGroups(sessionCapabilities(session));
+export const settingsGroupsFor = (session: Session): SettingsGroup[] =>
+  settingsGroups(sessionCapabilities(session), sessionTeamCapabilities(session));
 
 /** The section the path is on; unknown paths fall back to the first one. */
 export function activeSection(groups: SettingsGroup[], pathname: string): SettingsSection {

@@ -1,4 +1,4 @@
-import type { PlatformCapability, PlatformRole } from "@pt/shared";
+import type { PlatformCapability, PlatformRole, TeamCapability, TeamRole } from "@pt/shared";
 import { client } from "./treaty";
 import { apiErrorText } from "./errors";
 import { splitLang, withLang } from "../portal/lang";
@@ -42,6 +42,34 @@ export interface SessionFlags {
   planChat: boolean;
   /** Which mode; missing from an older API, where `planChat` alone means both. */
   planChatMode?: PlanChatMode;
+  /** Teams of trainers (the switcher, the admin's team tools); missing from an older API = off. */
+  teams?: boolean;
+}
+
+/** One place a person may work: their own account (role owner) or a team's. */
+export interface SessionWorkspace {
+  id: string;
+  /** The team's name, else the owner's name. */
+  name: string;
+  /** The person's own account. */
+  own: boolean;
+  role: TeamRole;
+}
+
+/** Why a stored team stopped applying (or why a team-only person has none). */
+export type WorkspaceEnded = "removed" | "flag_off" | "disabled";
+
+/**
+ * Teams on a session (`/auth/me`): where it works and what the person may do there. Every field is
+ * missing from an older API, which means the person's own account with every team capability.
+ */
+export interface SessionTeams {
+  /** null = a team-only person with no team (the dead end page). */
+  workspace?: (SessionWorkspace & { capabilities: TeamCapability[] }) | null;
+  /** Their own account first (never for a team-only person), then their teams. */
+  workspaces?: SessionWorkspace[];
+  memberOnly?: boolean;
+  workspaceEnded?: WorkspaceEnded | null;
 }
 
 /**
@@ -69,9 +97,10 @@ export interface SessionAccess {
 
 /** `signedOut` = the API answered 401; `open` = auth is off server-side (AUTH_DISABLED), or the demo. */
 export type Session =
-  | ({ kind: "signedIn"; trainer: SessionTrainer; impersonator?: Impersonator | null; flags?: SessionFlags; features?: SessionFeatures } & SessionAccess)
+  | ({ kind: "signedIn"; trainer: SessionTrainer; impersonator?: Impersonator | null; flags?: SessionFlags; features?: SessionFeatures } & SessionAccess &
+      SessionTeams)
   | { kind: "signedOut" }
-  | ({ kind: "open"; flags?: SessionFlags; features?: SessionFeatures } & SessionAccess);
+  | ({ kind: "open"; flags?: SessionFlags; features?: SessionFeatures } & SessionAccess & SessionTeams);
 
 /**
  * Whether the /plan chat is switched on for this session: this account's plan chat (its override,
@@ -105,9 +134,17 @@ export const authApi = {
       throw new Error(`session check failed: ${String(error.status)}`);
     }
     const access = { platformRole: data.platformRole, capabilities: data.capabilities };
-    return data.trainer
-      ? { kind: "signedIn", trainer: data.trainer, impersonator: data.impersonator, flags: data.flags, features: data.features, ...access }
-      : { kind: "open", flags: data.flags, features: data.features, ...access };
+    if (!data.trainer) return { kind: "open", flags: data.flags, features: data.features, ...access };
+    const teams: SessionTeams = "workspace" in data
+      ? { workspace: data.workspace, workspaces: data.workspaces, memberOnly: data.memberOnly, workspaceEnded: data.workspaceEnded }
+      : {};
+    return { kind: "signedIn", trainer: data.trainer, impersonator: data.impersonator, flags: data.flags, features: data.features, ...access, ...teams };
+  },
+  /** Work in a team's account (`null` = your own). The caller reloads: the old page's ids are another account's. */
+  async switchWorkspace(workspaceId: string | null): Promise<SessionWorkspace> {
+    const { data, error } = await client.v1.auth.workspace.post({ workspaceId });
+    if (error) throw new Error(errorText(error));
+    return data.workspace;
   },
   /** End a view as a trainer; where to go next (the ticket, else the admin console). */
   async stopViewing(): Promise<string> {
