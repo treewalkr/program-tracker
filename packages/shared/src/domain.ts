@@ -1535,6 +1535,7 @@ export type WeekPlan = z.infer<typeof WeekPlan>;
 /** The trainer's week-by-week guide for a program block. */
 export const Phasing = z
   .object({
+    /** The plan's own row count; for a saved program's length read `blockLength(program)`. */
     plannedWeeks: z.number().int().min(1).max(26),
     /** Current block phase name, e.g. "accumulation". */
     phase: z.string().min(1).max(120),
