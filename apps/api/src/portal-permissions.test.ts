@@ -294,6 +294,22 @@ describe.skipIf(!dbUp)("portal permissions", () => {
     await store(null);
   });
 
+  test("a stored non-boolean (only a direct DB edit makes one) is off only when literally false", async () => {
+    await db.update(clients).set({ portalPermissions: { log: "no", nextWeek: 0, history: false } as never }).where(eq(clients.id, clientId));
+    expect((await call("GET", "/v1/portal/me", { client: token })).body.permissions).toEqual({ log: true, nextWeek: true, history: false });
+    expect((await week()).body.weeks.map((x: any) => x.week)).toEqual([1, 2]);
+    expect((await progress()).status).toBe(403);
+    // a trainer's change over it stores a clean value
+    const r = await call("PATCH", `/v1/clients/${clientId}/portal/permissions`, { body: { log: false } });
+    expect(r.body.permissions).toEqual({ log: false, nextWeek: true, history: false });
+    // and a stored array (not an object) is replaced, not appended to
+    await db.update(clients).set({ portalPermissions: [false] as never }).where(eq(clients.id, clientId));
+    expect((await call("PATCH", `/v1/clients/${clientId}/portal/permissions`, { body: { history: false } })).body.permissions).toEqual({ log: true, nextWeek: true, history: false });
+    const [row] = await db.select({ p: clients.portalPermissions }).from(clients).where(eq(clients.id, clientId));
+    expect(row.p).toEqual({ history: false });
+    await store(null);
+  });
+
   describe("during a view as trainer", () => {
     const saved = { AUTH_DISABLED: process.env.AUTH_DISABLED };
     let flagWas = false;

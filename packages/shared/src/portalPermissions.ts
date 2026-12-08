@@ -37,6 +37,10 @@ export const isPortalPermission = (v: unknown): v is PortalPermission =>
  * The effective permissions for a stored value: each key a boolean is kept,
  * everything else (null, a missing key, a stray value) falls back to the
  * default. Never throws — an odd stored value can't lock a client out.
+ * Only a literal `false` turns a permission off: a stored non-boolean
+ * (`"no"`, `0`) reads as the default, on. The API only ever stores booleans
+ * (the zod schema), so only a direct DB edit can produce one; pinned in
+ * apps/api/src/portal-permissions.test.ts.
  */
 export function portalPermissionsOf(stored: unknown): PortalPermissionSet {
   const out: PortalPermissionSet = { ...DEFAULT_PORTAL_PERMISSIONS };
