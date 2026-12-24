@@ -232,7 +232,7 @@ export interface GenerationDto {
   id: string;
   clientId: string;
   basedOnProgramId: string | null;
-  /** Fill: the program's version when the fill was drafted (apply refuses a changed program). */
+  /** Fill and week drafts: the program's version when it was drafted (apply refuses a changed program). */
   basedOnProgramVersion?: number | null;
   kind: "block" | "week" | "fill";
   targetWeek: number | null;

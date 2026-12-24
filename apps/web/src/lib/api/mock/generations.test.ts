@@ -1,6 +1,20 @@
-import { describe, expect, setSystemTime, test } from "bun:test";
-import { blockAnchorDate } from "@pt/shared";
+import { describe, expect, test } from "bun:test";
+import { localDateOf } from "@pt/shared";
 import { mockApi } from "./api";
+
+const squatWeek = (week: number) => ({
+  week,
+  sessions: [{ id: crypto.randomUUID(), name: "Lower", seq: 1, order: 0, kind: "exercises" as const, weekday: 1,
+    exercises: [{ id: crypto.randomUUID(), exerciseId: "ex-squat", order: 0, prescribedSets: [{ setNumber: 1, type: "working" as const, reps: 5, amrap: false }] }] }],
+});
+/** A live two-week program in its week 1, with nothing logged (its own member, so the demo's logs stay as they are). */
+async function liveProgram(week: (n: number) => ReturnType<typeof squatWeek> = squatWeek) {
+  const client = await mockApi.createClient({ name: "Week Guard", email: `${crypto.randomUUID()}@test.dev` } as never);
+  const p = await mockApi.createProgram({ clientId: client.id, name: "Guard", weeks: [1, 2].map(week) });
+  await mockApi.setProgramStatus(p.id, "active");
+  const ask = () => mockApi.generate({ clientId: client.id, providerId: "mock", basedOnProgramId: p.id, targetWeek: 2 });
+  return { client, p, ask };
+}
 
 describe("mockApi generation and cancellation", () => {
   test("mock generate goes pending-first and can be cancelled during delay", async () => {
@@ -93,24 +107,16 @@ describe("mockApi approval places sessions like the API", () => {
   });
 
   test("week approval keeps the old placement by session key; new sessions are unscheduled", async () => {
-    const before = await mockApi.program("pg-maya-a");
-    const oldAt = new Map(before.weeks[2].sessions.map((s) => [`${s.kind}:${s.seq}`, s.weekday ?? null]));
-    // Week 3 is the upcoming week only during Maya's week 2: draft it then.
-    const logs = await mockApi.sessionLogs("cl-maya", "pg-maya-a");
-    setSystemTime(new Date(Date.parse(`${blockAnchorDate(before, logs)}T12:00:00`) + 9 * 86_400_000));
-    let gen;
-    try {
-      gen = await mockApi.generate({ clientId: "cl-maya", providerId: "mock", basedOnProgramId: "pg-maya-a", targetWeek: 3 });
-    } finally {
-      setSystemTime();
-    }
-    const after = await mockApi.approveGeneration(gen.id);
-    const week3 = after.weeks.find((w) => w.week === 3)!.sessions;
-    for (const s of week3) {
-      const key = `${s.kind}:${s.seq}`;
-      expect(s.weekday ?? null).toBe(oldAt.has(key) ? oldAt.get(key)! : null);
-    }
-  });
+    // The mock's week is one session, Session 1: on a week that has it, and on one that only has Session 2.
+    const placed = async (seq: number) => {
+      const { ask } = await liveProgram((n) => { const w = squatWeek(n); return { ...w, sessions: [{ ...w.sessions[0], seq, weekday: 4 }] }; });
+      const after = await mockApi.approveGeneration((await ask()).id);
+      return after.weeks[1].sessions.map((s) => [`${s.kind}:${s.seq}`, s.weekday ?? null]);
+    };
+    const [kept, fresh] = await Promise.all([placed(1), placed(2)]);
+    expect(kept).toEqual([["exercises:1", 4]]);
+    expect(fresh).toEqual([["exercises:1", null]]);
+  }, 20_000);
 });
 
 describe("mock week drafts follow the API's week rule", () => {
@@ -123,6 +129,33 @@ describe("mock week drafts follow the API's week rule", () => {
     await expect(mockApi.generate({ clientId: "cl-jonas", providerId: "mock", basedOnProgramId: "pg-jonas-a", targetWeek: 9 })).rejects.toMatchObject({ status: 422 });
     expect((await mockApi.generations("cl-jonas")).some((g) => g.targetWeek === 5)).toBe(false);
   });
+});
+
+describe("mock week drafts never overwrite a logged or changed week", () => {
+  test("a logged week: approve and a new ask are refused, the week stays", async () => {
+    const { client, p, ask } = await liveProgram();
+    const gen = await ask();
+    const s = p.weeks[1].sessions[0];
+    await mockApi.logSession({
+      clientId: client.id,
+      programId: p.id,
+      programSessionId: s.id,
+      date: localDateOf(Date.now()),
+      sets: [{ exerciseId: "ex-squat", programExerciseId: s.exercises[0].id, setNumber: 1, type: "working", weightKg: 60, reps: 5 }],
+    } as never);
+    const message = "Week 2 has logged sessions, so a draft can't replace it.";
+    await expect(mockApi.approveGeneration(gen.id)).rejects.toMatchObject({ status: 409, message });
+    await expect(ask()).rejects.toMatchObject({ status: 422, message });
+    await expect(mockApi.reviseGeneration(gen.id, "less volume")).rejects.toMatchObject({ status: 409, message });
+    expect((await mockApi.program(p.id)).weeks[1].sessions[0].id).toBe(s.id);
+  }, 20_000);
+
+  test("a program saved after the draft: approve is refused", async () => {
+    const { p, ask } = await liveProgram();
+    const gen = await ask();
+    await mockApi.saveProgram(p.id, p.weeks);
+    await expect(mockApi.approveGeneration(gen.id)).rejects.toMatchObject({ status: 409, message: "This program changed after week 2 was drafted. Draft the week again." });
+  }, 20_000);
 });
 
 describe("mock seed programs", () => {

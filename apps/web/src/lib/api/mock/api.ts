@@ -10,6 +10,7 @@ import {
   fillLockedWeeks,
   isAlternating,
   loggedWeeks,
+  weekDraftRefusal,
   programWeekToDraftWeek,
   type SignalProgram,
   MAX_AI_BLOCK_WEEKS,
@@ -498,11 +499,20 @@ function canon(v: unknown): string {
   );
 }
 
+/** Mirrors the API: a week draft is refused (409) once its week is logged or its program changed. */
+function assertWeekDraftApplies(gen: GenerationDto) {
+  const prog = gen.kind === "week" ? state.programs.find((p) => p.id === gen.basedOnProgramId) : undefined;
+  if (!prog || !gen.targetWeek) return;
+  const refusal = weekDraftRefusal(gen.targetWeek, loggedWeeks(prog as unknown as SignalProgram, state.logs), gen.basedOnProgramVersion, prog.version);
+  if (refusal) throw Object.assign(new Error(refusal), { status: 409 });
+}
+
 function reviseDraftInState(s: typeof state, id: string, message: string): GenerationDto {
   const gen = s.generations.find((g) => g.id === id);
   if (!gen || gen.status !== "validated" || !gen.draft) {
     throw new Error("generation is not validated");
   }
+  assertWeekDraftApplies(gen);
   // Same as the API's free-text revise: the block plan stays unless the message is about it.
   const locked = lockPhasing(gen.draft as any, mockReviseDraft(gen.draft as any, message), message);
   const child: GenerationDto = {
@@ -1636,11 +1646,14 @@ const rawMockApi: TrainerApi = {
       const logs = state.logs.filter((l) => l.programId === basedOn.id).map((l) => ({ programId: l.programId, date: l.date, sets: [] }));
       const currentWeek = weekOf(basedOn, logs);
       if (input.targetWeek !== currentWeek + 1) throw validationError(`target week must be the upcoming week (week ${currentWeek} + 1)`);
+      const refusal = weekDraftRefusal(input.targetWeek!, loggedWeeks(basedOn as unknown as SignalProgram, state.logs), null, basedOn.version);
+      if (refusal) throw validationError(refusal);
     }
     const gen: GenerationDto = {
       id: uuid(),
       clientId: input.clientId,
       basedOnProgramId: input.basedOnProgramId ?? null,
+      basedOnProgramVersion: isWeek ? (basedOn?.version ?? null) : null,
       kind: isWeek ? "week" : "block",
       targetWeek: input.targetWeek ?? null,
       direction: input.direction ?? basedOn?.direction ?? null,
@@ -1929,6 +1942,7 @@ const rawMockApi: TrainerApi = {
     if (!parent || parent.status !== "validated" || !parent.draft) {
       throw new Error("generation is not validated");
     }
+    assertWeekDraftApplies(parent);
     const child: GenerationDto = {
       id: uuid(),
       clientId: parent.clientId,
@@ -2346,6 +2360,7 @@ const rawMockApi: TrainerApi = {
     if (gen.kind === "week") {
       const targetProg = state.programs.find((p) => p.id === gen.basedOnProgramId);
       if (!targetProg) throw new Error("based-on program not found");
+      assertWeekDraftApplies(gen);
       // Keep the old week's placement by session key; new sessions land unscheduled.
       const oldWeek = targetProg.weeks.find((w) => w.week === gen.targetWeek);
       const oldAt = new Map((oldWeek?.sessions ?? []).map((s) => [sessionKey(s), s]));
@@ -2737,6 +2752,7 @@ const rawMockApi: TrainerApi = {
     if (state.generations.some((g) => g.parentGenerationId === parent?.id && g.manualEdit && g.status === "validated")) {
       throw new Error("the draft was edited by hand since this proposal — ask again");
     }
+    if (parent) assertWeekDraftApplies(parent);
     const pending: GenerationDto = {
       ...structuredClone(parent!),
       id: uuid(),

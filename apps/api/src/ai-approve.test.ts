@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray, isNull, sql } from "drizzle-orm";
 import { aiGenerations, clients, db, exercises, programs, trainers } from "@pt/db";
-import type { AiProgramDraft } from "@pt/shared";
+import { localDateOf, type AiProgramDraft } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { getDefaultTrainerId } from "./lib/trainer";
 import { app } from "./app";
@@ -158,6 +158,77 @@ describe.skipIf(!dbUp)("POST /v1/ai/generations/:id/approve — at most once", (
     const [after] = await db.select().from(programs).where(eq(programs.id, p.id));
     expect(after.version).toBe(active.version + 1);
     expect((await db.select().from(exercises).where(eq(exercises.name, lift))).length).toBe(1);
+  });
+
+  /** A live two-week program in its week 1, and a way to log its week-2 session or save it again. */
+  const liveProgram = async () => {
+    const client = await newClient(await getDefaultTrainerId());
+    const p = await writtenProgram(client.id, 2);
+    expect((await call("PATCH", `/v1/programs/${p.id}/status`, { status: "active" })).status).toBe(200);
+    const read = async () => (await db.select().from(programs).where(eq(programs.id, p.id)))[0];
+    const ask = () => call("POST", "/v1/ai/generate", { clientId: client.id, basedOnProgramId: p.id, targetWeek: 2, providerId: "mock" });
+    const logWeek2 = async () => {
+      const s = (await read()).sessions[1].sessions[0];
+      const e = s.exercises[0];
+      const res = await call("POST", "/v1/logs/sessions", {
+        clientId: client.id,
+        programId: p.id,
+        programSessionId: s.id,
+        date: localDateOf(Date.now()),
+        sets: [{ exerciseId: e.exerciseId, programExerciseId: e.id, setNumber: 1, type: "working", weightKg: 60, reps: 5 }],
+      });
+      expect(res.status).toBe(201);
+    };
+    const save = async () => expect((await call("PUT", `/v1/programs/${p.id}`, { weeks: (await read()).sessions })).status).toBe(200);
+    return { client, programId: p.id, read, ask, logWeek2, save };
+  };
+  const LOGGED = "Week 2 has logged sessions, so a draft can't replace it.";
+  const CHANGED = "This program changed after week 2 was drafted. Draft the week again.";
+
+  test("a week draft never replaces a logged week: approve is refused, the week and the draft stay", async () => {
+    const x = await liveProgram();
+    const g = await x.ask();
+    expect(g.status).toBe(201);
+    await x.logWeek2();
+    const before = await x.read();
+    const res = await call("POST", `/v1/ai/generations/${g.body.id}/approve`, {});
+    expect(res).toMatchObject({ status: 409, body: { error: LOGGED } });
+    expect(await x.read()).toEqual(before);
+    expect((await call("GET", `/v1/ai/generations/${g.body.id}`)).body.status).toBe("validated");
+  });
+
+  test("a logged week can't be drafted, nor its waiting draft revised: refused before a draft is written", async () => {
+    const x = await liveProgram();
+    const g = await x.ask();
+    await x.logWeek2();
+    expect(await x.ask()).toMatchObject({ status: 422, body: { error: LOGGED } });
+    expect(await call("POST", `/v1/ai/generations/${g.body.id}/revise`, { message: "less volume" })).toMatchObject({ status: 409, body: { error: LOGGED } });
+    expect(await db.select().from(aiGenerations).where(eq(aiGenerations.clientId, x.client.id))).toHaveLength(1);
+  });
+
+  test("a program saved after the week was drafted refuses the draft and its revisions", async () => {
+    const x = await liveProgram();
+    const g = await x.ask();
+    const revised = await call("POST", `/v1/ai/generations/${g.body.id}/revise`, { message: "less volume" });
+    expect(revised.status).toBe(201);
+    await x.save();
+    const before = await x.read();
+    for (const id of [g.body.id, revised.body.id]) {
+      expect(await call("POST", `/v1/ai/generations/${id}/approve`, {})).toMatchObject({ status: 409, body: { error: CHANGED } });
+    }
+    expect(await call("POST", `/v1/ai/generations/${revised.body.id}/revise`, { message: "more rest" })).toMatchObject({ status: 409, body: { error: CHANGED } });
+    expect(await x.read()).toEqual(before);
+    // Drafted again from the saved program, it applies.
+    const again = await x.ask();
+    expect((await call("POST", `/v1/ai/generations/${again.body.id}/approve`, {})).status).toBe(201);
+  });
+
+  test("a week draft from before versions were kept gets the logged-week check only", async () => {
+    const x = await liveProgram();
+    const g = await x.ask();
+    await db.update(aiGenerations).set({ basedOnProgramVersion: null }).where(eq(aiGenerations.id, g.body.id));
+    await x.save();
+    expect((await call("POST", `/v1/ai/generations/${g.body.id}/approve`, {})).status).toBe(201);
   });
 
   test("approving twice in a row: the second is a 409 and writes nothing", async () => {

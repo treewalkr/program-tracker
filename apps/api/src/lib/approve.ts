@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, aiGenerations, clients, exercises, programs, type AiGenerationRow, type ProgramRow } from "@pt/db";
-import { ProgramWeeksDocument, type ProgramWeek } from "@pt/shared";
-import { applyFill } from "./fill";
+import { ProgramWeeksDocument, weekDraftRefusal, type ProgramWeek } from "@pt/shared";
+import { applyFill, programLoggedWeeks } from "./fill";
 import { bindPendingExercises, draftToWeeks, replaceWeek } from "./draftToProgram";
 import { ensureSessionTypes } from "./session-types";
 import { loadRoleLabels } from "./role-labels";
@@ -74,6 +74,8 @@ async function approveIn(tx: Tx, trainerId: string, id: string, approvedBy: stri
     if (!gen.targetWeek || gen.targetWeek > prog.sessions.length || !(gen.targetWeek === weekNow || gen.targetWeek === weekNow + 1)) {
       throw new Refused({ ok: false, status: 409, error: "generation targets a week that is no longer current" });
     }
+    const refusal = weekDraftRefusal(gen.targetWeek, await programLoggedWeeks(prog, tx), gen.basedOnProgramVersion, prog.version);
+    if (refusal) throw new Refused({ ok: false, status: 409, error: refusal });
 
     const { weeks, createdNames, unresolvable } = replaceWeek(prog.sessions, gen.targetWeek, draft, catalog, client, types, labels, gen.trainerOrder);
     if (unresolvable.length > 0) {

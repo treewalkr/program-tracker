@@ -18,6 +18,7 @@ import {
   chainSetCounts,
   combinePreferenceDocs,
   pulseSummary,
+  weekDraftRefusal,
   type ProgramWeek, DEFAULT_PROVIDER_ID, PENDING_GENERATIONS_LIMIT, STALE_PENDING_MS } from "@pt/shared";
 import { callLlm, contextSnapshot } from "../ai/llm";
 import { settleGeneration } from "../lib/settle-generation";
@@ -29,7 +30,7 @@ import {
 } from "../ai/prompt";
 import { mockWeekDraft } from "../ai/mock";
 import { stampWeekDraft } from "../lib/draft-weeks";
-import { startFill } from "../lib/fill";
+import { programLoggedWeeks, startFill } from "../lib/fill";
 import { ALREADY_APPROVED, approveGeneration } from "../lib/approve";
 import { startBlock } from "../lib/block";
 import { buildHistory } from "../lib/history";
@@ -92,6 +93,8 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
           if (body.targetWeek !== currentWeek + 1) {
             return status(422, { error: `target week must be the upcoming week (week ${currentWeek} + 1)` });
           }
+          const refusal = weekDraftRefusal(body.targetWeek, await programLoggedWeeks(basedProg), null, basedProg.version);
+          if (refusal) return status(422, { error: refusal });
 
           const ctx = await loadContext(trainerId, body.clientId, body.basedOnProgramId, {
             focusWeek: currentWeek,
@@ -123,6 +126,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
               trainerId,
               clientId: body.clientId,
               basedOnProgramId: body.basedOnProgramId,
+              basedOnProgramVersion: basedProg.version,
               kind: "week",
               targetWeek: body.targetWeek,
               direction: ctx.programDirection,
