@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, gt, isNotNull, isNull, ne, notExists, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, exists, gt, isNotNull, isNull, ne, notExists, or, sql, type SQL } from "drizzle-orm";
 import { clientSessions, clients, db, trainerFeatures, trainers } from "@pt/db";
 import { FEATURE_DEFAULTS, featureKilled } from "@pt/shared";
 import { authConfig, randomToken, secureCookies, sha256, type GoogleProfile } from "./auth";
@@ -110,25 +110,38 @@ export type ClientSignInRejection = "unverified" | "not_allowed";
  * and isn't linked yet (then link it). Several email matches (two trainers
  * invited the same person): the most recently enabled wins — a known v1
  * limit; the other trainer can send their access link instead.
+ *
+ * A `sub` links one client at a time, so when the linked client's portal is
+ * closed (an earlier trainer's) the link moves to the open invite, in one
+ * transaction. It never leaves a portal that is open.
  */
 export async function claimClient(
   profile: GoogleProfile
 ): Promise<{ clientId: string } | { rejection: ClientSignInRejection }> {
   if (!profile.emailVerified) return { rejection: "unverified" };
-  const first = (where: SQL | undefined) =>
-    db
-      .select({ id: clients.id })
-      .from(clients)
-      .innerJoin(trainers, eq(trainers.id, clients.trainerId))
-      .where(and(where, portalOpen()))
-      .orderBy(desc(clients.portalEnabledAt))
-      .limit(1);
-  const [linked] = await first(eq(clients.portalGoogleSub, profile.sub));
-  if (linked) return { clientId: linked.id };
-  const [invited] = await first(
-    and(sql`lower(${clients.email}) = ${profile.email.toLowerCase()}`, isNull(clients.portalGoogleSub))
-  );
-  if (!invited) return { rejection: "not_allowed" };
-  await db.update(clients).set({ portalGoogleSub: profile.sub }).where(eq(clients.id, invited.id));
-  return { clientId: invited.id };
+  return db.transaction(async (tx) => {
+    const first = (where: SQL | undefined) =>
+      tx
+        .select({ id: clients.id })
+        .from(clients)
+        .innerJoin(trainers, eq(trainers.id, clients.trainerId))
+        .where(and(where, portalOpen()))
+        .orderBy(desc(clients.portalEnabledAt))
+        .limit(1);
+    // the row holding the link is locked first, so its portal can't be turned back on under the move
+    const [holder] = await tx.select({ id: clients.id }).from(clients).where(eq(clients.portalGoogleSub, profile.sub)).for("update");
+    const [linked] = holder ? await first(eq(clients.id, holder.id)) : [];
+    if (linked) return { clientId: linked.id };
+    // locked too: an email corrected (or a second tab signing in) meanwhile is seen before the link is written
+    const [invited] = await first(
+      and(
+        sql`lower(${clients.email}) = ${profile.email.toLowerCase()}`,
+        or(isNull(clients.portalGoogleSub), eq(clients.portalGoogleSub, profile.sub))
+      )
+    ).for("update", { of: clients });
+    if (!invited) return { rejection: "not_allowed" };
+    if (holder) await tx.update(clients).set({ portalGoogleSub: null }).where(eq(clients.id, holder.id));
+    await tx.update(clients).set({ portalGoogleSub: profile.sub }).where(eq(clients.id, invited.id));
+    return { clientId: invited.id };
+  });
 }

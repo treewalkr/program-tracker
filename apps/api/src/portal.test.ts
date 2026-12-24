@@ -195,6 +195,40 @@ describe.skipIf(!dbUp)("portal Google sign-in", () => {
     expect(older.id).not.toBe(newer.id);
   });
 
+  test("an earlier trainer's portal is closed: the Google link moves to the open one, and stays while that is open", async () => {
+    const email = `${RUN_G}-moved@client.dev`;
+    const me = profile({ sub: `${RUN_G}-moved`, email });
+    const subOf = async (id: string) => (await db.select({ sub: clients.portalGoogleSub }).from(clients).where(eq(clients.id, id)))[0].sub;
+    const [earlier] = await db
+      .insert(clients)
+      .values({ trainerId: trainerA, name: "Moved", email, portalEnabledAt: new Date(Date.now() - 86400_000) })
+      .returning();
+    // two tabs signing in at once are the same person: both get in
+    expect(await Promise.all([claimClient(me), claimClient(me)])).toEqual([{ clientId: earlier.id }, { clientId: earlier.id }]);
+    const [open] = await db.insert(clients).values({ trainerId: trainerB, name: "Moved", email, portalEnabledAt: new Date() }).returning();
+    // both open: the linked portal keeps the link, however new the other invite is
+    expect(await claimClient(me)).toEqual({ clientId: earlier.id });
+    expect([await subOf(earlier.id), await subOf(open.id)]).toEqual([me.sub, null]);
+
+    // closed by the account (the portal's own columns stay): the link moves
+    await db.update(trainers).set({ disabledAt: new Date() }).where(eq(trainers.id, trainerA));
+    try {
+      expect(await claimClient(me)).toEqual({ clientId: open.id });
+      expect([await subOf(earlier.id), await subOf(open.id)]).toEqual([null, me.sub]);
+      expect(await claimClient(me)).toEqual({ clientId: open.id });
+    } finally {
+      await db.update(trainers).set({ disabledAt: null }).where(eq(trainers.id, trainerA));
+    }
+    // the earlier portal opening again doesn't take it back
+    expect(await claimClient(me)).toEqual({ clientId: open.id });
+
+    // closed with nowhere open to move to: refused, and the link stays where it was
+    await db.update(clients).set({ portalEnabledAt: null }).where(inArray(clients.id, [earlier.id, open.id]));
+    expect(await claimClient(me)).toEqual({ rejection: "not_allowed" });
+    expect(await subOf(open.id)).toBe(me.sub);
+    await db.delete(clients).where(inArray(clients.id, [earlier.id, open.id]));
+  });
+
   test("?as=client keeps the trainer callback and remembers who is signing in", async () => {
     const env = {
       GOOGLE_CLIENT_ID: "cid",
