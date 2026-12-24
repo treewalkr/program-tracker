@@ -85,6 +85,11 @@ export function deloadLoad(kg: number, s: DeloadSettings = DEFAULT_DELOAD): numb
   return Math.max(0, Math.min(cut, kg));
 }
 
+/** The same load change on a %1RM target, to 0.5 %; never above the base, never under 1 %. */
+export function deloadPercent(percent: number, s: DeloadSettings = DEFAULT_DELOAD): number {
+  return Math.min(percent, Math.max(1, Math.round(percent * deloadLoadFactor(s) * 2) / 2));
+}
+
 /** Sets kept per exercise: rounded up, at least 1. */
 export const deloadSetCount = (n: number, s: DeloadSettings = DEFAULT_DELOAD): number =>
   Math.max(1, Math.min(n, Math.ceil((n * s.setsKeptPercent) / 100 - 1e-9)));
@@ -125,11 +130,15 @@ function deloadExercise(e: ProgramExercise, s: DeloadSettings, base: ProgramExer
         }
       }
       if (s.rpeCap != null) {
-        next.targetRpe = Math.min(set.targetRpe ?? s.rpeCap, s.rpeCap);
+        // An RIR-only set keeps its own effort when it is easier than the cap; RIR then says the same as the RPE.
+        const own = set.targetRpe ?? (set.targetRir != null ? Math.max(1, 10 - set.targetRir) : s.rpeCap);
+        next.targetRpe = Math.min(own, s.rpeCap);
+        if (set.targetRir != null) next.targetRir = 10 - next.targetRpe;
         if (next.targetRpeMin !== undefined && next.targetRpeMin > next.targetRpe) delete next.targetRpeMin;
         if (next.stopRpe !== undefined) next.stopRpe = Math.min(next.stopRpe, s.rpeCap);
       }
       // Week-1 basis: the same slot's same set in week 1; without one, last week's load.
+      if (set.percent1rm != null) next.percent1rm = deloadPercent(base?.prescribedSets[i]?.percent1rm ?? set.percent1rm, s);
       const baseKg = base?.prescribedSets[i]?.targetWeightKg;
       if (baseKg != null) next.targetWeightKg = deloadLoad(baseKg, s);
       else if (set.targetWeightKg != null) next.targetWeightKg = deloadLoad(set.targetWeightKg, s);
