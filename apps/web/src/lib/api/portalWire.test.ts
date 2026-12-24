@@ -24,6 +24,21 @@ describe("portalWire", () => {
   });
 });
 
+test("every day field of the portal's answers stays a calendar day", () => {
+  const revived = {
+    program: { id: "p", name: "Base", startsOn: new Date("2026-12-28") },
+    endedOn: new Date("2026-12-20"),
+    cardio: { since: new Date("2026-12-21") },
+    tests: [{ points: [{ testedOn: new Date("2026-12-02"), value: 41 }] }],
+  };
+  expect(portalWire(revived)).toEqual({
+    program: { id: "p", name: "Base", startsOn: "2026-12-28" },
+    endedOn: "2026-12-20",
+    cardio: { since: "2026-12-21" },
+    tests: [{ points: [{ testedOn: "2026-12-02", value: 41 }] }],
+  });
+});
+
 describe("portalWire reads the session kind alias", () => {
   test("a release-1 week (kind lifting) reads as exercises; flags keep their kinds", () => {
     const week = {
