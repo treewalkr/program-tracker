@@ -29,6 +29,9 @@ import {
 const normEmail = <B extends { email?: string | null }>(body: B): B =>
   body.email === "" ? { ...body, email: null } : body;
 
+/** Two emails as Google sign-in tells them apart: letter case and spaces around them don't count. */
+const sameEmail = (a: string | null, b: string | null) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
+
 /** The latest calendar day anywhere right now (UTC+14), so a client's local "today" is never refused. */
 const latestToday = () => new Date(Date.now() + 14 * 3_600_000).toISOString().slice(0, 10);
 
@@ -203,18 +206,28 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
     async ({ params, body, status, trainerId }) => {
       const invalid = basicsError(body);
       if (invalid) return status(422, { error: invalid });
-      // Archiving is the delete: it also turns the portal off, in the same write — on the
-      // change to archived only, so a later edit of an archived member leaves the portal alone.
-      const [before] = await db.select({ status: clients.status }).from(clients).where(eq(clients.id, params.id));
-      if (!before) return status(404, { error: MEMBER_NOT_FOUND });
-      const archiving = body.status === "archived" && before.status !== "archived";
-      const [updated] = await db
-        .update(clients)
-        .set({ ...normPhone(normEmail(body)), ...(archiving ? PORTAL_OFF : {}) })
-        .where(eq(clients.id, params.id))
-        .returning();
+      const updated = await db.transaction(async (tx) => {
+        const [before] = await tx
+          .select({ status: clients.status, email: clients.email, googleSub: clients.portalGoogleSub })
+          .from(clients)
+          .where(eq(clients.id, params.id))
+          .for("update");
+        if (!before) return null;
+        // Archiving is the delete: it also turns the portal off, in the same write — on the
+        // change to archived only, so a later edit of an archived member leaves the portal alone.
+        const archiving = body.status === "archived" && before.status !== "archived";
+        // A new email means the linked Google account may be someone else's: it's unlinked and
+        // signed out, so whoever holds the new email can link theirs. The portal and its link stay.
+        const relink = before.googleSub != null && body.email !== undefined && !sameEmail(before.email, body.email);
+        const [row] = await tx
+          .update(clients)
+          .set({ ...normPhone(normEmail(body)), ...(relink ? { portalGoogleSub: null } : {}), ...(archiving ? PORTAL_OFF : {}) })
+          .where(eq(clients.id, params.id))
+          .returning();
+        if (archiving || relink) await deleteClientSessions(row.id, tx);
+        return row;
+      });
       if (!updated) return status(404, { error: MEMBER_NOT_FOUND });
-      if (archiving) await deleteClientSessions(updated.id);
       return clientDto(updated, await trainerDeloadSettings(trainerId));
     },
     {
@@ -222,7 +235,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       params: t.Object({ id: t.String() }),
       body: ClientModel.update,
       response: { 200: ClientModel.dto, 404: ErrorBody, 422: ErrorBody },
-      detail: { summary: "Edit a client; status archived also turns the client portal off" },
+      detail: { summary: "Edit a client; status archived also turns the client portal off, a new email unlinks their Google sign-in" },
     }
   )
   .put(
@@ -293,7 +306,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
     async ({ params, status, can, impersonating }) => {
       const [updated] = await db
         .update(clients)
-        .set({ portalToken: newPortalToken() })
+        .set({ portalToken: newPortalToken(), portalGoogleSub: null })
         .where(eq(clients.id, params.id))
         .returning();
       if (!updated) return status(404, { error: MEMBER_NOT_FOUND });
@@ -305,7 +318,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       requires: "clients.write",
       params: t.Object({ id: t.String() }),
       response: { 200: PortalStatus, 404: ErrorBody },
-      detail: { summary: "New access link; the old one stops working and every portal session signs out" },
+      detail: { summary: "New access link; the old one stops working, Google is unlinked and every portal session signs out" },
     }
   )
   .delete(

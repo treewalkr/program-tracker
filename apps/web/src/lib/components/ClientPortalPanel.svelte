@@ -30,10 +30,11 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
 
-  // Reloads when the member changes or their status does: archiving turns the portal off.
+  // Reloads when the member, their status (archiving turns the portal off) or their email (a new one unlinks Google) changes.
   $effect(() => {
     const id = client.id;
     void client.status;
+    void client.email;
     portal = null;
     load(id).then(
       (p) => (portal = p),

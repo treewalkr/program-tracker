@@ -78,9 +78,11 @@ export async function deleteClientSession(token: string | undefined): Promise<vo
   await db.delete(clientSessions).where(eq(clientSessions.id, await sha256(token)));
 }
 
-/** Sign a client out everywhere (link reset, portal off). */
-export async function deleteClientSessions(clientId: string): Promise<void> {
-  await db.delete(clientSessions).where(eq(clientSessions.clientId, clientId));
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Sign a client out everywhere (link reset, portal off, their email changed). */
+export async function deleteClientSessions(clientId: string, on: typeof db | Tx = db): Promise<void> {
+  await on.delete(clientSessions).where(eq(clientSessions.clientId, clientId));
 }
 
 /** Who an access link opens the portal for, or null when the token is unknown or the portal is closed. */

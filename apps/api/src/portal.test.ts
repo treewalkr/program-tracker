@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { and, eq, inArray, isNull, like } from "drizzle-orm";
 import { clientSessions, clients, db, exercises, programs, sessionLogs, setLogs, signalOutbox, trainers } from "@pt/db";
 import { addDays, localDateOf } from "@pt/shared";
@@ -848,6 +848,69 @@ describe.skipIf(!dbUp)("trainer portal controls", () => {
     expect(off.body).toMatchObject({ enabled: false, link: null, googleLinked: false });
     expect((await call("GET", "/v1/portal/me", { token: again })).status).toBe(401);
     expect((await call("GET", `/v1/portal/link/${fresh}`)).status).toBe(404);
+  });
+
+  describe("a wrong email", () => {
+    const wrong = `${RUN}-wrong@client.dev`;
+    const right = `${RUN}-right@client.dev`;
+    const google = (who: string, email: string): GoogleProfile => ({ sub: `${RUN}-${who}`, email, emailVerified: true, name: who, picture: null });
+    const stranger = google("stranger", wrong);
+    const member = google("member", right);
+    let id = "";
+    const signedIn = async (token: string) => (await call("GET", "/v1/portal/me", { token })).status === 200;
+    const googleLinked = async () => (await asTrainer("GET", `/v1/clients/${id}/portal`)).body.googleLinked;
+
+    /** A member filed under the wrong email, whose portal a stranger has opened with that Google account. */
+    beforeEach(async () => {
+      id = (await asTrainer("POST", "/v1/clients", { name: "Typo Tan", email: wrong })).body.id;
+      await asTrainer("POST", `/v1/clients/${id}/portal`);
+      expect(await claimClient(stranger)).toEqual({ clientId: id });
+    });
+    afterEach(async () => {
+      await db.delete(clients).where(eq(clients.id, id));
+    });
+
+    test("correcting it cuts the wrong Google account off and lets the right one in", async () => {
+      const { token } = await createClientSession(id);
+      const link = (await asTrainer("GET", `/v1/clients/${id}/portal`)).body.link;
+      expect((await asTrainer("PATCH", `/v1/clients/${id}`, { email: right })).status).toBe(200);
+      expect(await signedIn(token)).toBe(false);
+      expect(await googleLinked()).toBe(false);
+      expect(await claimClient(stranger)).toEqual({ rejection: "not_allowed" });
+      expect(await claimClient(member)).toEqual({ clientId: id });
+      // the portal itself stays on, with the link the member already has
+      expect((await asTrainer("GET", `/v1/clients/${id}/portal`)).body).toMatchObject({ enabled: true, link, googleLinked: true });
+    });
+
+    test("removing it cuts the Google account off too", async () => {
+      const { token } = await createClientSession(id);
+      await asTrainer("PATCH", `/v1/clients/${id}`, { email: "" });
+      expect(await signedIn(token)).toBe(false);
+      expect(await claimClient(stranger)).toEqual({ rejection: "not_allowed" });
+    });
+
+    test("the same email in other letters, or an edit of something else, changes nothing", async () => {
+      const { token } = await createClientSession(id);
+      await asTrainer("PATCH", `/v1/clients/${id}`, { email: wrong.toUpperCase(), name: "Typo T." });
+      await asTrainer("PATCH", `/v1/clients/${id}`, { goals: "squat" });
+      expect(await signedIn(token)).toBe(true);
+      expect(await googleLinked()).toBe(true);
+    });
+
+    test("with no Google account linked, a new email leaves the link's sessions signed in", async () => {
+      await db.update(clients).set({ portalGoogleSub: null }).where(eq(clients.id, id));
+      const { token } = await createClientSession(id);
+      await asTrainer("PATCH", `/v1/clients/${id}`, { email: right });
+      expect(await signedIn(token)).toBe(true);
+    });
+
+    test("Reset link clears the Google link too", async () => {
+      const { token } = await createClientSession(id);
+      const reset = await asTrainer("POST", `/v1/clients/${id}/portal/reset`);
+      expect(reset.body).toMatchObject({ enabled: true, googleLinked: false });
+      expect(await signedIn(token)).toBe(false);
+      expect((await db.select().from(clients).where(eq(clients.id, id)))[0].portalGoogleSub).toBeNull();
+    });
   });
 
   test("another trainer's client is a 404", async () => {

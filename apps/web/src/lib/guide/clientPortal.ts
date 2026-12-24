@@ -51,7 +51,7 @@ const en: Guide = {
         { h: "Open the member's Settings tab", p: "`Members` › `their name` › `Settings`. The **Member portal** box is the first one on the page. Shortcut: on *Overview*, the **Portal** column shows *Turn on…* next to any member without a portal; it opens this same tab." },
         {
           h: "Check their email",
-          p: "With an email on file they can also sign in with that Google account (the box says `Uses name@example.com`). With none it says *No email on file* and they use the link only. Add one in their profile, or skip Google.",
+          p: "With an email on file they can also sign in with that Google account (the box says `Uses name@example.com`). With none it says *No email on file* and they use the link only. Add one in their profile, or skip Google. If you change the email after they've signed in with Google, the old account is unlinked and every device is signed out; they sign in again with the new email's Google account, or with the same link.",
         },
         {
           h: "Press *Turn on*",
@@ -117,7 +117,7 @@ const en: Guide = {
       items: [
         {
           dt: "Reset link",
-          dd: "For a link that went to the wrong chat. The old link stops working and **every device signed in through it is signed out**. Copy the new link and send it. Press once to ask, again to confirm.",
+          dd: "For a link that went to the wrong chat. The old link stops working, **every signed-in device is signed out**, and Google is unlinked. Copy the new link and send it. If the email on their profile is wrong, fix that too: that Google account can still sign in. Press once to ask, again to confirm.",
         },
         {
           dt: "Turn off",
@@ -129,7 +129,7 @@ const en: Guide = {
       h: "When something doesn't work",
       head: ["The member says", "Why, and what to do"],
       rows: [
-        [first(portalEn["login.error.not_allowed"], ". "), "The Google account's email isn't the one on their profile. Fix the email, or send the link instead."],
+        [first(portalEn["login.error.not_allowed"], ". "), "The Google account's email isn't the one on their profile. Fix the email and they can sign in with Google right away, or send the link instead."],
         [first(portalEn["login.error.not_configured"], ". "), "Google access is still limited for the app. The personal link always works."],
         [q("week.emptyProgram"), "They have no **active** program. Approve and activate the draft; they'll see it right away."],
         [`"${portalEn["link.invalid"]}"`, "You reset it or turned the portal off. Copy the new link from their Settings tab."],
@@ -161,7 +161,7 @@ const th: Guide = {
         { h: "เปิดแท็บ Settings ของเมมเบอร์", p: "`Members` › `ชื่อเมมเบอร์` › `Settings` กล่อง **Member portal** อยู่บนสุดของหน้า ทางลัด: ที่หน้า *Overview* คอลัมน์ **Portal** จะมี *Turn on…* ข้างเมมเบอร์ที่ยังไม่มีพอร์ทัล กดแล้วจะเปิดแท็บเดียวกันนี้" },
         {
           h: "ตรวจอีเมล",
-          p: "ถ้ามีอีเมลในระบบ เมมเบอร์เข้าด้วยบัญชี Google นั้นได้ด้วย (กล่องจะขึ้น `Uses name@example.com`) ถ้าไม่มีจะขึ้น *No email on file* และใช้ได้แค่ลิงก์ เพิ่มอีเมลได้ในโปรไฟล์ หรือข้าม Google ไปเลย",
+          p: "ถ้ามีอีเมลในระบบ เมมเบอร์เข้าด้วยบัญชี Google นั้นได้ด้วย (กล่องจะขึ้น `Uses name@example.com`) ถ้าไม่มีจะขึ้น *No email on file* และใช้ได้แค่ลิงก์ เพิ่มอีเมลได้ในโปรไฟล์ หรือข้าม Google ไปเลย ถ้าแก้อีเมลหลังจากเมมเบอร์เข้าด้วย Google แล้ว ระบบจะตัดการเชื่อมบัญชีเดิมและทุกเครื่องจะหลุดออกจากระบบ เมมเบอร์เข้าใหม่ได้ด้วยบัญชี Google ของอีเมลใหม่ หรือเปิดลิงก์เดิมก็ได้",
         },
         {
           h: "กด *Turn on*",
@@ -227,7 +227,7 @@ const th: Guide = {
       items: [
         {
           dt: "Reset link",
-          dd: "ใช้เมื่อส่งลิงก์ผิดแชต ลิงก์เดิมจะใช้ไม่ได้ และ**ทุกเครื่องที่เข้าผ่านลิงก์นั้นจะถูกออกจากระบบ** คัดลอกลิงก์ใหม่แล้วส่งให้เมมเบอร์ กดครั้งแรกเพื่อขอรีเซ็ต กดอีกครั้งเพื่อยืนยัน",
+          dd: "ใช้เมื่อส่งลิงก์ผิดแชต ลิงก์เดิมจะใช้ไม่ได้ **ทุกเครื่องที่เข้าไว้จะหลุดออกจากระบบ** และตัดการเชื่อม Google ด้วย คัดลอกลิงก์ใหม่แล้วส่งให้เมมเบอร์ ถ้าอีเมลในโปรไฟล์ผิดอยู่ก็แก้ด้วย ไม่อย่างนั้นบัญชี Google ของอีเมลนั้นยังเข้าได้ กดครั้งแรกเพื่อขอรีเซ็ต กดอีกครั้งเพื่อยืนยัน",
         },
         {
           dt: "Turn off",
@@ -239,7 +239,7 @@ const th: Guide = {
       h: "เมื่อมีอะไรไม่ทำงาน",
       head: ["เมมเบอร์บอกว่า", "สาเหตุ และสิ่งที่ควรทำ"],
       rows: [
-        [`"${portalTh["login.error.not_allowed"].split(" ลอง")[0]}"`, "อีเมลของบัญชี Google ไม่ตรงกับที่อยู่ในโปรไฟล์เมมเบอร์ แก้อีเมล หรือส่งลิงก์แทน"],
+        [`"${portalTh["login.error.not_allowed"].split(" ลอง")[0]}"`, "อีเมลของบัญชี Google ไม่ตรงกับที่อยู่ในโปรไฟล์เมมเบอร์ แก้อีเมลแล้วเมมเบอร์จะเข้าด้วย Google ได้เลย หรือจะส่งลิงก์แทนก็ได้"],
         [`"${portalTh["login.error.not_configured"].split(" ขอ")[0]}"`, "การเข้าถึงด้วย Google ของแอปยังจำกัดอยู่ ลิงก์ส่วนตัวใช้ได้เสมอ"],
         [`"${portalTh["week.emptyProgram"]}"`, "เมมเบอร์ยังไม่มีโปรแกรมที่**ใช้งานอยู่** อนุมัติและเปิดใช้ร่างโปรแกรม เมมเบอร์จะเห็นทันที"],
         [`"${portalTh["link.invalid"]}"`, "คุณรีเซ็ตลิงก์ หรือปิดพอร์ทัลไปแล้ว คัดลอกลิงก์ใหม่จากแท็บ Settings ของเมมเบอร์"],
