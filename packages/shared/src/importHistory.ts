@@ -6,6 +6,7 @@
 
 import { ProgramWeeksDocument, type ProgramExercise, type ProgramSession, type ProgramWeek } from "./domain";
 import { IMPORT_LIMITS, blockLabel, normalizeExerciseName, type ImportResult } from "./import";
+import { fitBlocks, orderByBlock } from "./blocks";
 import { normalizeGroups } from "./groups";
 
 // ---------------------------------------------------------------------------
@@ -221,17 +222,19 @@ export function buildHistory(
             sessions.push({ ...place(), seq: ++seq.cardio, kind: "cardio", exercises: [], cardio: s.cardio ?? { modality: s.name.slice(0, 80) || "Cardio" } });
             continue;
           }
-          const picked = s.exercises.flatMap((ex) => {
+          const mapped = s.exercises.flatMap((ex) => {
             const exerciseId = opts.exerciseIds[historyExerciseKey(ex.sourceName)];
             if (!exerciseId) {
               if (ex.actuals?.length) skip({ week: weekLabel, day: day.label, exercise: ex.sourceName, reason: "no_exercise" });
               return [];
             }
-            return [{ ex, exerciseId }];
+            // Prep is a checklist without sets, so a warm-up with logged numbers is main work.
+            return [{ ex, exerciseId, block: ex.block === "prep" && !ex.actuals?.length ? "prep" : null }];
           });
+          const picked = orderByBlock(fitBlocks(mapped));
           if (picked.length === 0) continue;
           const exercises: ProgramExercise[] = normalizeGroups(
-            picked.map(({ ex, exerciseId }, order): ProgramExercise => ({
+            picked.map(({ ex, exerciseId, block }, order): ProgramExercise => ({
               id: crypto.randomUUID(),
               exerciseId,
               exerciseName: (opts.exerciseNames?.[exerciseId] ?? ex.name).slice(0, 200),
@@ -239,6 +242,7 @@ export function buildHistory(
               prescribedSets: structuredClone(ex.sets),
               ...(ex.note ? { notes: ex.note } : {}),
               ...(ex.group ? { group: ex.group } : {}),
+              ...(block === "prep" ? { block: "prep" } : {}),
             }))
           );
           const session: ProgramSession = { ...place(), seq: ++seq.exercises, kind: "exercises", exercises };

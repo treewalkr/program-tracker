@@ -12,6 +12,8 @@ import {
   normalizeGroups,
   sortExercisesByRole,
   draftWeek,
+  fitBlocks,
+  orderByBlock,
   primaryPattern,
 } from "@pt/shared";
 import type { AiProgramDraft, DraftExerciseRef, DraftSession, PlacementDaysInput, ProgramSession, ProgramWeek, RoleRank, SessionTypeLike } from "@pt/shared";
@@ -109,10 +111,12 @@ export function draftTemplateSessions(
               prescribedSets: ref.prescribedSets,
               notes: ref.notes,
               ...(ref.group ? { group: ref.group } : {}),
+              ...(ref.block ? { block: ref.block } : {}),
             },
           ];
         });
-    const grouped = normalizeGroups(exercises).map((e, i) => ({ ...e, order: i }));
+    // Prep first; a stored draft past the prep limits still approves (fitBlocks).
+    const grouped = normalizeGroups(orderByBlock(fitBlocks(exercises))).map((e, i) => ({ ...e, order: i }));
 
     const kind = isCardio ? ("cardio" as const) : ("exercises" as const);
     const asked = findSessionType(types, s.type);

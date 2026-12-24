@@ -343,7 +343,7 @@ export function draftWeek<T extends { weeks: { week: number }[] }>(d: T, week?: 
 /**
  * A program week as a draft week (fill drafts show the trainer's weeks this
  * way): sessions in draft order (exercise sessions, then cardio), catalog refs, roles,
- * sets, groups, weekdays and session types kept.
+ * sets, groups, blocks, weekdays and session types kept.
  */
 export function programWeekToDraftWeek(w: ProgramWeek, opts: { locked?: boolean } = {}): DraftWeek {
   return {
@@ -366,6 +366,7 @@ export function programWeekToDraftWeek(w: ProgramWeek, opts: { locked?: boolean 
           prescribedSets: e.prescribedSets,
           ...(e.notes ? { notes: e.notes } : {}),
           ...(e.group ? { group: e.group } : {}),
+          ...(e.block ? { block: e.block } : {}),
         })),
     })),
   };

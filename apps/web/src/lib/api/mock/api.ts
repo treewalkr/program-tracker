@@ -5,6 +5,8 @@ import { mockPortalPermissions, setMockPortalPermissions } from "./portalPermiss
 import {
   AiProgramDraft as AiProgramDraftSchema,
   draftWeek,
+  fitBlocks,
+  orderByBlock,
   fillLockedWeeks,
   isAlternating,
   loggedWeeks,
@@ -2284,7 +2286,7 @@ const rawMockApi: TrainerApi = {
           kind === "cardio"
             ? []
             : normalizeGroups(
-                shownExerciseOrder(s.exercises, mergedLabels(), { keepOrder: gen.trainerOrder }).map((e, ei) => ({
+                orderByBlock(fitBlocks(shownExerciseOrder(s.exercises, mergedLabels(), { keepOrder: gen.trainerOrder }))).map((e, ei) => ({
                   id: uuid(),
                   exerciseId: e.exerciseId ?? e.exerciseName ?? uuid(),
                   exerciseName: e.exerciseName ?? nameOf(e.exerciseId ?? ""),
@@ -2293,6 +2295,7 @@ const rawMockApi: TrainerApi = {
                   prescribedSets: e.prescribedSets,
                   notes: e.notes,
                   ...(e.group ? { group: e.group } : {}),
+                  ...(e.block ? { block: e.block } : {}),
                 }))
               );
         return {

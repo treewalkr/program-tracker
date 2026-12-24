@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { fillLockedWeeks, loggedWeeks, newBlockFillBlocker, weekRangeLabel } from "./fill";
 import type { SignalProgram } from "./metrics";
+import { programWeekToDraftWeek } from "./ai";
+import { blockOf } from "./blocks";
+import type { ProgramWeek } from "./domain";
 
 const weeks = (n: number, ab = false) =>
   Array.from({ length: n }, (_, i) => ({
@@ -38,5 +41,31 @@ describe("fill lock rule", () => {
     expect(weekRangeLabel([3, 4, 5, 6])).toBe("W3–W6");
     expect(weekRangeLabel([2])).toBe("W2");
     expect(weekRangeLabel([2, 5])).toBe("W2, W5");
+  });
+});
+
+describe("programWeekToDraftWeek", () => {
+  test("movement prep and main work keep their block", () => {
+    const sets = [{ setNumber: 1, type: "working" as const, reps: 5, amrap: false }];
+    const ex = (name: string, order: number, more: object = {}) => ({ id: name, exerciseId: name, exerciseName: name, order, prescribedSets: sets, ...more });
+    const week = {
+      week: 1,
+      sessions: [
+        {
+          id: "s1",
+          name: "S",
+          seq: 1,
+          order: 0,
+          kind: "exercises" as const,
+          // An old Movement prep label the trainer moved to main work: the stored block says so.
+          exercises: [ex("Cat Cow", 0, { block: "prep" }), ex("Band Walk", 1, { role: "movement_prep", block: "main" }), ex("Squat", 2)],
+        },
+      ],
+    } as ProgramWeek;
+    expect(programWeekToDraftWeek(week).sessions[0].exercises.map((e) => [e.exerciseName, blockOf(e)])).toEqual([
+      ["Cat Cow", "prep"],
+      ["Band Walk", "main"],
+      ["Squat", "main"],
+    ]);
   });
 });
