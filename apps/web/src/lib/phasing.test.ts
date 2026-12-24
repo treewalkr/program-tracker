@@ -105,6 +105,26 @@ describe("progression rules (F23)", () => {
     expect(rows[1].changes).toEqual([]);
   });
 
+  test("progressionPreview leaves logged weeks alone and says which weeks it writes", () => {
+    const wk = (week: number): ProgramWeekDto => ({
+      week,
+      sessions: [
+        { id: `s${week}`, name: "Lower", seq: 1, order: 0, kind: "exercises", exercises: [
+          { id: `e${week}`, exerciseId: "sq", exerciseName: "Squat", order: 0, prescribedSets: [{ setNumber: 1, type: "working", reps: 5, amrap: false, targetWeightKg: 100 }] },
+        ] },
+      ],
+    });
+    const rule = { directive: "+intensity" as const, progression: { kind: "kg" as const, amount: 2.5 } };
+    const phasing: ProgramPhasingDto = { plannedWeeks: 4, phase: "acc", weeks: [{ week: 1, directive: "base" }, { week: 2, ...rule }, { week: 3, ...rule }, { week: 4, ...rule }] };
+    const saved = [1, 2, 3, 4].map(wk);
+    const p = progressionPreview(saved, phasing, null, (w) => w <= 2);
+    expect(p.weeks[1]).toEqual(saved[1]);
+    expect(p.rows.map((r) => [r.week, r.rule, r.changes.length])).toEqual([[2, "kept: has logs", 0], [3, "+2.5 kg", 1], [4, "+2.5 kg", 1]]);
+    expect(p.logged).toEqual([2]);
+    expect(p.written).toEqual([3, 4]);
+    expect(progressionPreview(saved, phasing, null).written).toEqual([2, 3, 4]);
+  });
+
   test("progressionPreview on A/B weeks labels the first B week as kept", () => {
     const w1: ProgramWeekDto = {
       week: 1,

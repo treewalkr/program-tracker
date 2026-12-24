@@ -550,6 +550,7 @@
                   weeksCount={program.weeks.length}
                   weeks={program.weeks}
                   oneRepMaxes={panel.oneRepMaxes}
+                  hasLogs={panel.checks.hasLogs}
                   onapply={(next) => panel.applyPlan($state.snapshot(next) as ProgramWeek[])}
                 />
               </div>

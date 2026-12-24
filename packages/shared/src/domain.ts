@@ -1349,7 +1349,7 @@ export function addSession(w: ProgramWeek, kind: SessionKind = "exercises", week
 }
 
 /** Rewrite within-day order to 0..n-1 for every weekday. */
-function compactOrder(sessions: ProgramSession[]): ProgramSession[] {
+export function compactOrder(sessions: ProgramSession[]): ProgramSession[] {
   const next = new Map<number, number>();
   const ranked = [...sessions].sort((a, b) => (a.weekday ?? 0) - (b.weekday ?? 0) || a.order - b.order);
   const orderOf = new Map<string, number>();

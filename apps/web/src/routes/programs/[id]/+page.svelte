@@ -736,6 +736,7 @@
           weeksCount={program.weeks.length}
           weeks={program.weeks}
           {oneRepMaxes}
+          {hasLogs}
           onapply={(next) => { if (program) program.weeks = $state.snapshot(next) as ProgramWeek[]; }}
         />
       {/key}
