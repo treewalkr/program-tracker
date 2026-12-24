@@ -114,6 +114,23 @@ describe("validateRows", () => {
     expect(errs.y).toBeUndefined();
   });
 
+  test("a set prescribed in seconds takes up to an hour, and its message says seconds", () => {
+    const errs = validateRows([
+      row({ key: "hold", timed: true, reps: 300 }),
+      row({ key: "swapped", timed: true, exerciseId: "ex9", reps: 3600 }),
+      row({ key: "long", timed: true, reps: 3601 }),
+      row({ key: "half", timed: true, reps: 30.5 }),
+      row({ key: "blank", timed: true, extra: true, prescribedReps: null, weight: 10 }),
+      row({ key: "reps", reps: 201 }),
+    ]);
+    expect(errs).toEqual({
+      long: { reps: "Seconds 0–3,600" },
+      half: { reps: "Whole seconds only" },
+      blank: { reps: "Enter seconds" },
+      reps: { reps: "Reps 0–200" },
+    });
+  });
+
   test("skipped rows are not validated", () => {
     expect(validateRows([row({ key: "s", reps: -4, skipped: true })])).toEqual({});
   });

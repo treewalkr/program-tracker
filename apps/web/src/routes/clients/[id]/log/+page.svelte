@@ -108,6 +108,7 @@
     type PrescribedSummary,
     rowLabels,
     rowsToSave,
+    repsMax,
     serverFieldErrors,
     takesNoKg,
     sheetCounts,
@@ -1855,7 +1856,7 @@
                     {/if}
                   </div>
                   <div class="c-reps" data-cell={`${r.key}:reps`}>
-                    <LogStepper bind:value={r.reps} label={`${label}, ${r.timed ? "seconds" : "reps"}`} unit={r.timed ? "sec" : "reps"} step={r.timed ? 5 : 1} min={0} max={r.timed ? 3600 : 200} from={p.reps} inputmode="numeric" placeholder={p.reps != null ? String(p.reps) : r.rx?.amrap ? "max" : "—"} error={fe?.reps} errorId={`${r.key}-reps-err`} enterkeyhint={hint("reps")} onedit={() => edited(r.key, "reps")} />
+                    <LogStepper bind:value={r.reps} label={`${label}, ${r.timed ? "seconds" : "reps"}`} unit={r.timed ? "sec" : "reps"} step={r.timed ? 5 : 1} min={0} max={repsMax(r)} from={p.reps} inputmode="numeric" placeholder={p.reps != null ? String(p.reps) : r.rx?.amrap ? "max" : "—"} error={fe?.reps} errorId={`${r.key}-reps-err`} enterkeyhint={hint("reps")} onedit={() => edited(r.key, "reps")} />
                   </div>
                   <div class="c-rpe" data-cell={`${r.key}:rpe`}>
                     <LogStepper bind:value={r.rpe} label={`${label}, RPE`} unit="RPE" step={0.5} min={1} max={10} from={p.rpe ?? 7.5} placeholder={p.rpe != null ? String(p.rpe) : "—"} error={fe?.rpe} errorId={`${r.key}-rpe-err`} enterkeyhint={hint("rpe")} onedit={() => edited(r.key, "rpe")} />

@@ -34,7 +34,7 @@ import {
   type PortalPermission,
 } from "@pt/shared";
 import { uuid } from "$lib/uuid";
-import { mockExerciseName, mockLogPrescription, mockPrepDone, mockState } from "./api";
+import { mockExerciseName, mockLogPrescription, mockPrepDone, mockRepsCheck, mockState } from "./api";
 import { exercises } from "./data";
 import { nokClient, trainerClient } from "./data";
 import { withKindAlias } from "./kindAlias";
@@ -330,6 +330,7 @@ const rawMockPortalApi: PortalApi = {
     const earliest = lastWeek ? ctx.lastWeekStart! : ctx.startDate;
     if (input.date < earliest) throw fail(422, lastWeek ? "date is before last week" : "date is before this week");
     const prepDone = mockPrepDone(ctx.program.id, input.programSessionId, input.sets, input.prepDone);
+    mockRepsCheck(ctx.program.id, input.sets);
     const dupes = mockState.logs.filter(
       (l) => l.clientId === CLIENT_ID && l.programId === ctx.program.id && l.programSessionId === input.programSessionId,
     );

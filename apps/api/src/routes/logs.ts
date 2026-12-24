@@ -41,6 +41,8 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
           return status(422, { error: "unknown exercises", ids: result.ids });
         case "prep_sets":
           return status(422, { error: "movement prep is a checklist: log sets on main work only", ids: result.ids });
+        case "invalid":
+          return status(422, { error: "invalid log", issues: result.issues });
         case "conflict":
           return status(409, { error: "already logged", existing: result.existing });
       }

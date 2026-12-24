@@ -5,8 +5,11 @@ import {
   CardioLog,
   cardioLogIssues,
   carriedReview,
+  LOG_SECONDS_MAX,
   logPrepCheck,
   profileOn,
+  repsLimitIssues,
+  timedSlotIds,
   upgradeCardioLog,
   withDurationMin,
   Readiness,
@@ -68,7 +71,8 @@ export const SessionLogFields = z.object({
         setNumber: z.number().int().min(1).max(20),
         type: SetType.default("working"),
         weightKg: z.number().min(0).max(600).optional(),
-        reps: z.number().int().min(0).max(200),
+        /** Reps, or seconds on a slot prescribed in seconds; createSessionLog holds the rest to 200. */
+        reps: z.number().int().min(0).max(LOG_SECONDS_MAX),
         rpe: z.number().min(1).max(10).optional(),
         /** Saved untouched from the prescription (portal one-tap save). */
         asPlanned: z.boolean().optional(),
@@ -206,6 +210,7 @@ export type CreateSessionLogResult =
   | { outcome: "program_mismatch" }
   | { outcome: "unknown_exercises"; ids: string[] }
   | { outcome: "prep_sets"; ids: string[] }
+  | { outcome: "invalid"; issues: unknown }
   | { outcome: "conflict"; existing: { id: string; date: string; setCount: number; loggedBy: LoggedBy } };
 
 /** The program session a log fulfils, wherever it sits in the weeks document; null for freestyle or a stale id. */
@@ -302,6 +307,10 @@ export async function createSessionLog({
   // Only the session's prep slot ids are kept as ticks.
   const { prepSets, prepDone } = logPrepCheck(findProgramSession(program.sessions, input.programSessionId), input.sets, input.prepDone);
   if (prepSets.length) return { outcome: "prep_sets", ids: prepSets };
+
+  // Only a slot prescribed in seconds takes more than a set's worth of reps.
+  const issues = repsLimitIssues(input.sets, timedSlotIds({ weeks: program.sessions }));
+  if (issues) return { outcome: "invalid", issues };
 
   const prescription = await logPrescription(program, input.clientId, input.programSessionId, input.date);
 

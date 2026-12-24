@@ -5,7 +5,7 @@
   import { refusalKey } from "$lib/portal/permissions";
   import { addDays, groupKind, localDateOf, modalityMetric, movementPrep, type PortalSession, type PortalWeek } from "@pt/shared";
   import { portalApi, PortalDuplicateError, type PortalLogInput, type PortalSavedLog } from "$lib/api/portal";
-  import { blocksOf, roundBreaks, roundOrder, setSkipReason, skipExercise, unskipExercise, withExtraSet, withoutExtra, MAX_SETS, SKIP_REASONS, type RoundBreak, type SkipReason } from "$lib/logSheet";
+  import { blocksOf, repsMax, roundBreaks, roundOrder, setSkipReason, skipExercise, unskipExercise, withExtraSet, withoutExtra, MAX_SETS, SKIP_REASONS, type RoundBreak, type SkipReason } from "$lib/logSheet";
   import { EMPTY_READINESS, FLAG_NOTE_MAX, setFlagNote, toggleFlag, type ExerciseFlags, type ReadinessForm } from "$lib/logFlags";
   import LogStepper from "$lib/components/LogStepper.svelte";
   import LoadCell, { type LoadCellText } from "$lib/components/LoadCell.svelte";
@@ -1036,7 +1036,7 @@
         unit={r.timed ? t("log.seconds") : t("log.reps")}
         step={r.timed ? 5 : 1}
         min={0}
-        max={r.timed ? 3600 : 200}
+        max={repsMax(r)}
         inputmode="numeric"
       />
       {#if showRpe}

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { blockOf, mainWork, MAX_MAIN_EXERCISES, MAX_PREP_EXERCISES, orderByBlock, SessionBlock } from "./blocks";
 import { exerciseUnits, groupIssues, normalizeGroups } from "./groups";
 import { normalizeKind } from "./sessionKind";
+import { LOG_SECONDS_MAX } from "./logLimits";
 
 // ---------------------------------------------------------------------------
 // Core enums / vocabularies
@@ -1609,7 +1610,8 @@ export const LoggedSet = z.object({
   type: SetType.default("working"),
   /** Kilograms, one side of the story — unit policy lives in app settings. */
   weightKg: z.number().min(0).max(600).optional(),
-  reps: z.number().int().min(0).max(200),
+  /** Reps, or seconds on a slot prescribed in seconds (`repsLimitIssues` holds the rest to 200). */
+  reps: z.number().int().min(0).max(LOG_SECONDS_MAX),
   /** Actual RPE 1–10, client-reported. */
   rpe: z.number().min(1).max(10).optional(),
 });

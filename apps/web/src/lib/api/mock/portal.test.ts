@@ -115,6 +115,27 @@ describe("mock portal (the demo client over the trainer mock)", () => {
     await mockPortalApi.deleteLog(resend.id);
   });
 
+  test("over 200 only on a slot prescribed in seconds, for the member and the coach, like the API", async () => {
+    const dto = mockPortalWeek();
+    const session = dto.weeks[0].sessions.find((s) => !s.log && s.exercises.some((e) => e.block !== "prep" && e.prescribedSets[0]?.durationSeconds != null))!;
+    const main = session.exercises.filter((e) => e.block !== "prep");
+    const hold = main.find((e) => e.prescribedSets[0].durationSeconds != null)!;
+    const lift = main.find((e) => e.prescribedSets[0].durationSeconds == null)!;
+    const sets = (e: typeof hold, reps: number) => [{ programExerciseId: e.id, exerciseId: e.exerciseId, setNumber: 1, type: "working" as const, reps }];
+    const date = localDateOf(Date.now());
+    const program = mockState.programs.find((p) => p.id === dto.program!.id)!;
+    const real = program.weeks.find((w) => w.week === dto.currentWeek)!.sessions.find((s) => s.name === session.name)!;
+    const asMember = (e: typeof hold, reps: number) => mockPortalApi.log({ programSessionId: session.id, date, sets: sets(e, reps) });
+    const asCoach = (e: typeof hold, reps: number) => mockApi.logSession({ clientId: "cl-nat", programId: program.id, programSessionId: real.id, date, sets: sets(e, reps) });
+    for (const log of [asMember, asCoach]) {
+      const refused = await log(lift, 300).then(() => null, (e) => e);
+      expect(refused).toMatchObject({ status: 422, message: "invalid log" });
+      expect(refused.issues.properties.sets.items[0].properties.reps.errors).toHaveLength(1);
+      const saved = await log(hold, 300);
+      mockState.logs = mockState.logs.filter((l) => l.sessionLogId !== saved.id);
+    }
+  });
+
   test("a client's low readiness and note show on the coach's Overview feed", async () => {
     const session = mockPortalWeek().weeks[0].sessions.find((s) => s.kind === "exercises" && !s.log)!;
     const ex = session.exercises[0];

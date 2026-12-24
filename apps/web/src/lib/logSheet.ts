@@ -1,4 +1,4 @@
-import { resolveLoadKg, type PrescribedSet, type SetType, type SkipReason } from "@pt/shared";
+import { LOG_REPS_MAX, LOG_SECONDS_MAX, resolveLoadKg, type PrescribedSet, type SetType, type SkipReason } from "@pt/shared";
 import { parseFlags, parseReadiness, readinessRated, type ExerciseFlags, type ReadinessForm } from "./logFlags";
 import { showWeight, weightUnit } from "./units.svelte";
 import type { LoadMode } from "./loadMode";
@@ -50,12 +50,17 @@ export type FieldErrors = Record<string, Partial<Record<SheetField, string>>>;
 /** One short message per field, shared by client checks and server 422s. The
  *  weight bound is on the stored kg; the hint names the unit the trainer reads
  *  it in and that bound in it (600 kg is 1,322 lb, rounded down so the limit itself passes). */
-const fieldMsg = (field: SheetField): string =>
+const fieldMsg = (field: SheetField, timed = false): string =>
   field === "weight"
     ? `${weightUnit()} 0–${Math.floor(showWeight(600)).toLocaleString("en-US")}`
     : field === "reps"
-      ? "Reps 0–200"
+      ? timed
+        ? `Seconds 0–${LOG_SECONDS_MAX.toLocaleString("en-US")}`
+        : `Reps 0–${LOG_REPS_MAX}`
       : "RPE is 1–10";
+
+/** The most a set's reps cell takes: seconds on a set prescribed in seconds (an added one there too). */
+export const repsMax = (r: Pick<SheetRow, "timed">): number => (r.timed ? LOG_SECONDS_MAX : LOG_REPS_MAX);
 
 export const isBlank = (v: Cell): boolean => v == null || (typeof v === "string" && v.trim() === "");
 
@@ -108,10 +113,10 @@ export function validateRows(rows: SheetRow[]): FieldErrors {
   for (const r of rows) {
     if (r.skipped) continue;
     const reps = cellNumber(r.reps);
-    if (reps === undefined && r.prescribedReps == null && rowFilled(r)) put(r.key, "reps", "Enter reps");
+    if (reps === undefined && r.prescribedReps == null && rowFilled(r)) put(r.key, "reps", r.timed ? "Enter seconds" : "Enter reps");
     if (reps !== undefined) {
-      if (!Number.isFinite(reps) || reps < 0 || reps > 200) put(r.key, "reps", fieldMsg("reps"));
-      else if (!Number.isInteger(reps)) put(r.key, "reps", "Whole reps only");
+      if (!Number.isFinite(reps) || reps < 0 || reps > repsMax(r)) put(r.key, "reps", fieldMsg("reps", r.timed));
+      else if (!Number.isInteger(reps)) put(r.key, "reps", r.timed ? "Whole seconds only" : "Whole reps only");
     }
     const kg = cellNumber(r.weight);
     if (kg !== undefined && (!Number.isFinite(kg) || kg < 0 || kg > 600)) put(r.key, "weight", fieldMsg("weight"));
@@ -137,7 +142,7 @@ export function serverFieldErrors(issues: unknown, rows: SheetRow[]): FieldError
     if (!row || !props) return;
     for (const [wire, node] of Object.entries(props)) {
       const field = WIRE_TO_FIELD[wire];
-      if (field && node?.errors?.length) (out[row.key] ??= {})[field] = fieldMsg(field);
+      if (field && node?.errors?.length) (out[row.key] ??= {})[field] = fieldMsg(field, row.timed);
     }
   });
   return out;
