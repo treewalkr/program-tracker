@@ -547,6 +547,22 @@ describe("back-off sets and timed holds (F02, F15)", () => {
     expect(w2.prs.map((p) => p.exerciseId)).not.toContain("ex-plank");
   });
 
+  test("a hold swapped for another exercise is still seconds: in the pulse, its drill, the summary and next week's PRs", () => {
+    // The plank's slot, done as a suitcase hold the program doesn't list: 40 kg for 60 then 70 s.
+    const hold = (date: string, reps: number) =>
+      L(date, [
+        { exerciseId: "ex-squat", programExerciseId: "pe-sq", type: "working", weightKg: 150, reps: 3, rpe: 8 },
+        { exerciseId: "ex-suitcase", programExerciseId: "pe-pl", type: "working", weightKg: 40, reps, rpe: 8 },
+      ]);
+    const swapped = [hold("2026-10-02", 60), hold("2026-10-09", 70)];
+    const pulse = blockPulse(program, swapped);
+    expect(pulse.slice(0, 2).map((w) => [w.sets, w.reps, w.overallVolume, Object.keys(w.e1rmByExercise)])).toEqual([[2, 3, 450, ["ex-squat"]], [2, 3, 450, ["ex-squat"]]]);
+    expect(pulseCellSets(program, swapped, 1, "sets").map((s) => [s.exerciseId, s.timed, s.e1rm])).toEqual([["ex-squat", false, 165], ["ex-suitcase", true, null]]);
+    expect(pulseCellSets(program, swapped, 1, "volume").map((s) => s.exerciseId)).toEqual(["ex-squat"]);
+    const w2 = weekSummary({ program, logs: swapped, week: 2, catalog: [] })!;
+    expect(w2).toMatchObject({ sets: 2, overallVolume: 450, overallVolumeDelta: 0, bestE1rm: 165, prs: [] });
+  });
+
   test("chainSetCounts counts back-off sets", () => {
     const chains: ChainDef[] = [{ id: "c-front", name: "Front", muscleGroups: ["quads"] }];
     const catalog: ChainCatalogEntry[] = [{ id: "ex-squat", primaryMuscleGroup: "quads", secondaryMuscleGroups: [] }];

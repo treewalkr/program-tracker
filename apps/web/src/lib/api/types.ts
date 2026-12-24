@@ -495,7 +495,7 @@ export interface ClientPortalDto {
 
 /** The part of a log the week strips read; the overview sends no notes, flags, readiness, snapshot or review. */
 export type OverviewLogDto = Pick<SessionLogDto, "programId" | "programSessionId" | "date" | "kind" | "cardio"> & {
-  sets: Pick<SessionLogDto["sets"][number], "exerciseId" | "type" | "weightKg" | "reps">[];
+  sets: Pick<SessionLogDto["sets"][number], "programExerciseId" | "exerciseId" | "type" | "weightKg" | "reps">[];
 };
 
 /** One member's row in the plan chat's thread list (GET /v1/plan/threads), inferred via Eden Treaty. */

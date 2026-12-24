@@ -238,7 +238,7 @@ const overviewLog = (l: StoredLog): OverviewLogDto => {
     date,
     kind,
     cardio,
-    sets: sets.map(({ exerciseId, type, weightKg, reps }) => ({ exerciseId, type, weightKg, reps })),
+    sets: sets.map(({ programExerciseId, exerciseId, type, weightKg, reps }) => ({ programExerciseId: programExerciseId ?? null, exerciseId, type, weightKg, reps })),
   };
 };
 

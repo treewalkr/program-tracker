@@ -68,11 +68,11 @@ const ClientSelectRow = createSelectSchema(clients, clientRow);
 const ClientSelect = t.Omit(ClientSelectRow, ["portalEnabledAt", "portalGoogleSub", "portalToken", "portalLastSeenAt", "portalPermissions"]);
 
 // The home overview reads only what the week strips use — a log without its notes, flags,
-// readiness, prescription snapshot or review, a set without its ids.
+// readiness, prescription snapshot or review, a set with only the slot that tells a timed hold.
 const OverviewLogRow = createSelectSchema(sessionLogs, { cardio: as(t.Unsafe<CardioLog>(t.Any())) });
 /** `serializeSets` turns the numeric weight into a number. */
 const OverviewSetRow = createSelectSchema(setLogs, { weightKg: as(t.Number()) });
-const OverviewSet = t.Pick(OverviewSetRow, ["exerciseId", "type", "weightKg", "reps"]);
+const OverviewSet = t.Pick(OverviewSetRow, ["programExerciseId", "exerciseId", "type", "weightKg", "reps"]);
 const OverviewLog = t.Object({
   ...spread(t.Pick(OverviewLogRow, ["programId", "programSessionId", "date", "kind", "cardio"])),
   sets: t.Array(OverviewSet),

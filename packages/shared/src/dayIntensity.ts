@@ -24,12 +24,12 @@ export interface DayVolume {
 export interface DayVolumeLog {
   kind?: string;
   cardio?: Pick<CardioLog, "durationMin" | "durationSec" | "skipped"> | null;
-  sets: { exerciseId: string; type?: SetType; weightKg?: number | null; reps: number }[];
+  sets: { exerciseId: string; programExerciseId?: string | null; type?: SetType; weightKg?: number | null; reps: number }[];
 }
 
-/** One day's logged volume; null when nothing was logged. `timed` = exercise
- *  ids prescribed as timed holds (their reps are seconds). */
-export function dayVolume(logs: DayVolumeLog[], timed: Set<string> = new Set()): DayVolume | null {
+/** One day's logged volume; null when nothing was logged. `timed` says which sets
+ *  are timed holds (their reps are seconds): `timedSetTest(program)`. */
+export function dayVolume(logs: DayVolumeLog[], timed: (s: DayVolumeLog["sets"][number]) => boolean = () => false): DayVolume | null {
   if (logs.length === 0) return null;
   let tonnage = 0;
   let sets = 0;
@@ -44,7 +44,7 @@ export function dayVolume(logs: DayVolumeLog[], timed: Set<string> = new Set()):
     }
     for (const s of log.sets) {
       sets += 1;
-      if (!timed.has(s.exerciseId) && s.weightKg) tonnage += s.weightKg * s.reps;
+      if (!timed(s) && s.weightKg) tonnage += s.weightKg * s.reps;
     }
   }
   if (tonnage > 0) return { basis: "tonnage", amount: tonnage };

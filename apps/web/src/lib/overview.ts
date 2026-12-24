@@ -13,7 +13,7 @@ import {
   dayVolume,
   isSkippedCardio,
   sessionsByWeekday,
-  timedExerciseIds,
+  timedSetTest,
   nowOfDate,
   portalCardio,
   type DayVolume,
@@ -222,7 +222,7 @@ export function buildClientStrip(
   const allSessions = program?.weeks?.flatMap((w) => w.sessions) ?? [];
   const slotById = new Map(allSessions.map((s) => [s.id, slot(s)] as const));
   const nameById = new Map(allSessions.map((s) => [s.id, s.name] as const));
-  const timed = program ? timedExerciseIds(program) : new Set<string>();
+  const timed = program ? timedSetTest(program) : undefined;
   const logsByDate = new Map<string, OverviewLogDto[]>();
   for (const l of logs) {
     const d = l.date.slice(0, 10);

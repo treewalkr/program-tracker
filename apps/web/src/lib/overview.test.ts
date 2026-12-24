@@ -176,6 +176,13 @@ test("logged days are shaded 1–4 against the client's usual day", () => {
   expect(day(s, "2026-10-06")).toMatchObject({ status: "rest", level: 0, volume: null });
 });
 
+test("a timed hold swapped for another exercise adds no tonnage: its reps are seconds", () => {
+  const hold = { ...session("a", 1, 1), exercises: [{ id: "pe-hold", exerciseId: "plank", prescribedSets: [{ durationSeconds: 60 }] }] };
+  const done = log("2026-11-02", "a", [set(100, 5), { ...set(40, 60), exerciseId: "suitcase", programExerciseId: "pe-hold" } as never]);
+  const s = buildClientStrip(client, program([hold]), [done], weeks, "2026-11-04");
+  expect(day(s, "2026-11-02").volume).toEqual({ basis: "tonnage", amount: 500 });
+});
+
 test("a planned day done on another day still reads as logged (level ≥ 1)", () => {
   const s = buildClientStrip(client, program([session("a", 1, 1)]), [log("2026-11-03", "a")], weeks, "2026-11-04");
   expect(current(s)[0]).toMatchObject({ status: "logged", volume: null });

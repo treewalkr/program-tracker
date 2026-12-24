@@ -23,6 +23,8 @@ export interface SignalProgram {
 
 export interface SignalLogSet {
   exerciseId: string;
+  /** The program slot it was logged against; tells a hold when the exercise was swapped (`timedSetTest`). */
+  programExerciseId?: string | null;
   type: SetType;
   weightKg?: number | null;
   reps: number;
@@ -326,6 +328,14 @@ export function timedSlotIds(program: Pick<SignalProgram, "weeks">): Set<string>
   return ids;
 }
 
+/** Whether a logged set's `reps` are seconds: its exercise or the slot it was logged against is a
+ *  timed hold in this program. The one check for anything that adds up reps, kg × reps or e1RM. */
+export function timedSetTest(program: Pick<SignalProgram, "weeks">): (s: Pick<SignalLogSet, "exerciseId" | "programExerciseId">) => boolean {
+  const lifts = timedExerciseIds(program);
+  const slots = timedSlotIds(program);
+  return (s) => lifts.has(s.exerciseId) || (s.programExerciseId != null && slots.has(s.programExerciseId));
+}
+
 /** One row per written week (blockLength), plus any later week that has logs. `_now` is
  *  kept for callers: the rows no longer grow with today's week, so an ended block stops. */
 export function blockPulse(
@@ -335,7 +345,7 @@ export function blockPulse(
 ): WeekMetrics[] {
   const ph = program.phasing;
   if (!ph) return [];
-  const timed = timedExerciseIds(program);
+  const timed = timedSetTest(program);
   const weeks = new Map<number, { overallVolume: number; sets: number; reps: number; rpeSum: number; rpeN: number; byEx: Record<string, number> }>();
 
   const index = logWeekIndex(program, logs);
@@ -349,7 +359,7 @@ export function blockPulse(
         entry.rpeSum += s.rpe;
         entry.rpeN += 1;
       }
-      if (timed.has(s.exerciseId)) continue;
+      if (timed(s)) continue;
       entry.reps += s.reps;
       if (s.weightKg) entry.overallVolume += s.weightKg * s.reps;
       if (s.weightKg && s.reps) {
@@ -453,14 +463,14 @@ export function pulseCellSets(
   week: number,
   cell: PulseCell
 ): PulseCellSet[] {
-  const timedIds = timedExerciseIds(program);
+  const isTimed = timedSetTest(program);
   const index = logWeekIndex(program, logs);
   const programLogs = logs
     .filter((l) => l.programId === program.id && blockWeekOfLog(program, logs, l, index) === week)
     .sort((a, b) => a.date.localeCompare(b.date));
   const rows: PulseCellSet[] = programLogs.flatMap((log) =>
     log.sets.map((s) => {
-      const timed = timedIds.has(s.exerciseId);
+      const timed = isTimed(s);
       return {
         date: log.date.slice(0, 10),
         exerciseId: s.exerciseId,
@@ -571,7 +581,7 @@ export function weekSummary(input: WeekSummaryInput): WeekSummaryStats | null {
   const weekOfLog = (l: SignalLog) => blockWeekOfLog(program, programLogs, l, index);
   const inWindow = programLogs.filter((l) => weekOfLog(l) === week);
   if (inWindow.length === 0) return null;
-  const timed = timedExerciseIds(program);
+  const timed = timedSetTest(program);
 
   let overallVolume = 0;
   let sets = 0;
@@ -586,7 +596,7 @@ export function weekSummary(input: WeekSummaryInput): WeekSummaryStats | null {
         rpeSum += s.rpe;
         rpeN += 1;
       }
-      if (timed.has(s.exerciseId)) continue;
+      if (timed(s)) continue;
       if (s.weightKg) overallVolume += s.weightKg * s.reps;
       if (s.weightKg && s.reps) {
         const e1rm = estimate1rm(s.weightKg, s.reps);
@@ -607,11 +617,11 @@ export function weekSummary(input: WeekSummaryInput): WeekSummaryStats | null {
     if (w >= week) continue;
     if (w === week - 1) {
       for (const s of log.sets) {
-        if (s.weightKg && !timed.has(s.exerciseId)) prevWeekVolume += s.weightKg * s.reps;
+        if (s.weightKg && !timed(s)) prevWeekVolume += s.weightKg * s.reps;
       }
     }
     for (const s of log.sets) {
-      if (!s.weightKg || !s.reps || timed.has(s.exerciseId)) continue;
+      if (!s.weightKg || !s.reps || timed(s)) continue;
       const e1rm = estimate1rm(s.weightKg, s.reps);
       priorBest.set(s.exerciseId, Math.max(priorBest.get(s.exerciseId) ?? 0, e1rm));
     }
