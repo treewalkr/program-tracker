@@ -3,6 +3,7 @@ import { cardioFormOf as planForm, cardioFormOfLog, cardioLogOf, readCardioForm,
 import { EMPTY_READINESS, parseFlags, readinessInput, parseReadiness, sessionFlags, type ExerciseFlags, type ReadinessForm } from "$lib/logFlags";
 import { asPrescribed, cellNumber, isBlank, rowsToSave, setSkipReason, skipExercise, toLoggedSet, withExtraSet, type Prescription, type SheetRow } from "$lib/logSheet";
 import type { PortalLogInput } from "$lib/api/portalTypes";
+import { uuid } from "$lib/uuid";
 import { asSent, draftLoad, savedLoad, startLoad, type LoadMode } from "$lib/loadMode";
 
 export { setLoad, startLoad, type LoadMode } from "$lib/loadMode";
@@ -80,9 +81,12 @@ export function rowsOfSession(session: PortalSession): PortalRow[] {
   );
 }
 
-/** An extra set after the exercise's last one: empty, nothing prescribed. */
-export function extraRow(like: PortalRow, setNumber: number): PortalRow {
-  return { ...like, key: `${like.programExerciseId}:x${setNumber}`, setNumber, type: "working", prescribedReps: null, weight: "", reps: "", rpe: "", rx: null, extra: true, copied: undefined, loadPicked: undefined, planned: undefined };
+/**
+ * An extra set after the exercise's last one: empty, nothing prescribed. Its key is its own
+ * for good: removing an extra renumbers the ones after it, so a key made from the set number repeats.
+ */
+export function extraRow(like: PortalRow, setNumber: number, key = `${like.programExerciseId}:x${uuid()}`): PortalRow {
+  return { ...like, key, setNumber, type: "working", prescribedReps: null, weight: "", reps: "", rpe: "", rx: null, extra: true, copied: undefined, loadPicked: undefined, planned: undefined };
 }
 
 /** The cardio form for a session: the plan's modality, time and distance (never the RPE). */
@@ -117,7 +121,8 @@ export function rowsOfEntry(session: PortalSession, entry: PortalLogEntry): Port
         const k = `${x.programExerciseId}:${x.setNumber}`;
         if (x.programExerciseId !== r.programExerciseId || used.has(k)) continue;
         used.add(k);
-        out.push(fill(extraRow(r, x.setNumber), x));
+        // a saved extra's key comes from its number, so reopening the log gives the same rows
+        out.push(fill(extraRow(r, x.setNumber, `${r.programExerciseId}:x${x.setNumber}`), x));
       }
     }
   }
@@ -336,7 +341,7 @@ export function parsePortalDraft(raw: string | null, fresh: PortalRow[], freshCa
     return null;
   }
   if (!d || !Array.isArray(d.rows) || typeof d.notes !== "string" || typeof d.date !== "string" || !d.cardio) return null;
-  const stored = d.rows.filter((row): row is PortalRow => !!row && typeof row.key === "string").map((row) => draftLoad(row, fresh));
+  const stored = ownKeys(d.rows.filter((row): row is PortalRow => !!row && typeof row.key === "string")).map((row) => draftLoad(row, fresh));
   const { rows, merged, swapped } = mergeDraftRows(stored, fresh);
   const r = (d.readiness ?? {}) as Record<string, unknown>;
   const peIds = new Set(fresh.map((x) => x.programExerciseId));
@@ -353,6 +358,16 @@ export function parsePortalDraft(raw: string | null, fresh: PortalRow[], freshCa
     prepDone: Array.isArray(d.prepDone) ? d.prepDone.filter((x): x is string => typeof x === "string") : [],
     merged,
   };
+}
+
+/** An older build could give two added sets one key, which the page can't draw: the later one gets its own. */
+function ownKeys(rows: PortalRow[]): PortalRow[] {
+  const seen = new Set<string>();
+  return rows.map((r) => {
+    const key = seen.has(r.key) ? `${r.programExerciseId}:x${uuid()}` : r.key;
+    seen.add(key);
+    return key === r.key ? r : { ...r, key };
+  });
 }
 
 /** What a set's prescription looks like to the member: changed here means the coach edited it. */

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { PortalSession } from "@pt/shared";
 import { EMPTY_READINESS, setFlagNote, toggleFlag } from "$lib/logFlags";
-import { setSkipReason, skipExercise } from "$lib/logSheet";
+import { setSkipReason, skipExercise, withExtraSet, withoutExtra } from "$lib/logSheet";
 import { buildPortalLog, cachedLastWeekSession, cachedSession, cachedWeekDto, cardioFormOf, defaultLogDate, draftWrite, extraRow, formOfSession, parsePortalDraft, portalDraftKey, portalWeekCacheJson, portalWeekDtoCacheJson, portalDraftJson, readPortalDraft, rowsOfSession, sameForm, saveSummary, setLoad, setsMissingKg, touchedExercises, type PortalLogForm, type PortalRow } from "./logForm";
 
 const exerciseSession: PortalSession = {
@@ -655,5 +655,35 @@ describe("movement prep on the portal log", () => {
     const draft = parsePortalDraft(portalDraftJson(form(withPrep, { prepDone: ["pp2"] })), rowsOfSession(withPrep));
     expect(draft?.prepDone).toEqual(["pp2"]);
     expect(sameForm(form(withPrep, { prepDone: [] }), form(withPrep, { prepDone: ["pp2"] }))).toBe(false);
+  });
+});
+
+describe("added sets keep their own key", () => {
+  const add = (rows: PortalRow[], pe: string) => withExtraSet(rows, pe, (n) => extraRow([...rows].reverse().find((r) => r.programExerciseId === pe)!, n));
+  const keys = (rows: PortalRow[]) => rows.map((r) => r.key);
+
+  test("add, add, remove, add: no two sets share a key", () => {
+    let rows = add(add(rowsOfSession(exerciseSession), "pe1"), "pe1");
+    rows = withoutExtra(rows, rows.find((r) => r.extra)!.key);
+    rows = add(rows, "pe1");
+    expect(rows.filter((r) => r.extra).map((r) => r.setNumber)).toEqual([3, 4]);
+    expect(new Set(keys(rows)).size).toBe(rows.length);
+  });
+
+  test("a stored draft with a repeated key opens with every set the member entered", () => {
+    const f = form(exerciseSession);
+    const x = extraRow(f.rows[1], 4);
+    // what an older build left on the phone: Set 3 and Set 4 under one key
+    f.rows = [...f.rows.slice(0, 2), { ...x, key: "pe1:x4", setNumber: 3, weight: 90, reps: 8 }, { ...x, key: "pe1:x4", setNumber: 4, weight: 85, reps: 10 }, f.rows[2]];
+    const back = parsePortalDraft(portalDraftJson(f), rowsOfSession(exerciseSession))!;
+    expect(new Set(keys(back.rows)).size).toBe(5);
+    expect(back.rows.map((r) => [r.programExerciseId, r.setNumber, r.weight, r.reps])).toEqual([
+      ["pe1", 1, 100, 6],
+      ["pe1", 2, 100, 6],
+      ["pe1", 3, 90, 8],
+      ["pe1", 4, 85, 10],
+      ["pe2", 1, "", 45],
+    ]);
+    expect(back.merged).toBe(false);
   });
 });
