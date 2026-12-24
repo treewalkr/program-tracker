@@ -176,7 +176,7 @@ import {
   type StoredLog,
 } from "./data";
 import { bigRoster } from "./bigRoster";
-import { mockInTeam, mockScenarioName, mockTeamCan } from "./scenario";
+import { mockFeatureOn, mockInTeam, mockScenarioName, mockTeamCan } from "./scenario";
 import { DuplicateLogError, type OverviewLogDto, type SessionLogDto } from "../types";
 
 import { uuid } from "$lib/uuid";
@@ -2994,6 +2994,8 @@ async function learnFrom(input: {
   source?: "note" | "chat";
 }): Promise<LearnedDto> {
   if (input.scope === "once" || (!input.comment && !input.correction)) return { rule: null, ruleError: null };
+  // like the API: proposing a rule is AI writing
+  if (!mockFeatureOn("aiDrafts")) return { rule: null, ruleError: "AI writing is off for this account" };
   await delay(500);
   const extracted = mockExtractRule({ ...input, scope: input.scope });
   const clientId = input.scope === "client" ? subjectClientId(input.subjectKind, input.subjectId) : null;

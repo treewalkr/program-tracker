@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { db, aiGenerations, coachingRules, type CoachingRuleRow, type LlmFeedbackRow } from "@pt/db";
 import { anchorText, draftWeek, rxLabel, type LlmReasonTag, type NoteAnchor, type NoteScope } from "@pt/shared";
+import { featureFor, featureOffBody } from "./features";
 import { bumpViolated, extractRule, providerOfCall } from "./coaching-rules";
 
 /**
@@ -63,7 +64,8 @@ export async function subjectTextAt(kind: string, id: string, anchor: NoteAnchor
 
 /**
  * After a note (or a 👎 with "what instead") is stored: count the broken rule,
- * and propose a rule when the trainer said it should apply again.
+ * and propose a rule when the trainer said it should apply again. Proposing one is AI writing:
+ * with that off for the account (or everywhere) the note stands alone and no model is called.
  */
 export async function afterNote(
   row: LlmFeedbackRow,
@@ -72,6 +74,7 @@ export async function afterNote(
   if (opts.violatedRuleId) await bumpViolated(opts.violatedRuleId);
   const scope: NoteScope = row.scope ?? "once";
   if (scope === "once" || (!row.comment && !row.correction)) return { rule: null, ruleError: null };
+  if ((await featureFor(opts.trainerId, "ai_drafts")) === "off") return { rule: null, ruleError: featureOffBody("ai_drafts").error };
   const provider = await providerOfCall(row.callId);
   const res = await extractRule({
     trainerId: opts.trainerId,

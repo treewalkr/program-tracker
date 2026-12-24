@@ -77,6 +77,10 @@ export function mockFeatures(params: URLSearchParams): SessionFeatures {
   return out;
 }
 
+/** Whether a feature is on in the demo, where the mock API must act on it itself (no location, as in tests: on). */
+export const mockFeatureOn = (f: keyof SessionFeatures): boolean =>
+  typeof location === "undefined" || mockFeatures(new URLSearchParams(location.search))[f];
+
 const ROLE_KEY = "pt.mock.role";
 
 /**
