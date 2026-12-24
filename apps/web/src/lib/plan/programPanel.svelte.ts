@@ -729,7 +729,8 @@ export class ProgramPanel {
     try {
       const next = mode === "activate" ? await this.#deps.api.setProgramStatus(p.id, "active", startsOn) : await this.#deps.api.setProgramStartsOn(p.id, startsOn);
       const mine = this.program!;
-      this.program = { ...next, weeks: mine.weeks, phasing: mine.phasing };
+      // The weeks shown are still the ones opened, so is their version: a save made elsewhere since must conflict.
+      this.program = { ...next, weeks: mine.weeks, phasing: mine.phasing, version: mine.version };
       this.replacing = null;
       this.#weekIndex = openingWeekIndex(weekTabDates(next, this.logs, this.today));
       this.#deps.onchange?.(next);

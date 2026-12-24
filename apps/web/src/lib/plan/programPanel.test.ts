@@ -408,6 +408,17 @@ describe("ProgramPanel: saving", () => {
     expect(names(panel, 2)).not.toContain("Romanian Deadlift");
     expect(panel.weekDates?.[0].start).toBe("2026-11-23");
   });
+
+  test("a new start date doesn't take another tab's version: the next save still conflicts", async () => {
+    const panel = await open();
+    removeRdl(panel, 2);
+    stored = { ...stored, version: 4, weeks: stored.weeks.map((w) => (w.week === 5 ? { ...w, sessions: w.sessions.map((s) => ({ ...s, notes: "Other tab" })) } : w)) };
+    await panel.setStart("change", "2026-11-23");
+    expect(await panel.save()).toBe(false);
+    expect(saves).toEqual([{ baseVersion: 3 }]);
+    expect(panel.stale).toBe(true);
+    expect(stored.weeks[4].sessions[0].notes).toBe("Other tab");
+  });
 });
 
 describe("ProgramPanel: direction", () => {
