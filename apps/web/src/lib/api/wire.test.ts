@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { chainPanel } from "../chainPanel";
+import type { ChainWeekDto, SessionLogDto } from "./types";
 import { trainerWire } from "./wire";
 
 // Old data through the API (docs/kind-rename-plan.md, release 2): any response
@@ -36,6 +38,28 @@ describe("trainerWire", () => {
     expect(res.client).toEqual({ birthDate: "2026-11-23", startedOn: "2026-11-23" });
     expect(res.hr).toEqual({ effectiveFrom: "2026-11-23", maxHrTestedOn: "2026-11-23" });
     expect(res.assessment.testedOn).toBe("2026-11-23");
+  });
+
+  test("a log's date is its day: the list, a Replace's removed logs, a 409's existing log, a 1RM", () => {
+    const day = new Date("2026-12-21T00:00:00.000Z");
+    const log = { id: "l1", date: day, createdAt: at, reviewedAt: at };
+    const read = { id: "l1", date: "2026-12-21", createdAt: "2026-11-18T09:30:00.000Z", reviewedAt: "2026-11-18T09:30:00.000Z" };
+    expect(trainerWire([log])).toEqual([read]);
+    expect(trainerWire({ ...log, replaced: [log] })).toEqual({ ...read, replaced: [read] });
+    // the "Already logged" dialog writes `${date}T00:00:00`
+    const existing = trainerWire({ id: "l1", date: day, setCount: 3 }) as { date: string };
+    expect(new Date(`${existing.date}T00:00:00`).getTime()).not.toBeNaN();
+    expect(trainerWire({ oneRepMaxes: { squat: { kg: 140, date: day } } })).toEqual({ oneRepMaxes: { squat: { kg: 140, date: "2026-12-21" } } });
+  });
+
+  test("the chain panel compares log days with its week start: a Monday log this week isn't last week's", () => {
+    const chains = [{ id: "a", name: "Front", muscleGroups: ["quads"], sets: 0 }];
+    const cw = trainerWire({ weekStart: new Date("2026-12-21T00:00:00.000Z"), chains }) as ChainWeekDto;
+    const logs = trainerWire(
+      ["2026-12-21", "2026-12-14"].map((d) => ({ date: new Date(`${d}T00:00:00.000Z`), sets: [{ exerciseId: "squat", type: "working" }] })),
+    ) as SessionLogDto[];
+    const v = chainPanel(cw, logs, [{ id: "squat", primaryMuscleGroup: "quads", secondaryMuscleGroups: [] }]);
+    expect([v.week, v.weekStart, v.chains[0].sets]).toEqual(["last", "2026-12-14", 1]);
   });
 
   test("client page: current program and programs list", () => {
