@@ -1,4 +1,4 @@
-import { LOG_REPS_MAX, LOG_SECONDS_MAX, resolveLoadKg, type PrescribedSet, type SetType, type SkipReason } from "@pt/shared";
+import { LOG_REPS_MAX, LOG_SECONDS_MAX, LOG_SETS_PER_SLOT, resolveLoadKg, type PrescribedSet, type SetType, type SkipReason } from "@pt/shared";
 import { parseFlags, parseReadiness, readinessRated, type ExerciseFlags, type ReadinessForm } from "./logFlags";
 import { showWeight, weightUnit } from "./units.svelte";
 import type { LoadMode } from "./loadMode";
@@ -303,7 +303,7 @@ export function prescriptionOf(ps: PrescribedSet, oneRepMaxKg: number | null | u
 // Editing the sheet: extra sets, swaps, steppers
 // ---------------------------------------------------------------------------
 
-export const MAX_SETS = 20;
+export const MAX_SETS = LOG_SETS_PER_SLOT;
 
 /** Insert an extra set after the slot's last row (a superset's: after its last round), numbered after its highest set. */
 export function withExtraSet<R extends SheetRow>(rows: R[], programExerciseId: string, make: (setNumber: number) => R): R[] {

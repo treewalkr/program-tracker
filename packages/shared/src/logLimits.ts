@@ -1,9 +1,15 @@
 import { z } from "zod";
+import { MAX_MAIN_EXERCISES } from "./blocks";
 
 /** Reps one logged set may hold. */
 export const LOG_REPS_MAX = 200;
 /** Seconds one logged set may hold, on a slot prescribed in seconds: the most a plan can prescribe. */
 export const LOG_SECONDS_MAX = 3600;
+
+/** Sets on one exercise in a session, the ones added on the day included. */
+export const LOG_SETS_PER_SLOT = 20;
+/** Sets one log may hold: every exercise a session can hold, each at its most. */
+export const LOG_SETS_MAX = MAX_MAIN_EXERCISES * LOG_SETS_PER_SLOT;
 
 /**
  * Sets over the rep limit that aren't timed (API and mock alike), as the issue tree a 422 carries

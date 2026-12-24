@@ -6,6 +6,8 @@ import {
   cardioLogIssues,
   carriedReview,
   LOG_SECONDS_MAX,
+  LOG_SETS_MAX,
+  LOG_SETS_PER_SLOT,
   logPrepCheck,
   profileOn,
   repsLimitIssues,
@@ -68,7 +70,7 @@ export const SessionLogFields = z.object({
       z.object({
         programExerciseId: z.string().uuid().nullable().optional(),
         exerciseId: z.string().uuid(),
-        setNumber: z.number().int().min(1).max(20),
+        setNumber: z.number().int().min(1).max(LOG_SETS_PER_SLOT),
         type: SetType.default("working"),
         weightKg: z.number().min(0).max(600).optional(),
         /** Reps, or seconds on a slot prescribed in seconds; createSessionLog holds the rest to 200. */
@@ -78,7 +80,7 @@ export const SessionLogFields = z.object({
         asPlanned: z.boolean().optional(),
       })
     )
-    .max(100),
+    .max(LOG_SETS_MAX),
 });
 
 /** Same four cardio rules as the shared SessionLog (domain.ts). */

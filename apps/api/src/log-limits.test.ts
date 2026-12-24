@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 import { clients, db, exercises, programs, sessionLogs, setLogs, trainers } from "@pt/db";
-import { addDays, localDateOf } from "@pt/shared";
+import { addDays, localDateOf, MAX_MAIN_EXERCISES } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { CLIENT_COOKIE, createClientSession } from "./lib/client-auth";
 import { app } from "./app";
@@ -114,6 +114,14 @@ describe.skipIf(!dbUp)("a log's limits, from both loggers", () => {
     expect(await minutes()).toEqual([52]);
     expect((await save({ onDuplicate: "replace", durationMin: 61 })).status).toBe(201);
     expect(await minutes()).toEqual([61]);
+  });
+
+  test("a log holds every set a session can: 20 exercises of 20 sets, and no more", async () => {
+    const full = Array.from({ length: MAX_MAIN_EXERCISES * 20 }, (_, i) => ({ programExerciseId: liftSlot, exerciseId: plank, setNumber: (i % 20) + 1, reps: 5 }));
+    for (const r of await both(full)) expect(r.status).toBe(201);
+    const [log] = await db.select({ id: sessionLogs.id }).from(sessionLogs).where(eq(sessionLogs.clientId, clientId));
+    expect(await savedReps(log.id)).toHaveLength(400);
+    for (const r of await both([...full, full[0]])) expect(r.status).toBe(422);
   });
 
   test("every other set stops at 200, and the refusal names the set and why", async () => {
