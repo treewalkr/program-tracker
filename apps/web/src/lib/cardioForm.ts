@@ -301,11 +301,13 @@ export function readCardioForm(raw: unknown, base: CardioForm = emptyCardioForm(
   if (!raw || typeof raw !== "object") return base;
   const r = raw as Record<string, unknown>;
   const minutes = num(r.durationMin);
+  // a time the member cleared is stored as null: it stays cleared, never the plan's again
+  const planned = "durationSec" in r ? null : base.durationSec;
   const saved = Array.isArray(r.intervals) ? (r.intervals as Partial<IntervalResultRow>[]) : [];
   const byKey = new Map(saved.filter((x) => x && typeof x.key === "string").map((x) => [x.key!, x]));
   return {
     modality: typeof r.modality === "string" ? r.modality : base.modality,
-    durationSec: num(r.durationSec) ?? (minutes != null ? minutes * 60 : base.durationSec),
+    durationSec: num(r.durationSec) ?? (minutes != null ? minutes * 60 : planned),
     rpe: num(r.rpe),
     distanceKm: num(r.distanceKm),
     avgHr: num(r.avgHr),

@@ -91,6 +91,12 @@ test("readCardioForm upgrades an old draft's minutes and drops junk", () => {
   expect(readCardioForm("junk", emptyCardioForm("Row")).modality).toBe("Row");
 });
 
+test("a cleared duration stays cleared when the draft reopens; an older draft without one gets the plan's", () => {
+  const plan = { ...emptyCardioForm("Bike"), durationSec: 1800 };
+  expect(readCardioForm(JSON.parse(JSON.stringify({ ...plan, durationSec: null, rpe: 5 })), plan)).toMatchObject({ durationSec: null, rpe: 5 });
+  expect(readCardioForm({ modality: "Bike" }, plan).durationSec).toBe(1800);
+});
+
 describe("steadyFromIntervals", () => {
   test("a 6 × 800 m session keeps its timed minutes and its distance", () => {
     const next = steadyFromIntervals({
