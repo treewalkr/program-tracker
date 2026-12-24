@@ -991,6 +991,7 @@ const rawMockApi: TrainerApi = {
             .sort((a, b) => b.date.localeCompare(a.date))
             .slice(0, 200)
             .map(overviewLog),
+          portalEnabled: portalDto(c.id).enabled,
           portalLink: portalDto(c.id).link,
         };
       });

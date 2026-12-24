@@ -516,5 +516,6 @@ describe.skipIf(!dbUp)("clients overview", () => {
     expect(rowOf(rows, ids.Ada).portalLink).toBe(link);
     expect(rowOf(rows, ids.Ada).portalLink).toEndWith(`tok-${tok}`);
     expect(rowOf(rows, ids.Bea).portalLink).toBeNull();
+    expect([rowOf(rows, ids.Ada).portalEnabled, rowOf(rows, ids.Bea).portalEnabled]).toEqual([true, false]);
   });
 });

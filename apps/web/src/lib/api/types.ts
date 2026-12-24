@@ -507,7 +507,9 @@ export interface ClientOverviewDto {
   currentProgram: ProgramDto | null;
   /** Newest 200, newest first, each with its sets — like `sessionLogs(clientId)`, trimmed to what the strips read. */
   logs: OverviewLogDto[];
-  /** The portal access link; null while the portal is off. */
+  /** The member's portal is on, even when the link itself is left out. */
+  portalEnabled: boolean;
+  /** The portal access link; null while the portal is off, and hidden during a "View as". */
   portalLink: string | null;
 }
 

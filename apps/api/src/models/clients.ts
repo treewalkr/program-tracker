@@ -113,7 +113,9 @@ export const ClientModel = {
     client: ClientDto,
     currentProgram: t.Nullable(ProgramModel.dto),
     logs: t.Array(OverviewLog),
-    /** The portal access link; null while the portal is off. */
+    /** The member's portal is on, even when this caller may not have its link. */
+    portalEnabled: t.Boolean(),
+    /** The portal access link; null while the portal is off, for a role without clients.write, and during a "View as". */
     portalLink: t.Nullable(t.String()),
   }),
 };

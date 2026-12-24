@@ -48,7 +48,7 @@ const normPhone = <B extends { phone?: string | null }>(body: B): B =>
 /** The trainer's view of a client's portal access. */
 const PortalStatus = t.Object({
   enabled: t.Boolean(),
-  /** The personal access link; null while the portal is off, and for a role without clients.write (it's a credential). */
+  /** The personal access link; null while the portal is off, and whenever `maySeeLink` says no (it's a credential). */
   link: t.Nullable(t.String()),
   /** The client has signed in with Google at least once. */
   googleLinked: t.Boolean(),
@@ -57,8 +57,16 @@ const PortalStatus = t.Object({
   permissions: PortalPermissionsModel.dto,
 });
 
-/** `withLink`: the access link is a credential — only for a role that may manage the portal (clients.write). */
-const portalStatus = (c: ClientRow, withLink = true) => ({
+/**
+ * The access link is a credential: it signs its holder in as the member. Only a role that may manage
+ * the portal (clients.write) gets it, and never a "View as", Allow edits included — a copied link
+ * would outlive the view.
+ */
+const maySeeLink = ({ can, impersonating }: { can: (cap: "clients.write") => boolean; impersonating: unknown }) =>
+  !impersonating && can("clients.write");
+
+/** `withLink`: this request's `maySeeLink`, on writes too. */
+const portalStatus = (c: ClientRow, withLink: boolean) => ({
   enabled: c.portalEnabledAt != null,
   link: withLink && c.portalEnabledAt != null && c.portalToken ? portalLink(c.portalToken) : null,
   googleLinked: c.portalGoogleSub != null,
@@ -106,7 +114,8 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
   // Before "/:id", so "overview" is never read as a client id.
   .get(
     "/overview",
-    async ({ trainerId, can }) => {
+    async ({ trainerId, can, impersonating }) => {
+      const withLink = maySeeLink({ can, impersonating });
       const [rows, mine, portal] = await Promise.all([
         db.select().from(clients).where(and(eq(clients.trainerId, trainerId), ne(clients.status, "archived"))),
         trainerDeloadSettings(trainerId),
@@ -132,8 +141,8 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
           client: clientDto(c, mine),
           currentProgram: program ? toProgramDto(program) : null,
           logs: logsOf.get(c.id) ?? [],
-          // the link signs the member in: an assistant (no clients.write) never gets it
-          portalLink: portal === "on" ? portalStatus(c, can("clients.write")).link : null,
+          portalEnabled: portal === "on" && c.portalEnabledAt != null,
+          portalLink: portal === "on" ? portalStatus(c, withLink).link : null,
         };
       });
     },
@@ -247,10 +256,10 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
   )
   .get(
     "/:id/portal",
-    async ({ params, status, can }) => {
+    async ({ params, status, can, impersonating }) => {
       const [client] = await db.select().from(clients).where(eq(clients.id, params.id));
       if (!client) return status(404, { error: MEMBER_NOT_FOUND });
-      return portalStatus(client, can("clients.write"));
+      return portalStatus(client, maySeeLink({ can, impersonating }));
     },
     {
       feature: "client_portal",
@@ -261,7 +270,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
   )
   .post(
     "/:id/portal",
-    async ({ params, status }) => {
+    async ({ params, status, can, impersonating }) => {
       const [client] = await db.select().from(clients).where(eq(clients.id, params.id));
       if (!client) return status(404, { error: MEMBER_NOT_FOUND });
       const [updated] = await db
@@ -269,7 +278,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
         .set({ portalEnabledAt: client.portalEnabledAt ?? new Date(), portalToken: client.portalToken ?? newPortalToken() })
         .where(eq(clients.id, params.id))
         .returning();
-      return portalStatus(updated);
+      return portalStatus(updated, maySeeLink({ can, impersonating }));
     },
     {
       feature: "client_portal",
@@ -281,7 +290,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
   )
   .post(
     "/:id/portal/reset",
-    async ({ params, status }) => {
+    async ({ params, status, can, impersonating }) => {
       const [updated] = await db
         .update(clients)
         .set({ portalToken: newPortalToken() })
@@ -289,7 +298,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
         .returning();
       if (!updated) return status(404, { error: MEMBER_NOT_FOUND });
       await deleteClientSessions(updated.id);
-      return portalStatus(updated);
+      return portalStatus(updated, maySeeLink({ can, impersonating }));
     },
     {
       feature: "client_portal",
@@ -301,7 +310,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
   )
   .delete(
     "/:id/portal",
-    async ({ params, status }) => {
+    async ({ params, status, can, impersonating }) => {
       const [updated] = await db
         .update(clients)
         .set(PORTAL_OFF)
@@ -309,7 +318,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
         .returning();
       if (!updated) return status(404, { error: MEMBER_NOT_FOUND });
       await deleteClientSessions(updated.id);
-      return portalStatus(updated);
+      return portalStatus(updated, maySeeLink({ can, impersonating }));
     },
     {
       requires: "clients.write",

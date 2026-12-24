@@ -27,6 +27,7 @@ describe("mockApi clientsOverview", () => {
         }))
       );
       expect(row.portalLink).toBe(portal.link);
+      expect(row.portalEnabled).toBe(portal.enabled);
     });
     await Promise.all(checks);
     // the seed has at least one member training, one with logs and one with the portal on

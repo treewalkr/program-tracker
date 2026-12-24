@@ -16,12 +16,15 @@
    * The client portal for one client: off (one button) or on — their personal
    * link to copy into LINE, Google sign-in by their email, last seen, and
    * Reset / Turn off behind a confirm. Saves on its own, outside the profile form.
+   * On with no link = the API left it out (an admin's "View as"): said, never shown as off.
    */
   interface Props {
     client: ClientDto;
+    /** Reads the portal's status; the story passes its own. */
+    load?: (clientId: string) => Promise<ClientPortalDto>;
   }
 
-  let { client }: Props = $props();
+  let { client, load = (id) => api.clientPortal(id) }: Props = $props();
 
   let portal = $state<ClientPortalDto | null>(null);
   let busy = $state(false);
@@ -32,7 +35,7 @@
     const id = client.id;
     void client.status;
     portal = null;
-    api.clientPortal(id).then(
+    load(id).then(
       (p) => (portal = p),
       (e: Error) => (error = e.message || "Could not load"),
     );
@@ -78,26 +81,32 @@
   {:else if portal}
     <div class="field">
       <span class="label">Access link</span>
-      <div class="link-row">
-        <code class="link">{portal.link}</code>
-        <CopyButton text={portal.link ?? ""} label="Copy link" />
-      </div>
+      {#if portal.link}
+        <div class="link-row">
+          <code class="link">{portal.link}</code>
+          <CopyButton text={portal.link} label="Copy link" />
+        </div>
+      {:else}
+        <p class="muted">Hidden while you're viewing as this trainer, because it signs in as {firstName}. The portal is on, and the trainer sees the link here.</p>
+      {/if}
     </div>
-    <div class="field">
-      <div class="label-row">
-        <span class="label">For LINE</span>
-        <Segmented
-          label="Message language"
-          items={[{ value: "en", label: "EN" }, { value: "th", label: "ไทย" }]}
-          value={lineLang}
-          onchange={(v) => (lineLang = v)}
-        />
+    {#if portal.link}
+      <div class="field">
+        <div class="label-row">
+          <span class="label">For LINE</span>
+          <Segmented
+            label="Message language"
+            items={[{ value: "en", label: "EN" }, { value: "th", label: "ไทย" }]}
+            value={lineLang}
+            onchange={(v) => (lineLang = v)}
+          />
+        </div>
+        <div class="link-row">
+          <span class="msg" lang={lineLang}>{message}</span>
+          <CopyButton text={message} label="Copy message" />
+        </div>
       </div>
-      <div class="link-row">
-        <span class="msg" lang={lineLang}>{message}</span>
-        <CopyButton text={message} label="Copy message" />
-      </div>
-    </div>
+    {/if}
     <dl class="facts">
       <div>
         <dt>Google sign-in</dt>
@@ -142,7 +151,7 @@
 </ProfileSection>
 
 <style>
-  .muted { margin: 0; font-size: 13px; color: var(--muted); }
+  .muted { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); max-width: var(--measure-prose, 60ch); }
   .row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
   .lead { margin: 0; font-size: 13px; line-height: 1.6; max-width: var(--measure-prose, 60ch); }
   .by { font-size: 11px; padding: 0 6px; }
