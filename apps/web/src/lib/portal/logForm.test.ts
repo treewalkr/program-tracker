@@ -178,6 +178,16 @@ describe("portal log form", () => {
     expect(back.rows.map((r) => [r.key, r.reps])).toEqual([["pe1:1", 5], ["pe1:2", 6]]);
   });
 
+  test("the member's own newer last load is not a coach edit", () => {
+    const f = form(noTarget);
+    f.rows[1] = { ...f.rows[1], weight: 50, reps: 12 };
+    const later: PortalSession = structuredClone(noTarget);
+    later.exercises[0].prescribedSets[0].lastWeightKg = 60;
+    const back = parsePortalDraft(portalDraftJson(f), rowsOfSession(later))!;
+    expect(back.merged).toBe(false);
+    expect(back.rows.map((r) => [r.weight, r.reps])).toEqual([[55, 10], [50, 12], ["", 6]]);
+  });
+
   test("a changed target: a set left as planned takes the new target, a typed one keeps the entry", () => {
     const f = form(exerciseSession);
     f.rows[1] = { ...f.rows[1], weight: 102.5, planned: undefined };
@@ -284,6 +294,17 @@ describe("edit log: the client's own entry reopens", () => {
       [3, 100, 5, undefined, false],
       [1, undefined, 45, undefined, true],
     ]);
+  });
+
+  test("a draft over a saved log with an added set opens as it was: no coach edit, no second copy", () => {
+    const logged: PortalSession = { ...exerciseSession, log: { id: "l1", loggedBy: "client", date: "2026-11-16", entry: entry([{ pe: "pe1", ex: "ex-squat", n: 1, kg: 100, reps: 6 }, { pe: "pe1", ex: "ex-squat", n: 2, kg: 100, reps: 6 }, { pe: "pe1", ex: "ex-squat", n: 3, kg: 90, reps: 5 }, { pe: "pe2", ex: "ex-plank", n: 1, kg: null, reps: 45 }]) } };
+    const f = formOfSession(logged, "2026-11-16");
+    const extras = f.rows.filter((r) => r.extra).length;
+    expect(extras).toBeGreaterThan(0);
+    f.rows[0] = { ...f.rows[0], reps: 7 };
+    const back = parsePortalDraft(portalDraftJson(f), formOfSession(logged, "2026-11-16").rows)!;
+    expect(back.merged).toBe(false);
+    expect(back.rows).toEqual(JSON.parse(JSON.stringify(f.rows)));
   });
 
   test("an older build's cardio draft reads as the current form", () => {

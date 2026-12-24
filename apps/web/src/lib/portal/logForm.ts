@@ -370,8 +370,12 @@ function ownKeys(rows: PortalRow[]): PortalRow[] {
   });
 }
 
-/** What a set's prescription looks like to the member: changed here means the coach edited it. */
-const rxSig = (r: PortalRow) => JSON.stringify([r.name, r.type, r.prescribedReps, r.rx, r.planned ?? null, r.timed ?? false, r.group ?? null]);
+/**
+ * What a set's prescription looks like to the member: changed here means the coach edited it.
+ * Never the prefill (`planned`): with no target it's the member's own last load, which moves with
+ * their other logs.
+ */
+const rxSig = (r: PortalRow) => JSON.stringify([r.name, r.type, r.prescribedReps, r.rx, r.timed ?? false, r.group ?? null]);
 
 /** One stored row's entries on the fresh row: a set left as planned takes the coach's new target. */
 function overlay(fresh: PortalRow, was: PortalRow): PortalRow {
@@ -391,10 +395,12 @@ function overlay(fresh: PortalRow, was: PortalRow): PortalRow {
 const swappedIn = (fresh: PortalRow, was: PortalRow) => !!was.exerciseId && fresh.exerciseId !== was.exerciseId;
 
 /**
- * Stored rows over fresh ones by key; extras on exercises still there follow their exercise.
+ * Stored rows over fresh ones by key; extras on exercises still there follow their exercise. Only the
+ * prescribed sets are compared: extras are the member's own (the ones a saved log reopens with too).
  * `swapped`: program-exercise ids whose exercise the coach changed (their skips, extras and flags go).
  */
-export function mergeDraftRows(stored: PortalRow[], fresh: PortalRow[]): { rows: PortalRow[]; merged: boolean; swapped: Set<string> } {
+export function mergeDraftRows(stored: PortalRow[], opened: PortalRow[]): { rows: PortalRow[]; merged: boolean; swapped: Set<string> } {
+  const fresh = opened.filter((r) => !r.extra);
   const byKey = new Map(stored.filter((r) => !r.extra).map((r) => [r.key, r]));
   const base = stored.filter((r) => !r.extra);
   const sameShape = base.length === fresh.length && fresh.every((r) => byKey.has(r.key));
