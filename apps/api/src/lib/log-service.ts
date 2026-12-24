@@ -388,7 +388,8 @@ export async function createSessionLog({
         // An empty readiness or flag list stores as null, like an old row.
         readiness: input.readiness && Object.keys(input.readiness).length > 0 ? input.readiness : null,
         flags: input.flags?.length ? input.flags : null,
-        durationMin: input.durationMin ?? null,
+        // The member correcting their log later sends no time (they weren't training): the session took what it took.
+        durationMin: input.durationMin ?? (loggedBy === "client" ? (replaced.find((l) => l.durationMin != null)?.durationMin ?? null) : null),
         prepDone,
         prescription,
         loggedBy,

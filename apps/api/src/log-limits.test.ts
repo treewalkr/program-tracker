@@ -105,6 +105,17 @@ describe.skipIf(!dbUp)("a log's limits, from both loggers", () => {
     expect(await savedReps(log.id)).toEqual([300, 3600]);
   });
 
+  test("the member's later edit keeps how long the session took, unless it carries a new time", async () => {
+    await db.delete(sessionLogs).where(eq(sessionLogs.clientId, clientId));
+    const save = (over: object) => post("/v1/portal/logs", { programSessionId: session, date: today, sets: [{ programExerciseId: liftSlot, exerciseId: plank, setNumber: 1, reps: 5 }], ...over }, token);
+    const minutes = async () => (await db.select().from(sessionLogs).where(eq(sessionLogs.clientId, clientId))).map((l) => l.durationMin);
+    expect((await save({ durationMin: 52 })).status).toBe(201);
+    expect((await save({ onDuplicate: "replace", notes: "fixed a typo" })).status).toBe(201);
+    expect(await minutes()).toEqual([52]);
+    expect((await save({ onDuplicate: "replace", durationMin: 61 })).status).toBe(201);
+    expect(await minutes()).toEqual([61]);
+  });
+
   test("every other set stops at 200, and the refusal names the set and why", async () => {
     const sets = [
       { programExerciseId: liftSlot, exerciseId: plank, setNumber: 1, reps: 200 },

@@ -65,6 +65,19 @@ describe("mock portal (the demo client over the trainer mock)", () => {
     await mockPortalApi.deleteLog(edited.id);
   });
 
+  test("a member's edit keeps how long the session took, unless it carries a new time, like the API", async () => {
+    const session = mockPortalWeek().weeks[0].sessions.find((s) => s.kind === "exercises" && !s.log)!;
+    const ex = session.exercises[0];
+    const body = { programSessionId: session.id, date: localDateOf(Date.now()), sets: [{ programExerciseId: ex.id, exerciseId: ex.exerciseId, setNumber: 1, type: "working" as const, reps: 8 }] };
+    const minutesOf = (id: string) => mockState.logs.find((l) => l.sessionLogId === id)?.durationMin;
+    await mockPortalApi.log({ ...body, durationMin: 52 });
+    const edited = await mockPortalApi.log({ ...body, onDuplicate: "replace" });
+    expect(minutesOf(edited.id)).toBe(52);
+    const timed = await mockPortalApi.log({ ...body, onDuplicate: "replace", durationMin: 61 });
+    expect(minutesOf(timed.id)).toBe(61);
+    await mockPortalApi.deleteLog(timed.id);
+  });
+
   test("a session the coach logged reads back as a summary: figures and feedback, not the coach's notes", async () => {
     const dto = mockPortalWeek();
     const session = dto.weeks[0].sessions.find((s) => s.kind === "exercises" && !s.log)!;

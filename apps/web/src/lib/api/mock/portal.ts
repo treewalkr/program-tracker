@@ -343,7 +343,8 @@ const rawMockPortalApi: PortalApi = {
     }
     if (dupes.length > 0) mockState.logs = mockState.logs.filter((l) => !dupes.includes(l));
     // Same as the API: the coach's note survives the edit; the reviewed mark follows D5.
-    const review = carriedReview([...dupes].sort((a, b) => b.date.localeCompare(a.date)), "client");
+    const removed = [...dupes].sort((a, b) => b.date.localeCompare(a.date));
+    const review = carriedReview(removed, "client");
     const id = uuid();
     mockState.logs.push({
       sessionLogId: id,
@@ -360,7 +361,8 @@ const rawMockPortalApi: PortalApi = {
       readiness: input.readiness && Object.keys(input.readiness).length > 0 ? { ...input.readiness } : null,
       flags: input.flags?.length ? input.flags.map((f) => ({ ...f })) : null,
       notes: input.notes,
-      durationMin: input.durationMin ?? null,
+      // and so does how long the session took, unless this save says
+      durationMin: input.durationMin ?? removed.find((l) => l.durationMin != null)?.durationMin ?? null,
       prepDone,
       ...review,
       sets: input.sets.map((s) => ({ ...s, type: s.type ?? "working" })),
