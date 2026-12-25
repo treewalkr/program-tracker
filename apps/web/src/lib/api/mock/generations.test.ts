@@ -1,15 +1,21 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { localDateOf } from "@pt/shared";
-import { mockApi } from "./api";
+import { mockApi, mockState } from "./api";
 
 const squatWeek = (week: number) => ({
   week,
   sessions: [{ id: crypto.randomUUID(), name: "Lower", seq: 1, order: 0, kind: "exercises" as const, weekday: 1,
     exercises: [{ id: crypto.randomUUID(), exerciseId: "ex-squat", order: 0, prescribedSets: [{ setNumber: 1, type: "working" as const, reps: 5, amrap: false }] }] }],
 });
+// The demo state is shared by every test file in the run: the members made here leave with this file.
+const added: string[] = [];
+afterAll(() => {
+  mockState.clients = mockState.clients.filter((c) => !added.includes(c.id));
+});
 /** A live two-week program in its week 1, with nothing logged (its own member, so the demo's logs stay as they are). */
 async function liveProgram(week: (n: number) => ReturnType<typeof squatWeek> = squatWeek) {
   const client = await mockApi.createClient({ name: "Week Guard", email: `${crypto.randomUUID()}@test.dev` } as never);
+  added.push(client.id);
   const p = await mockApi.createProgram({ clientId: client.id, name: "Guard", weeks: [1, 2].map(week) });
   await mockApi.setProgramStatus(p.id, "active");
   const ask = () => mockApi.generate({ clientId: client.id, providerId: "mock", basedOnProgramId: p.id, targetWeek: 2 });
