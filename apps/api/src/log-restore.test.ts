@@ -18,8 +18,8 @@ test("another account's, a changed or a cut one doesn't open", () => {
   for (const s of [`${changed}.${mac}`, payload, `${payload}.`, `${payload}.${mac.slice(0, 10)}`, `${sealed}.x`, ""]) expect(openSealedLog("t1", s, now)).toBeNull();
 });
 
-test("it lasts an hour", () => {
+test("it lasts five minutes", () => {
   const sealed = sealLog("t1", log, now);
-  expect(openSealedLog("t1", sealed, now + 59 * 60_000)?.id).toBe("l1");
-  expect(openSealedLog("t1", sealed, now + 61 * 60_000)).toBeNull();
+  expect(openSealedLog("t1", sealed, now + 4 * 60_000)?.id).toBe("l1");
+  expect(openSealedLog("t1", sealed, now + 6 * 60_000)).toBeNull();
 });
