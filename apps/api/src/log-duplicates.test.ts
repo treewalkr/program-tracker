@@ -3,6 +3,7 @@ import { db, trainers } from "@pt/db";
 import { logToInput } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { app } from "./app";
+import { createSessionLog, SessionLogInput } from "./lib/log-service";
 import { getDefaultTrainerId } from "./lib/trainer";
 
 assertTestDatabaseUrl(process.env.DATABASE_URL);
@@ -85,7 +86,7 @@ describe.skipIf(!dbUp)("session log duplicates", () => {
 
   test("replace returns the removed log; posting it back with logToInput restores every field", async () => {
     const strip = (l: any) => {
-      const { id, createdAt, sets, ...rest } = l;
+      const { id, createdAt, sets, restore, ...rest } = l;
       return { ...rest, sets: sets.map(({ id, sessionLogId, createdAt, ...s }: any) => s) };
     };
     const original = await call("POST", "/v1/logs/sessions", {
@@ -163,7 +164,7 @@ describe.skipIf(!dbUp)("session log duplicates", () => {
 
   test("a trainer replace keeps the coach's note and mark; Undo restores them on the original, once", async () => {
     const strip = (l: any) => {
-      const { id, createdAt, sets, ...rest } = l;
+      const { id, createdAt, sets, restore, ...rest } = l;
       return { ...rest, sets: sets.map(({ id, sessionLogId, createdAt, ...s }: any) => s) };
     };
     const sessionC = crypto.randomUUID();
@@ -204,6 +205,60 @@ describe.skipIf(!dbUp)("session log duplicates", () => {
     const [noted] = await mine(sessionD);
     const back = await call("POST", "/v1/logs/sessions", logToInput(noted));
     expect(back.body).toMatchObject({ trainerFeedback: "Note only", reviewedAt: null, reviewedBy: null });
+  });
+
+  describe("Undo after replacing the member's own log", () => {
+    const sid = crypto.randomUUID();
+    const slot = crypto.randomUUID();
+    let blockId = "";
+    const weeks = (targetWeightKg: number) => [
+      { week: 1, sessions: [{ ...session(sid, slot, "Day M", 1), exercises: [{ id: slot, exerciseId: squatId, order: 0, prescribedSets: [{ setNumber: 1, type: "working", reps: 5, amrap: false, targetWeightKg }] }] }] },
+    ];
+    const set = { programExerciseId: slot, exerciseId: squatId, setNumber: 1, type: "working", weightKg: 100, reps: 5, rpe: 8 };
+    const body = (extra: object = {}) => ({ clientId, programId: blockId, programSessionId: sid, date: "2026-12-21", sets: [{ ...set, exerciseId: squatId }], ...extra });
+    /** What the portal route does with the member's own save. */
+    const byMember = async (extra: object = {}) => {
+      const input = SessionLogInput.parse(body({ durationMin: 52, notes: "felt heavy", sets: [{ ...set, exerciseId: squatId, asPlanned: true }], ...extra }));
+      return createSessionLog({ trainerId: (await getDefaultTrainerId())!, input, loggedBy: "client", replacePolicy: "own" });
+    };
+    const mineRow = async () => (await mine(sid)) as any[];
+
+    test("it comes back exactly as it was, and the member can edit it again", async () => {
+      blockId = (await call("POST", "/v1/programs", { name: "Undo Block", clientId, weeks: weeks(100) })).body.id;
+      expect((await byMember()).outcome).toBe("created");
+      const [before] = await mineRow();
+      expect(before).toMatchObject({ loggedBy: "client", enteredBy: null, durationMin: 52, sets: [{ asPlanned: true }] });
+      // the plan changes after the member logged: the snapshot must still be the one they trained to
+      expect((await call("PUT", `/v1/programs/${blockId}`, { weeks: weeks(120) })).status).toBe(200);
+
+      const replacing = await call("POST", "/v1/logs/sessions", body({ onDuplicate: "replace", expectedLogId: before.id }));
+      expect(replacing.status).toBe(201);
+      const undo = logToInput(replacing.body.replaced[0]);
+      const back = await call("POST", "/v1/logs/sessions", undo);
+      expect(back.status).toBe(201);
+      // a second tap (the first answer got lost) changes nothing
+      expect((await call("POST", "/v1/logs/sessions", undo)).status).toBe(201);
+      expect((await call("DELETE", `/v1/logs/sessions/${replacing.body.id}`)).status).toBe(204);
+      expect(await mineRow()).toEqual([before]);
+      expect(before.prescription.session.exercises[0].prescribedSets[0].targetWeightKg).toBe(100);
+
+      expect((await byMember({ onDuplicate: "replace", notes: "fixed" })).outcome).toBe("created");
+      expect(await mineRow()).toMatchObject([{ loggedBy: "client", notes: "fixed" }]);
+    });
+
+    test("a save can't claim the member logged it: not in its body, not with a changed copy", async () => {
+      const claimed = await call("POST", "/v1/logs/sessions", body({ onDuplicate: "add", loggedBy: "client", enteredBy: null }));
+      expect(claimed.body.loggedBy).toBe("trainer");
+      const replacing = await call("POST", "/v1/logs/sessions", body({ onDuplicate: "replace", expectedLogId: claimed.body.id }));
+      const [payload, mac] = replacing.body.replaced[0].restore.split(".");
+      const forged = JSON.parse(Buffer.from(payload, "base64url").toString());
+      forged.log = { ...forged.log, id: crypto.randomUUID(), loggedBy: "client" };
+      const before = (await mineRow()).length;
+      for (const restore of [`${Buffer.from(JSON.stringify(forged)).toString("base64url")}.${mac}`, payload, "", "a.b"]) {
+        expect((await call("POST", "/v1/logs/sessions", { ...body({ onDuplicate: "add" }), restore })).status).toBe(422);
+      }
+      expect(await mineRow()).toHaveLength(before);
+    });
   });
 
   test("a review restore that isn't a timestamp is a 422", async () => {

@@ -521,6 +521,7 @@ export interface StoredLog {
     weightKg?: number;
     reps: number;
     rpe?: number;
+    asPlanned?: boolean;
   }[];
 }
 

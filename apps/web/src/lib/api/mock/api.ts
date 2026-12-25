@@ -230,6 +230,9 @@ const logDto = (l: StoredLog): SessionLogDto => ({
   enteredBy: l.enteredBy ?? null,
 });
 
+/** Logs a Replace removed, by the `restore` text it handed back: the mock of the API's signed copy. */
+const removedLogs = new Map<string, StoredLog>();
+
 /** A log as the overview sends it: what the week strips read, from the full log. */
 const overviewLog = (l: StoredLog): OverviewLogDto => {
   const { programId, programSessionId, date, kind, cardio, sets } = logDto(l);
@@ -1326,6 +1329,13 @@ const rawMockApi: TrainerApi = {
 
   async logSession(input: SessionLogInput) {
     await delay(500);
+    // Undo after Replace, like the API: the removed log as it was, whatever else the input says.
+    if (input.restore) {
+      const old = removedLogs.get(input.restore);
+      if (!old) throw validationError("the replaced log can't be put back any more");
+      if (!state.logs.some((l) => l.sessionLogId === old.sessionLogId)) state.logs.push(old);
+      return { ...logDto(old), replaced: [] };
+    }
     // Same rule as the API: never in the future (a day of slack for a phone ahead of the server).
     if (input.date > addDays(localDateOf(Date.now()), 1)) throw validationError("date is in the future");
     // Same cardio rule as the API: a completed log needs seconds and RPE (a minutes-only one is the old build's).
@@ -1374,6 +1384,7 @@ const rawMockApi: TrainerApi = {
       readiness: input.readiness && Object.keys(input.readiness).length > 0 ? { ...input.readiness } : null,
       flags: input.flags?.length ? input.flags.map((f) => ({ ...f })) : null,
       notes: input.notes,
+      durationMin: input.durationMin ?? null,
       prepDone,
       // Same as the API: a replace keeps the coach's review; an Undo write-back restores it as it was.
       ...(input.review
@@ -1387,10 +1398,18 @@ const rawMockApi: TrainerApi = {
         weightKg: s.weightKg,
         reps: s.reps,
         rpe: s.rpe,
+        ...(s.asPlanned ? { asPlanned: true } : {}),
       })),
     };
     state.logs.push(stored);
-    return { ...logDto(stored), replaced: replaced.map(logDto) };
+    return {
+      ...logDto(stored),
+      replaced: replaced.map((l) => {
+        const restore = `mock-restore-${uuid()}`;
+        removedLogs.set(restore, l);
+        return { ...logDto(l), restore };
+      }),
+    };
   },
 
   async clientPortal(clientId) {

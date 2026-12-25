@@ -1117,7 +1117,7 @@
     cardio: boolean;
     snapshot: Snapshot;
     /** The logs a Replace removed — Undo writes them back. */
-    replaced: SessionLogDto[];
+    replaced: SavedLogDto["replaced"];
     sessionName: string;
   }
   let undo = $state<UndoState | null>(null);

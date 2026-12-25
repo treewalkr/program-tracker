@@ -418,6 +418,10 @@ export interface SessionLogInput {
   expectedLogId?: string;
   /** Undo after Replace: the coach's review as the removed log had it (see logToInput). */
   review?: LogReviewRestore;
+  /** Undo after Replace: the API's signed copy of the removed log (`restore` on `SavedLogDto.replaced`), put back as it was. */
+  restore?: string;
+  /** Minutes from first entry to Save, as the log Undo writes back had it. */
+  durationMin?: number;
   sets: LogSetInput[];
 }
 
@@ -483,6 +487,8 @@ export interface SessionLogDto {
     weightKg?: number | null;
     reps: number;
     rpe?: number | null;
+    /** Saved untouched from the prescription. */
+    asPlanned?: boolean;
   }[];
 }
 
@@ -520,7 +526,9 @@ export interface ClientOverviewDto {
 }
 
 /** A fresh save. `replaced` holds the logs a Replace removed, in full — Undo writes them back. */
-export type SavedLogDto = SessionLogDto & { replaced: SessionLogDto[] };
+export type SavedLogDto = SessionLogDto & { replaced: ReplacedLogDto[] };
+/** `restore` is the API's signed copy of the log, the only thing that can put it back as it was. */
+export type ReplacedLogDto = SessionLogDto & { restore?: string };
 
 export interface InstructionTemplateDto {
   id: string;

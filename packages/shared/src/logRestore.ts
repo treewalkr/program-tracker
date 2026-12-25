@@ -13,11 +13,14 @@ export interface LogDtoLike {
   perceivedEnergy?: number | null;
   readiness?: Readiness | null;
   flags?: SessionFlag[] | null;
+  durationMin?: number | null;
   /** Movement-prep items ticked (program-exercise ids). */
   prepDone?: readonly string[] | null;
   /** The coach's review stamp and note (ISO string from JSON). */
   reviewedAt?: string | Date | null;
   trainerFeedback?: string | null;
+  /** On a log a Replace just removed: the server's signed copy of it. */
+  restore?: string;
   sets: {
     programExerciseId?: string | null;
     exerciseId: string;
@@ -26,6 +29,7 @@ export interface LogDtoLike {
     weightKg?: number | null;
     reps: number;
     rpe?: number | null;
+    asPlanned?: boolean;
   }[];
 }
 
@@ -47,7 +51,11 @@ export interface LogRestoreInput {
   perceivedEnergy?: number;
   readiness: Readiness | null;
   flags: SessionFlag[] | null;
+  durationMin?: number;
   prepDone: string[];
+  /** The server's signed copy: with it the API puts the old log back as it was (who logged it, its
+   *  prescription snapshot, its id) and reads nothing else here. An API from before it reads the rest. */
+  restore?: string;
   /** A restore sits beside whatever is logged now — never a 409, never a swap. */
   onDuplicate: "add";
   /** The coach's review as the log had it; only when it had one (trainer route only). */
@@ -60,10 +68,11 @@ export interface LogRestoreInput {
     weightKg?: number;
     reps: number;
     rpe?: number;
+    asPlanned?: boolean;
   }[];
 }
 
-/** A saved log → the input that re-creates it (Undo after Replace). Ids and timestamps are new. */
+/** A saved log → the input that re-creates it (Undo after Replace). */
 export function logToInput(log: LogDtoLike): LogRestoreInput {
   return {
     clientId: log.clientId,
@@ -76,7 +85,9 @@ export function logToInput(log: LogDtoLike): LogRestoreInput {
     ...(log.perceivedEnergy != null ? { perceivedEnergy: log.perceivedEnergy } : {}),
     readiness: log.readiness ? { ...log.readiness } : null,
     flags: log.flags ? log.flags.map((f) => ({ ...f })) : null,
+    ...(log.durationMin != null ? { durationMin: log.durationMin } : {}),
     prepDone: [...(log.prepDone ?? [])],
+    ...(log.restore ? { restore: log.restore } : {}),
     onDuplicate: "add",
     ...(log.reviewedAt != null || log.trainerFeedback != null
       ? {
@@ -95,6 +106,7 @@ export function logToInput(log: LogDtoLike): LogRestoreInput {
       ...(s.weightKg != null ? { weightKg: s.weightKg } : {}),
       reps: s.reps,
       ...(s.rpe != null ? { rpe: s.rpe } : {}),
+      ...(s.asPlanned ? { asPlanned: true } : {}),
     })),
   };
 }

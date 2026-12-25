@@ -199,7 +199,7 @@ export async function loadLogsWithSets(q: LogQuery) {
   const byLog = Map.groupBy(serializeSets(sets), (s) => s.sessionLogId);
   return logs.map((l) => ({ ...l, sets: byLog.get(l.id) ?? [] }));
 }
-type ReplacedLog = typeof sessionLogs.$inferSelect & { sets: SerializedSet[] };
+export type ReplacedLog = typeof sessionLogs.$inferSelect & { sets: SerializedSet[] };
 
 export type CreateSessionLogResult =
   | { outcome: "created"; log: typeof sessionLogs.$inferSelect; sets: SerializedSet[]; replaced: ReplacedLog[] }
@@ -433,6 +433,26 @@ export async function createSessionLog({
   );
 
   return { outcome: "created", log, sets: serializeSets(insertedSets), replaced };
+}
+
+/**
+ * Write back a log a Replace removed, from the server's own signed copy (`openSealedLog`): same id,
+ * same author, same everything. It sits beside whatever is logged now. Undoing twice (a dropped
+ * answer) finds it already there and changes nothing.
+ */
+export async function restoreSessionLog(trainerId: string, { sets, ...log }: ReplacedLog): Promise<{ log: typeof sessionLogs.$inferSelect; sets: SerializedSet[] }> {
+  const saved = await db.transaction(async (tx) => {
+    const [row] = await tx.insert(sessionLogs).values(log).onConflictDoNothing({ target: sessionLogs.id }).returning();
+    if (row && sets.length > 0) {
+      await tx.insert(setLogs).values(
+        sets.map((s) => ({ ...s, weightKg: s.weightKg != null ? String(s.weightKg) : null, rpe: s.rpe != null ? String(s.rpe) : null }))
+      );
+    }
+    const [stored] = row ? [row] : await tx.select().from(sessionLogs).where(eq(sessionLogs.id, log.id));
+    return { log: stored, sets: serializeSets(await tx.select().from(setLogs).where(eq(setLogs.sessionLogId, log.id))) };
+  });
+  await queueSignalsForOutbox(trainerId, log.clientId).catch((err) => console.error("signal outbox queue failed:", err));
+  return saved;
 }
 
 /** Remove a log by id within `scope`; its sets go by cascade, then signals re-queue. */

@@ -150,15 +150,13 @@ describe("mockApi session log readiness and flags", () => {
     expect(original.replaced).toEqual([]);
     const [before] = await mine(input);
     const replacing = await mockApi.logSession({ ...input, onDuplicate: "replace" });
-    expect(replacing.replaced).toEqual([before]);
+    expect(replacing.replaced).toEqual([{ ...before, restore: expect.any(String) }]);
 
     await mockApi.logSession(logToInput(replacing.replaced[0]));
     await mockApi.deleteSessionLog(replacing.id);
     const after = await mine(input);
     expect(after).toHaveLength(1);
-    const { id: _a, ...restored } = after[0];
-    const { id: _b, ...was } = before;
-    expect(restored).toEqual(was);
+    expect(after[0]).toEqual(before);
   });
 
   test("a trainer replace keeps the coach's review; Undo puts it back on the original, once", async () => {
@@ -169,15 +167,34 @@ describe("mockApi session log readiness and flags", () => {
 
     const replacing = await mockApi.logSession({ ...input, notes: "fixed", onDuplicate: "replace" });
     expect(replacing).toMatchObject({ trainerFeedback: "Bar speed looked good", reviewedAt: before.reviewedAt, reviewedBy: "me" });
-    expect(replacing.replaced).toEqual([before]);
+    expect(replacing.replaced).toEqual([{ ...before, restore: expect.any(String) }]);
 
     await mockApi.logSession(logToInput(replacing.replaced[0]));
     await mockApi.deleteSessionLog(replacing.id);
     const after = await mine(input);
     expect(after).toHaveLength(1);
-    const { id: _a, ...restored } = after[0];
-    const { id: _b, ...was } = before;
-    expect(restored).toEqual(was);
+    expect(after[0]).toEqual(before);
+  });
+});
+
+describe("mockApi Undo after replacing the member's own log", () => {
+  test("it comes back as the member's, with its duration, as-planned marks and prescription snapshot", async () => {
+    const input = await base();
+    const first = await mockApi.logSession({ ...input, durationMin: 52, sets: [{ ...input.sets[0], asPlanned: true }] });
+    const stored = mockState.logs.find((l) => l.sessionLogId === first.id)!;
+    Object.assign(stored, { loggedBy: "client", enteredBy: null, prescription: { programVersion: 1, session: { id: input.programSessionId } } });
+    const [before] = await mine(input);
+    expect(before).toMatchObject({ loggedBy: "client", durationMin: 52 });
+    const replacing = await mockApi.logSession({ ...input, onDuplicate: "replace", expectedLogId: first.id });
+    await mockApi.logSession(logToInput(replacing.replaced[0]));
+    await mockApi.deleteSessionLog(replacing.id);
+    expect(await mine(input)).toEqual([before]);
+  });
+
+  test("a made-up restore is a 422", async () => {
+    const input = await base();
+    expect(await mockApi.logSession({ ...input, restore: "made-up" }).catch((e) => e)).toMatchObject({ status: 422 });
+    expect(await mine(input)).toHaveLength(0);
   });
 });
 
