@@ -5,6 +5,7 @@ import { db, programExamples, programs, sessionLogs, trainers } from "@pt/db";
 import { localDateOf, Phasing, ProgramWeeksWrite, repeatedSessionIds, startsOnIssue, withSoundIds } from "@pt/shared";
 import { trainerContext } from "../lib/trainer-context";
 import { recordProgramEdit } from "../lib/llm-feedback";
+import { resolveGoal } from "../lib/training-goals";
 import { ProgramModel } from "../models/programs";
 import { ErrorBody } from "../models/shared";
 
@@ -77,26 +78,37 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
       if (!phasing.ok) {
         return status(422, { error: "invalid phasing document", issues: phasing.issues });
       }
-      const [created] = await db
-        .insert(programs)
-        .values({
-          trainerId,
-          clientId: body.clientId ?? null,
-          name: body.name,
-          description: body.description ?? null,
-          sessions: withSoundIds(parsed.data),
-          phasing: phasing.value,
-          direction: body.direction ?? null,
-          aiAssisted: body.aiAssisted ?? false,
-          createdFromProgramId: body.createdFromProgramId ?? null,
-        })
-        .returning();
-      return status(201, toProgramDto(created));
+      return db.transaction(async (tx) => {
+        const [source] = body.createdFromProgramId
+          ? await tx
+              .select({ goalId: programs.goalId, goalName: programs.goalName })
+              .from(programs)
+              .where(and(eq(programs.id, body.createdFromProgramId), eq(programs.trainerId, trainerId)))
+          : [];
+        const picked = await resolveGoal(tx, trainerId, body.goalId, source ?? null);
+        if (!picked.ok) return status(picked.status, { error: picked.error });
+        const [created] = await tx
+          .insert(programs)
+          .values({
+            trainerId,
+            clientId: body.clientId ?? null,
+            name: body.name,
+            description: body.description ?? null,
+            sessions: withSoundIds(parsed.data),
+            phasing: phasing.value,
+            direction: body.direction ?? null,
+            ...picked.goal,
+            aiAssisted: body.aiAssisted ?? false,
+            createdFromProgramId: body.createdFromProgramId ?? null,
+          })
+          .returning();
+        return status(201, toProgramDto(created));
+      });
     },
     {
       requires: "programs.write",
       body: ProgramModel.create,
-      response: { 201: ProgramModel.dto, 422: ErrorBody },
+      response: { 201: ProgramModel.dto, 404: ErrorBody, 422: ErrorBody },
     }
   )
   /** Replace the whole weeks document (trainer edited an active program) → version++.
@@ -177,6 +189,26 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
       params: t.Object({ id: t.String() }),
       body: ProgramModel.direction,
       response: { 200: ProgramModel.detail, 404: ErrorBody },
+    }
+  )
+  /** Set or clear the training goal. The weeks don't change: no version bump (a week draft waiting for
+   *  review stays good) and nobody is stamped as the approver. */
+  .patch(
+    "/:id/goal",
+    async ({ params, body, status, trainerId }) =>
+      db.transaction(async (tx) => {
+        const [current] = await tx.select().from(programs).where(eq(programs.id, params.id)).for("update");
+        if (!current) return status(404, { error: "program not found" });
+        const picked = await resolveGoal(tx, trainerId, body.goalId, current);
+        if (!picked.ok) return status(picked.status, { error: picked.error });
+        const [updated] = await tx.update(programs).set(picked.goal).where(eq(programs.id, params.id)).returning();
+        return toProgramDetail(updated);
+      }),
+    {
+      requires: "programs.write",
+      params: t.Object({ id: t.String() }),
+      body: ProgramModel.goal,
+      response: { 200: ProgramModel.detail, 404: ErrorBody, 422: ErrorBody },
     }
   )
   /** Status transitions; activating a program archives the client's other active ones

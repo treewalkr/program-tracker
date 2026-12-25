@@ -1,6 +1,6 @@
 import { describe, expect, test, afterAll } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
-import { db, trainers, clients, programs, programExamples, sessionLogs } from "@pt/db";
+import { db, trainers, trainingGoals, clients, programs, programExamples, sessionLogs } from "@pt/db";
 import { addDays, localDateOf } from "@pt/shared";
 import { getDefaultTrainerId } from "./lib/trainer";
 import { assertTestDatabaseUrl } from "./testing/test-db";
@@ -424,5 +424,100 @@ describe.skipIf(!dbUp)("deleting a program", () => {
 
   test("an unknown id is a 404", async () => {
     expect((await call("DELETE", `/v1/programs/${crypto.randomUUID()}`)).status).toBe(404);
+  });
+});
+
+describe.skipIf(!dbUp)("a program's training goal", () => {
+  const ids: string[] = [];
+  let weeks: unknown[] = [];
+  afterAll(async () => {
+    if (ids.length) await db.delete(programs).where(inArray(programs.id, ids));
+  });
+  const goals = async () => (await call("GET", "/v1/training-goals")).body as any[];
+  const preset = async (key: string) => (await goals()).find((g) => g.presetKey === key);
+  const custom = async () => (await call("POST", "/v1/training-goals", { name: `Goal ${crypto.randomUUID().slice(0, 12)}` })).body;
+  const archive = (id: string, archived = true) => call("PATCH", `/v1/training-goals/${id}`, { archived });
+  const create = async (body: Record<string, unknown> = {}) => {
+    if (!weeks.length) weeks = weeksWith((await call("GET", "/v1/exercises?q=squat")).body[0].id);
+    const r = await call("POST", "/v1/programs", { name: "Goal", weeks, ...body });
+    if (r.status === 201) ids.push(r.body.id);
+    return r;
+  };
+  const setGoal = (id: string, goalId: unknown) => call("PATCH", `/v1/programs/${id}/goal`, { goalId });
+
+  test("create takes a goal and stores its name; none by default; the name is never the client's to send", async () => {
+    const power = await preset("power");
+    const made = await create({ goalId: power.id, goalName: "Something else" });
+    expect(made.status).toBe(201);
+    expect(made.body).toMatchObject({ goalId: power.id, goalName: "Power" });
+    expect((await call("GET", `/v1/programs/${made.body.id}`)).body).toMatchObject({ goalId: power.id, goalName: "Power" });
+    expect((await create()).body).toMatchObject({ goalId: null, goalName: null });
+  });
+
+  test("a copy or next block without goalId (an older web build) takes the source program's goal; null means none", async () => {
+    const goal = await custom();
+    const source = (await create({ goalId: goal.id })).body;
+    expect((await create({ createdFromProgramId: source.id })).body).toMatchObject({ goalId: goal.id, goalName: goal.name });
+    expect((await create({ createdFromProgramId: source.id, goalId: null })).body).toMatchObject({ goalId: null, goalName: null });
+    const power = await preset("power");
+    expect((await create({ createdFromProgramId: source.id, goalId: power.id })).body).toMatchObject({ goalId: power.id, goalName: "Power" });
+  });
+
+  test("an archived goal can't be newly picked, but an inherited or unchanged one is fine", async () => {
+    const goal = await custom();
+    const source = (await create({ goalId: goal.id })).body;
+    const plain = (await create()).body;
+    await archive(goal.id);
+    const refused = { status: 422, body: { error: "That training goal is archived. Restore it or pick another." } };
+    expect(await create({ goalId: goal.id })).toEqual(refused);
+    expect(await setGoal(plain.id, goal.id)).toEqual(refused);
+    expect((await call("GET", `/v1/programs/${plain.id}`)).body.goalId).toBeNull();
+    // inherited, sent again by a form that prefilled it, or re-sent on the program that has it
+    expect((await create({ createdFromProgramId: source.id })).body.goalId).toBe(goal.id);
+    expect((await create({ createdFromProgramId: source.id, goalId: goal.id })).body.goalId).toBe(goal.id);
+    expect((await setGoal(source.id, goal.id)).body).toMatchObject({ goalId: goal.id, goalName: goal.name });
+  });
+
+  test("PATCH sets, changes and clears the goal without a version bump or an approver", async () => {
+    const [power, goal] = [await preset("power"), await custom()];
+    const p = (await create()).body;
+    expect((await setGoal(p.id, power.id)).body).toMatchObject({ goalId: power.id, goalName: "Power", version: 1, approvedBy: null });
+    expect((await setGoal(p.id, goal.id)).body).toMatchObject({ goalId: goal.id, goalName: goal.name, version: 1 });
+    expect((await setGoal(p.id, null)).body).toMatchObject({ goalId: null, goalName: null, version: 1, approvedBy: null });
+  });
+
+  test("saving the weeks (PUT, which knows no goal) never clears it", async () => {
+    const goal = await custom();
+    const p = (await create({ goalId: goal.id })).body;
+    const saved = await call("PUT", `/v1/programs/${p.id}`, { weeks, direction: "heavier", baseVersion: 1, goalId: null });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({ version: 2, direction: "heavier", goalId: goal.id, goalName: goal.name });
+  });
+
+  test("a rename shows on the program", async () => {
+    const goal = await custom();
+    const p = (await create({ goalId: goal.id })).body;
+    const name = `Renamed ${crypto.randomUUID().slice(0, 8)}`;
+    await call("PATCH", `/v1/training-goals/${goal.id}`, { name });
+    expect((await call("GET", `/v1/programs/${p.id}`)).body.goalName).toBe(name);
+  });
+
+  test("a malformed id or a missing field is a 422; an unknown or another trainer's goal is a 404", async () => {
+    const p = (await create()).body;
+    expect((await create({ goalId: "nope" })).status).toBe(422);
+    expect((await setGoal(p.id, "nope")).status).toBe(422);
+    expect((await call("PATCH", `/v1/programs/${p.id}/goal`, {})).status).toBe(422);
+    const missing = { status: 404, body: { error: "training goal not found" } };
+    expect(await setGoal(p.id, crypto.randomUUID())).toEqual(missing);
+    const [other] = await db.insert(trainers).values({ name: "Other", email: `goal-prog-${crypto.randomUUID()}@test.dev` }).returning();
+    try {
+      const [theirs] = await db.insert(trainingGoals).values({ trainerId: other.id, name: "Theirs" }).returning();
+      expect(await setGoal(p.id, theirs.id)).toEqual(missing);
+      expect(await create({ goalId: theirs.id })).toEqual(missing);
+      const [foreign] = await db.insert(programs).values({ trainerId: other.id, name: "Theirs", sessions: [] }).returning();
+      expect(await setGoal(foreign.id, null)).toEqual({ status: 404, body: { error: "program not found" } });
+    } finally {
+      await db.delete(trainers).where(eq(trainers.id, other.id));
+    }
   });
 });

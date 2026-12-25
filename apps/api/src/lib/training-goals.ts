@@ -49,6 +49,8 @@ export type GoalResolution = { ok: true; goal: ProgramGoal } | { ok: false; stat
  * - null: no goal, on purpose;
  * - an id: that goal, which must be live — unless it is the one `from` already
  *   has: a goal archived since is kept when nobody changed it.
+ * The goal row is share-locked, so inside the transaction that stores the pick
+ * a rename or delete of the goal waits and then sees it.
  */
 export async function resolveGoal(
   q: typeof db | Tx,
@@ -60,7 +62,7 @@ export async function resolveGoal(
     return { ok: true, goal: from ? { goalId: from.goalId, goalName: from.goalName } : NO_GOAL };
   }
   if (!picked) return { ok: true, goal: NO_GOAL };
-  const [row] = await q.select().from(trainingGoals).where(and(eq(trainingGoals.id, picked), eq(trainingGoals.trainerId, trainerId)));
+  const [row] = await q.select().from(trainingGoals).where(and(eq(trainingGoals.id, picked), eq(trainingGoals.trainerId, trainerId))).for("share");
   if (!row) return { ok: false, status: 404, error: "training goal not found" };
   if (row.archivedAt) return { ok: false, status: 422, error: ARCHIVED_GOAL };
   return { ok: true, goal: { goalId: row.id, goalName: row.name } };

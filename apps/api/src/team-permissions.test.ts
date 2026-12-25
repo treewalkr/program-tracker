@@ -33,6 +33,7 @@ const WRITES: Record<string, Capability | "personal"> = {
   "POST /v1/programs/": "programs.write",
   "PUT /v1/programs/:id": "programs.write",
   "PATCH /v1/programs/:id/direction": "programs.write",
+  "PATCH /v1/programs/:id/goal": "programs.write",
   "PATCH /v1/programs/:id/status": "programs.write",
   "DELETE /v1/programs/:id": "programs.write",
   "PATCH /v1/programs/:id/starts-on": "programs.write",

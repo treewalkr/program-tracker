@@ -25,10 +25,13 @@ export const ProgramUpdate = createUpdateSchema(programs, programFields);
 export const ProgramSelect = createSelectSchema(programs, programRow);
 
 export const ProgramModel = {
-  /** The API names the `sessions` column `weeks`. */
+  /**
+   * The API names the `sessions` column `weeks`. `goalId` absent = the goal of the program it was
+   * copied from (older web builds never send one); null = no goal. The name is the server's to fill.
+   */
   create: t.Object({
     ...spread(t.Pick(ProgramInsert, ["name"])),
-    ...spread(t.Pick(ProgramUpdate, ["clientId", "description", "direction", "aiAssisted", "createdFromProgramId", "phasing"])),
+    ...spread(t.Pick(ProgramUpdate, ["clientId", "description", "direction", "aiAssisted", "createdFromProgramId", "phasing", "goalId"])),
     weeks: ProgramInsert.properties.sessions,
   }),
   /** `baseVersion`: the version the editor opened; a save from an older one is a 409. Absent = last write wins (older web builds). */
@@ -38,6 +41,8 @@ export const ProgramModel = {
     baseVersion: t.Optional(ProgramSelect.properties.version),
   }),
   direction: t.Required(t.Pick(ProgramUpdate, ["direction"])),
+  /** null clears the goal. */
+  goal: t.Required(t.Pick(ProgramUpdate, ["goalId"])),
   /** Activating may say when Week 1 starts (YYYY-MM-DD); the previous web sends none (legacy anchor). */
   status: t.Object({
     ...spread(t.Required(t.Pick(ProgramUpdate, ["status"]))),
