@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.1.64 — 2026-12-25
+
 ### New
 - **A member can save a whole session as not done.** When they skip every exercise, the button becomes *Save as not done*, and the session shows as not done instead of finished. Skipping it all for pain raises one signal, not one per exercise. If they do the session after all, they can still log it.
   - th: **เมมเบอร์บันทึกได้แล้วว่าไม่ได้เล่นทั้งเซสชัน** ถ้ากดข้ามครบทุกท่า ปุ่มจะเปลี่ยนเป็น *บันทึกว่าไม่ได้เล่น* แล้วเซสชันนั้นจะขึ้นว่าไม่ได้ทำ ไม่นับว่าเล่นจบ ถ้าข้ามทั้งหมดเพราะเจ็บ ก็จะมีสัญญาณเตือนแค่รายการเดียว ไม่แยกขึ้นทีละท่า และถ้ากลับมาเล่นทีหลังก็ยังบันทึกได้
