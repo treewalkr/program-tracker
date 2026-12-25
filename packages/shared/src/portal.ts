@@ -351,11 +351,12 @@ export function portalLogEntry(
 /**
  * Exercises logged on a slot that doesn't hold them any more: the coach has swapped the slot's
  * exercise since, or taken it out of the session. The log keeps them, so the page needs their names
- * (the session only names its own).
+ * (the session only names its own). `logged`: the log's sets, and its flags (a skip or pain is given
+ * for an exercise too).
  */
-export function swappedSince(session: Pick<ProgramSession, "exercises"> | null | undefined, sets: readonly { programExerciseId?: string | null; exerciseId: string }[]): string[] {
+export function swappedSince(session: Pick<ProgramSession, "exercises"> | null | undefined, logged: readonly { programExerciseId?: string | null; exerciseId: string }[]): string[] {
   const now = new Map((session?.exercises ?? []).map((e) => [e.id, e.exerciseId] as const));
-  return [...new Set(sets.filter((s) => s.programExerciseId && now.get(s.programExerciseId) !== s.exerciseId).map((s) => s.exerciseId))];
+  return [...new Set(logged.filter((s) => s.programExerciseId && now.get(s.programExerciseId) !== s.exerciseId).map((s) => s.exerciseId))];
 }
 
 /**

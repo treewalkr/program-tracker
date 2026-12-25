@@ -250,16 +250,18 @@ async function withEntries(done: Map<string, PortalSessionLog>, program: Program
     db.select().from(setLogs).where(inArray(setLogs.sessionLogId, ids)),
   ]);
   // names only for exercises the coach has swapped out or removed since: usually none, so usually no query
-  const gone = [...done].flatMap(([sessionId, log]) => swappedSince(findProgramSession(program.sessions, sessionId), sets.filter((s) => s.sessionLogId === log.id)));
-  const names = gone.length ? await db.select({ id: exercises.id, name: exercises.name }).from(exercises).where(inArray(exercises.id, gone)) : [];
-  const namesIn = (own: { exerciseId: string }[]) => Object.fromEntries(names.filter((n) => own.some((s) => s.exerciseId === n.id)).map((n) => [n.id, n.name]));
+  const goneOf = (sessionId: string, logId: string) =>
+    swappedSince(findProgramSession(program.sessions, sessionId), [...sets.filter((s) => s.sessionLogId === logId), ...(rows.find((r) => r.id === logId)?.flags ?? [])]);
+  const gone = [...new Set([...done].flatMap(([sessionId, log]) => goneOf(sessionId, log.id)))];
+  const names = new Map(gone.length ? (await db.select({ id: exercises.id, name: exercises.name }).from(exercises).where(inArray(exercises.id, gone))).map((e) => [e.id, e.name]) : []);
+  const namesIn = (sessionId: string, logId: string) => Object.fromEntries(goneOf(sessionId, logId).flatMap((id) => (names.has(id) ? [[id, names.get(id)!]] : [])));
   const out = new Map(done);
   for (const [sessionId, log] of done) {
     const row = rows.find((r) => r.id === log.id);
     if (!row) continue;
     const own = sets.filter((s) => s.sessionLogId === log.id);
     const skipped = isSkippedLog({ ...row, sets: own }) ? { skipped: true } : {};
-    out.set(sessionId, { ...log, ...skipped, entry: row.loggedBy === "client" ? portalLogEntry(row, own, namesIn(own)) : portalCoachLogEntry(row, own) });
+    out.set(sessionId, { ...log, ...skipped, entry: row.loggedBy === "client" ? portalLogEntry(row, own, namesIn(sessionId, row.id)) : portalCoachLogEntry(row, own) });
   }
   return out;
 }

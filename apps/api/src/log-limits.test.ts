@@ -186,6 +186,17 @@ describe.skipIf(!dbUp)("a log's limits, from both loggers", () => {
     }
   });
 
+  test("the coach swaps an exercise the member had skipped: the log still names the one it was", async () => {
+    await db.delete(sessionLogs).where(eq(sessionLogs.clientId, clientId));
+    const body = { programSessionId: session, date: today, sets: [{ programExerciseId: liftSlot, exerciseId: plank, setNumber: 1, reps: 5 }], flags: [{ programExerciseId: holdSlot, exerciseId: hang, kind: "skipped", reason: "pain" }] };
+    // the slot holds the plank: the skip was given for what stood there before
+    expect((await post("/v1/portal/logs", body, token)).status).toBe(201);
+    const res = await app.handle(new Request("http://local/v1/portal/week", { headers: { cookie: `${CLIENT_COOKIE}=${token}` } }));
+    const entry = ((await res.json()) as any).weeks[0].sessions.find((s: any) => s.id === session).log.entry;
+    const [{ name }] = await db.select({ name: exercises.name }).from(exercises).where(eq(exercises.id, hang));
+    expect(entry).toMatchObject({ flags: body.flags, exerciseNames: { [hang]: name } });
+  });
+
   test("the coach turns the hold into reps after the member logged it: the member can correct the log, and again", async () => {
     await db.delete(sessionLogs).where(eq(sessionLogs.clientId, clientId));
     const sets = [{ programExerciseId: holdSlot, exerciseId: plank, setNumber: 1, reps: 300 }];

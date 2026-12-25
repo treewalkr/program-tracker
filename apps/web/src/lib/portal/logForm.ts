@@ -112,7 +112,12 @@ const rowAsLogged = (r: PortalRow, s: PortalLogEntry["sets"][number], name: stri
 
 /** A row for a slot the session no longer has: nothing prescribed, the exercise's own name when the entry sent it. */
 const emptyRow = (programExerciseId: string, exerciseId: string): PortalRow => ({
-  key: "", programExerciseId, exerciseId, slotExerciseId: exerciseId, setNumber: 0, type: "working", prescribedReps: null, weight: "", reps: "", rpe: "", name: "Exercise", rx: null, timed: false, load: "kg",
+  key: `${programExerciseId}:1`, programExerciseId, exerciseId, slotExerciseId: exerciseId, setNumber: 1, type: "working", prescribedReps: null, weight: "", reps: "", rpe: "", name: "Exercise", rx: null, timed: false, load: "kg",
+});
+
+/** A set not logged of an exercise the slot no longer holds: blank, nothing of the new one's plan in it. */
+const notDone = (r: PortalRow, exerciseId: string, name: string | undefined): PortalRow => ({
+  ...r, exerciseId, name: name ?? r.name, prescribedReps: null, rx: null, weight: "", reps: "", timed: false, load: "kg", planned: undefined, skipped: true,
 });
 
 /** The set was done with an exercise the coach has swapped out since. The portal has no swap of its own. */
@@ -122,8 +127,9 @@ export const swappedOut = (r: Pick<PortalRow, "exerciseId" | "slotExerciseId">):
  * Rows for the client's own saved log: each prescribed set shows what was saved
  * (a set left out reopens as missed), sets added on the day come back as extras.
  * A set saved as planned stays planned until it's edited. When the coach has put another
- * exercise in a slot since, its sets stay under the one they were done with (`swappedSince`); when the
- * coach has taken the exercise out, its sets come last, under its own name.
+ * exercise in a slot since, its sets stay under the one they were done with (`swappedSince`), and so do
+ * a skip or pain given for an exercise with no sets; when the coach has taken the exercise out, it
+ * comes last, under its own name.
  */
 export function rowsOfEntry(session: PortalSession, entry: PortalLogEntry): PortalRow[] {
   const saved = new Map(entry.sets.map((s) => [`${s.programExerciseId}:${s.setNumber}`, s]));
@@ -138,12 +144,19 @@ export function rowsOfEntry(session: PortalSession, entry: PortalLogEntry): Port
     return { ...r, timed, weight, reps: s.reps, rpe: s.rpe ?? "", load, planned: s.asPlanned ? { weight: String(weight), reps: String(s.reps) } : undefined };
   };
   const slots = new Map(session.exercises.map((e) => [e.id, e]));
-  const swapped = new Set(entry.sets.filter((s) => s.programExerciseId && slots.has(s.programExerciseId) && slots.get(s.programExerciseId)!.exerciseId !== s.exerciseId).map((s) => s.programExerciseId!));
+  /** slot → the exercise this log is about there: the one its sets were done with, else the one a skip or pain was given for */
+  const logged = new Map([...(entry.flags ?? []), ...entry.sets].flatMap((x) => (x.programExerciseId ? [[x.programExerciseId, x.exerciseId] as const] : [])));
+  const nameOf = (exerciseId: string) => entry.exerciseNames?.[exerciseId];
+  const setsOf = (pe: string) => entry.sets.filter((s) => s.programExerciseId === pe);
   const base = rowsOfSession(session);
   for (const [i, r] of base.entries()) {
-    if (swapped.has(r.programExerciseId)) {
+    const did = logged.get(r.programExerciseId) ?? r.exerciseId;
+    if (did !== r.exerciseId) {
+      const sets = setsOf(r.programExerciseId);
+      // no sets, only a skip or pain: the slot's rows stand for the exercise it was given for
+      if (sets.length === 0) out.push(notDone(r, did, nameOf(did)));
       // the whole slot as it was logged, where its first set stood
-      if (base[i - 1]?.programExerciseId !== r.programExerciseId) out.push(...entry.sets.filter((s) => s.programExerciseId === r.programExerciseId).map((s) => fill(rowAsLogged(r, s, entry.exerciseNames?.[s.exerciseId]), s)));
+      else if (base[i - 1]?.programExerciseId !== r.programExerciseId) out.push(...sets.map((s) => fill(rowAsLogged(r, s, nameOf(s.exerciseId)), s)));
       continue;
     }
     const key = `${r.programExerciseId}:${r.setNumber}`;
@@ -161,8 +174,12 @@ export function rowsOfEntry(session: PortalSession, entry: PortalLogEntry): Port
       }
     }
   }
-  const removed = Map.groupBy(entry.sets.filter((s) => s.programExerciseId && !slots.has(s.programExerciseId)), (s) => s.programExerciseId!);
-  for (const [pe, sets] of removed) out.push(...sets.map((s) => fill(rowAsLogged(emptyRow(pe, s.exerciseId), s, entry.exerciseNames?.[s.exerciseId]), s)));
+  for (const [pe, did] of logged) {
+    if (slots.has(pe)) continue;
+    const row = emptyRow(pe, did);
+    const sets = setsOf(pe);
+    out.push(...(sets.length ? sets.map((s) => fill(rowAsLogged(row, s, nameOf(s.exerciseId)), s)) : [notDone(row, did, nameOf(did))]));
+  }
   return out;
 }
 
