@@ -79,7 +79,7 @@ describe.skipIf(!dbUp)("session log duplicates", () => {
     expect(codes).toEqual([201, 409]);
     const created = results.find((r) => r.status === 201)!;
     const conflict = results.find((r) => r.status === 409)!;
-    expect(conflict.body).toEqual({ error: "already logged", existing: { id: created.body.id, date: "2026-11-07", setCount: 1, loggedBy: "trainer" } });
+    expect(conflict.body).toEqual({ error: "already logged", existing: { id: created.body.id, date: "2026-11-07", setCount: 1, loggedBy: "trainer", others: 0 } });
     expect(await mine(sessionA)).toHaveLength(1);
   });
 
@@ -132,6 +132,33 @@ describe.skipIf(!dbUp)("session log duplicates", () => {
     expect(after).toHaveLength(1);
     const byKey = (l: any) => ({ ...strip(l), sets: [...strip(l).sets].sort((a: any, b: any) => a.setNumber - b.setNumber) });
     expect(byKey(after[0])).toEqual(byKey(before));
+  });
+
+  test("Replace removes only the log it names; the session's other log stays", async () => {
+    const sid = crypto.randomUUID();
+    const body = (date: string, weightKg: number, extra = {}) => ({
+      clientId, programId, programSessionId: sid, date, ...extra,
+      sets: [{ programExerciseId: null, exerciseId: squatId, setNumber: 1, type: "working", weightKg, reps: 5 }],
+    });
+    const first = await call("POST", "/v1/logs/sessions", body("2026-12-14", 100));
+    const second = await call("POST", "/v1/logs/sessions", body("2026-12-16", 102.5, { onDuplicate: "add" }));
+    // the dialog is told about the newest, and that there's one more
+    const asked = await call("POST", "/v1/logs/sessions", body("2026-12-16", 105));
+    expect(asked.body.existing).toMatchObject({ id: second.body.id, date: "2026-12-16", others: 1 });
+    const fixed = await call("POST", "/v1/logs/sessions", body("2026-12-16", 105, { onDuplicate: "replace", expectedLogId: asked.body.existing.id }));
+    expect(fixed.status).toBe(201);
+    expect(fixed.body.replaced.map((l: any) => l.id)).toEqual([second.body.id]);
+    expect((await mine(sid)).map((l: any) => l.id).sort()).toEqual([first.body.id, fixed.body.id].sort());
+
+    // that log is gone now: a replace naming it is a 409 and removes nothing
+    const stale = await call("POST", "/v1/logs/sessions", body("2026-12-16", 110, { onDuplicate: "replace", expectedLogId: second.body.id }));
+    expect(stale.status).toBe(409);
+    expect(await mine(sid)).toHaveLength(2);
+
+    // an older web build names none: every log of the session, as before
+    const old = await call("POST", "/v1/logs/sessions", body("2026-12-16", 110, { onDuplicate: "replace" }));
+    expect(old.body.replaced).toHaveLength(2);
+    expect((await mine(sid)).map((l: any) => l.id)).toEqual([old.body.id]);
   });
 
   test("a trainer replace keeps the coach's note and mark; Undo restores them on the original, once", async () => {

@@ -414,6 +414,8 @@ export interface SessionLogInput {
   /** This program session is already logged: throw DuplicateLogError (default),
    *  swap the old log for this one, or keep both. */
   onDuplicate?: "reject" | "replace" | "add";
+  /** With "replace": swap only this log (the one the dialog names); the session's others stay. */
+  expectedLogId?: string;
   /** Undo after Replace: the coach's review as the removed log had it (see logToInput). */
   review?: LogReviewRestore;
   sets: LogSetInput[];
@@ -426,6 +428,8 @@ export interface ExistingLogDto {
   setCount: number;
   /** Who entered it (absent from older mock rows = the trainer). */
   loggedBy?: LoggedBy;
+  /** How many more logs the session has (absent from an API that replaced them all). */
+  others?: number;
 }
 
 /** Thrown by `logSession` (409) when the program session is already logged

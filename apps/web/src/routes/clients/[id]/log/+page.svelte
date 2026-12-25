@@ -797,12 +797,12 @@
     };
   }
 
-  /** Send a save. A duplicate opens (or turns) the dialog into the Replace / Log again choice. */
-  async function send(p: Pending, onDuplicate: "reject" | "replace" | "add" = "reject") {
+  /** Send a save; a replace names the log the dialog showed (`expectedLogId`), so only that one goes. A duplicate opens (or turns) the dialog into the Replace / Log again choice. */
+  async function send(p: Pending, onDuplicate: "reject" | "replace" | "add" = "reject", expectedLogId?: string) {
     saving = true;
     error = null;
     try {
-      const saved = await api.logSession({ ...p.input, onDuplicate });
+      const saved = await api.logSession({ ...p.input, onDuplicate, ...(expectedLogId ? { expectedLogId } : {}) });
       closeAsk();
       await afterSave(saved, p);
       adding = p.programAdd;
@@ -2021,6 +2021,8 @@
 <!-- One dialog for both asks: the "as prescribed" summary and the duplicate choice. Native modal: focus stays inside, Esc closes. -->
 <dialog class="ask" bind:this={dialogEl} onclose={() => (ask = null)} aria-labelledby="ask-title">
   {#if ask}
+    {@const others = ask.mode === "duplicate" ? (ask.existing.others ?? 0) : (logged.get(sessionId)?.length ?? 1) - 1}
+    {@const othersStay = others > 0 ? ` The session's ${others === 1 ? "other log stays" : `${others} other logs stay`} either way.` : ""}
     {@const dupe = ask.mode === "duplicate" ? ask.existing : ask.pending ? sessionLogged : null}
     {#if ask.mode === "confirm"}
       <h2 id="ask-title">Log as prescribed?</h2>
@@ -2067,13 +2069,13 @@
         </p>
       {/if}
       {#if ask.pending && dupe}
-        <p class="ask-dupe">Already logged on {fmtDay(dupe.date)}{ask.pending.sent ? ` (${dupe.setCount} sets)` : ""}.</p>
+        <p class="ask-dupe">Already logged on {fmtDay(dupe.date)}{ask.pending.sent ? ` (${dupe.setCount} sets)` : ""}.{othersStay}</p>
       {/if}
     {:else}
       <h2 id="ask-title">Already logged</h2>
       <p class="ask-line">
         {sessionName()} was already logged on {fmtDay(ask.existing.date)}{ask.pending.sent ? ` (${ask.existing.setCount} sets)` : ""}.
-        Replace it, or keep both?
+        Replace it, or keep both?{othersStay}
       </p>
     {/if}
 
@@ -2087,7 +2089,7 @@
         <Button variant="ghost" type="button" onclick={closeAsk}>Cancel</Button>
       {:else if ask.pending && dupe}
         {@const p = ask.pending}
-        <Button variant="primary" type="button" disabled={saving} onclick={() => send(p, "replace")}>Replace it</Button>
+        <Button variant="primary" type="button" disabled={saving} onclick={() => send(p, "replace", dupe.id)}>Replace it</Button>
         <Button type="button" disabled={saving} onclick={() => send(p, "add")}>Log a second time</Button>
         {#if ask.mode === "confirm" && ask.summary?.missingLoad.length}
           <Button variant="ghost" type="button" onclick={() => fillFirst("weight")}>Fill in loads first</Button>

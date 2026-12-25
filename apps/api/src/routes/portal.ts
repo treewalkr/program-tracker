@@ -230,8 +230,10 @@ export const portalRoutes = new Elysia({ prefix: "/v1/portal", tags: ["portal"] 
           return status(422, { error: "unknown exercises", ids: result.ids });
         case "prep_sets":
           return status(422, { error: "movement prep is a checklist: log sets on main work only", ids: result.ids });
-        case "conflict":
-          return status(409, { error: "already logged", existing: result.existing });
+        case "conflict": {
+          const { id, date, setCount, loggedBy } = result.existing;
+          return status(409, { error: "already logged", existing: { id, date, setCount, loggedBy } });
+        }
       }
       return status(201, {
         id: result.log.id,

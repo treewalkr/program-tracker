@@ -56,8 +56,9 @@ export const SessionLogFields = z.object({
   /** When this program session is already logged: 409 (reject), swap it (replace), or keep both (add). */
   onDuplicate: z.enum(["reject", "replace", "add"]).default("reject"),
   /**
-   * Replace only this log: when the session's newest log is another one (a stale save landing
-   * late, after a newer save), it's a 409 with that log instead. Optional: absent, replace as before.
+   * Replace only this log; the session's other logs stay. When it's gone (a stale save landing
+   * late, after a newer save), it's a 409 with the newest one instead. Optional: absent (an older
+   * web build), every log of the session is replaced, as before.
    */
   expectedLogId: z.string().uuid().optional(),
   sets: z
@@ -206,7 +207,8 @@ export type CreateSessionLogResult =
   | { outcome: "program_mismatch" }
   | { outcome: "unknown_exercises"; ids: string[] }
   | { outcome: "prep_sets"; ids: string[] }
-  | { outcome: "conflict"; existing: { id: string; date: string; setCount: number; loggedBy: LoggedBy } };
+  /** `others`: how many more logs the session has besides this one (a Replace leaves them). */
+  | { outcome: "conflict"; existing: { id: string; date: string; setCount: number; loggedBy: LoggedBy; others: number } };
 
 /** The program session a log fulfils, wherever it sits in the weeks document; null for freestyle or a stale id. */
 export function findProgramSession(weeks: readonly ProgramWeek[], programSessionId: string | null | undefined) {
@@ -339,12 +341,12 @@ export async function createSessionLog({
     if ((duplicates.length > 0 && input.onDuplicate === "reject") || locked || stale) {
       const latest = locked ?? duplicates[0];
       const [{ setCount }] = await tx.select({ setCount: count() }).from(setLogs).where(eq(setLogs.sessionLogId, latest.id));
-      return { conflict: { id: latest.id, date: latest.date, setCount, loggedBy: latest.loggedBy } } as const;
+      return { conflict: { id: latest.id, date: latest.date, setCount, loggedBy: latest.loggedBy, others: duplicates.length - 1 } } as const;
     }
     // Replace hands back what it removed, in full, so Undo can write it back.
     let replaced: ReplacedLog[] = [];
     if (duplicates.length > 0 && input.onDuplicate === "replace") {
-      const ids = duplicates.map((d) => d.id);
+      const ids = duplicates.map((d) => d.id).filter((id) => !input.expectedLogId || id === input.expectedLogId);
       // Read the sets first: they go with their log (ON DELETE CASCADE).
       const removedSets = serializeSets(await tx.select().from(setLogs).where(inArray(setLogs.sessionLogId, ids)));
       const removed = await tx.delete(sessionLogs).where(inArray(sessionLogs.id, ids)).returning();

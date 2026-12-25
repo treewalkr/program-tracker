@@ -1345,12 +1345,15 @@ const rawMockApi: TrainerApi = {
           .sort((a, b) => b.date.localeCompare(a.date))
       : [];
     const mode = input.onDuplicate ?? "reject";
-    if (dupes.length > 0 && mode === "reject") {
+    // like the API: a replace that names a log no longer there is a 409 with the newest one
+    const stale = mode === "replace" && !!input.expectedLogId && dupes.length > 0 && !dupes.some((l) => l.sessionLogId === input.expectedLogId);
+    if ((dupes.length > 0 && mode === "reject") || stale) {
       const [latest] = dupes;
-      throw new DuplicateLogError({ id: latest.sessionLogId, date: latest.date, setCount: latest.sets.length });
+      throw new DuplicateLogError({ id: latest.sessionLogId, date: latest.date, setCount: latest.sets.length, loggedBy: latest.loggedBy ?? "trainer", others: dupes.length - 1 });
     }
-    // Like the API, Replace hands back what it removed so Undo can write it back.
-    const replaced = dupes.length > 0 && mode === "replace" ? dupes : [];
+    // Like the API, Replace removes the log it names (all of them when it names none) and hands
+    // back what it removed so Undo can write it back.
+    const replaced = mode === "replace" ? dupes.filter((l) => !input.expectedLogId || l.sessionLogId === input.expectedLogId) : [];
     if (replaced.length > 0) state.logs = state.logs.filter((l) => !replaced.includes(l));
     const stored: StoredLog = {
       sessionLogId: uuid(),

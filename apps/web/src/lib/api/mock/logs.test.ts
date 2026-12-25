@@ -42,7 +42,7 @@ describe("mockApi session log duplicates", () => {
     const first = await mockApi.logSession(input);
     const err = await mockApi.logSession(input).catch((e) => e);
     expect(err).toBeInstanceOf(DuplicateLogError);
-    expect(err.existing).toEqual({ id: first.id, date: "2026-11-07", setCount: 1 });
+    expect(err.existing).toEqual({ id: first.id, date: "2026-11-07", setCount: 1, loggedBy: "trainer", others: 0 });
     expect(await mine(input)).toHaveLength(1);
   });
 
@@ -69,6 +69,20 @@ describe("mockApi session log duplicates", () => {
     const left = await mine(input);
     expect(left.map((l) => l.id)).toEqual([replaced.id]);
     expect(left[0].sets.map((s) => s.reps)).toEqual([5, 4]);
+  });
+
+  test("replace with a log named removes only that one; a name that's gone is a 409", async () => {
+    const input = await base();
+    const first = await mockApi.logSession(input);
+    const second = await mockApi.logSession({ ...input, date: "2026-11-09", onDuplicate: "add" });
+    const asked = await mockApi.logSession(input).catch((e) => e);
+    expect(asked.existing).toMatchObject({ id: second.id, others: 1 });
+    const fixed = await mockApi.logSession({ ...input, date: "2026-11-09", onDuplicate: "replace", expectedLogId: second.id });
+    expect(fixed.replaced.map((l) => l.id)).toEqual([second.id]);
+    expect((await mine(input)).map((l) => l.id)).toEqual([fixed.id, first.id]);
+    const stale = await mockApi.logSession({ ...input, onDuplicate: "replace", expectedLogId: second.id }).catch((e) => e);
+    expect(stale).toBeInstanceOf(DuplicateLogError);
+    expect(await mine(input)).toHaveLength(2);
   });
 
   test("deleteSessionLog removes the log; a second delete throws", async () => {

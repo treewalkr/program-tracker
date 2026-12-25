@@ -340,9 +340,10 @@ const rawMockPortalApi: PortalApi = {
       const latest = theirs ?? dupes[0];
       throw new PortalDuplicateError({ id: latest.sessionLogId, date: latest.date, loggedBy: latest.loggedBy ?? "trainer" });
     }
-    if (dupes.length > 0) mockState.logs = mockState.logs.filter((l) => !dupes.includes(l));
+    const replaced = dupes.filter((l) => !input.expectedLogId || l.sessionLogId === input.expectedLogId);
+    if (replaced.length > 0) mockState.logs = mockState.logs.filter((l) => !replaced.includes(l));
     // Same as the API: the coach's note survives the edit; the reviewed mark follows D5.
-    const review = carriedReview([...dupes].sort((a, b) => b.date.localeCompare(a.date)), "client");
+    const review = carriedReview([...replaced].sort((a, b) => b.date.localeCompare(a.date)), "client");
     const id = uuid();
     mockState.logs.push({
       sessionLogId: id,
