@@ -328,7 +328,9 @@
     }));
   });
   /** After a copy: what changed (logged weeks are skipped), with Undo. */
-  let copyToast = $state<{ text: string; before: ProgramWeek[] | null } | null>(null);
+  let copyToast = $state<{ text: string; before: ProgramWeek[] | null; /** The program as the copy left it. */ after: string } | null>(null);
+  /** Undo puts the weeks back as they were, so it goes away once anything else has changed. */
+  const toastUndo = $derived(copyToast?.before != null && program != null && snapshot(program) === copyToast.after);
   let copyToastTimer: ReturnType<typeof setTimeout> | undefined;
   function copyTo(targets: number[]) {
     if (!program || !currentWeek || held()) return;
@@ -339,11 +341,11 @@
   }
   function showToast(text: string, before: ProgramWeek[] | null) {
     clearTimeout(copyToastTimer);
-    copyToast = { text, before };
+    copyToast = { text, before, after: program ? snapshot(program) : "" };
     copyToastTimer = setTimeout(() => (copyToast = null), 10000);
   }
   function undoCopy() {
-    if (program && copyToast?.before) program.weeks = copyToast.before;
+    if (program && toastUndo && copyToast?.before) program.weeks = copyToast.before;
     copyToast = null;
   }
 
@@ -467,6 +469,8 @@
   async function save() {
     closeEditors();
     if (!program || !validation.ok) return;
+    // What the toast says stays; its Undo would take the program back past the saved version.
+    if (copyToast) copyToast = { ...copyToast, before: null };
     saving = true;
     saveError = null;
     try {
@@ -1003,7 +1007,7 @@
         <div class="copy-toast" role="status">
           <Icon name="layers" />
           <span class="msg">{copyToast.text}</span>
-          {#if copyToast.before}
+          {#if toastUndo}
             <button type="button" class="btn small" onclick={undoCopy}><Icon name="undo" />Undo</button>
           {/if}
           <button type="button" class="btn ghost small icon" aria-label="Dismiss" onclick={() => (copyToast = null)}><Icon name="x" /></button>
