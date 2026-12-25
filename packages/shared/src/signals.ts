@@ -3,8 +3,8 @@ import type { CardioTarget } from "./domain";
 import { DELOAD_RULES } from "./deload";
 import { shortDate } from "./autoreg";
 import { cardioDone, cardioUnitLabel, cardioWeekTotals, isoWeekStart, type CardioCountLog } from "./cardio";
-import { blockPosition, blockPulse, blockWeekOfDate, daysIntoBlock, daysTracked, localDateOf, mainLiftIds, pulseSummary, timedExerciseIds, trackingStartDate } from "./metrics";
-import type { SignalLog, SignalProgram } from "./metrics";
+import { blockPosition, blockPulse, blockWeekOfDate, daysIntoBlock, daysTracked, localDateOf, mainLiftIds, pulseSummary, timedSetTest, trackingStartDate } from "./metrics";
+import type { SignalLog, SignalLogSet, SignalProgram } from "./metrics";
 
 /**
  * Phase-change signals: deterministic rules over (program, logs, now).
@@ -127,14 +127,14 @@ function prescribedLoad(program: SignalProgram, exerciseId: string, week: number
 /** e1RM flat across recent block weeks while the peak was earlier in the block.
  *  Planned flat ≠ athlete stall: when the prescription held the load flat (or
  *  lower) from the peak week on, the plateau is the plan and nothing fires. */
-function stall(program: SignalProgram, logs: SignalLog[], nameOf: (id: string) => string, timed: Set<string>): Signal | null {
+function stall(program: SignalProgram, logs: SignalLog[], nameOf: (id: string) => string, timed: (s: SignalLogSet) => boolean): Signal | null {
   const weeklyBest = new Map<string, Map<number, number>>();
   // By date, not by session: RPE and e1RM trends follow when the work was done, so a
   // make-up session carries the fatigue (or strength) of the week it was done in.
   for (const log of logs) {
     const week = blockWeekOfDate(program, logs, log.date);
     for (const s of log.sets) {
-      if (!s.weightKg || !s.reps || s.reps > 12 || s.asPlanned || timed.has(s.exerciseId)) continue;
+      if (!s.weightKg || !s.reps || s.reps > 12 || s.asPlanned || timed(s)) continue;
       const e1rm = estimate1rm(s.weightKg, s.reps);
       const per = weeklyBest.get(s.exerciseId) ?? new Map<number, number>();
       per.set(week, Math.max(per.get(week) ?? 0, e1rm));
@@ -390,7 +390,7 @@ export function computeSignals(
 
   const creep = rpeCreep(program, programLogs, nameOf);
   if (creep) signals.push({ ...creep, ...owner });
-  const stalled = stall(program, programLogs, nameOf, timedExerciseIds(program));
+  const stalled = stall(program, programLogs, nameOf, timedSetTest(program));
   if (stalled) signals.push({ ...stalled, ...owner });
 
   return signals;

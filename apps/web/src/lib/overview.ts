@@ -13,7 +13,7 @@ import {
   dayVolume,
   isSkippedCardio,
   sessionsByWeekday,
-  timedExerciseIds,
+  timedSetTest,
   nowOfDate,
   portalCardio,
   type DayVolume,
@@ -222,7 +222,7 @@ export function buildClientStrip(
   const allSessions = program?.weeks?.flatMap((w) => w.sessions) ?? [];
   const slotById = new Map(allSessions.map((s) => [s.id, slot(s)] as const));
   const nameById = new Map(allSessions.map((s) => [s.id, s.name] as const));
-  const timed = program ? timedExerciseIds(program) : new Set<string>();
+  const timed = program ? timedSetTest(program) : undefined;
   const logsByDate = new Map<string, OverviewLogDto[]>();
   for (const l of logs) {
     const d = l.date.slice(0, 10);
@@ -256,6 +256,8 @@ export function buildClientStrip(
     if (!program || !anchor || d < anchor) return 0;
     return Math.floor(blockDayOfDate(program, programLogs, d) / 7) + 1;
   };
+  // A log dated before Week 1 (a session done a day early) counts for Week 1, as in the pulse.
+  const weekOfLogDay = (d: string) => Math.max(1, weekOfDay(d));
   const plannedByWeek = new Map<number, Map<number, NonNullable<ProgramDto["weeks"]>[number]["sessions"]>>();
   const plannedOf = (n: number) => {
     if (!hasPlan || !program || n < 1 || n > program.weeks.length) return null;
@@ -271,8 +273,8 @@ export function buildClientStrip(
   const slotSkipped = new Map<number, Map<string, SkipReason>>();
   for (const l of [...programLogs].sort((a, b) => a.date.localeCompare(b.date))) {
     const sl = l.programSessionId ? slotById.get(l.programSessionId) : undefined;
-    const n = weekOfDay(l.date.slice(0, 10));
-    if (!sl || lateWeek.has(l) || n < 1) continue;
+    if (!sl || lateWeek.has(l)) continue;
+    const n = weekOfLogDay(l.date.slice(0, 10));
     if (isSkippedCardio(l.cardio)) {
       const m = slotSkipped.get(n) ?? new Map<string, SkipReason>();
       if (!m.has(sl)) m.set(sl, l.cardio!.skipped!.reason);
@@ -348,7 +350,7 @@ export function buildClientStrip(
                 : sessions.some((x) => x.planned && (lKind === null || x.kind === lKind)));
           const skipped = isSkippedCardio(l.cardio);
           // A skip of a session planned another day this week shows on that day, not as an extra here.
-          if (skipped && sl && slotSkipped.get(n)?.has(sl)) continue;
+          if (skipped && sl && slotSkipped.get(weekOfLogDay(date))?.has(sl)) continue;
           if (!covers)
             sessions.push({
               id: (sl && l.programSessionId) || null,

@@ -234,7 +234,11 @@ const logDto = (l: StoredLog): SessionLogDto => ({
   trainerFeedback: l.trainerFeedback ?? null,
   sets: l.sets.map((s) => ({ ...s })),
   loggedBy: l.loggedBy ?? "trainer",
+  enteredBy: l.enteredBy ?? null,
 });
+
+/** Logs a Replace removed, by the `restore` text it handed back: the mock of the API's signed copy. */
+const removedLogs = new Map<string, StoredLog>();
 
 /** A log as the overview sends it: what the week strips read, from the full log. */
 const overviewLog = (l: StoredLog): OverviewLogDto => {
@@ -245,7 +249,7 @@ const overviewLog = (l: StoredLog): OverviewLogDto => {
     date,
     kind,
     cardio,
-    sets: sets.map(({ exerciseId, type, weightKg, reps }) => ({ exerciseId, type, weightKg, reps })),
+    sets: sets.map(({ programExerciseId, exerciseId, type, weightKg, reps }) => ({ programExerciseId: programExerciseId ?? null, exerciseId, type, weightKg, reps })),
   };
 };
 
@@ -1348,7 +1352,8 @@ const rawMockApi: TrainerApi = {
           (!programId || l.programId === programId) &&
           (!opts?.from || l.date.slice(0, 10) >= opts.from),
       )
-      // Newest first, like the API — the limit keeps the newest.
+      // Newest first (on one day, the last saved), like the API — the limit keeps the newest.
+      .reverse()
       .sort((a, b) => b.date.localeCompare(a.date))
       .slice(0, opts?.limit ?? 200)
       .map(logDto);
@@ -1356,6 +1361,13 @@ const rawMockApi: TrainerApi = {
 
   async logSession(input: SessionLogInput) {
     await delay(500);
+    // Undo after Replace, like the API: the removed log as it was, whatever else the input says.
+    if (input.restore) {
+      const old = removedLogs.get(input.restore);
+      if (!old) throw validationError("the replaced log can't be put back any more");
+      if (!state.logs.some((l) => l.sessionLogId === old.sessionLogId)) state.logs.push(old);
+      return { ...logDto(old), replaced: [] };
+    }
     // Same rule as the API: never in the future (a day of slack for a phone ahead of the server).
     if (input.date > addDays(localDateOf(Date.now()), 1)) throw validationError("date is in the future");
     // Same cardio rule as the API: a completed log needs seconds and RPE (a minutes-only one is the old build's).
@@ -1374,18 +1386,26 @@ const rawMockApi: TrainerApi = {
               l.programId === input.programId &&
               l.programSessionId === input.programSessionId,
           )
+          .reverse() // on one day, the last saved first
           .sort((a, b) => b.date.localeCompare(a.date))
       : [];
     const mode = input.onDuplicate ?? "reject";
-    if (dupes.length > 0 && mode === "reject") {
+    // like the API: a replace that names a log no longer there is a 409 with the newest one
+    const stale = mode === "replace" && !!input.expectedLogId && dupes.length > 0 && !dupes.some((l) => l.sessionLogId === input.expectedLogId);
+    if ((dupes.length > 0 && mode === "reject") || stale) {
       const [latest] = dupes;
-      throw new DuplicateLogError({ id: latest.sessionLogId, date: latest.date, setCount: latest.sets.length });
+      throw new DuplicateLogError({ id: latest.sessionLogId, date: latest.date, setCount: latest.sets.length, loggedBy: latest.loggedBy ?? "trainer", enteredBy: latest.enteredBy ?? null, others: dupes.length - 1 });
     }
-    // Like the API, Replace hands back what it removed so Undo can write it back.
-    const replaced = dupes.length > 0 && mode === "replace" ? dupes : [];
+    // Like the API, Replace removes the log it names (all of them when it names none) and hands
+    // back what it removed so Undo can write it back.
+    const replaced = mode === "replace" ? dupes.filter((l) => !input.expectedLogId || l.sessionLogId === input.expectedLogId) : [];
+    if (!mockTeamCan("clients.write") && replaced.some((l) => l.loggedBy === "client" || l.enteredBy !== "me")) {
+      throw Object.assign(new Error("Only a coach can replace a log someone else entered. Log it a second time to keep both."), { status: 403 });
+    }
     if (replaced.length > 0) state.logs = state.logs.filter((l) => !replaced.includes(l));
     const stored: StoredLog = {
       sessionLogId: uuid(),
+      enteredBy: "me",
       clientId: input.clientId,
       programId: input.programId,
       programSessionId: input.programSessionId ?? null,
@@ -1398,6 +1418,7 @@ const rawMockApi: TrainerApi = {
       readiness: input.readiness && Object.keys(input.readiness).length > 0 ? { ...input.readiness } : null,
       flags: input.flags?.length ? input.flags.map((f) => ({ ...f })) : null,
       notes: input.notes,
+      durationMin: input.durationMin ?? null,
       prepDone,
       // Same as the API: a replace keeps the coach's review; an Undo write-back restores it as it was.
       ...(input.review
@@ -1411,10 +1432,18 @@ const rawMockApi: TrainerApi = {
         weightKg: s.weightKg,
         reps: s.reps,
         rpe: s.rpe,
+        ...(s.asPlanned ? { asPlanned: true } : {}),
       })),
     };
     state.logs.push(stored);
-    return { ...logDto(stored), replaced: replaced.map(logDto) };
+    return {
+      ...logDto(stored),
+      replaced: replaced.map((l) => {
+        const restore = `mock-restore-${uuid()}`;
+        removedLogs.set(restore, l);
+        return { ...logDto(l), restore };
+      }),
+    };
   },
 
   async clientPortal(clientId) {

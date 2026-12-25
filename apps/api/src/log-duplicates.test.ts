@@ -3,6 +3,7 @@ import { db, trainers } from "@pt/db";
 import { logToInput } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { app } from "./app";
+import { createSessionLog, SessionLogInput } from "./lib/log-service";
 import { getDefaultTrainerId } from "./lib/trainer";
 
 assertTestDatabaseUrl(process.env.DATABASE_URL);
@@ -79,13 +80,13 @@ describe.skipIf(!dbUp)("session log duplicates", () => {
     expect(codes).toEqual([201, 409]);
     const created = results.find((r) => r.status === 201)!;
     const conflict = results.find((r) => r.status === 409)!;
-    expect(conflict.body).toEqual({ error: "already logged", existing: { id: created.body.id, date: "2026-11-07", setCount: 1, loggedBy: "trainer" } });
+    expect(conflict.body).toEqual({ error: "already logged", existing: { id: created.body.id, date: "2026-11-07", setCount: 1, loggedBy: "trainer", enteredBy: created.body.enteredBy, others: 0 } });
     expect(await mine(sessionA)).toHaveLength(1);
   });
 
   test("replace returns the removed log; posting it back with logToInput restores every field", async () => {
     const strip = (l: any) => {
-      const { id, createdAt, sets, ...rest } = l;
+      const { id, createdAt, sets, restore, ...rest } = l;
       return { ...rest, sets: sets.map(({ id, sessionLogId, createdAt, ...s }: any) => s) };
     };
     const original = await call("POST", "/v1/logs/sessions", {
@@ -134,9 +135,48 @@ describe.skipIf(!dbUp)("session log duplicates", () => {
     expect(byKey(after[0])).toEqual(byKey(before));
   });
 
+  test("Replace removes only the log it names; the session's other log stays", async () => {
+    const sid = crypto.randomUUID();
+    const body = (date: string, weightKg: number, extra = {}) => ({
+      clientId, programId, programSessionId: sid, date, ...extra,
+      sets: [{ programExerciseId: null, exerciseId: squatId, setNumber: 1, type: "working", weightKg, reps: 5 }],
+    });
+    const first = await call("POST", "/v1/logs/sessions", body("2026-12-14", 100));
+    const second = await call("POST", "/v1/logs/sessions", body("2026-12-16", 102.5, { onDuplicate: "add" }));
+    // the dialog is told about the newest, and that there's one more
+    const asked = await call("POST", "/v1/logs/sessions", body("2026-12-16", 105));
+    expect(asked.body.existing).toMatchObject({ id: second.body.id, date: "2026-12-16", others: 1 });
+    const fixed = await call("POST", "/v1/logs/sessions", body("2026-12-16", 105, { onDuplicate: "replace", expectedLogId: asked.body.existing.id }));
+    expect(fixed.status).toBe(201);
+    expect(fixed.body.replaced.map((l: any) => l.id)).toEqual([second.body.id]);
+    expect((await mine(sid)).map((l: any) => l.id).sort()).toEqual([first.body.id, fixed.body.id].sort());
+
+    // that log is gone now: a replace naming it is a 409 and removes nothing
+    const stale = await call("POST", "/v1/logs/sessions", body("2026-12-16", 110, { onDuplicate: "replace", expectedLogId: second.body.id }));
+    expect(stale.status).toBe(409);
+    expect(await mine(sid)).toHaveLength(2);
+
+    // an older web build names none: every log of the session, as before
+    const old = await call("POST", "/v1/logs/sessions", body("2026-12-16", 110, { onDuplicate: "replace" }));
+    expect(old.body.replaced).toHaveLength(2);
+    expect((await mine(sid)).map((l: any) => l.id)).toEqual([old.body.id]);
+  });
+
+  test("two logs on one day: the dialog names the one saved last, and the list has it first", async () => {
+    const sid = crypto.randomUUID();
+    const body = (extra = {}) => ({
+      clientId, programId, programSessionId: sid, date: "2026-12-17", ...extra,
+      sets: [{ programExerciseId: null, exerciseId: squatId, setNumber: 1, type: "working", weightKg: 80, reps: 5 }],
+    });
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) ids.push((await call("POST", "/v1/logs/sessions", body({ onDuplicate: "add" }))).body.id);
+    expect((await call("POST", "/v1/logs/sessions", body())).body.existing).toMatchObject({ id: ids[3], others: 3 });
+    expect((await mine(sid)).map((l: any) => l.id)).toEqual([...ids].reverse());
+  });
+
   test("a trainer replace keeps the coach's note and mark; Undo restores them on the original, once", async () => {
     const strip = (l: any) => {
-      const { id, createdAt, sets, ...rest } = l;
+      const { id, createdAt, sets, restore, ...rest } = l;
       return { ...rest, sets: sets.map(({ id, sessionLogId, createdAt, ...s }: any) => s) };
     };
     const sessionC = crypto.randomUUID();
@@ -177,6 +217,60 @@ describe.skipIf(!dbUp)("session log duplicates", () => {
     const [noted] = await mine(sessionD);
     const back = await call("POST", "/v1/logs/sessions", logToInput(noted));
     expect(back.body).toMatchObject({ trainerFeedback: "Note only", reviewedAt: null, reviewedBy: null });
+  });
+
+  describe("Undo after replacing the member's own log", () => {
+    const sid = crypto.randomUUID();
+    const slot = crypto.randomUUID();
+    let blockId = "";
+    const weeks = (targetWeightKg: number) => [
+      { week: 1, sessions: [{ ...session(sid, slot, "Day M", 1), exercises: [{ id: slot, exerciseId: squatId, order: 0, prescribedSets: [{ setNumber: 1, type: "working", reps: 5, amrap: false, targetWeightKg }] }] }] },
+    ];
+    const set = { programExerciseId: slot, exerciseId: squatId, setNumber: 1, type: "working", weightKg: 100, reps: 5, rpe: 8 };
+    const body = (extra: object = {}) => ({ clientId, programId: blockId, programSessionId: sid, date: "2026-12-21", sets: [{ ...set, exerciseId: squatId }], ...extra });
+    /** What the portal route does with the member's own save. */
+    const byMember = async (extra: object = {}) => {
+      const input = SessionLogInput.parse(body({ durationMin: 52, notes: "felt heavy", sets: [{ ...set, exerciseId: squatId, asPlanned: true }], ...extra }));
+      return createSessionLog({ trainerId: (await getDefaultTrainerId())!, input, loggedBy: "client", replacePolicy: "own" });
+    };
+    const mineRow = async () => (await mine(sid)) as any[];
+
+    test("it comes back exactly as it was, and the member can edit it again", async () => {
+      blockId = (await call("POST", "/v1/programs", { name: "Undo Block", clientId, weeks: weeks(100) })).body.id;
+      expect((await byMember()).outcome).toBe("created");
+      const [before] = await mineRow();
+      expect(before).toMatchObject({ loggedBy: "client", enteredBy: null, durationMin: 52, sets: [{ asPlanned: true }] });
+      // the plan changes after the member logged: the snapshot must still be the one they trained to
+      expect((await call("PUT", `/v1/programs/${blockId}`, { weeks: weeks(120) })).status).toBe(200);
+
+      const replacing = await call("POST", "/v1/logs/sessions", body({ onDuplicate: "replace", expectedLogId: before.id }));
+      expect(replacing.status).toBe(201);
+      const undo = logToInput(replacing.body.replaced[0]);
+      const back = await call("POST", "/v1/logs/sessions", undo);
+      expect(back.status).toBe(201);
+      // a second tap (the first answer got lost) changes nothing
+      expect((await call("POST", "/v1/logs/sessions", undo)).status).toBe(201);
+      expect((await call("DELETE", `/v1/logs/sessions/${replacing.body.id}`)).status).toBe(204);
+      expect(await mineRow()).toEqual([before]);
+      expect(before.prescription.session.exercises[0].prescribedSets[0].targetWeightKg).toBe(100);
+
+      expect((await byMember({ onDuplicate: "replace", notes: "fixed" })).outcome).toBe("created");
+      expect(await mineRow()).toMatchObject([{ loggedBy: "client", notes: "fixed" }]);
+    });
+
+    test("a save can't claim the member logged it: not in its body, not with a changed copy", async () => {
+      const claimed = await call("POST", "/v1/logs/sessions", body({ onDuplicate: "add", loggedBy: "client", enteredBy: null }));
+      expect(claimed.body.loggedBy).toBe("trainer");
+      const replacing = await call("POST", "/v1/logs/sessions", body({ onDuplicate: "replace", expectedLogId: claimed.body.id }));
+      const [payload, mac] = replacing.body.replaced[0].restore.split(".");
+      const forged = JSON.parse(Buffer.from(payload, "base64url").toString());
+      forged.log = { ...forged.log, id: crypto.randomUUID(), loggedBy: "client" };
+      const before = (await mineRow()).length;
+      for (const restore of [`${Buffer.from(JSON.stringify(forged)).toString("base64url")}.${mac}`, payload, "", "a.b"]) {
+        expect((await call("POST", "/v1/logs/sessions", { ...body({ onDuplicate: "add" }), restore })).status).toBe(422);
+      }
+      expect(await mineRow()).toHaveLength(before);
+    });
   });
 
   test("a review restore that isn't a timestamp is a 422", async () => {

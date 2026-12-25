@@ -62,8 +62,9 @@ export const SessionLogFields = z.object({
   /** When this program session is already logged: 409 (reject), swap it (replace), or keep both (add). */
   onDuplicate: z.enum(["reject", "replace", "add"]).default("reject"),
   /**
-   * Replace only this log: when the session's newest log is another one (a stale save landing
-   * late, after a newer save), it's a 409 with that log instead. Optional: absent, replace as before.
+   * Replace only this log; the session's other logs stay. When it's gone (a stale save landing
+   * late, after a newer save), it's a 409 with the newest one instead. Optional: absent (an older
+   * web build), every log of the session is replaced, as before.
    */
   expectedLogId: z.string().uuid().optional(),
   sets: z
@@ -171,7 +172,7 @@ export interface LogQuery {
 }
 
 /**
- * Session logs, newest first, each with its sets — two queries whatever the
+ * Session logs, newest first (on one day, the last saved), each with its sets — two queries whatever the
  * number of clients. Shared by GET /v1/logs/sessions and the home overview.
  */
 export async function loadLogsWithSets(q: LogQuery) {
@@ -195,9 +196,9 @@ export async function loadLogsWithSets(q: LogQuery) {
       .where(where)
       .as("ranked");
     const newest = db.select({ id: ranked.id }).from(ranked).where(lte(ranked.rank, q.limit));
-    logs = await db.select().from(sessionLogs).where(inArray(sessionLogs.id, newest)).orderBy(desc(sessionLogs.date));
+    logs = await db.select().from(sessionLogs).where(inArray(sessionLogs.id, newest)).orderBy(desc(sessionLogs.date), desc(sessionLogs.createdAt));
   } else {
-    logs = await db.select().from(sessionLogs).where(where).orderBy(desc(sessionLogs.date)).limit(q.limit);
+    logs = await db.select().from(sessionLogs).where(where).orderBy(desc(sessionLogs.date), desc(sessionLogs.createdAt)).limit(q.limit);
   }
   const sets = logs.length
     ? await db.select().from(setLogs).where(inArray(setLogs.sessionLogId, logs.map((l) => l.id)))
@@ -205,7 +206,7 @@ export async function loadLogsWithSets(q: LogQuery) {
   const byLog = Map.groupBy(serializeSets(sets), (s) => s.sessionLogId);
   return logs.map((l) => ({ ...l, sets: byLog.get(l.id) ?? [] }));
 }
-type ReplacedLog = typeof sessionLogs.$inferSelect & { sets: SerializedSet[] };
+export type ReplacedLog = typeof sessionLogs.$inferSelect & { sets: SerializedSet[] };
 
 export type CreateSessionLogResult =
   | { outcome: "created"; log: typeof sessionLogs.$inferSelect; sets: SerializedSet[]; replaced: ReplacedLog[] }
@@ -214,7 +215,10 @@ export type CreateSessionLogResult =
   | { outcome: "unknown_exercises"; ids: string[] }
   | { outcome: "prep_sets"; ids: string[] }
   | { outcome: "invalid"; issues: unknown }
-  | { outcome: "conflict"; existing: { id: string; date: string; setCount: number; loggedBy: LoggedBy } };
+  /** A replace naming a log the policy keeps from this person (`entered`). */
+  | { outcome: "not_yours" }
+  /** `others`: how many more logs the session has besides this one (a Replace leaves them). */
+  | { outcome: "conflict"; existing: { id: string; date: string; setCount: number; loggedBy: LoggedBy; enteredBy: string | null; others: number } };
 
 /** The program session a log fulfils, wherever it sits in the weeks document; null for freestyle or a stale id. */
 export function findProgramSession(weeks: readonly ProgramWeek[], programSessionId: string | null | undefined) {
@@ -250,8 +254,13 @@ export async function logPrescription(
 
 type ReviewFields = ReviewFieldsOf<Date>;
 
-/** Which duplicates a `replace` may remove: any (the trainer), or only the client's own (the portal). */
-export type ReplacePolicy = "any" | "own";
+/**
+ * Which duplicates a `replace` may remove: any (the trainer), only the client's own (the portal),
+ * or only what this person entered (`entered`: a team assistant, no clients.write — replacing the
+ * member's or a coach's log would delete it, which `assistantMayDelete` refuses). The assistant's
+ * own log goes even when reviewed: a replace carries the review over.
+ */
+export type ReplacePolicy = "any" | "own" | "entered";
 
 /**
  * Whose word an input's `review` may carry: `write` (clients.write — the coach's, stamped with the
@@ -340,6 +349,7 @@ export async function createSessionLog({
             id: sessionLogs.id,
             date: sessionLogs.date,
             loggedBy: sessionLogs.loggedBy,
+            enteredBy: sessionLogs.enteredBy,
             reviewedAt: sessionLogs.reviewedAt,
             reviewedBy: sessionLogs.reviewedBy,
             trainerFeedback: sessionLogs.trainerFeedback,
@@ -352,7 +362,8 @@ export async function createSessionLog({
               eq(sessionLogs.programSessionId, programSessionId)
             )
           )
-          .orderBy(desc(sessionLogs.date))
+          // two on one day: the one saved last is the newest, so it's the one the dialog names
+          .orderBy(desc(sessionLogs.date), desc(sessionLogs.createdAt))
       : [];
     // Under "own", a log someone else entered is never replaced (nor added beside): it's a 409.
     const locked = replacePolicy === "own" ? duplicates.find((d) => d.loggedBy !== loggedBy) : undefined;
@@ -361,12 +372,14 @@ export async function createSessionLog({
     if ((duplicates.length > 0 && input.onDuplicate === "reject") || locked || stale) {
       const latest = locked ?? duplicates[0];
       const [{ setCount }] = await tx.select({ setCount: count() }).from(setLogs).where(eq(setLogs.sessionLogId, latest.id));
-      return { conflict: { id: latest.id, date: latest.date, setCount, loggedBy: latest.loggedBy } } as const;
+      return { conflict: { id: latest.id, date: latest.date, setCount, loggedBy: latest.loggedBy, enteredBy: latest.enteredBy, others: duplicates.length - 1 } } as const;
     }
     // Replace hands back what it removed, in full, so Undo can write it back.
     let replaced: ReplacedLog[] = [];
     if (duplicates.length > 0 && input.onDuplicate === "replace") {
-      const ids = duplicates.map((d) => d.id);
+      const targets = duplicates.filter((d) => !input.expectedLogId || d.id === input.expectedLogId);
+      if (replacePolicy === "entered" && targets.some((d) => d.loggedBy === "client" || d.enteredBy !== personId)) return { notYours: true } as const;
+      const ids = targets.map((d) => d.id);
       // Read the sets first: they go with their log (ON DELETE CASCADE).
       const removedSets = serializeSets(await tx.select().from(setLogs).where(inArray(setLogs.sessionLogId, ids)));
       const removed = await tx.delete(sessionLogs).where(inArray(sessionLogs.id, ids)).returning();
@@ -436,6 +449,7 @@ export async function createSessionLog({
         : [];
     return { log, insertedSets, replaced };
   });
+  if ("notYours" in saved) return { outcome: "not_yours" };
   if ("conflict" in saved && saved.conflict) return { outcome: "conflict", existing: saved.conflict };
   const { log, insertedSets, replaced } = saved;
 
@@ -446,6 +460,26 @@ export async function createSessionLog({
   );
 
   return { outcome: "created", log, sets: serializeSets(insertedSets), replaced };
+}
+
+/**
+ * Write back a log a Replace removed, from the server's own signed copy (`openSealedLog`): same id,
+ * same author, same everything. It sits beside whatever is logged now. Undoing twice (a dropped
+ * answer) finds it already there and changes nothing.
+ */
+export async function restoreSessionLog(trainerId: string, { sets, ...log }: ReplacedLog): Promise<{ log: typeof sessionLogs.$inferSelect; sets: SerializedSet[] }> {
+  const saved = await db.transaction(async (tx) => {
+    const [row] = await tx.insert(sessionLogs).values(log).onConflictDoNothing({ target: sessionLogs.id }).returning();
+    if (row && sets.length > 0) {
+      await tx.insert(setLogs).values(
+        sets.map((s) => ({ ...s, weightKg: s.weightKg != null ? String(s.weightKg) : null, rpe: s.rpe != null ? String(s.rpe) : null }))
+      );
+    }
+    const [stored] = row ? [row] : await tx.select().from(sessionLogs).where(eq(sessionLogs.id, log.id));
+    return { log: stored, sets: serializeSets(await tx.select().from(setLogs).where(eq(setLogs.sessionLogId, log.id))) };
+  });
+  await queueSignalsForOutbox(trainerId, log.clientId).catch((err) => console.error("signal outbox queue failed:", err));
+  return saved;
 }
 
 /** Remove a log by id within `scope`; its sets go by cascade, then signals re-queue. */

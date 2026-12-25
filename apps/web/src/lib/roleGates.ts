@@ -26,6 +26,17 @@ export const roleEntries = (session: Session | undefined): RoleEntries => ({
   library: sessionCan(session, "library.write"),
 });
 
+/**
+ * Whether this session may replace a log (the API's rule): Replace deletes it, so an assistant
+ * (no `clients.write`) replaces only a log they entered, never the member's or a coach's.
+ */
+export function mayReplaceLog(session: Session | undefined, log: { loggedBy?: string; enteredBy?: string | null } | null | undefined): boolean {
+  if (sessionCan(session, "clients.write")) return true;
+  // the demo (an open session) is "me"
+  const me = session?.kind === "signedIn" ? session.trainer.id : "me";
+  return !!log && log.loggedBy !== "client" && log.enteredBy === me;
+}
+
 /** Sidebar entries that need a team capability; every other entry shows to every role. */
 const NAV_NEEDS: Record<string, TeamCapability> = {
   "/plan": "ai.use",

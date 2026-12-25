@@ -5,7 +5,8 @@ import { db, clients, sessionLogs, setLogs, exercises } from "@pt/db";
 import { addDays, localDateOf } from "@pt/shared";
 import { trainerContext } from "../lib/trainer-context";
 import { buildHistory } from "../lib/history";
-import { assistantMayDelete, createSessionLog, deleteSessionLog, loadLogsWithSets, SessionLogInput } from "../lib/log-service";
+import { assistantMayDelete, createSessionLog, deleteSessionLog, loadLogsWithSets, restoreSessionLog, SessionLogInput } from "../lib/log-service";
+import { openSealedLog, sealLog } from "../lib/log-restore";
 import { ROLE_FORBIDDEN } from "../lib/permissions";
 import { loadLogPrograms, timedIdsOf, timedSlotIdsOf } from "../lib/signals-service";
 import { LogModel } from "../models/logs";
@@ -15,12 +16,24 @@ import { ErrorBody } from "../models/shared";
 const ofTrainer = (trainerId: string) =>
   inArray(sessionLogs.clientId, db.select({ id: clients.id }).from(clients).where(eq(clients.trainerId, trainerId)));
 
+/** The body of an Undo after Replace, as far as this server reads it (see `log-restore`). */
+const LogRestoreBody = z.object({ restore: z.string() });
+
 export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
   .use(trainerContext)
   /** Log a completed session on behalf of a client (trainer-entered in MVP). */
   .post(
     "/sessions",
     async ({ body, status, trainerId, personId, can }) => {
+      // Undo after Replace: the log this server removed, from its own signed copy. Nothing else in the
+      // body is read, so a save can't claim who logged it, and today's limits don't refuse an old log.
+      const undo = LogRestoreBody.safeParse(body);
+      if (undo.success) {
+        const old = openSealedLog(trainerId, undo.data.restore);
+        if (!old) return status(422, { error: "the replaced log can't be put back any more" });
+        const back = await restoreSessionLog(trainerId, old);
+        return status(201, { ...back.log, sets: back.sets, replaced: [] });
+      }
       const parsed = SessionLogInput.safeParse(body);
       if (!parsed.success) {
         return status(422, { error: "invalid log", issues: z.treeifyError(parsed.error) });
@@ -31,7 +44,9 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
       // the review is the coach's word to the member (clients.write): without it (an assistant) an
       // Undo may only put back the review a log of this session carries now, never write a new one
       const reviewPolicy = can("clients.write") ? "write" : "restore";
-      const result = await createSessionLog({ trainerId, personId, input: parsed.data, reviewPolicy });
+      // the same for Replace: it deletes a log, and an assistant deletes only what they entered
+      const replacePolicy = can("clients.write") ? "any" : "entered";
+      const result = await createSessionLog({ trainerId, personId, input: parsed.data, reviewPolicy, replacePolicy });
       switch (result.outcome) {
         case "program_not_found":
           return status(404, { error: "program not found" });
@@ -43,10 +58,12 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
           return status(422, { error: "movement prep is a checklist: log sets on main work only", ids: result.ids });
         case "invalid":
           return status(422, { error: "invalid log", issues: result.issues });
+        case "not_yours":
+          return status(403, { error: "Only a coach can replace a log someone else entered. Log it a second time to keep both." });
         case "conflict":
           return status(409, { error: "already logged", existing: result.existing });
       }
-      return status(201, { ...result.log, sets: result.sets, replaced: result.replaced });
+      return status(201, { ...result.log, sets: result.sets, replaced: result.replaced.map((l) => ({ ...l, restore: sealLog(trainerId, l) })) });
     },
     { requires: "logs.write", body: t.Any(), detail: { summary: "Log a completed session for a client (not dated in the future)" } }
   )

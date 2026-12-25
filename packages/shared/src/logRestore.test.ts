@@ -59,6 +59,15 @@ describe("logToInput", () => {
     });
   });
 
+  test("duration, as-planned marks and the server's signed copy travel when there are any", () => {
+    const plain = logToInput({ ...exerciseLog, durationMin: null });
+    expect(["durationMin", "restore"].some((k) => k in plain) || plain.sets.some((s) => "asPlanned" in s)).toBe(false);
+    const [first, ...rest] = exerciseLog.sets;
+    const out = logToInput({ ...exerciseLog, durationMin: 52, restore: "sealed.mac", sets: [{ ...first, asPlanned: true }, ...rest.map((s) => ({ ...s, asPlanned: false }))] });
+    expect(out).toMatchObject({ durationMin: 52, restore: "sealed.mac" });
+    expect(out.sets.map((s) => s.asPlanned)).toEqual([true, undefined, undefined]);
+  });
+
   test("nulls on optional scalars drop out; ids and timestamps never travel", () => {
     const out = logToInput({ ...exerciseLog, notes: null, perceivedEnergy: null, readiness: null, flags: null });
     expect("notes" in out).toBe(false);

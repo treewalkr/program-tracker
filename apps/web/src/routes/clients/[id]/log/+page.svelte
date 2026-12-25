@@ -30,7 +30,7 @@
   import { groupKind, logToInput, mainWork, type ProgramWeek, movementPrep, oneRepMaxKg, prepTag, sessionTag, sessionsByWeekday, timedExerciseIds, timedSlotIds, type Equipment, type ExerciseRole } from "@pt/shared";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { chipFor, coachSheet, historySets, suggestionNote, type Suggestion } from "$lib/logCoach";
-  import { dateForSession, linkedPick, openingPick, sessionForDate, weekMismatch, type SessionPick } from "$lib/logDate";
+  import { dateForSession, linkedPick, openingPick, sessionForDate, sessionMark, weekMismatch, type SessionPick } from "$lib/logDate";
   import Icon from "$lib/ui/Icon.svelte";
   import Button from "$lib/ui/Button.svelte";
   import ToggleChip from "$lib/ui/ToggleChip.svelte";
@@ -69,7 +69,7 @@
   import LoadCell, { type LoadCellText } from "$lib/components/LoadCell.svelte";
   import { asSent, draftLoad, isBwSet, restartLoads, setLoad, startLoad, type LoadMode } from "$lib/loadMode";
   import { feedbackMode } from "$lib/feedback/mode.svelte";
-  import { roleEntries } from "$lib/roleGates";
+  import { mayReplaceLog, roleEntries } from "$lib/roleGates";
   import {
     addAdhocToProgram,
     adhocPrefill,
@@ -181,6 +181,8 @@
   let sessionId = $state<string>("");
   const today = localIso(new Date());
   let date = $state(today);
+  /** The trainer chose this session (the pickers, or a link that named it): a new date leaves it alone. */
+  let sessionPicked = $state(false);
   /** Explains the last automatic date or session pick, under the selects. */
   let pickNote = $state<string | null>(null);
   /** Energy, sleep and soreness before the session — all optional. */
@@ -248,6 +250,8 @@
   );
   /** Warn about an earlier log, never about the one just saved here. */
   const loggedNote = $derived(sessionLogged && sessionLogged.id !== savedLogId ? sessionLogged : null);
+  /** False when that log is a cardio noted as not done. */
+  const loggedNoteDone = $derived(pastLogs.find((l) => l.id === loggedNote?.id)?.cardio?.skipped == null);
   const prefillable = $derived(rows.some((r) => !r.skipped && isBlank(r.reps) && r.rx));
   const labels = $derived(rowLabels(rows, nameOf));
   const blocks = $derived(blocksOf(rows));
@@ -269,8 +273,8 @@
         day,
         label: day === 0 ? "Any day" : DAY_NAMES[day - 1],
         items: (by.get(day) ?? []).map((s: ProgramSessionDto) => {
-          const done = logged.get(s.id)?.[0];
-          return { id: s.id, label: `${sessionTag(s)} · ${s.name}${done ? ` ✓ ${fmtDay(done.date)}` : ""}`, session: s };
+          const mark = program ? sessionMark(pastLogs, program.id, s.id) : null;
+          return { id: s.id, label: `${sessionTag(s)} · ${s.name}${mark ? ` ${mark.done ? "✓" : "· not done"} ${fmtDay(mark.date)}` : ""}`, session: s };
         }),
       }))
       .filter((g) => g.items.length > 0);
@@ -545,6 +549,8 @@
         return `Picked ${name}: an any-day session not logged yet — nothing else is open in week ${p.week}.`;
       case "logged":
         return `Picked ${name}: scheduled ${day}, already logged.`;
+      case "not-done":
+        return `Picked ${name}: scheduled ${day}, noted as not done.`;
       case "first":
         return `Picked ${name}: nothing scheduled on ${day}, so the first session of week ${p.week}.`;
       case "linked":
@@ -578,6 +584,7 @@
     undo = null;
     const same = weekSessionsList.find((ws) => ws.session.kind === was?.kind && ws.session.seq === was?.seq);
     sessionId = (same ?? weekSessionsList[0])?.id ?? "";
+    sessionPicked = true;
     loadSession();
     dateFromSession();
   }
@@ -602,6 +609,7 @@
   async function changeSession(next: string) {
     if (!(await confirmSwitch())) return;
     sessionId = next;
+    sessionPicked = true;
     undo = null;
     loadSession();
     dateFromSession();
@@ -610,20 +618,20 @@
   /** What the date field shows while it differs from `date`; null follows `date`. */
   let dateTyped = $state<string | null>(null);
 
-  async function changeDate(value: string) {
+  function changeDate(value: string) {
     let next = value;
     // Mid-typing ("0202-…") or cleared: wait for a real date; blur puts the old one back.
     if (!next || next < "2000-01-01") return;
     if (next > today) next = today;
-    const pick = program ? sessionForDate(program, pastLogs, next) : null;
+    const held = sessionPicked || dirty || (isCardioSession && cardioFormDirty(cardioForm, cardioBase));
+    const pick = program ? sessionForDate(program, pastLogs, next, held) : null;
     if (!pick || (pick.week === selectedWeekNumber && pick.sessionId === sessionId)) {
       date = next;
       dateTyped = null;
       pickNote = null;
       return;
     }
-    dateTyped = null; // until the trainer agrees
-    if (!(await confirmSwitch())) return;
+    dateTyped = null;
     selectedWeekNumber = pick.week;
     sessionId = pick.sessionId;
     undo = null;
@@ -708,6 +716,8 @@
       }
     | { mode: "duplicate"; existing: ExistingLogDto; pending: Pending };
 
+  const NOT_YOURS = "Only a coach can replace a log someone else entered. Log it a second time to keep both.";
+
   let ask = $state<Ask | null>(null);
   let dialogEl = $state<HTMLDialogElement>();
 
@@ -790,12 +800,15 @@
     };
   }
 
-  /** Send a save. A duplicate opens (or turns) the dialog into the Replace / Log again choice. */
-  async function send(p: Pending, onDuplicate: "reject" | "replace" | "add" = "reject") {
+  /** An assistant replaces only a log they entered (the API refuses the rest): the dialog then offers just a second log. */
+  const canReplace = (logId: string) => mayReplaceLog(page.data.session, pastLogs.find((l) => l.id === logId));
+
+  /** Send a save; a replace names the log the dialog showed (`expectedLogId`), so only that one goes. A duplicate opens (or turns) the dialog into the Replace / Log again choice. */
+  async function send(p: Pending, onDuplicate: "reject" | "replace" | "add" = "reject", expectedLogId?: string) {
     saving = true;
     error = null;
     try {
-      const saved = await api.logSession({ ...p.input, onDuplicate });
+      const saved = await api.logSession({ ...p.input, onDuplicate, ...(expectedLogId ? { expectedLogId } : {}) });
       closeAsk();
       await afterSave(saved, p);
       adding = p.programAdd;
@@ -837,6 +850,8 @@
     recap = recapOf(p, saved);
     void findNext();
     savedLogId = saved.id;
+    // this session is done with: the next date picks its own again
+    sessionPicked = false;
     // why the session was picked ("…not logged yet") is stale now; a note about the date stays
     if (pickNote?.startsWith("Picked ")) pickNote = null;
     undo = {
@@ -1103,7 +1118,7 @@
     cardio: boolean;
     snapshot: Snapshot;
     /** The logs a Replace removed — Undo writes them back. */
-    replaced: SessionLogDto[];
+    replaced: SavedLogDto["replaced"];
     sessionName: string;
   }
   let undo = $state<UndoState | null>(null);
@@ -1464,6 +1479,7 @@
       const pick = linkedPick(program, q.get("session"), q.get("date"), today) ?? openingPick(program, pastLogs, today);
       selectedWeekNumber = pick?.week ?? program.weeks[0].week;
       sessionId = pick?.sessionId ?? weekSessionsList[0]?.id ?? "";
+      sessionPicked = pick?.why === "linked";
       loadSession();
       if (pick && !draftSavedAt) {
         date = pick.date;
@@ -1620,8 +1636,8 @@
           {/if}
           {#if loggedNote}
             <Note tone="warn" role="note">
-              Already logged {fmtDay(loggedNote.date)}{isCardioSession ? "" : ` · ${loggedNote.setCount} sets`}{#if loggedNote.byClient}{" "}<span class="pill neutral by-client">by member</span>{/if}.
-              Saving again asks whether to replace it.
+              {loggedNoteDone ? "Already logged" : "Noted as not done"} {fmtDay(loggedNote.date)}{isCardioSession ? "" : ` · ${loggedNote.setCount} sets`}{#if loggedNote.byClient}{" "}<span class="pill neutral by-client">by member</span>{/if}.
+              Saving again asks whether to {canReplace(loggedNote.id) ? "replace it" : "keep both"}.
             </Note>
           {/if}
           {#if draftSavedAt}
@@ -2013,6 +2029,9 @@
 <!-- One dialog for both asks: the "as prescribed" summary and the duplicate choice. Native modal: focus stays inside, Esc closes. -->
 <dialog class="ask" bind:this={dialogEl} onclose={() => (ask = null)} aria-labelledby="ask-title">
   {#if ask}
+    {@const replaceable = ask.mode === "duplicate" ? mayReplaceLog(page.data.session, ask.existing) : !!sessionLogged && canReplace(sessionLogged.id)}
+    {@const others = ask.mode === "duplicate" ? (ask.existing.others ?? 0) : (logged.get(sessionId)?.length ?? 1) - 1}
+    {@const othersStay = others > 0 ? ` The session's ${others === 1 ? "other log stays" : `${others} other logs stay`} either way.` : ""}
     {@const dupe = ask.mode === "duplicate" ? ask.existing : ask.pending ? sessionLogged : null}
     {#if ask.mode === "confirm"}
       <h2 id="ask-title">Log as prescribed?</h2>
@@ -2059,13 +2078,13 @@
         </p>
       {/if}
       {#if ask.pending && dupe}
-        <p class="ask-dupe">Already logged on {fmtDay(dupe.date)}{ask.pending.sent ? ` (${dupe.setCount} sets)` : ""}.</p>
+        <p class="ask-dupe">Already logged on {fmtDay(dupe.date)}{ask.pending.sent ? ` (${dupe.setCount} sets)` : ""}.{replaceable ? othersStay : ` ${NOT_YOURS}`}</p>
       {/if}
     {:else}
       <h2 id="ask-title">Already logged</h2>
       <p class="ask-line">
         {sessionName()} was already logged on {fmtDay(ask.existing.date)}{ask.pending.sent ? ` (${ask.existing.setCount} sets)` : ""}.
-        Replace it, or keep both?
+        {replaceable ? `Replace it, or keep both?${othersStay}` : NOT_YOURS}
       </p>
     {/if}
 
@@ -2079,8 +2098,10 @@
         <Button variant="ghost" type="button" onclick={closeAsk}>Cancel</Button>
       {:else if ask.pending && dupe}
         {@const p = ask.pending}
-        <Button variant="primary" type="button" disabled={saving} onclick={() => send(p, "replace")}>Replace it</Button>
-        <Button type="button" disabled={saving} onclick={() => send(p, "add")}>Log a second time</Button>
+        {#if replaceable}
+          <Button variant="primary" type="button" disabled={saving} onclick={() => send(p, "replace", dupe.id)}>Replace it</Button>
+        {/if}
+        <Button variant={replaceable ? "default" : "primary"} type="button" disabled={saving} onclick={() => send(p, "add")}>Log a second time</Button>
         {#if ask.mode === "confirm" && ask.summary?.missingLoad.length}
           <Button variant="ghost" type="button" onclick={() => fillFirst("weight")}>Fill in loads first</Button>
         {/if}

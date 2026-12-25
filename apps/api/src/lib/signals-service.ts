@@ -85,6 +85,7 @@ export function toSignalLog(log: SessionLogRow, sets: SetLogRow[]): SignalLog {
     programSessionId: log.programSessionId ?? null,
     sets: sets.map((s) => ({
       exerciseId: s.exerciseId,
+      programExerciseId: s.programExerciseId,
       type: s.type as SignalLog["sets"][number]["type"],
       weightKg: s.weightKg != null ? Number(s.weightKg) : null,
       reps: s.reps,

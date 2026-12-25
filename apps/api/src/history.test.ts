@@ -166,6 +166,19 @@ describe("renderTrainingLog", () => {
     );
   });
 
+  test("a cardio noted not done reads as not done with its reason, and isn't counted as cardio done", () => {
+    const logs = [
+      cardioLog("b", "2026-11-05", { modality: "Run", skipped: { reason: "pain" } }, "pc-1"),
+      cardioLog("a", "2026-11-03", { modality: "Bike", durationMin: 40, rpe: 5 }),
+    ];
+    const render = (l: LogFixture[], budgetTokens?: number) => renderTrainingLog({ logs: l, sets: [], catalog: logCatalog, sessionLabels, budgetTokens });
+    expect(render(logs)).toBe(["2026-11-05 Cardio 1: Run not done (pain)", "2026-11-03 Cardio: Bike 40 min, RPE 5"].join("\n"));
+    // the older weeks' one-line summary, with a newer week that keeps the budget busy
+    const old = "Week of 2026-11-02 (summary): 1 cardio, Run not done (pain); cardio 40 min";
+    expect(render(logs, estimateTokens(old))).toBe(old);
+    expect(render(logs.slice(0, 1), 0)).not.toContain("1 cardio");
+  });
+
   test("the default budget is an explicit named constant", () => {
     expect(HISTORY_TOKEN_BUDGET).toBeGreaterThanOrEqual(2000);
     expect(estimateTokens("x".repeat(400))).toBe(100);

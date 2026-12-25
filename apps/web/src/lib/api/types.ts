@@ -414,8 +414,14 @@ export interface SessionLogInput {
   /** This program session is already logged: throw DuplicateLogError (default),
    *  swap the old log for this one, or keep both. */
   onDuplicate?: "reject" | "replace" | "add";
+  /** With "replace": swap only this log (the one the dialog names); the session's others stay. */
+  expectedLogId?: string;
   /** Undo after Replace: the coach's review as the removed log had it (see logToInput). */
   review?: LogReviewRestore;
+  /** Undo after Replace: the API's signed copy of the removed log (`restore` on `SavedLogDto.replaced`), put back as it was. */
+  restore?: string;
+  /** Minutes from first entry to Save, as the log Undo writes back had it. */
+  durationMin?: number;
   sets: LogSetInput[];
 }
 
@@ -426,6 +432,10 @@ export interface ExistingLogDto {
   setCount: number;
   /** Who entered it (absent from older mock rows = the trainer). */
   loggedBy?: LoggedBy;
+  /** The person who saved it; null for the member's own. Says whether an assistant may replace it (`mayReplaceLog`). */
+  enteredBy?: string | null;
+  /** How many more logs the session has (absent from an API that replaced them all). */
+  others?: number;
 }
 
 /** Thrown by `logSession` (409) when the program session is already logged
@@ -442,6 +452,8 @@ export interface SessionLogDto {
   id: string;
   /** Who entered it: the trainer, or the client in the portal. */
   loggedBy: LoggedBy;
+  /** The person who saved it (a team member, or the owner); null on older rows and the member's own. */
+  enteredBy?: string | null;
   clientId: string;
   programId: string;
   programSessionId: string | null;
@@ -475,6 +487,8 @@ export interface SessionLogDto {
     weightKg?: number | null;
     reps: number;
     rpe?: number | null;
+    /** Saved untouched from the prescription. */
+    asPlanned?: boolean;
   }[];
 }
 
@@ -495,7 +509,7 @@ export interface ClientPortalDto {
 
 /** The part of a log the week strips read; the overview sends no notes, flags, readiness, snapshot or review. */
 export type OverviewLogDto = Pick<SessionLogDto, "programId" | "programSessionId" | "date" | "kind" | "cardio"> & {
-  sets: Pick<SessionLogDto["sets"][number], "exerciseId" | "type" | "weightKg" | "reps">[];
+  sets: Pick<SessionLogDto["sets"][number], "programExerciseId" | "exerciseId" | "type" | "weightKg" | "reps">[];
 };
 
 /** One member's row in the plan chat's thread list (GET /v1/plan/threads), inferred via Eden Treaty. */
@@ -514,7 +528,9 @@ export interface ClientOverviewDto {
 }
 
 /** A fresh save. `replaced` holds the logs a Replace removed, in full — Undo writes them back. */
-export type SavedLogDto = SessionLogDto & { replaced: SessionLogDto[] };
+export type SavedLogDto = SessionLogDto & { replaced: ReplacedLogDto[] };
+/** `restore` is the API's signed copy of the log, the only thing that can put it back as it was. */
+export type ReplacedLogDto = SessionLogDto & { restore?: string };
 
 export interface InstructionTemplateDto {
   id: string;

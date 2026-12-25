@@ -413,6 +413,12 @@ describe("rpe creep and stall see every set (F02, F15)", () => {
     const logs = [hold("2026-10-05", 20), hold("2026-10-12", 15), hold("2026-10-19", 15), hold("2026-10-26", 15), hold("2026-11-02", 15)];
     expect(computeSignals(program, logs, name, null, now).map((s) => s.kind)).not.toContain("stall");
   });
+
+  test("nor when the hold was swapped for another exercise", () => {
+    const hold = (date: string, kg: number) => L(date, [{ exerciseId: "ex-suitcase", programExerciseId: "pe-pl", type: "working", weightKg: kg, reps: 10 }]);
+    const logs = [hold("2026-10-05", 20), hold("2026-10-12", 15), hold("2026-10-19", 15), hold("2026-10-26", 15), hold("2026-11-02", 15)];
+    expect(computeSignals(program, logs, name, null, now).map((s) => s.kind)).not.toContain("stall");
+  });
 });
 
 describe("+intensity off-plan reads main lifts, not the overall max (F27)", () => {
