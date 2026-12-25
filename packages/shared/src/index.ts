@@ -16,6 +16,7 @@ export * from "./preferences";
 export * from "./examples";
 export * from "./feedback";
 export * from "./sessionTypes";
+export * from "./trainingGoals";
 export * from "./build";
 export * from "./llm";
 export * from "./scope";
