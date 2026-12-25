@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.1.65 — 2026-12-25
+
 ### New
 - **Give each training block a goal.** Pick one, such as Hypertrophy, Max strength or Fat loss, or type your own. Set it on a new program, on the program page or in Plan chat. The AI is told the goal whenever it drafts that block, and the next block starts with the same one. Programs without a goal work as before.
   - th: **ตั้งเป้าหมายของบล็อกได้แล้ว** มีให้เลือก เช่น Hypertrophy, Max strength หรือ Fat loss หรือจะพิมพ์เป้าหมายของตัวเองก็ได้ ตั้งได้ตอนเขียนโปรแกรมใหม่ ในหน้าโปรแกรม หรือใน Plan chat เวลา AI ร่างบล็อกนั้นก็จะรู้เป้าหมายนี้ด้วย แล้วบล็อกถัดไปจะใช้เป้าหมายเดิมต่อให้ ส่วนโปรแกรมที่ไม่ได้ตั้งไว้ก็ใช้ได้เหมือนเดิม
