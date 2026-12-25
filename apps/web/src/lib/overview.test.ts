@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { ClientDto, ProgramDto, SessionLogDto } from "$lib/api/types";
+import { blockWeekOfLog } from "@pt/shared";
+import type { ClientDto, OverviewLogDto, ProgramDto, SessionLogDto } from "$lib/api/types";
 import {
   buildClientStrip,
   carriedOver,
@@ -127,6 +128,26 @@ test("days before the block started are never missed (F07)", () => {
   expect(current(s)[0].status).toBe("before-start");
   expect(current(s)[0].sessions).toEqual([]);
   expect(current(s)[2].status).toBe("missed");
+});
+
+test("a Week 1 session done before Week 1 starts counts for Week 1, as in the pulse", () => {
+  // Activated on Fri 30 Oct with Week 1 set to start on Mon 2 Nov; Monday's session done on Sun 1 Nov.
+  const p = { ...multiWeek("2026-10-30T03:00:00.000Z"), startsOn: "2026-11-02" } as ProgramDto;
+  const early = log("2026-11-01", "w1a");
+  const s = buildClientStrip(client, p, [early], weeks, "2026-11-05");
+  expect(blockWeekOfLog(p, [early], early)).toBe(1);
+  expect(day(s, "2026-11-02").sessions).toEqual([{ id: "w1a", name: "Session 1", status: "logged", planned: true, kind: "exercises", loggedOn: "2026-11-01" }]);
+  // the day itself shows what was done, and the week before Week 1 still plans nothing
+  expect(day(s, "2026-11-01").sessions).toEqual([{ id: "w1a", name: "Session 1", status: "logged", planned: false, kind: "exercises" }]);
+  expect(day(s, "2026-10-30").sessions).toEqual([]);
+});
+
+test("a cardio noted not done before Week 1 starts shows on its planned day only", () => {
+  const p = { ...program([session("run", 1, 1, "cardio")]), activatedAt: "2026-10-30T03:00:00.000Z", startsOn: "2026-11-02" } as ProgramDto;
+  const skip = { ...log("2026-11-01", "run", [], "p1", "cardio"), cardio: { modality: "Run", skipped: { reason: "time" } } } as OverviewLogDto;
+  const s = buildClientStrip(client, p, [skip], weeks, "2026-11-05");
+  expect(day(s, "2026-11-02").sessions).toMatchObject([{ id: "run", status: "skipped", skipReason: "time" }]);
+  expect(day(s, "2026-11-01").sessions).toEqual([]);
 });
 
 test("days before the client was created are never missed, but backfilled logs still show", () => {
