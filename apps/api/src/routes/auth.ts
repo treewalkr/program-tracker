@@ -33,7 +33,7 @@ import { liveMembership, ownWorkspace, teamsOf, type Workspace } from "../lib/wo
 import { answerInvite, invitesOf } from "../lib/team";
 import { ImpersonationModel } from "../models/impersonation";
 import { WorkspaceModel } from "../models/workspace";
-import { CLIENT_COOKIE, claimClient, clientCookieSecure, createClientSession } from "../lib/client-auth";
+import { CLIENT_COOKIE, clientCookieSecure, signInWithGoogle } from "../lib/client-auth";
 
 const OAUTH_TTL_S = 10 * 60;
 
@@ -332,17 +332,16 @@ export const authRoutes = new Elysia({ prefix: "/v1/auth", tags: ["auth"] })
       if (!pending || !query.code || query.state !== pending.state) return redirect(fail("expired"));
 
       if (pending.as === "client") {
-        let clientId: string;
+        let session: { token: string; expiresAt: Date };
         try {
           const profile = await fetchGoogleProfile(cfg, query.code, pending.verifier);
-          const claim = await claimClient(profile);
-          if ("rejection" in claim) return redirect(fail(claim.rejection));
-          clientId = claim.clientId;
+          const signedIn = await signInWithGoogle(profile);
+          if ("rejection" in signedIn) return redirect(fail(signedIn.rejection));
+          session = signedIn;
         } catch (err) {
           console.error("[auth] client google callback failed:", err);
           return redirect(fail("google_failed"));
         }
-        const session = await createClientSession(clientId);
         cookie[CLIENT_COOKIE].set({
           value: session.token,
           httpOnly: true,

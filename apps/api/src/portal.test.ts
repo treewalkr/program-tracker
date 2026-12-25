@@ -4,6 +4,7 @@ import { clientSessions, clients, db, exercises, programs, sessionLogs, setLogs,
 import { addDays, localDateOf } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { CLIENT_COOKIE, claimClient, createClientSession, deleteClientSessions } from "./lib/client-auth";
+import * as clientAuth from "./lib/client-auth";
 import type { GoogleProfile } from "./lib/auth";
 import { app } from "./app";
 import { getDefaultTrainerId } from "./lib/trainer";
@@ -902,6 +903,38 @@ describe.skipIf(!dbUp)("trainer portal controls", () => {
       const { token } = await createClientSession(id);
       await asTrainer("PATCH", `/v1/clients/${id}`, { email: right });
       expect(await signedIn(token)).toBe(true);
+    });
+
+    /** `change` holds the member's row while `signIn` starts, then commits: what a Reset or a new email in the same moment does. */
+    async function during<T>(change: Partial<typeof clients.$inferInsert>, signIn: () => Promise<T>): Promise<T> {
+      const { promise: held, resolve: holds } = Promise.withResolvers<void>();
+      const { promise: go, resolve: commit } = Promise.withResolvers<void>();
+      const writer = db.transaction(async (tx) => {
+        await tx.update(clients).set(change).where(eq(clients.id, id));
+        await deleteClientSessions(id, tx);
+        holds();
+        await go;
+      });
+      await held;
+      const signing = signIn();
+      await Bun.sleep(150); // long enough to reach the row, and wait there
+      commit();
+      await writer;
+      return signing;
+    }
+    const sessions = async () => (await db.select().from(clientSessions).where(eq(clientSessions.clientId, id))).length;
+
+    test("a link reset while someone signs in through it leaves no session behind", async () => {
+      const old = (await asTrainer("GET", `/v1/clients/${id}/portal`)).body.link.split("/").pop();
+      const res = await during({ portalToken: `${RUN}-new-token` }, () => call("POST", `/v1/portal/link/${old}`));
+      expect(res.status).toBe(404);
+      expect(await sessions()).toBe(0);
+    });
+
+    test("an email corrected while the wrong Google account signs in leaves no session behind", async () => {
+      const res = await during({ email: right, portalGoogleSub: null }, () => clientAuth.signInWithGoogle(stranger));
+      expect(res).toEqual({ rejection: "not_allowed" });
+      expect(await sessions()).toBe(0);
     });
 
     test("Reset link clears the Google link too", async () => {

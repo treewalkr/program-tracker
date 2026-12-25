@@ -8,8 +8,8 @@ import {
   clientCookieSecure,
   clientForLink,
   clientForToken,
-  createClientSession,
   deleteClientSession,
+  signInWithLink,
 } from "../lib/client-auth";
 import { clientContext } from "../lib/client-context";
 import { createSessionLog, deleteSessionLog, refineCardioLog, refineLogKind, SessionLogFields } from "../lib/log-service";
@@ -61,9 +61,8 @@ const portalSignIn = new Elysia({ tags: ["portal"] })
   .post(
     "/link/:token",
     async ({ params, status, cookie }) => {
-      const found = await clientForLink(params.token);
-      if (!found) return status(404, { error: "link not found" });
-      const session = await createClientSession(found.clientId);
+      const session = await signInWithLink(params.token);
+      if (!session) return status(404, { error: "link not found" });
       cookie[CLIENT_COOKIE].set({
         value: session.token,
         httpOnly: true,
