@@ -23,6 +23,7 @@
     cardioFormOf,
     cachedLastWeekSession,
     cachedSession,
+    cellIssues,
     defaultLogDate,
     extraRow,
     formOfSession,
@@ -37,8 +38,8 @@
     sameForm,
     saveSummary,
     setLoad,
-    setsMissingKg,
     touchedExercises,
+    type CellIssue,
     type PortalLogForm,
     type PortalRow,
   } from "$lib/portal/logForm";
@@ -110,8 +111,8 @@
   /** "Skip or pain?" opened on this card. Paging closes it, unless the card has a skip or pain to show. */
   let issuesOpen = $state(false);
 
-  /** Set after a save was refused for missing kg: from then on the missing cells are ringed live. */
-  let kgChecked = $state(false);
+  /** Set after a save was refused for a cell: from then on the cells still to fix are ringed live. */
+  let cellsChecked = $state(false);
   let saving = $state(false);
   let error = $state<string | null>(null);
   let saved = $state<{ log: PortalSavedLog; sets: number; replaced: boolean; skipped: boolean; pain: boolean; prep?: { done: number; total: number } | null } | null>(null);
@@ -130,8 +131,20 @@
   const freshForm = (s: PortalSession): PortalLogForm => formOfSession(s, defaultLogDate(s, week?.startDate ?? null, today, week?.endDate ?? null));
   const pristine = $derived(session ? freshForm(session).rows : []);
   const touched = $derived(touchedExercises(pristine, rows));
-  const missingKg = $derived(kgChecked && session ? setsMissingKg(session, rows) : []);
-  const missingKeys = $derived(new Set(missingKg.map((r) => r.key)));
+  const issues = $derived(cellsChecked && session && !cardioSession ? cellIssues(session, rows) : []);
+  /** A set's cell errors by field, as the cells show them. */
+  const cellErrors = (r: PortalRow) => Object.fromEntries(issues.filter((i) => i.key === r.key).map((i) => [i.field, cellErrorText(i, !!r.extra)])) as Partial<Record<CellIssue["field"], string>>;
+  const cellErrorText = (i: CellIssue, extra: boolean) =>
+    i.field === "weight" ? t("log.kgCell") : i.timed ? t(extra ? "log.secondsCellExtra" : "log.secondsCell") : t(extra ? "log.repsCellExtra" : "log.repsCell");
+  /** The save bar's line: what the first set to fix is missing, and how many are missing the same. */
+  const issueLine = $derived.by(() => {
+    const first = issues[0];
+    if (!first) return "";
+    const n = issues.filter((i) => i.field === first.field && i.timed === first.timed).length;
+    if (first.field === "weight") return n === 1 ? t("log.needKgOne") : t("log.needKg", { n });
+    if (first.timed) return n === 1 ? t("log.needSecondsOne") : t("log.needSeconds", { n });
+    return n === 1 ? t("log.needRepsOne") : t("log.needReps", { n });
+  });
   const exerciseOf = (peId: string) => session?.exercises.find((e) => e.id === peId) ?? null;
   /**
    * The card's sets as they're done on the floor. A superset or circuit runs round by
@@ -193,7 +206,7 @@
     beforeSkip = {};
     date = f.date;
     current = 0;
-    kgChecked = false;
+    cellsChecked = false;
   }
 
   async function load(id: string) {
@@ -433,14 +446,15 @@
   }
   const toggleMissed = (key: string) => (rows = rows.map((r) => (r.key === key ? { ...r, skipped: !r.skipped } : r)));
 
-  /** Page to the first set still missing its kg, scroll it into view, ring it, and put the cursor there. */
-  async function jumpToMissing() {
-    const first = missingKg[0];
+  const CELL_ID: Record<CellIssue["field"], string> = { weight: "kg", reps: "reps", rpe: "rpe" };
+  /** Page to the first cell that stops the save, scroll it into view, ring it, and put the cursor there. */
+  async function jumpToIssue() {
+    const first = issues[0];
     if (!first) return;
     const at = blocks.findIndex((b) => b.memberIds.includes(first.programExerciseId));
     if (at >= 0 && at !== current) goTo(at);
     await tick();
-    const el = document.getElementById(`kg-${first.key}`);
+    const el = document.getElementById(`${CELL_ID[first.field]}-${first.key}`);
     if (!el) return;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     el.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
@@ -453,9 +467,9 @@
     cardioProblem = null;
     const built = buildPortalLog(session, { rows, cardio, readiness, notes, date, flags, startedAt, prepDone }, byYou);
     if ("error" in built) {
-      if (built.error === "kg") {
-        kgChecked = true;
-        await jumpToMissing();
+      if ("sets" in built) {
+        cellsChecked = true;
+        await jumpToIssue();
         return;
       }
       if (built.error === "nothing") {
@@ -981,9 +995,9 @@
 
       <div class="savebar">
         <div role="alert" class="alerts">
-          {#if missingKg.length > 0}
-            <button type="button" class="err err-btn" onclick={jumpToMissing}>
-              {missingKg.length === 1 ? t("log.needKgOne") : t("log.needKg", { n: missingKg.length })}<Icon name="chevron" />
+          {#if issues.length > 0}
+            <button type="button" class="err err-btn" onclick={jumpToIssue}>
+              {issueLine}<Icon name="chevron" />
             </button>
           {:else if error}<p class="err">{error}</p>{/if}
         </div>
@@ -996,6 +1010,7 @@
 {#snippet setItem(r: PortalRow, inRound: boolean)}
   {@const i = rows.findIndex((x) => x.key === r.key)}
   {@const target = targetOf(r)}
+  {@const errors = cellErrors(r)}
   <li class="set">
     <div class="set-head">
       <!-- the row's name over its target: in a round the header says the set, so the row names the exercise -->
@@ -1025,12 +1040,15 @@
           onmode={(m) => (rows = setLoad(rows, r.key, m))}
           added={!!exerciseOf(r.programExerciseId)?.bodyweight}
           id={`kg-${r.key}`}
-          error={missingKeys.has(r.key) ? t("log.kgCell") : undefined}
+          error={errors.weight}
           errorId={`kg-${r.key}-err`}
           text={loadText(r)}
           label={`${r.name} ${t("log.set", { n: r.setNumber })}, ${exerciseOf(r.programExerciseId)?.bodyweight ? t("log.addedUnit", { unit: wUnit }) : wUnit}`} step={weightStepIn()} min={0} max={units.weight === "lb" ? 1300 : 600} from={r.rx?.targetWeightKg != null ? showLoad(r.rx.targetWeightKg) : null} />
       {/if}
       <LogStepper
+        id={`reps-${r.key}`}
+        error={errors.reps}
+        errorId={`reps-${r.key}-err`}
         bind:value={rows[i].reps}
         label={`${r.name} ${t("log.set", { n: r.setNumber })}, ${r.timed ? t("log.seconds") : t("log.reps")}`}
         unit={r.timed ? t("log.seconds") : t("log.reps")}

@@ -1,7 +1,7 @@
 import { localDateOf, mainWork, movementPrep, PortalWeek, PortalWeekDto, sessionDateIn, type PortalExercise, type PortalLogEntry, type PortalSession, type PortalSet } from "@pt/shared";
 import { cardioFormOf as planForm, cardioFormOfLog, cardioLogOf, readCardioForm, type CardioForm, type CardioFormError } from "$lib/cardioForm";
 import { EMPTY_READINESS, parseFlags, readinessInput, parseReadiness, sessionFlags, type ExerciseFlags, type ReadinessForm } from "$lib/logFlags";
-import { asPrescribed, cellNumber, isBlank, rowsToSave, setSkipReason, skipExercise, toLoggedSet, withExtraSet, type Prescription, type SheetRow } from "$lib/logSheet";
+import { asPrescribed, cellNumber, isBlank, setSkipReason, skipExercise, toLoggedSet, withExtraSet, type Prescription, type SheetField, type SheetRow } from "$lib/logSheet";
 import type { PortalLogInput } from "$lib/api/portalTypes";
 import { uuid } from "$lib/uuid";
 import { asSent, draftLoad, savedLoad, startLoad, type LoadMode } from "$lib/loadMode";
@@ -153,7 +153,7 @@ export function prepTicked(session: Pick<PortalSession, "exercises">, done: read
 export function saveSummary(session: PortalSession, f: Pick<PortalLogForm, "rows" | "prepDone">): { sets: number; prep: { done: number; total: number } | null } {
   const total = movementPrep(session.exercises).length;
   return {
-    sets: session.kind === "cardio" ? 0 : rowsToSave([...f.rows]).length,
+    sets: session.kind === "cardio" ? 0 : f.rows.map(asSent).filter(toLog).length,
     prep: total > 0 && session.kind !== "cardio" ? { done: prepTicked(session, f.prepDone).length, total } : null,
   };
 }
@@ -172,20 +172,47 @@ export function durationOf(f: Pick<PortalLogForm, "startedAt" | "date">, now: nu
 export type BuildResult =
   | { input: PortalLogInput; sets: number }
   | { error: "nothing" | "activity" | Exclude<CardioFormError, "modality"> }
-  /** Weighted sets saved with no kg: how many, and the first one's slot (to page to it). */
-  | { error: "kg"; sets: number; programExerciseId: string };
+  /** Sets with a cell still to fill: which, how many, and the first one's slot (to page to it). */
+  | { error: "kg" | "reps"; sets: number; programExerciseId: string };
 
 /**
- * Filled sets left in kg mode with no kg. Exempt: BW sets (no load is their answer), and
+ * A set this log means to hold: every prescribed one not marked missed, and an added one with
+ * anything in it (an added set left blank just isn't sent). 0 is an answer, a blank isn't.
+ */
+const toLog = (r: PortalRow): boolean => !r.skipped && (!r.extra || !isBlank(r.weight) || !isBlank(r.reps) || !isBlank(r.rpe));
+
+/** One cell that stops the save. */
+export interface CellIssue {
+  key: string;
+  programExerciseId: string;
+  field: SheetField;
+  /** The set counts seconds, not reps. */
+  timed: boolean;
+}
+
+/** What still has to be filled in before the log can be saved, in the order the sets are on the page. */
+export function cellIssues(session: PortalSession, rows: readonly PortalRow[]): CellIssue[] {
+  const noKg = new Set(setsMissingKg(session, rows).map((r) => r.key));
+  const holds = timedSlots(session);
+  return rows.map(asSent).filter(toLog).flatMap((r) => {
+    const at = { key: r.key, programExerciseId: r.programExerciseId, timed: r.timed ?? holds.has(r.programExerciseId) };
+    return [...(noKg.has(r.key) ? [{ ...at, field: "weight" as const }] : []), ...(isBlank(r.reps) ? [{ ...at, field: "reps" as const }] : [])];
+  });
+}
+
+/** Slots whose every set is prescribed in seconds, for rows of an older draft that don't say `timed`. */
+const timedSlots = (session: PortalSession) =>
+  new Set(session.exercises.filter((e) => e.prescribedSets.length > 0 && e.prescribedSets.every((s) => s.durationSeconds != null)).map((e) => e.id));
+
+/**
+ * Sets to log left in kg mode with no kg. Exempt: BW sets (no load is their answer), and
  * timed holds (prescribed in seconds, so the page shows no kg cell), read from the session
  * as well as the rows, so a draft saved by an older version (no `timed` on its rows) still
  * checks right. 0 kg is an answer, not a blank.
  */
 export function setsMissingKg(session: PortalSession, rows: readonly PortalRow[]): PortalRow[] {
-  const timed = new Set(
-    session.exercises.filter((e) => e.prescribedSets.length > 0 && e.prescribedSets.every((s) => s.durationSeconds != null)).map((e) => e.id),
-  );
-  return rowsToSave([...rows]).filter((r) => r.load !== "bw" && !timed.has(r.programExerciseId) && !r.timed && isBlank(r.weight));
+  const timed = timedSlots(session);
+  return rows.filter(toLog).filter((r) => r.load !== "bw" && !timed.has(r.programExerciseId) && !r.timed && isBlank(r.weight));
 }
 
 /** The save payload, or why there's nothing to save yet. */
@@ -212,10 +239,10 @@ export function buildPortalLog(session: PortalSession, f: PortalLogForm, replace
       sets: 0,
     };
   }
-  const saved = rowsToSave(f.rows.map(asSent));
+  const saved = f.rows.map(asSent).filter(toLog);
   if (saved.length === 0) return { error: "nothing" };
-  const missing = setsMissingKg(session, saved);
-  if (missing.length > 0) return { error: "kg", sets: missing.length, programExerciseId: missing[0].programExerciseId };
+  const [first, ...more] = cellIssues(session, f.rows);
+  if (first) return { error: first.field === "weight" ? "kg" : "reps", sets: 1 + more.filter((i) => i.field === first.field).length, programExerciseId: first.programExerciseId };
   // pain and whole-exercise skips: the same flags the trainer's sheet sends, so the pain signal fires
   const flags = sessionFlags(f.rows, f.flags ?? {});
   const prepDone = prepTicked(session, f.prepDone);

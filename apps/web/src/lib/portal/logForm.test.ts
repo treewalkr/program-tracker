@@ -3,6 +3,7 @@ import type { PortalSession } from "@pt/shared";
 import { EMPTY_READINESS, setFlagNote, toggleFlag } from "$lib/logFlags";
 import { setSkipReason, skipExercise, withExtraSet, withoutExtra } from "$lib/logSheet";
 import { buildPortalLog, cachedLastWeekSession, cachedSession, cachedWeekDto, cardioFormOf, defaultLogDate, draftWrite, extraRow, formOfSession, parsePortalDraft, portalDraftKey, portalWeekCacheJson, portalWeekDtoCacheJson, portalDraftJson, readPortalDraft, rowsOfSession, sameForm, saveSummary, setLoad, setsMissingKg, touchedExercises, type PortalLogForm, type PortalRow } from "./logForm";
+import * as logForm from "./logForm";
 
 const exerciseSession: PortalSession = {
   id: "ps1", name: "Lower", kind: "exercises", seq: 1, weekday: 1, order: 0, cardio: null, log: null,
@@ -125,9 +126,42 @@ describe("portal log form", () => {
     expect(buildPortalLog(exerciseSession, f, true)).toMatchObject({ input: { onDuplicate: "replace" } });
   });
 
-  test("nothing entered, or cardio with no activity, can't be saved", () => {
+  test("a set not marked missed needs its reps: never typed, or cleared", () => {
+    const toFailure: PortalSession = structuredClone(exerciseSession);
+    toFailure.exercises[0].prescribedSets[1] = { setNumber: 2, type: "working", reps: 0, amrap: true, targetWeightKg: 60 };
+    // the to-failure set opens blank: the save asks instead of leaving the set out
+    const f = form(toFailure);
+    expect(f.rows[1].reps).toBe("");
+    expect(buildPortalLog(toFailure, f, false)).toEqual({ error: "reps", sets: 1, programExerciseId: "pe1" });
+    // cleared reps never go out as the prescribed ones; a cleared hold asks for its seconds
+    f.rows[0].reps = null;
+    f.rows[2].reps = "";
+    expect(buildPortalLog(toFailure, f, false)).toEqual({ error: "reps", sets: 3, programExerciseId: "pe1" });
+    expect(logForm.cellIssues(toFailure, f.rows).map((i) => [i.key, i.field, i.timed])).toEqual([["pe1:1", "reps", false], ["pe1:2", "reps", false], ["pe2:1", "reps", true]]);
+    // missed says it didn't happen, and a typed zero is an answer
+    f.rows[0] = { ...f.rows[0], reps: 6 };
+    f.rows[1] = { ...f.rows[1], reps: 0 };
+    f.rows[2] = { ...f.rows[2], skipped: true };
+    const ok = buildPortalLog(toFailure, f, false);
+    if (!("input" in ok)) throw new Error("expected input");
+    expect(ok.input.sets.map((s) => [s.setNumber, s.reps])).toEqual([[1, 6], [2, 0]]);
+  });
+
+  test("an added set with a weight needs its reps; one left blank isn't sent", () => {
+    const f = form(exerciseSession);
+    const x = extraRow(f.rows[1], 3);
+    f.rows = [f.rows[0], f.rows[1], { ...x, weight: 90 }, f.rows[2]];
+    expect(buildPortalLog(exerciseSession, f, false)).toEqual({ error: "reps", sets: 1, programExerciseId: "pe1" });
+    f.rows[2] = x;
+    expect(buildPortalLog(exerciseSession, f, false)).toMatchObject({ sets: 3 });
+    expect(saveSummary(exerciseSession, f).sets).toBe(3);
+  });
+
+  test("nothing to log, or cardio with no activity, can't be saved", () => {
     const empty = form(exerciseSession, { rows: rowsOfSession(exerciseSession).map((r) => ({ ...r, weight: "", reps: "" })) });
-    expect(buildPortalLog(exerciseSession, empty, false)).toEqual({ error: "nothing" });
+    expect(buildPortalLog(exerciseSession, empty, false)).toEqual({ error: "kg", sets: 2, programExerciseId: "pe1" });
+    const missed = form(exerciseSession, { rows: rowsOfSession(exerciseSession).map((r) => ({ ...r, skipped: true })) });
+    expect(buildPortalLog(exerciseSession, missed, false)).toEqual({ error: "nothing" });
     expect(buildPortalLog(cardio, form(cardio, { cardio: { ...cardioFormOf(null) } }), false)).toEqual({ error: "activity" });
     const f = form(cardio, { readiness: { energy: 7, sleep: 4, soreness: null }, notes: " good " });
     f.cardio.rpe = 4;
