@@ -502,7 +502,7 @@ function canon(v: unknown): string {
 }
 
 /** Mirrors the API: a repeated session or exercise id is replaced on save. The demo's own ids aren't UUIDs, so any id counts as valid. */
-const uniqueIds = (weeks: ProgramWeekDto[]) => withSoundIds(weeks as ProgramWeek[], () => true) as ProgramWeekDto[];
+const uniqueIds = (weeks: ProgramWeekDto[], logged?: ReadonlySet<string>) => withSoundIds(weeks as ProgramWeek[], () => true, logged) as ProgramWeekDto[];
 
 /** Mirrors the API: a week draft is refused (409) once its week is logged or its program changed. */
 function assertWeekDraftApplies(gen: GenerationDto) {
@@ -1152,7 +1152,8 @@ const rawMockApi: TrainerApi = {
     // and which later edits would change behind the "saved" version.
     const updated: ProgramDto = {
       ...current,
-      weeks: uniqueIds(JSON.parse(JSON.stringify(weeks))),
+      // a repeated session id that a log names stays, as in the API
+      weeks: uniqueIds(JSON.parse(JSON.stringify(weeks)), new Set(state.logs.flatMap((l) => (l.programId === id && l.programSessionId ? [l.programSessionId] : [])))),
       version: current.version + 1,
       // like the API: an edit to the live program puts new content live, so its editor approved it
       ...(current.status === "active" ? { approvedBy: "me" } : {}),

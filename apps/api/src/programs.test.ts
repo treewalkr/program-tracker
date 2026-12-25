@@ -302,6 +302,36 @@ describe.skipIf(!dbUp)("session and exercise ids in a saved program", () => {
       await db.delete(clients).where(eq(clients.id, member.id));
     }
   });
+
+  test("a repeated session id that has logs stays in every week, so each log keeps the week of its date", async () => {
+    const [member] = await db.insert(clients).values({ trainerId: await getDefaultTrainerId(), name: "ZZ-TEST Old Ids", email: `zz-old-ids-${crypto.randomUUID()}@test.dev` }).returning();
+    try {
+      const squat = (await call("GET", "/v1/exercises?q=squat")).body[0].id;
+      const [w1] = weeksWith(squat);
+      const made = await call("POST", "/v1/programs", { name: "Old", clientId: member.id, weeks: [w1] });
+      // as an older build stored it: weeks 2 and 3 copied with week 1's session id
+      const weeks = [1, 2, 3].map((week) => ({ ...structuredClone(w1), week }));
+      await db.update(programs).set({ sessions: weeks as never }).where(eq(programs.id, made.body.id));
+      const id = w1.sessions[0].id;
+      const sessionIds = (p: any) => p.weeks.map((w: any) => w.sessions[0].id);
+      const log = await call("POST", "/v1/logs/sessions", {
+        clientId: member.id,
+        programId: made.body.id,
+        programSessionId: id,
+        date: localDateOf(Date.now()),
+        sets: [{ exerciseId: squat, programExerciseId: w1.sessions[0].exercises[0].id, setNumber: 1, type: "working", weightKg: 60, reps: 5 }],
+      });
+      expect(log.status).toBe(201);
+      expect(sessionIds((await call("PUT", `/v1/programs/${made.body.id}`, { weeks })).body)).toEqual([id, id, id]);
+      // with no log on it there is nothing to keep: weeks 2 and 3 get their own
+      await call("DELETE", `/v1/logs/sessions/${log.body.id}`);
+      const after = sessionIds((await call("PUT", `/v1/programs/${made.body.id}`, { weeks })).body);
+      expect(after[0]).toBe(id);
+      expect(new Set(after).size).toBe(3);
+    } finally {
+      await db.delete(clients).where(eq(clients.id, member.id));
+    }
+  });
 });
 
 describe.skipIf(!dbUp)("deleting a program", () => {

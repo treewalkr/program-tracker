@@ -1,8 +1,8 @@
 import { Elysia, t } from "elysia";
-import { and, count, desc, eq, ne, notExists, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, ne, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, programExamples, programs, sessionLogs, trainers } from "@pt/db";
-import { localDateOf, Phasing, ProgramWeeksWrite, startsOnIssue, withSoundIds } from "@pt/shared";
+import { localDateOf, Phasing, ProgramWeeksWrite, repeatedSessionIds, startsOnIssue, withSoundIds } from "@pt/shared";
 import { trainerContext } from "../lib/trainer-context";
 import { recordProgramEdit } from "../lib/llm-feedback";
 import { ProgramModel } from "../models/programs";
@@ -115,7 +115,15 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
         return status(409, { error: STALE_SAVE });
       }
 
-      const update: Record<string, unknown> = { sessions: withSoundIds(parsed.data), version: current.version + 1 };
+      const repeated = repeatedSessionIds(parsed.data);
+      const logged = repeated.length
+        ? await db
+            .selectDistinct({ id: sessionLogs.programSessionId })
+            .from(sessionLogs)
+            .where(and(eq(sessionLogs.programId, params.id), inArray(sessionLogs.programSessionId, repeated)))
+        : [];
+      const sessions = withSoundIds(parsed.data, undefined, new Set(logged.map((l) => l.id!)));
+      const update: Record<string, unknown> = { sessions, version: current.version + 1 };
       if (body.phasing !== undefined) {
         const phasing = parsePhasing(body.phasing);
         if (!phasing.ok) {
