@@ -81,7 +81,7 @@
   import WeekPlanRows from "$lib/components/WeekPlanRows.svelte";
   import PasteImport from "$lib/components/PasteImport.svelte";
   import TrainingGoalPicker from "$lib/components/TrainingGoalPicker.svelte";
-  import { GoalList } from "$lib/goalList.svelte";
+  import type { GoalList } from "$lib/goalList.svelte";
   import { keptGoal, nextBlockGoal } from "$lib/trainingGoals";
   import { roleEntries } from "$lib/roleGates";
   import ProgramSessionCard from "./ProgramSessionCard.svelte";
@@ -105,6 +105,8 @@
    */
   interface Props {
     clientId: string;
+    /** The page's training goals (one list for the chat and what's open beside it). */
+    goals: GoalList;
     /** The member's first name. */
     member: string;
     /** No program yet: saving creates the member's first. */
@@ -127,14 +129,13 @@
     onsummary?: (draft: HandCardDraft) => void;
   }
 
-  let { clientId, member, first, start, scheme = null, onclose, onstart, onsaved, ondiscard, onsummary }: Props = $props();
+  let { clientId, goals, member, first, start, scheme = null, onclose, onstart, onsaved, ondiscard, onsummary }: Props = $props();
 
   let client = $state<ClientDto | null>(null);
   let catalog = $state<ExerciseDto[]>([]);
   let types = $state<SessionTypeDto[]>([]);
   let schemes = $state<PeriodizationSchemeDto[]>([]);
   let hidden = $state<string[]>([]);
-  const goals = new GoalList(api);
   /** The goal a new draft opens with: the member's current block's. */
   let startGoal: string | null = null;
   const roles = $derived(roleEntries(page.data.session));

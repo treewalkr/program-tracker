@@ -207,8 +207,9 @@
   let examples = $state<ProgramExampleDto[]>([]);
   let lastChoice = $state<WeeksChoice>("same");
   let schemeList = $state<BriefScheme[]>([]);
-  /** The trainer's training goals (the account's, not the member's). */
+  /** The trainer's training goals (the account's, not the member's): one list for the briefs, the hand draft and the program panel. */
   const goals = new GoalList(api);
+  $effect(() => goals.watch());
   const roles = $derived(roleEntries(page.data.session));
   const templates = $derived(briefTemplates(own));
   /** The member's sessions a week and training days (read-only on a block brief), and today (its start date starts from it). */
@@ -2202,6 +2203,7 @@
     {#key `${id}:${handScheme}`}
       <HandDraft
         clientId={id}
+        {goals}
         member={firstName}
         first={!programs.length}
         start={handParam}
@@ -2218,6 +2220,7 @@
       <ProgramPanel
         clientId={id}
         programId={programParam}
+        {goals}
         member={firstName}
         onclose={closeProgram}
         onchange={programChanged}

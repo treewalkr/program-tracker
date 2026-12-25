@@ -170,6 +170,7 @@
     return created;
   }
   const goals = new GoalList(api);
+  $effect(() => goals.watch());
   const goalSave = new GoalSave({ api, goals, program: () => program });
   /** A type labels the session for the whole block: copy it to the same session (kind + seq) in every
    *  week — every same-letter week in an A/B block, since A and B sessions differ. */

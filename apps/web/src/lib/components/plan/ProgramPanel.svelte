@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { page } from "$app/state";
   import { planChatOnly } from "$lib/api/auth";
@@ -30,6 +30,7 @@
   import WeekCalendar from "$lib/components/WeekCalendar.svelte";
   import PhasingEditor from "$lib/components/PhasingEditor.svelte";
   import TrainingGoalPicker from "$lib/components/TrainingGoalPicker.svelte";
+  import type { GoalList } from "$lib/goalList.svelte";
   import { roleEntries } from "$lib/roleGates";
   import DirChip from "$lib/components/DirChip.svelte";
   import ClientDeloadRule from "$lib/components/ClientDeloadRule.svelte";
@@ -72,6 +73,8 @@
   interface Props {
     clientId: string;
     programId: string;
+    /** The page's training goals (one list for the chat and what's open beside it). */
+    goals: GoalList;
     /** The member's first name. */
     member: string;
     onclose: () => void;
@@ -83,7 +86,7 @@
     ondeleted?: (programId: string) => void;
   }
 
-  let { clientId, programId, member, onclose, onchange, onfill, ondeleted }: Props = $props();
+  let { clientId, programId, goals, member, onclose, onchange, onfill, ondeleted }: Props = $props();
 
   const guard = createLeaveGuard({
     dirty: () => panel.dirty,
@@ -93,7 +96,7 @@
     }),
     save: () => panel.save(),
   });
-  const panel = new ProgramPanel({ api, ask: (o) => guard.ask(o), onchange: (p) => onchange?.(p) });
+  const panel = new ProgramPanel({ api, goals: untrack(() => goals), ask: (o) => guard.ask(o), onchange: (p) => onchange?.(p) });
 
   $effect(() => {
     void panel.load(clientId, programId);

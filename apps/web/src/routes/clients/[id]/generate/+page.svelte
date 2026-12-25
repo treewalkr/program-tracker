@@ -82,6 +82,7 @@
   const provider = $derived(providers.find((p) => p.id === providerId) ?? null);
   /** Until they're read (or if they can't be) the block keeps the current program's goal. */
   const goals = new GoalList(api);
+  $effect(() => goals.watch());
   /** The new block's goal: the current program's until the trainer picks another. */
   let goalId = $state<string | null>(null);
   const roles = $derived(roleEntries(page.data.session));

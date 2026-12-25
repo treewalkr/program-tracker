@@ -42,7 +42,7 @@ import type {
 import type { Answer, AskOptions } from "$lib/leaveGuard.svelte";
 import { isDeloaded, type DeloadUndo } from "$lib/deloadUndo";
 import { clientDeload } from "$lib/draftReview";
-import { GoalList } from "$lib/goalList.svelte";
+import type { GoalList } from "$lib/goalList.svelte";
 import { GoalSave } from "$lib/goalSave.svelte";
 import { loadPlanProgram } from "$lib/pageLoads";
 import { validateProgramDoc } from "$lib/programDoc";
@@ -101,6 +101,8 @@ export interface ProgramPanelDeps {
   api: TrainerApi;
   /** The page's confirm dialog (the leave guard's asker): A/B off asks which routine to keep. */
   ask: (opts: AskOptions) => Promise<Answer>;
+  /** The page's training goals, shared with the brief beside the panel. */
+  goals: GoalList;
   /** Today, local (YYYY-MM-DD); tests pin it. */
   today?: string;
   /** After a save, a start date change or activation: the page refreshes its own copy. */
@@ -199,7 +201,7 @@ export class ProgramPanel {
 
   constructor(deps: ProgramPanelDeps) {
     this.#deps = deps;
-    this.goals = new GoalList(deps.api);
+    this.goals = deps.goals;
     this.goal = new GoalSave({ api: deps.api, goals: this.goals, program: () => this.program, onsaved: (p) => deps.onchange?.(p) });
     if (deps.today) this.today = deps.today;
   }

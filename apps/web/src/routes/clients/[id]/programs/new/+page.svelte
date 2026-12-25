@@ -99,6 +99,7 @@
   }
 
   const goals = new GoalList(api);
+  $effect(() => goals.watch());
   let goalId = $state<string | null>(null);
   /** A kept draft's goal is gone or archived since: said once, until the next pick. */
   let goalNotice = $state<string | null>(null);

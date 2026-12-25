@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { mockApi } from "$lib/api/mock/api";
 import type { ProgramDto, ProgramExampleDto, SessionLogDto, TrainerApi } from "$lib/api/types";
 import type { Answer, AskOptions } from "$lib/leaveGuard.svelte";
+import { GoalList } from "$lib/goalList.svelte";
 import { ProgramPanel } from "./programPanel.svelte";
 
 /**
@@ -109,8 +110,10 @@ function fakeApi(): TrainerApi {
 }
 
 async function open(): Promise<ProgramPanel> {
+  const api = fakeApi();
   const panel = new ProgramPanel({
-    api: fakeApi(),
+    api,
+    goals: new GoalList(api),
     today: TODAY,
     ask: async (o) => {
       asked.push(o);
@@ -161,7 +164,7 @@ describe("ProgramPanel: opening", () => {
   });
 
   test("another member's program opens as theirs, never editable", async () => {
-    const panel = new ProgramPanel({ api: fakeApi(), today: TODAY, ask: async () => answer });
+    const panel = new ProgramPanel({ api: fakeApi(), goals: new GoalList(fakeApi()), today: TODAY, ask: async () => answer });
     await panel.load("someone-else", stored.id);
     expect(panel.foreignOwner).toBe(ctx.member.id);
     expect(panel.program).toBeNull();

@@ -4,6 +4,7 @@ import { BIG_ROSTER_SIZE } from "$lib/api/mock/bigRoster";
 import type { TrainerApi } from "$lib/api/types";
 import { localIso } from "$lib/overview";
 import { GoalList } from "./goalList.svelte";
+import { ProgramPanel } from "./plan/programPanel.svelte";
 import { loadDraftEditing, loadGenerateForm, loadLogPage, loadMember, loadNewProgram, loadOverview, loadPlanBrief, loadPlanCanvas, loadPlanChat, loadPlanHand, loadPlanProgram, loadPlanStarts, loadPlanThreads, loadProgramEditing, loadTeamPage, loadWhosNext } from "./pageLoads";
 
 /**
@@ -192,6 +193,25 @@ describe("the training goals", () => {
       expect(goals.list).toBeNull();
     });
   }
+
+  test("the plan chat's brief, hand draft and program panel share one list: one read, and a goal added in the panel is in the brief's", async () => {
+    const m = await live();
+    const { api, counts } = counting();
+    const goals = new GoalList(api);
+    await loadPlanBrief(api, m.id, goals);
+    const panel = new ProgramPanel({ api, goals, ask: async () => "cancel" as never });
+    await panel.load(m.id, m.programId);
+    await loadPlanHand(api, m.id, goals);
+    expect(counts.trainingGoals).toBe(1);
+    const saved = mockState.trainingGoals;
+    try {
+      const made = await panel.goals.add("Added in the panel");
+      expect(goals.nameOf(made.id)).toBe("Added in the panel");
+      expect(counts.trainingGoals).toBe(1);
+    } finally {
+      mockState.trainingGoals = saved;
+    }
+  });
 
   test("a program page nobody can pick on (an assistant, an archived program) reads none", async () => {
     const { api, counts } = counting();
