@@ -1020,7 +1020,7 @@
       {#if !r.timed}
         <!-- the load held or added: BW is none. kg is stored; the member sees and types their own unit -->
         <LoadCell
-          bind:value={() => kgCells.get(r.key, rows[i].weight), (v) => (rows[i].weight = kgCells.set(r.key, v))}
+          bind:value={() => kgCells.get(r.key, rows[i].weight, r.rx?.targetWeightKg), (v) => (rows[i].weight = kgCells.set(r.key, v))}
           mode={r.load}
           onmode={(m) => (rows = setLoad(rows, r.key, m))}
           added={!!exerciseOf(r.programExerciseId)?.bodyweight}

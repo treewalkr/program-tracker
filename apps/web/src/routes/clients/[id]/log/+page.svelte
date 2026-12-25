@@ -1435,6 +1435,8 @@
       ? d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
       : fmtDay(localIso(d));
   };
+  /** A kg the sheet offers for a set: its target on the plate grid, last time's load as it was lifted. */
+  const kgShown = (r: Row, kg: number) => (kg === r.rx?.targetWeightKg ? showLoad(kg) : showWeight(kg));
   /**
    * Placeholder = what "as prescribed" would log, so a blank cell reads as the
    * plan. With no kg in the plan, the suggested load stands in for it.
@@ -1848,11 +1850,11 @@
                   {@const hint = (f: SheetField) => (lastCell?.key === r.key && lastCell.field === f ? "done" : "next")}
                   <div class="c-kg" data-cell={`${r.key}:weight`}>
                     {#if r.timed}
-                      <LogStepper bind:value={() => kgCells.get(r.key, r.weight), (v) => (r.weight = kgCells.set(r.key, v))} label={`${label}, ${weightUnit()}`} unit={weightUnit()} step={weightStepIn()} min={0} max={Math.ceil(showWeight(600))} from={p.weight != null ? showLoad(p.weight) : null} placeholder={p.weight != null ? String(showLoad(p.weight)) : "—"} error={fe?.weight} errorId={`${r.key}-weight-err`} copied={isCopied(r, "weight")} enterkeyhint={hint("weight")} onedit={() => edited(r.key, "weight")} oncommit={() => fillKg(r.key)} />
+                      <LogStepper bind:value={() => kgCells.get(r.key, r.weight, r.rx?.targetWeightKg), (v) => (r.weight = kgCells.set(r.key, v))} label={`${label}, ${weightUnit()}`} unit={weightUnit()} step={weightStepIn()} min={0} max={Math.ceil(showWeight(600))} from={p.weight != null ? kgShown(r, p.weight) : null} placeholder={p.weight != null ? String(kgShown(r, p.weight)) : "—"} error={fe?.weight} errorId={`${r.key}-weight-err`} copied={isCopied(r, "weight")} enterkeyhint={hint("weight")} onedit={() => edited(r.key, "weight")} oncommit={() => fillKg(r.key)} />
                     {:else}
                       {@const added = isBodyweight(r.exerciseId)}
                       <!-- the load held or added: BW is none, and the set logs no kg -->
-                      <LoadCell compact bind:value={() => kgCells.get(r.key, r.weight), (v) => (r.weight = kgCells.set(r.key, v))} mode={r.load} onmode={(m) => switchLoad(r.key, m)} {added} label={`${label}, ${added ? `added ${weightUnit()}` : weightUnit()}`} text={loadText(label)} step={weightStepIn()} min={0} max={Math.ceil(showWeight(600))} from={p.weight != null ? showLoad(p.weight) : null} placeholder={p.weight != null ? String(showLoad(p.weight)) : "—"} error={fe?.weight} errorId={`${r.key}-weight-err`} copied={isCopied(r, "weight")} enterkeyhint={hint("weight")} onedit={() => edited(r.key, "weight")} oncommit={() => fillKg(r.key)} />
+                      <LoadCell compact bind:value={() => kgCells.get(r.key, r.weight, r.rx?.targetWeightKg), (v) => (r.weight = kgCells.set(r.key, v))} mode={r.load} onmode={(m) => switchLoad(r.key, m)} {added} label={`${label}, ${added ? `added ${weightUnit()}` : weightUnit()}`} text={loadText(label)} step={weightStepIn()} min={0} max={Math.ceil(showWeight(600))} from={p.weight != null ? kgShown(r, p.weight) : null} placeholder={p.weight != null ? String(kgShown(r, p.weight)) : "—"} error={fe?.weight} errorId={`${r.key}-weight-err`} copied={isCopied(r, "weight")} enterkeyhint={hint("weight")} onedit={() => edited(r.key, "weight")} oncommit={() => fillKg(r.key)} />
                     {/if}
                   </div>
                   <div class="c-reps" data-cell={`${r.key}:reps`}>
