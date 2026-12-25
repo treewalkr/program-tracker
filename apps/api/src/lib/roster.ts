@@ -19,7 +19,7 @@ const statusRank = sql<number>`case ${clients.status} when 'active' then 0 when 
 
 /**
  * One page of the trainer's client roster with each row's training status:
- * last session day, active program + block week, and open-signal count.
+ * last session day, active program (its training goal + block week), and open-signal count.
  * Paging and sorting happen in SQL; program/week/attention only for the page.
  * `counts` honour `q` but not `status`, so status tabs show what they'd give.
  * `all` is everyone still on the roster (active + paused): archived members
@@ -95,7 +95,7 @@ export async function clientRoster(trainerId: string, query: RosterQuery, now = 
     if (!p) return null;
     const own = logs.filter((l) => l.programId === p.id).map((l) => ({ ...l, sets: [] }));
     const program = toSignalProgram(p);
-    return { id: p.id, name: p.name, week: weekOf(program, own, now), weeks: blockLength(program) };
+    return { id: p.id, name: p.name, goalName: p.goalName, week: weekOf(program, own, now), weeks: blockLength(program) };
   };
 
   const items = rows.map(({ client: c, lastSessionAt }) => ({
