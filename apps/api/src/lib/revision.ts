@@ -15,6 +15,7 @@ import {
   conversationToText,
 } from "../ai/prompt";
 import { loadContext } from "./context";
+import { goalNameFor } from "./training-goals";
 import { deregisterGeneration, registerGeneration } from "../ai/cancellation";
 
 export type RevisionResult =
@@ -173,6 +174,7 @@ export async function runRevision(
           targetDirective,
           target,
           direction: parent.direction ?? ctx.programDirection,
+          goal: await goalNameFor(parent, ctx.programGoal),
           trainerInstructions: "",
         };
         messages = buildWeekRevisionMessages({
@@ -189,8 +191,10 @@ export async function runRevision(
           .update(aiGenerations)
           .set({ exampleProgramIds: ctx.examples.map((e) => e.programId) })
           .where(eq(aiGenerations.id, generation.id));
+        const goal = await goalNameFor(parent, ctx.programGoal);
         messages = buildRevisionMessages({
           ...ctx,
+          goal,
           block,
           trainerInstructions: "",
           direction: parent.direction,
@@ -198,7 +202,7 @@ export async function runRevision(
           feedback: shared.feedback,
           conversation: shared.conversation,
         });
-        context = contextSnapshot(ctx, { ...shared, direction: parent.direction, trainerInstructions: "" });
+        context = contextSnapshot(ctx, { ...shared, goal, direction: parent.direction, trainerInstructions: "" });
       }
     } else {
       context = shared;

@@ -166,6 +166,8 @@ export interface GenerationContext {
   roleLabels?: RoleLabel[];
   trainerInstructions: string;
   direction?: string | null;
+  /** What this block is for: the name of the training goal the trainer picked. Absent or null = none, and no line. */
+  goal?: string | null;
   learnedPreferences?: string | null;
   /** Active coaching rules (trainer-confirmed), client rules first. */
   coachingRules?: CoachingRulePrompt[];
@@ -191,6 +193,10 @@ export interface CoachingRulePrompt {
   /** "client" = this client only; "always" = every client. */
   scope: "client" | "always";
 }
+
+/** The block's training goal as a prompt line, or nothing without one (so a prompt with no goal is unchanged). */
+export const trainingGoalLine = (goal: string | null | undefined): string[] =>
+  goal ? [`TRAINING GOAL (this block, trainer's choice; the phase plan sits under it): ${goal}`] : [];
 
 export const COACHING_RULES_HEADER =
   "COACHING RULES (confirmed by the trainer — follow strictly; client rules override general ones):";
@@ -605,6 +611,7 @@ export function buildGenerationMessages(ctx: GenerationContext) {
     ctx.client.limitations
       ? `LIMITATIONS (hard constraints): ${ctx.client.limitations}`
       : "LIMITATIONS: none listed",
+    ...trainingGoalLine(ctx.goal),
     ...oneRepMaxLines(ctx.client),
     ...(ctx.client.cardioTarget ? [cardioTargetLine(ctx.client.cardioTarget)] : []),
     ...hrProfileLines(ctx),
@@ -826,6 +833,7 @@ export function buildRevisionMessages(ctx: RevisionContext): { system: string; u
     ctx.client.limitations
       ? `LIMITATIONS (hard constraints): ${ctx.client.limitations}`
       : "LIMITATIONS: none listed",
+    ...trainingGoalLine(ctx.goal),
     ...oneRepMaxLines(ctx.client),
     ...(ctx.client.cardioTarget ? [cardioTargetLine(ctx.client.cardioTarget)] : []),
     ...hrProfileLines(ctx),
@@ -935,6 +943,7 @@ export function buildWeekMessages(ctx: WeekContext): { system: string; user: str
     ctx.client.limitations
       ? `LIMITATIONS (hard constraints): ${ctx.client.limitations}`
       : "LIMITATIONS: none listed",
+    ...trainingGoalLine(ctx.goal),
     ...oneRepMaxLines(ctx.client),
     ...hrProfileLines(ctx),
     "",
@@ -1024,6 +1033,7 @@ export function buildWeekRevisionMessages(ctx: WeekRevisionContext): { system: s
     ctx.client.limitations
       ? `LIMITATIONS (hard constraints): ${ctx.client.limitations}`
       : "LIMITATIONS: none listed",
+    ...trainingGoalLine(ctx.goal),
     ...oneRepMaxLines(ctx.client),
     ...hrProfileLines(ctx),
     "",
@@ -1374,6 +1384,7 @@ export function buildChatSystem(ctx: ChatContext): string {
     ctx.client.limitations
       ? `LIMITATIONS (hard constraints): ${ctx.client.limitations}`
       : "LIMITATIONS: none listed",
+    ...trainingGoalLine(ctx.goal),
     ...oneRepMaxLines(ctx.client),
     ...(ctx.client.cardioTarget ? [cardioTargetLine(ctx.client.cardioTarget)] : []),
     ...hrProfileLines(ctx),

@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, inArray, isNull } from "drizzle-orm";
-import { aiGenerations, clients, db, exercises, programs, trainers, trainingGoals } from "@pt/db";
+import { desc, eq, inArray, isNull } from "drizzle-orm";
+import { aiGenerations, clients, db, exercises, llmBlobs, llmCalls, programs, trainers, trainingGoals } from "@pt/db";
 import { assertTestDatabaseUrl } from "./testing/test-db";
+import { MOCK_DRAFT } from "./ai/mock";
+import { buildChatSystem, buildFillMessages, buildGenerationMessages, buildRevisionMessages, buildWeekMessages, buildWeekRevisionMessages } from "./ai/prompt";
 import { getDefaultTrainerId } from "./lib/trainer";
 import { app } from "./app";
 
@@ -29,6 +31,40 @@ const call = async (method: string, path: string, body?: unknown) => {
 };
 
 const ARCHIVED = { status: 422, body: { error: "That training goal is archived. Restore it or pick another." } };
+
+const lineFor = (name: string) => `TRAINING GOAL (this block, trainer's choice; the phase plan sits under it): ${name}`;
+
+describe("the training goal in the prompt builders", () => {
+  const base = {
+    client: { name: "Ann", goals: "strength", limitations: "bad knee", sessionsPerWeek: 2, trainingDays: null, cardioTarget: null },
+    previousProgram: null,
+    periodization: null,
+    chainBalance: null,
+    history: [],
+    catalog: [],
+    trainerInstructions: "",
+  };
+  const week = { targetWeek: 2, plannedWeeks: 4, targetDirective: null, target: null };
+  const revision = { previousDraft: MOCK_DRAFT, feedback: "less volume" };
+  const builders: Record<string, (goal: { goal?: string | null }) => string> = {
+    block: (g) => buildGenerationMessages({ ...base, ...g }).user,
+    fill: (g) => buildFillMessages({ ...base, ...g, block: { weeks: 4, alternate: false, lockedWeeks: [1] }, programName: "P", plan: null, lockedWeeks: [] }).user,
+    revision: (g) => buildRevisionMessages({ ...base, ...g, ...revision }).user,
+    "chat turn on a draft": (g) => buildRevisionMessages({ ...base, ...g, ...revision, outputContract: "proposal" }).user,
+    week: (g) => buildWeekMessages({ ...base, ...g, ...week }).user,
+    "week revision": (g) => buildWeekRevisionMessages({ ...base, ...g, ...week, ...revision }).user,
+    chat: (g) => buildChatSystem({ ...base, ...g, latestDraft: null }),
+  };
+  for (const [name, render] of Object.entries(builders)) {
+    test(`${name}: one line right after LIMITATIONS, and with no goal the text is unchanged`, () => {
+      const plain = render({});
+      expect(plain).not.toContain("TRAINING GOAL");
+      expect(render({ goal: null })).toBe(plain);
+      const limits = "LIMITATIONS (hard constraints): bad knee\n";
+      expect(render({ goal: "Hypertrophy" })).toBe(plain.replace(limits, `${limits}${lineFor("Hypertrophy")}\n`));
+    });
+  }
+});
 
 describe.skipIf(!dbUp)("a block's training goal", () => {
   let trainerId = "";
@@ -137,6 +173,77 @@ describe.skipIf(!dbUp)("a block's training goal", () => {
       expect(g).toMatchObject({ status: 201, body: { goalId: null } });
       expect((await call("PATCH", `/v1/programs/${p.id}/goal`, { goalId: other.id })).status).toBe(200);
       expect(await approve(g.body.id)).toMatchObject({ status: 201, body: { id: p.id, goalId: other.id, goalName: other.name } });
+    }
+  });
+
+  /** The newest AI call for this client: its prompt's goal lines and the goal the log keeps. */
+  const lastCall = async (clientId: string, purpose: string) => {
+    const [c] = await db.select().from(llmCalls).where(eq(llmCalls.clientId, clientId)).orderBy(desc(llmCalls.createdAt)).limit(1);
+    expect(c.purpose).toBe(purpose as typeof c.purpose);
+    const blobs = await db.select().from(llmBlobs).where(inArray(llmBlobs.sha256, c.requestBlobIds.map((r) => r.sha)));
+    const lines = blobs.flatMap((b) => b.content.split("\n")).filter((l) => l.startsWith("TRAINING GOAL"));
+    return { lines, logged: (c.context as Record<string, unknown>).goal ?? null };
+  };
+  const planned = (name: string) => ({ lines: [lineFor(name)], logged: name });
+  const NONE = { lines: [], logged: null };
+
+  test("the prompt and its log carry the goal: a block's pick, the program's for a week, a fill and the chat; nothing without one", async () => {
+    const [goal, other, clientId] = [await custom(), await custom(), await newClient()];
+    const p = await program(clientId, goal.id);
+    await call("PATCH", `/v1/programs/${p.id}/status`, { status: "active" });
+    await generate({ clientId, basedOnProgramId: p.id, goalId: other.id });
+    expect(await lastCall(clientId, "block_generate")).toEqual(planned(other.name));
+    await generate({ clientId, basedOnProgramId: p.id });
+    expect(await lastCall(clientId, "block_generate")).toEqual(planned(goal.name));
+    await generate({ clientId, basedOnProgramId: p.id, goalId: null });
+    expect(await lastCall(clientId, "block_generate")).toEqual(NONE);
+    const week = () => generate({ clientId, basedOnProgramId: p.id, targetWeek: 2 });
+    const fill = () => call("POST", "/v1/ai/fill", { clientId, basedOnProgramId: p.id, providerId: "mock" });
+    const ask = () => call("POST", "/v1/ai/chat", { clientId, message: "how is it going?", providerId: "mock" });
+    for (const [run, purpose] of [[week, "week_generate"], [fill, "fill_generate"], [ask, "chat_qa"]] as const) {
+      await run();
+      expect(await lastCall(clientId, purpose)).toEqual(planned(goal.name));
+    }
+    await call("PATCH", `/v1/programs/${p.id}/goal`, { goalId: null });
+    await week();
+    expect(await lastCall(clientId, "week_generate")).toEqual(NONE);
+  });
+
+  test("a revision and a chat turn on a draft plan under the draft's goal (block) or the program's now (week)", async () => {
+    const [goal, other, clientId] = [await custom(), await custom(), await newClient()];
+    const p = await program(clientId, goal.id);
+    await call("PATCH", `/v1/programs/${p.id}/status`, { status: "active" });
+    const block = (await generate({ clientId, basedOnProgramId: p.id, goalId: other.id })).body;
+    const week = (await generate({ clientId, basedOnProgramId: p.id, targetWeek: 2 })).body;
+    // the mock provider skips the prompt on a revision, so these two turns go to a real one with its network stubbed
+    const before = { key: process.env.DEEPSEEK_API_KEY, fetch: globalThis.fetch };
+    process.env.DEEPSEEK_API_KEY = "test-key";
+    const answers = (content: unknown) => {
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })) as unknown as typeof fetch;
+    };
+    try {
+      const turn = (id: string) => call("POST", "/v1/ai/chat/turn", { clientId, generationId: id, message: "why this split?", providerId: "deepseek" });
+      answers({ reply: "Because.", proposal: null });
+      expect((await turn(block.id)).status).toBe(201);
+      expect(await lastCall(clientId, "proposal_turn")).toEqual(planned(other.name));
+      expect((await turn(week.id)).status).toBe(201);
+      expect(await lastCall(clientId, "proposal_turn")).toEqual(planned(goal.name));
+      // a revision runs on the draft's own provider
+      await db.update(aiGenerations).set({ providerId: "deepseek", model: "deepseek-flash" }).where(inArray(aiGenerations.id, [block.id, week.id]));
+      answers(block.draft);
+      expect((await call("POST", `/v1/ai/generations/${block.id}/revise`, { message: "less volume" })).body.goalId).toBe(other.id);
+      expect(await lastCall(clientId, "revision")).toEqual(planned(other.name));
+      answers(week.draft);
+      expect((await call("POST", `/v1/ai/generations/${week.id}/revise`, { message: "less volume" })).body.goalId).toBeNull();
+      expect(await lastCall(clientId, "week_revision")).toEqual(planned(goal.name));
+    } finally {
+      globalThis.fetch = before.fetch;
+      if (before.key === undefined) delete process.env.DEEPSEEK_API_KEY;
+      else process.env.DEEPSEEK_API_KEY = before.key;
     }
   });
 });

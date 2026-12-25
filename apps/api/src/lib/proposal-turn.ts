@@ -8,6 +8,7 @@ import { providerRuntime, resolveEffort, ContextError } from "../ai/runtime";
 import { buildRevisionMessages, buildWeekRevisionMessages } from "../ai/prompt";
 import { loadContext } from "./context";
 import { deadWeekDraft } from "./fill";
+import { goalNameFor } from "./training-goals";
 
 export const ProposalTurnOutput = z.object({
   reply: z.string().min(1).max(4000),
@@ -126,6 +127,7 @@ export async function runProposalTurn(
       targetDirective: targetPlan?.directive ?? null,
       target: targetPlan?.target ?? null,
       direction: parent.direction ?? ctx.programDirection,
+      goal: await goalNameFor(parent, ctx.programGoal),
       trainerInstructions: "",
     };
     context = contextSnapshot(ctx, { ...week, ...shared, basedOnProgramVersion: basedProg?.version ?? null });
@@ -139,9 +141,11 @@ export async function runProposalTurn(
     });
   } else {
     const ctx = await loadContext(parent.trainerId, parent.clientId, parent.basedOnProgramId);
-    context = contextSnapshot(ctx, { ...shared, direction: parent.direction, trainerInstructions: "" });
+    const goal = await goalNameFor(parent, ctx.programGoal);
+    context = contextSnapshot(ctx, { ...shared, goal, direction: parent.direction, trainerInstructions: "" });
     messages = buildRevisionMessages({
       ...ctx,
+      goal,
       trainerInstructions: "",
       direction: parent.direction,
       previousDraft: parent.draft!,

@@ -106,7 +106,7 @@ export async function answerChat(
   }));
 
   const providerMessages: ProviderChatMessage[] = [
-    { role: "system", content: buildChatSystem({ ...ctx, latestDraft, handEdits: historyRows.some((r) => r.kind === "edit") }) },
+    { role: "system", content: buildChatSystem({ ...ctx, goal: ctx.programGoal, latestDraft, handEdits: historyRows.some((r) => r.kind === "edit") }) },
     ...history,
     { role: "user", content: message },
   ];
@@ -116,6 +116,7 @@ export async function answerChat(
     builder: "buildChatSystem",
     links: { trainerId, clientId: body.clientId, generationId: latestGen?.id ?? null },
     context: contextSnapshot(ctx, {
+      goal: ctx.programGoal,
       latestGenerationId: latestGen?.id ?? null,
       latestDraft,
       historyMessageIds: historyRows.map((r) => r.id),

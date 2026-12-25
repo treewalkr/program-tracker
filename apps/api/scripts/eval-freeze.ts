@@ -187,7 +187,8 @@ async function freezeFromDb(): Promise<Frozen> {
     const src = s.kind === "fill" ? active : undefined;
     if (s.kind === "fill" && !src) throw new Error(`client ${s.n} has no active program to fill`);
     const ctx = await loadContext(s.client.trainerId, s.client.id, s.kind === "fill" ? null : active?.id ?? null);
-    const { catalog: _c, programDirection: _d, ...unresolved } = ctx;
+    // The goal is trainer-typed text the scrub knows nothing about, so it never reaches a file (and no case gets its prompt line).
+    const { catalog: _c, programDirection: _d, programGoal: _g, ...unresolved } = ctx;
     // loadContext shows an exercise outside the library + this trainer's catalog as its raw id (production does too);
     // the fixture names it from the program's stored name, else any exercise row (another trainer's, archived).
     const storedName = new Map(

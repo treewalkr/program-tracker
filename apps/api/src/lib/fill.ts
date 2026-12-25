@@ -88,6 +88,7 @@ export async function startFill(
     plan: program.phasing ?? null,
     lockedWeeks,
     direction: program.direction ?? null,
+    goal: program.goalName,
     trainerInstructions: body.instructions ?? "",
   });
 
@@ -115,7 +116,7 @@ export async function startFill(
       purpose: "fill_generate",
       builder: "buildFillMessages",
       links: { trainerId, clientId: body.clientId, generationId: generation.id },
-      context: contextSnapshot(ctx, { basedOnProgramId: program.id, basedOnProgramVersion: program.version, block, trainerInstructions: body.instructions ?? "" }),
+      context: contextSnapshot(ctx, { basedOnProgramId: program.id, basedOnProgramVersion: program.version, block, goal: program.goalName, trainerInstructions: body.instructions ?? "" }),
       messages: [
         { role: "system", content: messages.system },
         { role: "user", content: messages.user },

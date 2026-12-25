@@ -55,6 +55,7 @@ export async function startBlock(trainerId: string, body: BlockBody, personId: s
     ...ctx,
     block,
     direction: body.direction ?? null,
+    goal: picked.goal.goalName,
     trainerInstructions: body.instructions ?? "",
   });
 
@@ -87,6 +88,7 @@ export async function startBlock(trainerId: string, body: BlockBody, personId: s
       context: contextSnapshot(ctx, {
         basedOnProgramId: body.basedOnProgramId ?? null,
         direction: body.direction ?? null,
+        goal: picked.goal.goalName,
         trainerInstructions: body.instructions ?? "",
         block,
       }),

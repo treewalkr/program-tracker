@@ -1,5 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
-import { db, trainingGoals, type TrainingGoalRow } from "@pt/db";
+import { db, trainingGoals, type AiGenerationRow, type TrainingGoalRow } from "@pt/db";
 import { TRAINING_GOAL_PRESETS } from "@pt/shared";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -76,4 +76,12 @@ export async function draftGoal(q: typeof db | Tx, goalId: string | null): Promi
   if (!goalId) return NO_GOAL;
   const [row] = await q.select().from(trainingGoals).where(eq(trainingGoals.id, goalId)).for("share");
   return row ? { goalId: row.id, goalName: row.name } : NO_GOAL;
+}
+
+/**
+ * The goal name a turn on this draft plans under: a block draft's own pick, else
+ * (week, fill) the goal its program has now (`programGoal` from loadContext).
+ */
+export async function goalNameFor(gen: Pick<AiGenerationRow, "kind" | "goalId">, programGoal: string | null): Promise<string | null> {
+  return gen.kind === "block" ? (await draftGoal(db, gen.goalId)).goalName : programGoal;
 }

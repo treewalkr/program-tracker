@@ -233,6 +233,8 @@ export async function loadContext(
     chainBalance,
     examples,
     programDirection: basedOnProgram?.direction ?? null,
+    /** The based-on program's training goal, by name. A block draft may take another: the caller sets `goal`. */
+    programGoal: basedOnProgram?.goalName ?? null,
     learnedPreferences: combinePreferenceDocs(trainerDoc, clientDoc),
     // Trainer-confirmed rules only (proposed/retired never reach a prompt).
     coachingRules: await loadActiveRules(trainerId, clientId),
