@@ -147,6 +147,26 @@ describe("portal log form", () => {
     expect(ok.input.sets.map((s) => [s.setNumber, s.reps])).toEqual([[1, 6], [2, 0]]);
   });
 
+  test("a number out of range is caught before sending, named by set and cell", () => {
+    const f = form(exerciseSession);
+    f.rows[0].rpe = 75;
+    f.rows[1] = { ...f.rows[1], weight: 1000, reps: 201 };
+    f.rows[2].reps = 3601;
+    expect(buildPortalLog(exerciseSession, f, false)).toEqual({ error: "range", sets: 1, programExerciseId: "pe1" });
+    const at = (rows: PortalRow[]) => logForm.cellIssues(exerciseSession, rows).map((i) => [i.key, i.field, i.kind]);
+    expect(at(f.rows)).toEqual([["pe1:1", "rpe", "range"], ["pe1:2", "weight", "range"], ["pe1:2", "reps", "range"], ["pe2:1", "reps", "range"]]);
+    // the limits themselves pass: 600 kg, 200 reps, an hour on a hold, RPE 1 and 10
+    f.rows[0] = { ...f.rows[0], weight: 600, reps: 200, rpe: 10 };
+    f.rows[1] = { ...f.rows[1], weight: 0, reps: 0, rpe: 1 };
+    f.rows[2].reps = 3600;
+    expect(at(f.rows)).toEqual([]);
+    f.rows[0].reps = 7.5;
+    expect(at(f.rows)).toEqual([["pe1:1", "reps", "whole"]]);
+    // a set that didn't happen has nothing to fix
+    f.rows[0].skipped = true;
+    expect(at(f.rows)).toEqual([]);
+  });
+
   test("an added set with a weight needs its reps; one left blank isn't sent", () => {
     const f = form(exerciseSession);
     const x = extraRow(f.rows[1], 3);

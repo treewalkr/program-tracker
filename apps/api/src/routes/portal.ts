@@ -12,7 +12,7 @@ import {
   deleteClientSession,
 } from "../lib/client-auth";
 import { clientContext } from "../lib/client-context";
-import { createSessionLog, deleteSessionLog, refineCardioLog, refineLogKind, SessionLogFields } from "../lib/log-service";
+import { createSessionLog, deleteSessionLog, findProgramSession, refineCardioLog, refineLogKind, SessionLogFields } from "../lib/log-service";
 import { loadPortalProgress, loadPortalWeek, portalWeekContext } from "../lib/portal";
 import { ErrorBody, oneOf } from "../models/shared";
 import { UnitsModel } from "../models/account";
@@ -209,6 +209,8 @@ export const portalRoutes = new Elysia({ prefix: "/v1/portal", tags: ["portal"] 
       // this week's sessions, plus last week's as a grace window (a Sunday session remembered on Monday)
       const lastWeek = ctx.lastWeekSessionIds.has(input.programSessionId);
       if (!lastWeek && !ctx.currentSessionIds.has(input.programSessionId)) {
+        // the coach took the session out, or started another program, while the form was open
+        if (!findProgramSession(ctx.program.sessions, input.programSessionId)) return status(422, { error: "this session isn't in your program any more" });
         return status(422, { error: "only this week's and last week's sessions can be logged" });
       }
       if (input.date > latest) return status(422, { error: "date is in the future" });

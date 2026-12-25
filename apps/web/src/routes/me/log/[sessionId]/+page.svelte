@@ -5,7 +5,7 @@
   import { refusalKey } from "$lib/portal/permissions";
   import { addDays, groupKind, localDateOf, modalityMetric, movementPrep, type PortalSession, type PortalWeek } from "@pt/shared";
   import { portalApi, PortalDuplicateError, type PortalLogInput, type PortalSavedLog } from "$lib/api/portal";
-  import { blocksOf, repsMax, roundBreaks, roundOrder, setSkipReason, skipExercise, unskipExercise, withExtraSet, withoutExtra, MAX_SETS, SKIP_REASONS, type RoundBreak, type SkipReason } from "$lib/logSheet";
+  import { blocksOf, LOG_KG_MAX, repsMax, roundBreaks, roundOrder, setSkipReason, skipExercise, unskipExercise, withExtraSet, withoutExtra, MAX_SETS, SKIP_REASONS, type RoundBreak, type SkipReason } from "$lib/logSheet";
   import { EMPTY_READINESS, FLAG_NOTE_MAX, setFlagNote, toggleFlag, type ExerciseFlags, type ReadinessForm } from "$lib/logFlags";
   import LogStepper from "$lib/components/LogStepper.svelte";
   import LoadCell, { type LoadCellText } from "$lib/components/LoadCell.svelte";
@@ -48,6 +48,7 @@
   import RestTimer, { restActive } from "$lib/portal/RestTimer.svelte";
   import { restOf } from "$lib/portal/restTimer";
   import { PortalTimeoutError, SAVE_TIMEOUT_MS, withTimeout } from "$lib/portal/timeout";
+  import { saveRefusal } from "$lib/portal/saveRefusal";
   import { duplicateAction, mayHaveLanded, replacingLog } from "$lib/portal/saveRetry";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -57,7 +58,7 @@
   import InputNote from "$lib/ui/InputNote.svelte";
   import Pill from "$lib/ui/Pill.svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
-  import { showLoad, units, weightCells, weightStepIn } from "$lib/units.svelte";
+  import { showLoad, showWeight, units, weightCells, weightStepIn } from "$lib/units.svelte";
 
   let { data } = $props();
   /** Weight cells in the member's unit (kg passes straight through). */
@@ -115,6 +116,8 @@
   let cellsChecked = $state(false);
   let saving = $state(false);
   let error = $state<string | null>(null);
+  /** The save was refused because the coach changed the session or program: the error line reloads it. */
+  let behind = $state(false);
   let saved = $state<{ log: PortalSavedLog; sets: number; replaced: boolean; skipped: boolean; pain: boolean; prep?: { done: number; total: number } | null } | null>(null);
   let undoing = $state(false);
   let undone = $state(false);
@@ -135,12 +138,22 @@
   /** A set's cell errors by field, as the cells show them. */
   const cellErrors = (r: PortalRow) => Object.fromEntries(issues.filter((i) => i.key === r.key).map((i) => [i.field, cellErrorText(i, !!r.extra)])) as Partial<Record<CellIssue["field"], string>>;
   const cellErrorText = (i: CellIssue, extra: boolean) =>
-    i.field === "weight" ? t("log.kgCell") : i.timed ? t(extra ? "log.secondsCellExtra" : "log.secondsCell") : t(extra ? "log.repsCellExtra" : "log.repsCell");
+    i.kind === "whole"
+      ? t("log.wholeOnly")
+      : i.kind === "range"
+        ? i.field === "weight"
+          ? t("log.kgRange", { max: Math.floor(showWeight(LOG_KG_MAX)).toLocaleString("en-US"), unit: wUnit })
+          : t(i.field === "rpe" ? "log.rpeRange" : i.timed ? "log.secondsRange" : "log.repsRange")
+        : i.field === "weight" ? t("log.kgCell") : i.timed ? t(extra ? "log.secondsCellExtra" : "log.secondsCell") : t(extra ? "log.repsCellExtra" : "log.repsCell");
   /** The save bar's line: what the first set to fix is missing, and how many are missing the same. */
   const issueLine = $derived.by(() => {
     const first = issues[0];
     if (!first) return "";
-    const n = issues.filter((i) => i.field === first.field && i.timed === first.timed).length;
+    if (first.kind !== "missing") {
+      const r = rows.find((x) => x.key === first.key);
+      return r ? t("log.fixCell", { name: r.name, n: r.setNumber, problem: cellErrorText(first, !!r.extra) }) : "";
+    }
+    const n = issues.filter((i) => i.kind === "missing" && i.field === first.field && i.timed === first.timed).length;
     if (first.field === "weight") return n === 1 ? t("log.needKgOne") : t("log.needKg", { n });
     if (first.timed) return n === 1 ? t("log.needSecondsOne") : t("log.needSeconds", { n });
     return n === 1 ? t("log.needRepsOne") : t("log.needReps", { n });
@@ -216,6 +229,7 @@
     undone = false;
     announce = "";
     error = null;
+    behind = false;
     restored = false;
     merged = false;
     otherTab = false;
@@ -451,6 +465,8 @@
   async function jumpToIssue() {
     const first = issues[0];
     if (!first) return;
+    // the RPE cells may be folded away
+    if (first.field === "rpe") showRpe = true;
     const at = blocks.findIndex((b) => b.memberIds.includes(first.programExerciseId));
     if (at >= 0 && at !== current) goTo(at);
     await tick();
@@ -464,6 +480,7 @@
   async function save() {
     if (!session || saving) return;
     error = null;
+    behind = false;
     cardioProblem = null;
     const built = buildPortalLog(session, { rows, cardio, readiness, notes, date, flags, startedAt, prepDone }, byYou);
     if ("error" in built) {
@@ -524,9 +541,10 @@
     } else if (e instanceof PortalTimeoutError) {
       error = t("log.timeout");
     } else {
-      const status = (e as { status?: unknown }).status;
-      // the server's schema refused a value: say so, never "check your connection"
-      error = status === 422 ? (/invalid log/.test((e as Error).message) ? t("log.invalid") : t("log.notThisWeek")) : t("log.error");
+      // the server refused the save itself: say what it refused, never "check your connection"
+      const refusal = (e as { status?: unknown }).status === 422 ? saveRefusal((e as Error).message) : null;
+      error = t(refusal?.key ?? "log.error");
+      behind = !!refusal?.changed;
     }
   }
 
@@ -999,6 +1017,8 @@
             <button type="button" class="err err-btn" onclick={jumpToIssue}>
               {issueLine}<Icon name="chevron" />
             </button>
+          {:else if error && behind}
+            <button type="button" class="err err-btn" onclick={() => (flushDraft(), load(sessionId))}>{error}<Icon name="chevron" /></button>
           {:else if error}<p class="err">{error}</p>{/if}
         </div>
         <button type="submit" class="btn primary save" disabled={saving || (!!summary?.prep && summary.sets === 0)}>{saving ? t("log.saving") : saveLabel}</button>
@@ -1058,7 +1078,7 @@
         inputmode="numeric"
       />
       {#if showRpe}
-        <LogStepper bind:value={rows[i].rpe} label={`${r.name} ${t("log.set", { n: r.setNumber })}, RPE`} unit={`${t("log.rpe")} · ${t("log.optional")}`} step={0.5} min={1} max={10} from={r.rx?.targetRpe ?? 7} />
+        <LogStepper id={`rpe-${r.key}`} error={errors.rpe} errorId={`rpe-${r.key}-err`} bind:value={rows[i].rpe} label={`${r.name} ${t("log.set", { n: r.setNumber })}, RPE`} unit={`${t("log.rpe")} · ${t("log.optional")}`} step={0.5} min={1} max={10} from={r.rx?.targetRpe ?? 7} />
       {/if}
     </div>
     {/if}

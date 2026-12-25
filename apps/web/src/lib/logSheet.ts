@@ -59,6 +59,9 @@ const fieldMsg = (field: SheetField, timed = false): string =>
         : `Reps 0–${LOG_REPS_MAX}`
       : "RPE is 1–10";
 
+/** The heaviest set a log takes, in kg. */
+export const LOG_KG_MAX = 600;
+
 /** The most a set's reps cell takes: seconds on a set prescribed in seconds (an added one there too). */
 export const repsMax = (r: Pick<SheetRow, "timed">): number => (r.timed ? LOG_SECONDS_MAX : LOG_REPS_MAX);
 
@@ -119,7 +122,7 @@ export function validateRows(rows: SheetRow[]): FieldErrors {
       else if (!Number.isInteger(reps)) put(r.key, "reps", r.timed ? "Whole seconds only" : "Whole reps only");
     }
     const kg = cellNumber(r.weight);
-    if (kg !== undefined && (!Number.isFinite(kg) || kg < 0 || kg > 600)) put(r.key, "weight", fieldMsg("weight"));
+    if (kg !== undefined && (!Number.isFinite(kg) || kg < 0 || kg > LOG_KG_MAX)) put(r.key, "weight", fieldMsg("weight"));
     const rpe = cellNumber(r.rpe);
     if (rpe !== undefined && (!Number.isFinite(rpe) || rpe < 1 || rpe > 10)) put(r.key, "rpe", fieldMsg("rpe"));
   }

@@ -324,6 +324,7 @@ const rawMockPortalApi: PortalApi = {
     // this week's sessions, plus last week's as a grace window
     const lastWeek = ctx.lastWeekStart != null && weekSessions(ctx.program.weeks, ctx.currentWeek - 1).some((s) => s.id === input.programSessionId);
     if (!lastWeek && !weekSessions(ctx.program.weeks, ctx.currentWeek).some((s) => s.id === input.programSessionId)) {
+      if (!ctx.program.weeks.some((w) => w.sessions.some((s) => s.id === input.programSessionId))) throw fail(422, "this session isn't in your program any more");
       throw fail(422, "only this week's and last week's sessions can be logged");
     }
     if (input.date > today) throw fail(422, "date is in the future");

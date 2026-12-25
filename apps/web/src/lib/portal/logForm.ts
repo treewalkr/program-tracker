@@ -1,7 +1,7 @@
 import { localDateOf, mainWork, movementPrep, PortalWeek, PortalWeekDto, sessionDateIn, type PortalExercise, type PortalLogEntry, type PortalSession, type PortalSet } from "@pt/shared";
 import { cardioFormOf as planForm, cardioFormOfLog, cardioLogOf, readCardioForm, type CardioForm, type CardioFormError } from "$lib/cardioForm";
 import { EMPTY_READINESS, parseFlags, readinessInput, parseReadiness, sessionFlags, type ExerciseFlags, type ReadinessForm } from "$lib/logFlags";
-import { asPrescribed, cellNumber, isBlank, setSkipReason, skipExercise, toLoggedSet, withExtraSet, type Prescription, type SheetField, type SheetRow } from "$lib/logSheet";
+import { asPrescribed, cellNumber, isBlank, LOG_KG_MAX, repsMax, setSkipReason, skipExercise, toLoggedSet, withExtraSet, type Prescription, type SheetField, type SheetRow } from "$lib/logSheet";
 import type { PortalLogInput } from "$lib/api/portalTypes";
 import { uuid } from "$lib/uuid";
 import { asSent, draftLoad, savedLoad, startLoad, type LoadMode } from "$lib/loadMode";
@@ -172,8 +172,8 @@ export function durationOf(f: Pick<PortalLogForm, "startedAt" | "date">, now: nu
 export type BuildResult =
   | { input: PortalLogInput; sets: number }
   | { error: "nothing" | "activity" | Exclude<CardioFormError, "modality"> }
-  /** Sets with a cell still to fill: which, how many, and the first one's slot (to page to it). */
-  | { error: "kg" | "reps"; sets: number; programExerciseId: string };
+  /** Sets with a cell still to fill, or a number out of range: which, how many, and the first one's slot (to page to it). */
+  | { error: "kg" | "reps" | "range"; sets: number; programExerciseId: string };
 
 /**
  * A set this log means to hold: every prescribed one not marked missed, and an added one with
@@ -181,8 +181,9 @@ export type BuildResult =
  */
 const toLog = (r: PortalRow): boolean => !r.skipped && (!r.extra || !isBlank(r.weight) || !isBlank(r.reps) || !isBlank(r.rpe));
 
-/** One cell that stops the save. */
+/** One cell that stops the save: `missing` still blank, `range` a number no log takes, `whole` a part of a rep. */
 export interface CellIssue {
+  kind: "missing" | "range" | "whole";
   key: string;
   programExerciseId: string;
   field: SheetField;
@@ -190,13 +191,23 @@ export interface CellIssue {
   timed: boolean;
 }
 
-/** What still has to be filled in before the log can be saved, in the order the sets are on the page. */
+/** What stops the log from being saved, in the order the sets are on the page: the server's own limits, caught before sending. */
 export function cellIssues(session: PortalSession, rows: readonly PortalRow[]): CellIssue[] {
   const noKg = new Set(setsMissingKg(session, rows).map((r) => r.key));
   const holds = timedSlots(session);
   return rows.map(asSent).filter(toLog).flatMap((r) => {
     const at = { key: r.key, programExerciseId: r.programExerciseId, timed: r.timed ?? holds.has(r.programExerciseId) };
-    return [...(noKg.has(r.key) ? [{ ...at, field: "weight" as const }] : []), ...(isBlank(r.reps) ? [{ ...at, field: "reps" as const }] : [])];
+    const out: CellIssue[] = [];
+    const kg = cellNumber(r.weight);
+    if (noKg.has(r.key)) out.push({ ...at, field: "weight", kind: "missing" });
+    else if (kg !== undefined && !(kg >= 0 && kg <= LOG_KG_MAX)) out.push({ ...at, field: "weight", kind: "range" });
+    const reps = cellNumber(r.reps);
+    if (reps === undefined) out.push({ ...at, field: "reps", kind: "missing" });
+    else if (!(reps >= 0 && reps <= repsMax(at))) out.push({ ...at, field: "reps", kind: "range" });
+    else if (!Number.isInteger(reps)) out.push({ ...at, field: "reps", kind: "whole" });
+    const rpe = cellNumber(r.rpe);
+    if (rpe !== undefined && !(rpe >= 1 && rpe <= 10)) out.push({ ...at, field: "rpe", kind: "range" });
+    return out;
   });
 }
 
@@ -242,7 +253,10 @@ export function buildPortalLog(session: PortalSession, f: PortalLogForm, replace
   const saved = f.rows.map(asSent).filter(toLog);
   if (saved.length === 0) return { error: "nothing" };
   const [first, ...more] = cellIssues(session, f.rows);
-  if (first) return { error: first.field === "weight" ? "kg" : "reps", sets: 1 + more.filter((i) => i.field === first.field).length, programExerciseId: first.programExerciseId };
+  if (first) {
+    const error = first.kind !== "missing" ? "range" : first.field === "weight" ? "kg" : "reps";
+    return { error, sets: 1 + more.filter((i) => i.field === first.field && i.kind === first.kind).length, programExerciseId: first.programExerciseId };
+  }
   // pain and whole-exercise skips: the same flags the trainer's sheet sends, so the pain signal fires
   const flags = sessionFlags(f.rows, f.flags ?? {});
   const prepDone = prepTicked(session, f.prepDone);

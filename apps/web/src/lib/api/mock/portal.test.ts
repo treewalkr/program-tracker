@@ -169,7 +169,11 @@ describe("mock portal (the demo client over the trainer mock)", () => {
     const next = mockPortalWeek().weeks[1].sessions[0];
     await expect(
       mockPortalApi.log({ programSessionId: next.id, date: localDateOf(Date.now()), sets: [] }),
-    ).rejects.toMatchObject({ status: 422 });
+    ).rejects.toMatchObject({ status: 422, message: "only this week's and last week's sessions can be logged" });
+    // one the coach took out says so, like the API
+    await expect(
+      mockPortalApi.log({ programSessionId: "ps-gone", date: localDateOf(Date.now()), sets: [] }),
+    ).rejects.toMatchObject({ status: 422, message: "this session isn't in your program any more" });
   });
 
   test("demo ids are stable: ps-nat-<n> this week, ps-nat-next-<n> next week", () => {

@@ -27,6 +27,7 @@ describe.skipIf(!dbUp)("a log's limits, from both loggers", () => {
   let hang = "";
   let token = "";
   const session = crypto.randomUUID();
+  const nextWeek = crypto.randomUUID();
   const holdSlot = crypto.randomUUID();
   const liftSlot = crypto.randomUUID();
 
@@ -85,6 +86,7 @@ describe.skipIf(!dbUp)("a log's limits, from both loggers", () => {
               },
             ],
           },
+          { week: 2, sessions: [{ id: nextWeek, name: "Day A", seq: 1, order: 0, kind: "exercises", exercises: [{ id: crypto.randomUUID(), exerciseId: plank, order: 0, prescribedSets: [{ setNumber: 1, type: "working", reps: 5, amrap: false }] }] }] },
         ] as never,
       })
       .returning();
@@ -122,6 +124,14 @@ describe.skipIf(!dbUp)("a log's limits, from both loggers", () => {
     const [log] = await db.select({ id: sessionLogs.id }).from(sessionLogs).where(eq(sessionLogs.clientId, clientId));
     expect(await savedReps(log.id)).toHaveLength(400);
     for (const r of await both([...full, full[0]])) expect(r.status).toBe(422);
+  });
+
+  test("a session the coach took out of the program is refused in its own words, not as an old week", async () => {
+    const sets = [{ programExerciseId: liftSlot, exerciseId: plank, setNumber: 1, reps: 5 }];
+    const gone = await post("/v1/portal/logs", { programSessionId: crypto.randomUUID(), date: today, sets }, token);
+    expect([gone.status, gone.body.error]).toEqual([422, "this session isn't in your program any more"]);
+    const later = await post("/v1/portal/logs", { programSessionId: nextWeek, date: today, sets }, token);
+    expect([later.status, later.body.error]).toEqual([422, "only this week's and last week's sessions can be logged"]);
   });
 
   test("every other set stops at 200, and the refusal names the set and why", async () => {
