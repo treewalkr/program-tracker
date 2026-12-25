@@ -675,12 +675,15 @@ describe.skipIf(!dbUp)("view as trainer", () => {
       // the sweep really reached the seeding routes as Kai
       expect(statuses).toContain("200 /v1/chains/");
       expect(statuses).toContain("200 /v1/session-types/");
+      expect(statuses).toContain("200 /v1/training-goals/");
       expect(statuses).toContain("200 /v1/feedback/:id");
       expect(await snapshot()).toEqual(before);
 
       // and the seeded defaults still came back, unsaved
       const types = (await (await get("/v1/session-types", token)).json()) as unknown[];
       expect(types.length).toBeGreaterThan(0);
+      const goals = (await (await get("/v1/training-goals", token)).json()) as unknown[];
+      expect(goals).toHaveLength(9);
       const { chains } = (await (await get("/v1/chains", token)).json()) as { chains: unknown[] };
       expect(chains.length).toBeGreaterThan(0);
     } finally {

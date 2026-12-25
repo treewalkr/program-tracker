@@ -20,6 +20,7 @@ import {
   promptTemplates,
   roleLabels,
   sessionTypes,
+  trainingGoals,
 } from "@pt/db";
 import { isBuiltinRole } from "@pt/shared";
 
@@ -44,6 +45,7 @@ const NOUN = new Map<Owned, string>([
   [periodizationSchemes, "scheme"],
   [promptTemplates, "template"],
   [sessionTypes, "session type"],
+  [trainingGoals, "training goal"],
   [cardioModalities, "modality"],
   [cardioTemplates, "template"],
   [coachingRules, "rule"],
@@ -67,6 +69,7 @@ const PATH_OWNERS: [prefix: string, table: Owned, skip?: ((id: unknown) => boole
   ["/v1/schemes/", periodizationSchemes],
   ["/v1/ai/prompt-templates/", promptTemplates],
   ["/v1/session-types/", sessionTypes],
+  ["/v1/training-goals/", trainingGoals],
   ["/v1/modalities/", cardioModalities],
   ["/v1/cardio-templates/", cardioTemplates],
   ["/v1/ai/rules/", coachingRules],
@@ -83,6 +86,7 @@ const FIELD_OWNERS: [field: string, table: Owned][] = [
   ["basedOnProgramId", programs],
   ["createdFromProgramId", programs],
   ["generationId", aiGenerations],
+  ["goalId", trainingGoals],
 ];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
