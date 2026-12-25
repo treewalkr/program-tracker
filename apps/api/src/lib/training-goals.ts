@@ -49,17 +49,18 @@ export type GoalResolution = { ok: true; goal: ProgramGoal } | { ok: false; stat
  * - null: no goal, on purpose;
  * - an id: that goal, which must be live — unless it is the one `from` already
  *   has: a goal archived since is kept when nobody changed it.
- * The goal row is share-locked, so inside the transaction that stores the pick
- * a rename or delete of the goal waits and then sees it.
+ * The name always comes from the goal row, never from `from`: a rename may have
+ * committed since that was read. The row is share-locked, so inside the
+ * transaction that stores the pick a rename or delete waits and then sees it.
  */
 export async function resolveGoal(
   q: typeof db | Tx,
   trainerId: string,
   picked: string | null | undefined,
-  from: ProgramGoal | null
+  from: Pick<ProgramGoal, "goalId"> | null
 ): Promise<GoalResolution> {
   if (picked === undefined || (picked && picked === from?.goalId)) {
-    return { ok: true, goal: from ? { goalId: from.goalId, goalName: from.goalName } : NO_GOAL };
+    return { ok: true, goal: await draftGoal(q, from?.goalId ?? null) };
   }
   if (!picked) return { ok: true, goal: NO_GOAL };
   const [row] = await q.select().from(trainingGoals).where(and(eq(trainingGoals.id, picked), eq(trainingGoals.trainerId, trainerId))).for("share");
@@ -69,8 +70,8 @@ export async function resolveGoal(
 }
 
 /**
- * A block draft's goal as its program takes it, under the goal's name now (it may
- * have been renamed since the draft). Archived or not: it was picked while live.
+ * A goal already picked (by a draft, or by the program being copied), under its
+ * name now: it may have been renamed since. Archived or not: it was picked while live.
  */
 export async function draftGoal(q: typeof db | Tx, goalId: string | null): Promise<ProgramGoal> {
   if (!goalId) return NO_GOAL;

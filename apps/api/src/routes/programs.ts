@@ -81,7 +81,7 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
       return db.transaction(async (tx) => {
         const [source] = body.createdFromProgramId
           ? await tx
-              .select({ goalId: programs.goalId, goalName: programs.goalName })
+              .select({ goalId: programs.goalId })
               .from(programs)
               .where(and(eq(programs.id, body.createdFromProgramId), eq(programs.trainerId, trainerId)))
           : [];
@@ -199,7 +199,10 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
       db.transaction(async (tx) => {
         const [current] = await tx.select().from(programs).where(eq(programs.id, params.id)).for("update");
         if (!current) return status(404, { error: "program not found" });
-        const picked = await resolveGoal(tx, trainerId, body.goalId, current);
+        // Unchanged: nothing to write. This row is locked, so a rename in flight updates it after us or has
+        // already; taking the goal's lock here too would wait on that rename while it waits on this row.
+        if (body.goalId === current.goalId) return toProgramDetail(current);
+        const picked = await resolveGoal(tx, trainerId, body.goalId, null);
         if (!picked.ok) return status(picked.status, { error: picked.error });
         const [updated] = await tx.update(programs).set(picked.goal).where(eq(programs.id, params.id)).returning();
         return toProgramDetail(updated);

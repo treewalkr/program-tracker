@@ -39,7 +39,7 @@ export async function startBlock(trainerId: string, body: BlockBody, personId: s
   const effort = resolveEffort(rt, body.effort);
   // The trainer's block length and Weeks choice; else the current program's.
   const [current] = body.basedOnProgramId
-    ? await db.select({ sessions: programs.sessions, phasing: programs.phasing, goalId: programs.goalId, goalName: programs.goalName }).from(programs).where(eq(programs.id, body.basedOnProgramId))
+    ? await db.select({ sessions: programs.sessions, phasing: programs.phasing, goalId: programs.goalId }).from(programs).where(eq(programs.id, body.basedOnProgramId))
     : [];
   const picked = await resolveGoal(db, trainerId, body.goalId, current ?? null);
   if (!picked.ok) throw new ContextError(picked.status, picked.error);

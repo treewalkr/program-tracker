@@ -463,6 +463,32 @@ describe.skipIf(!dbUp)("a program's training goal", () => {
     expect((await create({ createdFromProgramId: source.id, goalId: power.id })).body).toMatchObject({ goalId: power.id, goalName: "Power" });
   });
 
+  test("a copy made while its goal is being renamed takes the new name; so does a program picking it", async () => {
+    const goal = await custom();
+    const source = (await create({ goalId: goal.id })).body;
+    const renamed = `Renamed ${crypto.randomUUID().slice(0, 8)}`;
+    // the rename as the route writes it, held open while the copy reads the source program
+    const started = await db.transaction(async (tx) => {
+      await tx.update(trainingGoals).set({ name: renamed }).where(eq(trainingGoals.id, goal.id));
+      await tx.update(programs).set({ goalName: renamed }).where(eq(programs.goalId, goal.id));
+      const requests = [create({ createdFromProgramId: source.id }), create({ createdFromProgramId: source.id, goalId: goal.id }), create({ goalId: goal.id })];
+      await Bun.sleep(250);
+      return { requests };
+    });
+    for (const made of await Promise.all(started.requests)) expect(made.body).toMatchObject({ goalId: goal.id, goalName: renamed });
+  });
+
+  test("setting the same goal again during its rename neither fails nor puts the old name back", async () => {
+    const goal = await custom();
+    const p = (await create({ goalId: goal.id })).body;
+    for (let i = 0; i < 6; i++) {
+      const name = `Renamed ${crypto.randomUUID().slice(0, 8)}`;
+      const [rename, set] = await Promise.all([call("PATCH", `/v1/training-goals/${goal.id}`, { name }), setGoal(p.id, goal.id)]);
+      expect([rename.status, set.status]).toEqual([200, 200]);
+      expect((await call("GET", `/v1/programs/${p.id}`)).body).toMatchObject({ goalId: goal.id, goalName: name });
+    }
+  });
+
   test("an archived goal can't be newly picked, but an inherited or unchanged one is fine", async () => {
     const goal = await custom();
     const source = (await create({ goalId: goal.id })).body;
