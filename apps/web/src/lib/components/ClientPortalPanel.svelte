@@ -84,7 +84,8 @@
       <span class="label">Access link</span>
       {#if portal.link}
         <div class="link-row">
-          <code class="link">{portal.link}</code>
+          <!-- data-feedback-secret: the link signs in as the member, so a feedback screenshot leaves it out -->
+          <code class="link" data-feedback-secret>{portal.link}</code>
           <CopyButton text={portal.link} label="Copy link" />
         </div>
       {:else}
@@ -103,7 +104,7 @@
           />
         </div>
         <div class="link-row">
-          <span class="msg" lang={lineLang}>{message}</span>
+          <span class="msg" lang={lineLang} data-feedback-secret>{message}</span>
           <CopyButton text={message} label="Copy message" />
         </div>
       </div>
