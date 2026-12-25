@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
-import { clients, db, feedbackItems, trainers } from "@pt/db";
+import { feedbackComments, clients, db, feedbackItems, trainers } from "@pt/db";
 import type { FeedbackContext } from "@pt/shared";
 import { parseStatuses } from "./lib/feedback";
 import { createSession, SESSION_COOKIE } from "./lib/auth";
@@ -118,6 +118,33 @@ describe.skipIf(!dbUp)("feedback routes", () => {
     const item = await json(await call("GET", `/v1/feedback/${created.id}`));
     expect(item.context.pageData).toEqual({ client: { name: "Ann", email: "[redacted]", note: "call [phone]" } });
     await db.delete(feedbackItems).where(eq(feedbackItems.id, created.id));
+  });
+
+  test("a ticket stored before links were masked doesn't hand one out", async () => {
+    const secret = "OldzZJ-dQ3qKi7ybRVaYht1YR4kwpjm_8lCL00MZQs";
+    const link = `https://pt.example.com/me/link/${secret}`;
+    const res = await call("POST", "/v1/feedback", { comment: "Old ticket", kind: "bug", context });
+    const { id: ticket } = await json(res);
+    try {
+      await call("POST", `/v1/feedback/${ticket}/comments`, { body: "Old reply" });
+      // as an older build stored them
+      await db.update(feedbackComments).set({ body: `Try ${link}` }).where(eq(feedbackComments.itemId, ticket));
+      await db
+        .update(feedbackItems)
+        .set({
+          comment: `Broken: ${link}`,
+          route: `/me/link/${secret}`,
+          context: { ...context, route: { path: `/me/link/${secret}`, id: "/me/link/[token]", params: { token: secret } }, target: { ...context.target, text: link, html: `<code>${link}</code>` } },
+        })
+        .where(eq(feedbackItems.id, ticket));
+      const one = JSON.stringify(await json(await call("GET", `/v1/feedback/${ticket}`)));
+      expect(one).toContain("Broken: https://pt.example.com/me/link/[token]");
+      expect(one).toContain("Try https://pt.example.com/me/link/[token]");
+      expect(one).not.toContain(secret);
+      expect(JSON.stringify(await json(await call("GET", "/v1/feedback")))).not.toContain(secret);
+    } finally {
+      await db.delete(feedbackItems).where(eq(feedbackItems.id, ticket));
+    }
   });
 
   test("stores no portal access link: comment, edit, reply, address or element, whatever the client sent", async () => {
