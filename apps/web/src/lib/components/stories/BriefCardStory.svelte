@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { CoachingRuleDto, InstructionTemplateDto } from "$lib/api/types";
   import type { LedgerRow } from "$lib/generateForm";
-  import { briefCheck, briefGoalName, briefPreview, briefSchemes, briefTemplates, type BriefProfile, type PlanBrief } from "$lib/plan/brief";
+  import { briefCheck, briefGoalId, briefGoalName, briefPreview, briefSchemes, briefTemplates, type BriefProfile, type PlanBrief } from "$lib/plan/brief";
   import { TRAINING_GOAL_PRESETS } from "@pt/shared";
   import { GoalList } from "$lib/goalList.svelte";
   import BriefCard from "../plan/BriefCard.svelte";
@@ -65,6 +65,7 @@
     createTrainingGoal: async (name) => ({ id: name, name, presetKey: null, archivedAt: null, usedIn: 0 }),
   });
   void goals.ensure();
+  const current = { goalId: "max_strength", goalName: "Max strength" };
   let sent = $state(0);
 </script>
 
@@ -76,7 +77,8 @@
     ledger={loading ? null : ledger}
     {goals}
     goaladd
-    goalName={briefGoalName(brief, { goalId: "max_strength", goalName: "Max strength" }, goals.list)}
+    goalId={briefGoalId(brief, current)}
+    goalName={briefGoalName(brief, current, goals.list)}
     preview={briefPreview(brief, check, { direction: standing }, null)}
     firstName="Maya"
     {lead}

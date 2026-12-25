@@ -39,6 +39,15 @@ export function nextBlockGoal(goals: readonly TrainingGoalDto[] | null, current:
   return id && goals?.some((g) => g.id === id && !g.archivedAt) ? id : null;
 }
 
+/**
+ * The goal "Try again" sends for a draft that failed: the one it had, or absent (inherit the
+ * program's) when it was archived or deleted since, as sending it again could only be refused.
+ */
+export function retryGoal(goals: readonly TrainingGoalDto[] | null, goalId: string | null | undefined): string | null | undefined {
+  if (!goalId || !goals) return goalId;
+  return goals.some((g) => g.id === goalId && !g.archivedAt) ? goalId : undefined;
+}
+
 /** What a form says when the goal it was kept with is gone. */
 export const GOAL_GONE = "The training goal this draft had was deleted, so it has no goal now. Pick another if you want one.";
 export const GOAL_ARCHIVED = "The training goal this draft had was archived, so it has no goal now. Pick another if you want one.";

@@ -17,7 +17,7 @@
     },
   });
 
-  const setup = { startsOn: '2026-12-07', focus: [] as string[], scheme: null, goalId: 'max_strength' };
+  const setup = { startsOn: '2026-12-07', focus: [] as string[], scheme: null };
   const block: PlanBrief = { mode: 'block', weeks: 6, choice: 'same', note: 'Deload this week, then an intensification block.', keep: false, selected: ['builtin:weekly-volume'], targetWeek: null, ...setup };
   const ab: PlanBrief = { ...block, choice: 'alternate', weeks: 5 };
   const week: PlanBrief = { mode: 'week', weeks: 6, choice: 'same', note: '', keep: false, selected: [], targetWeek: 3, ...setup };

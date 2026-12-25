@@ -76,6 +76,8 @@
     goals?: GoalList | null;
     /** The picker offers to add a goal (library.write). */
     goaladd?: boolean;
+    /** The goal its picker shows (`briefGoalId`: the pick, else the current program's). */
+    goalId?: string | null;
     /** The goal this draft plans under, by name: the block's pick, or (week, fill) the live program's. */
     goalName?: string | null;
     /** Evidence figures from the logs (e1RM change, sessions, RPE), shown under the lead. */
@@ -117,6 +119,7 @@
     schemes = [],
     goals = null,
     goaladd = false,
+    goalId = null,
     goalName = null,
     evidence = [],
     starters = [],
@@ -305,7 +308,7 @@
       <h4>Focus and direction</h4>
       {#if brief.mode === "block" && goals}
         <div class="goal">
-          <TrainingGoalPicker {goals} value={brief.goalId} currentName={goalName} onchange={(v) => (brief.goalId = v)} canAdd={goaladd} disabled={busy} />
+          <TrainingGoalPicker {goals} value={goalId} currentName={goalName} onchange={(v) => (brief.goalId = v)} canAdd={goaladd} disabled={busy} />
         </div>
       {:else if goalName}
         <p class="standing"><strong>Training goal</strong> · {goalName}</p>

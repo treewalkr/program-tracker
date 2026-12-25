@@ -10,6 +10,7 @@
   import { featureOn } from "$lib/access";
   import { planChatModeOf } from "$lib/api/auth";
   import { GoalList } from "$lib/goalList.svelte";
+  import { retryGoal } from "$lib/trainingGoals";
   import { roleEntries } from "$lib/roleGates";
   import { BRIEF_PARAMS, programHref, readBriefLink, type BriefLink } from "$lib/planRoutes";
   import { api } from "$lib/api";
@@ -75,7 +76,7 @@
   import { canRemember, chainTip, draftFollowUps, planTimeline, proposalStates, ruleLead, threadRules } from "$lib/plan/thread";
   import { activeRulesFor, ruleDecided, upsertRule } from "$lib/plan/rules";
   import { textAnchor } from "$lib/notes";
-  import { briefAsk, briefCheck, briefDefaults, briefEvidence, briefGoalName, briefPreview, briefSchemes, briefSetup, briefTemplates, fillPlan, periodContextLine, schemeAsk, sendBrief, upcomingWeek, weeksPhrase, type BriefScheme, type HandStart, type PlanBrief } from "$lib/plan/brief";
+  import { briefAsk, briefCheck, briefDefaults, briefEvidence, briefGoalId, briefGoalName, briefPreview, briefSchemes, briefSetup, briefTemplates, fillPlan, periodContextLine, schemeAsk, sendBrief, upcomingWeek, weeksPhrase, type BriefScheme, type HandStart, type PlanBrief } from "$lib/plan/brief";
   import { planShell } from "$lib/plan/shell.svelte";
   import { planPin, type PlanPin as PlanPinState } from "$lib/plan/pin";
   import { memberPick, type ModelPick } from "$lib/plan/modelPick";
@@ -178,6 +179,8 @@
     generationId: string | null;
     /** Week mode: the week the request named, when it isn't the upcoming one. */
     asked: number | null;
+    /** The goal it was sent with, by name: the locked card keeps it when the program's goal changes later. */
+    sentGoal?: string | null;
     /** The brief as it opened (its inputs landed): differs once the trainer edits it (the leave guard). */
     baseline?: string;
   };
@@ -910,6 +913,7 @@
     sendError = null;
     delete cancelledHere[clientId];
     turn.state = "sending";
+    turn.sentGoal = briefGoalName(turn.brief, turn.brief.mode === "block" ? current : liveProgram, goals.list);
     const cells = turn.brief.mode === "block" ? Array.from({ length: turn.brief.weeks }, (_, i) => i + 1) : turn.brief.mode === "week" ? [turn.brief.targetWeek ?? 0] : [...fill.writes];
     askNotifyPermission();
     let request: Promise<GenerationDto>;
@@ -1008,9 +1012,20 @@
   }
 
   /** Try again: re-send the brief that made this draft (as it stands), else the instructions it was sent with. */
-  function retry(g: GenerationDto, over: ModelOver | null = null) {
+  let retrying = false;
+  async function retry(g: GenerationDto, over: ModelOver | null = null) {
+    if (retrying) return;
     const turn = turns.find((t): t is BriefTurn => t.type === "brief" && t.generationId === g.id);
+    // Its goal may have been archived since: the block then takes the program's (`retryGoal`).
+    if (turn ? turn.brief.goalId : g.goalId) {
+      const clientId = id;
+      retrying = true;
+      await goals.refresh();
+      retrying = false;
+      if (clientId !== id) return;
+    }
     if (turn) {
+      turn.brief.goalId = retryGoal(goals.list, turn.brief.goalId);
       turn.state = "open";
       void go(turn.id, over);
     } else {
@@ -1036,7 +1051,7 @@
     } else if (g.kind === "week") {
       request = api.generate({ clientId, basedOnProgramId: g.basedOnProgramId, targetWeek: g.targetWeek ?? undefined, ...m });
     } else {
-      request = api.generate({ clientId, basedOnProgramId: g.basedOnProgramId, plannedWeeks: weeks?.length || defaultBlockWeeks(current), direction: g.direction ?? undefined, goalId: g.goalId, ...m });
+      request = api.generate({ clientId, basedOnProgramId: g.basedOnProgramId, plannedWeeks: weeks?.length || defaultBlockWeeks(current), direction: g.direction ?? undefined, goalId: retryGoal(goals.list, g.goalId), ...m });
     }
     const cells = weeks ?? (g.kind === "week" && g.targetWeek ? [g.targetWeek] : g.kind === "fill" ? [...fill.writes] : []);
     await launch(clientId, request, cells, {
@@ -1964,7 +1979,8 @@
         deload={client ? deloadCard : undefined}
         schemes={schemeList}
         goals={roles.programs ? goals : null}
-        goalName={briefGoalName(t.brief, current, goals.list)}
+        goalId={briefGoalId(t.brief, current)}
+        goalName={t.state === "sent" ? (t.sentGoal ?? null) : briefGoalName(t.brief, current, goals.list)}
         goaladd={roles.library}
         evidence={briefFor === id ? briefEvidence(t.brief.mode === "block" ? current : liveProgram, logs, Date.now(), (kg) => fmtWeightRound(kg)) : []}
         schedule={profile}

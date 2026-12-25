@@ -33,7 +33,6 @@ const brief = (o: Partial<PlanBrief> = {}): PlanBrief => ({
   startsOn: "2026-12-07",
   focus: [],
   scheme: null,
-  goalId: null,
   ...o,
 });
 
@@ -156,7 +155,7 @@ describe("sendBrief", () => {
     await sendBrief(api, b, { clientId: "c1", current: program(), check: briefCheck(b, { templates, providerId: "deepseek" }), model });
     expect(calls[0]).toEqual({
       path: "generate",
-      body: { clientId: "c1", basedOnProgramId: "p1", plannedWeeks: 6, alternate: true, direction: "Squat focus", goalId: null, providerId: "deepseek", model: undefined, effort: "max", instructions: undefined },
+      body: { clientId: "c1", basedOnProgramId: "p1", plannedWeeks: 6, alternate: true, direction: "Squat focus", providerId: "deepseek", model: undefined, effort: "max", instructions: undefined },
     });
   });
 
@@ -179,23 +178,26 @@ describe("a brief's training goal", () => {
   ];
   const live = program({ goalId: "g-run", goalName: "Return to running" });
 
-  test("a block brief starts from the current program's goal; a week or fill brief has none of its own", () => {
-    expect(briefDefaults({ mode: "block", current: live, lastChoice: "same", templates }).goalId).toBe("g-run");
-    expect(briefDefaults({ mode: "block", current: program(), lastChoice: "same", templates }).goalId).toBeNull();
-    expect(briefDefaults({ mode: "block", current: null, lastChoice: "same", templates }).goalId).toBeNull();
-    expect(briefDefaults({ mode: "week", current: live, lastChoice: "same", templates, targetWeek: 4 }).goalId).toBeNull();
+  test("an open block brief follows the program's goal when it changes beside it, until the trainer picks one here", () => {
+    const b = briefDefaults({ mode: "block", current: live, lastChoice: "same", templates });
+    const changed = { goalId: "g-power", goalName: "Power" };
+    expect(briefGoalName(b, live, goals)).toBe("Return to running");
+    expect(briefGoalName(b, changed, goals)).toBe("Power");
+    expect(briefGoalName(b, { goalId: null, goalName: null }, goals)).toBeNull();
+    expect(briefGoalName({ ...b, goalId: "g-run" }, changed, goals)).toBe("Return to running");
+    expect(briefGoalName({ ...b, goalId: null }, changed, goals)).toBeNull();
   });
 
-  test("the pick is sent with a block (none as null, so the server doesn't inherit); never with a week or a fill", async () => {
+  test("the pick is sent with a block (none as null, so the server doesn't inherit), nothing while it follows the program, and never with a week or a fill", async () => {
     const sent: Record<string, unknown>[] = [];
     const api = {
       generate: async (body: unknown) => (sent.push(body as never), {} as GenerationDto),
       fillProgram: async (body: unknown) => (sent.push(body as never), {} as GenerationDto),
     };
-    for (const b of [brief({ goalId: "g-power" }), brief({ goalId: null }), brief({ mode: "week", targetWeek: 4 }), brief({ mode: "fill" })]) {
+    for (const b of [brief({ goalId: "g-power" }), brief({ goalId: null }), brief(), brief({ mode: "week", targetWeek: 4 }), brief({ mode: "fill" })]) {
       await sendBrief(api, b, { clientId: "c1", current: live, check: briefCheck(b, { templates, providerId: "deepseek" }), model: { providerId: "deepseek", model: "", effort: "" } });
     }
-    expect(sent.map((b) => ("goalId" in b ? b.goalId : "absent"))).toEqual(["g-power", null, "absent", "absent"]);
+    expect(sent.map((b) => ("goalId" in b ? b.goalId : "absent"))).toEqual(["g-power", null, "absent", "absent", "absent"]);
   });
 
   test("its name: the pick for a block, the live program's for a week or fill, and the kept name when the list isn't read", () => {
