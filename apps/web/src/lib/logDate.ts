@@ -110,9 +110,11 @@ export function sessionMark(logs: DateLog[], programId: string, sessionId: strin
  * The session a date most likely logs. In the week holding the date: an open
  * session placed that weekday, else the most recent open one placed earlier in the
  * week, else an open "Any day" one, else the (logged) one placed that weekday,
- * else the week's first.
+ * else the week's first. `held`: the trainer picked the session by hand or has entries in the
+ * sheet, so no date moves it (null) — Monday's session done on Wednesday is dated Wednesday.
  */
-export function sessionForDate(program: DateProgram, logs: DateLog[], date: string): SessionPick | null {
+export function sessionForDate(program: DateProgram, logs: DateLog[], date: string, held = false): SessionPick | null {
+  if (held) return null;
   const week = weekForDate(program, logs, date);
   const sessions = sessionsInPickerOrder(program.weeks.find((w) => w.week === week)?.sessions ?? []);
   if (sessions.length === 0) return null;

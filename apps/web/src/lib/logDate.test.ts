@@ -90,6 +90,17 @@ describe("sessionForDate with a cardio noted as not done", () => {
   });
 });
 
+describe("sessionForDate with a held session (picked by hand, or entries in the sheet)", () => {
+  test("a new date never moves it: Monday's session done on Wednesday, a make-up in the next week", () => {
+    expect(sessionForDate(program, [], "2026-11-04", true)).toBeNull();
+    expect(sessionForDate(program, [log("a1", "2026-11-02"), log("b1", "2026-11-04")], "2026-11-09", true)).toBeNull();
+  });
+
+  test("an untouched, auto-picked session follows the date", () => {
+    expect(sessionForDate(program, [], "2026-11-04", false)).toEqual({ week: 1, sessionId: "b1", why: "scheduled" });
+  });
+});
+
 describe("dateForSession", () => {
   test("the scheduled day in its week", () => {
     expect(dateForSession(program, [], 1, "b1", "2026-11-20")).toEqual({ date: "2026-11-04", scheduled: "2026-11-04", capped: false });

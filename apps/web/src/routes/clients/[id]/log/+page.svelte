@@ -180,6 +180,8 @@
   let sessionId = $state<string>("");
   const today = localIso(new Date());
   let date = $state(today);
+  /** The trainer chose this session (the pickers, or a link that named it): a new date leaves it alone. */
+  let sessionPicked = $state(false);
   /** Explains the last automatic date or session pick, under the selects. */
   let pickNote = $state<string | null>(null);
   /** Energy, sleep and soreness before the session — all optional. */
@@ -581,6 +583,7 @@
     undo = null;
     const same = weekSessionsList.find((ws) => ws.session.kind === was?.kind && ws.session.seq === was?.seq);
     sessionId = (same ?? weekSessionsList[0])?.id ?? "";
+    sessionPicked = true;
     loadSession();
     dateFromSession();
   }
@@ -605,6 +608,7 @@
   async function changeSession(next: string) {
     if (!(await confirmSwitch())) return;
     sessionId = next;
+    sessionPicked = true;
     undo = null;
     loadSession();
     dateFromSession();
@@ -613,20 +617,20 @@
   /** What the date field shows while it differs from `date`; null follows `date`. */
   let dateTyped = $state<string | null>(null);
 
-  async function changeDate(value: string) {
+  function changeDate(value: string) {
     let next = value;
     // Mid-typing ("0202-…") or cleared: wait for a real date; blur puts the old one back.
     if (!next || next < "2000-01-01") return;
     if (next > today) next = today;
-    const pick = program ? sessionForDate(program, pastLogs, next) : null;
+    const held = sessionPicked || dirty || (isCardioSession && cardioFormDirty(cardioForm, cardioBase));
+    const pick = program ? sessionForDate(program, pastLogs, next, held) : null;
     if (!pick || (pick.week === selectedWeekNumber && pick.sessionId === sessionId)) {
       date = next;
       dateTyped = null;
       pickNote = null;
       return;
     }
-    dateTyped = null; // until the trainer agrees
-    if (!(await confirmSwitch())) return;
+    dateTyped = null;
     selectedWeekNumber = pick.week;
     sessionId = pick.sessionId;
     undo = null;
@@ -840,6 +844,8 @@
     recap = recapOf(p, saved);
     void findNext();
     savedLogId = saved.id;
+    // this session is done with: the next date picks its own again
+    sessionPicked = false;
     // why the session was picked ("…not logged yet") is stale now; a note about the date stays
     if (pickNote?.startsWith("Picked ")) pickNote = null;
     undo = {
@@ -1465,6 +1471,7 @@
       const pick = linkedPick(program, q.get("session"), q.get("date"), today) ?? openingPick(program, pastLogs, today);
       selectedWeekNumber = pick?.week ?? program.weeks[0].week;
       sessionId = pick?.sessionId ?? weekSessionsList[0]?.id ?? "";
+      sessionPicked = pick?.why === "linked";
       loadSession();
       if (pick && !draftSavedAt) {
         date = pick.date;
