@@ -137,27 +137,27 @@ export class Member {
     return this.page.getByRole("textbox", { name: "Note for your coach" });
   }
 
-  /** Move the session's start back in the draft the phone keeps, and reload: the page times a session from there. */
+  /**
+   * Move the session's start back in the draft the phone keeps: the page times a session from there.
+   * It reloads first, so the page has written its last edit; it never writes over a draft changed behind its back.
+   */
   async startedAgo(name: SessionName, minutes: number): Promise<void> {
     const startedAt = new Date(Date.now() - minutes * 60_000).toISOString();
-    const draftStart = (set?: string) =>
-      this.page.evaluate(
-        ([sessionId, start]) => {
-          const key = Object.keys(localStorage).find((k) => k.startsWith("pt:portal-log-draft:") && k.endsWith(sessionId!));
-          const draft = key && JSON.parse(localStorage.getItem(key)!);
-          if (key && draft && start) localStorage.setItem(key, JSON.stringify({ ...draft, startedAt: start }));
-          return draft?.startedAt ?? null;
-        },
-        [this.sessionId(name), set],
-      );
-    // an edit still waiting to be written goes over ours on the way out, so check it held
-    await expect(async () => {
-      expect(await draftStart(), "the draft is on the phone").not.toBeNull();
-      await draftStart(startedAt);
-      await this.page.reload();
-      await this.expectForm(name);
-      expect(await draftStart(), "the draft has the earlier start").toBe(startedAt);
-    }).toPass({ timeout: 15_000 });
+    await this.page.reload();
+    await this.expectForm(name);
+    const moved = await this.page.evaluate(
+      ([sessionId, start]) => {
+        const key = Object.keys(localStorage).find((k) => k.startsWith("pt:portal-log-draft:") && k.endsWith(sessionId));
+        const draft = key && JSON.parse(localStorage.getItem(key)!);
+        if (!key || !draft?.startedAt) return false;
+        localStorage.setItem(key, JSON.stringify({ ...draft, startedAt: start }));
+        return true;
+      },
+      [this.sessionId(name), startedAt] as const,
+    );
+    expect(moved, "the draft is on the phone").toBe(true);
+    await this.page.reload();
+    await this.expectForm(name);
   }
 
   /** Save, and wait for the confirmation. A refused save fails with the message the member got. */
