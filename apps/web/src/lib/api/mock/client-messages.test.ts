@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { localDateOf } from "@pt/shared";
 import { mockApi } from "./api";
 
 /** Maya's seeded program (pg-maya-a) has logged weeks 1–5; week 5 is the latest. */
@@ -44,6 +45,27 @@ describe("mockApi client messages", () => {
     const one = await mockApi.clientMessage(gen.id);
     expect(one.id).toBe(gen.id);
     expect(one.status).toBe("approved");
+  });
+
+  test("a week whose only session was skipped whole has nothing to write about (as the API says)", async () => {
+    const p = await mockApi.program("pg-maya-a");
+    const target = p.weeks[5].sessions.find((x) => x.kind === "exercises")!;
+    const ask = () => mockApi.generateClientMessage({ clientId: "cl-maya", programId: p.id, week: 6 });
+    await expect(ask()).rejects.toThrow("no logged sessions");
+    const saved = await mockApi.logSession({
+      clientId: "cl-maya",
+      programId: p.id,
+      programSessionId: target.id,
+      date: localDateOf(Date.now()),
+      kind: "exercises",
+      sets: [],
+      flags: target.exercises.map((e) => ({ programExerciseId: e.id, exerciseId: e.exerciseId, kind: "skipped" })),
+    } as never);
+    try {
+      await expect(ask()).rejects.toThrow("no logged sessions");
+    } finally {
+      await mockApi.deleteSessionLog(saved.id);
+    }
   });
 
   test("mirrors the API guard contract", async () => {

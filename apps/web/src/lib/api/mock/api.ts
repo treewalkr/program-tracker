@@ -2501,6 +2501,7 @@ const rawMockApi: TrainerApi = {
         programSessionId: l.programSessionId ?? null,
         kind: l.kind,
         cardio: l.cardio ?? null,
+        flags: l.flags ?? null,
         sets: l.sets,
       }));
     const stats = weekSummary({

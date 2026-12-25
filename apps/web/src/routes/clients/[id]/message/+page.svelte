@@ -65,6 +65,7 @@
       programSessionId: l.programSessionId ?? null,
       kind: l.kind,
       cardio: l.cardio ?? null,
+      flags: l.flags ?? null, // a session skipped whole is no logged session
       sets: l.sets.map((s) => ({
         exerciseId: s.exerciseId,
         type: s.type,
