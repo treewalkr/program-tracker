@@ -227,6 +227,7 @@ const logDto = (l: StoredLog): SessionLogDto => ({
   trainerFeedback: l.trainerFeedback ?? null,
   sets: l.sets.map((s) => ({ ...s })),
   loggedBy: l.loggedBy ?? "trainer",
+  enteredBy: l.enteredBy ?? null,
 });
 
 /** A log as the overview sends it: what the week strips read, from the full log. */
@@ -1349,14 +1350,18 @@ const rawMockApi: TrainerApi = {
     const stale = mode === "replace" && !!input.expectedLogId && dupes.length > 0 && !dupes.some((l) => l.sessionLogId === input.expectedLogId);
     if ((dupes.length > 0 && mode === "reject") || stale) {
       const [latest] = dupes;
-      throw new DuplicateLogError({ id: latest.sessionLogId, date: latest.date, setCount: latest.sets.length, loggedBy: latest.loggedBy ?? "trainer", others: dupes.length - 1 });
+      throw new DuplicateLogError({ id: latest.sessionLogId, date: latest.date, setCount: latest.sets.length, loggedBy: latest.loggedBy ?? "trainer", enteredBy: latest.enteredBy ?? null, others: dupes.length - 1 });
     }
     // Like the API, Replace removes the log it names (all of them when it names none) and hands
     // back what it removed so Undo can write it back.
     const replaced = mode === "replace" ? dupes.filter((l) => !input.expectedLogId || l.sessionLogId === input.expectedLogId) : [];
+    if (!mockTeamCan("clients.write") && replaced.some((l) => l.loggedBy === "client" || l.enteredBy !== "me")) {
+      throw Object.assign(new Error("Only a coach can replace a log someone else entered. Log it a second time to keep both."), { status: 403 });
+    }
     if (replaced.length > 0) state.logs = state.logs.filter((l) => !replaced.includes(l));
     const stored: StoredLog = {
       sessionLogId: uuid(),
+      enteredBy: "me",
       clientId: input.clientId,
       programId: input.programId,
       programSessionId: input.programSessionId ?? null,

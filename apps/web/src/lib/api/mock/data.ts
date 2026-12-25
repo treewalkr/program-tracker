@@ -491,6 +491,8 @@ export interface StoredLog {
   sessionLogId: string;
   /** Who entered it; absent = the trainer. */
   loggedBy?: LoggedBy;
+  /** The person who saved it: "me" for a log saved in the demo; absent on the seeded ones. */
+  enteredBy?: string | null;
   clientId: string;
   programId: string;
   /** The program session it was logged against; absent = freestyle. */

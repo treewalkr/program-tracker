@@ -428,6 +428,8 @@ export interface ExistingLogDto {
   setCount: number;
   /** Who entered it (absent from older mock rows = the trainer). */
   loggedBy?: LoggedBy;
+  /** The person who saved it; null for the member's own. Says whether an assistant may replace it (`mayReplaceLog`). */
+  enteredBy?: string | null;
   /** How many more logs the session has (absent from an API that replaced them all). */
   others?: number;
 }
@@ -446,6 +448,8 @@ export interface SessionLogDto {
   id: string;
   /** Who entered it: the trainer, or the client in the portal. */
   loggedBy: LoggedBy;
+  /** The person who saved it (a team member, or the owner); null on older rows and the member's own. */
+  enteredBy?: string | null;
   clientId: string;
   programId: string;
   programSessionId: string | null;

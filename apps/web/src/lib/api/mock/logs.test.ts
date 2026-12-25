@@ -42,7 +42,7 @@ describe("mockApi session log duplicates", () => {
     const first = await mockApi.logSession(input);
     const err = await mockApi.logSession(input).catch((e) => e);
     expect(err).toBeInstanceOf(DuplicateLogError);
-    expect(err.existing).toEqual({ id: first.id, date: "2026-11-07", setCount: 1, loggedBy: "trainer", others: 0 });
+    expect(err.existing).toEqual({ id: first.id, date: "2026-11-07", setCount: 1, loggedBy: "trainer", enteredBy: "me", others: 0 });
     expect(await mine(input)).toHaveLength(1);
   });
 

@@ -207,8 +207,10 @@ export type CreateSessionLogResult =
   | { outcome: "program_mismatch" }
   | { outcome: "unknown_exercises"; ids: string[] }
   | { outcome: "prep_sets"; ids: string[] }
+  /** A replace naming a log the policy keeps from this person (`entered`). */
+  | { outcome: "not_yours" }
   /** `others`: how many more logs the session has besides this one (a Replace leaves them). */
-  | { outcome: "conflict"; existing: { id: string; date: string; setCount: number; loggedBy: LoggedBy; others: number } };
+  | { outcome: "conflict"; existing: { id: string; date: string; setCount: number; loggedBy: LoggedBy; enteredBy: string | null; others: number } };
 
 /** The program session a log fulfils, wherever it sits in the weeks document; null for freestyle or a stale id. */
 export function findProgramSession(weeks: readonly ProgramWeek[], programSessionId: string | null | undefined) {
@@ -244,8 +246,13 @@ export async function logPrescription(
 
 type ReviewFields = ReviewFieldsOf<Date>;
 
-/** Which duplicates a `replace` may remove: any (the trainer), or only the client's own (the portal). */
-export type ReplacePolicy = "any" | "own";
+/**
+ * Which duplicates a `replace` may remove: any (the trainer), only the client's own (the portal),
+ * or only what this person entered (`entered`: a team assistant, no clients.write — replacing the
+ * member's or a coach's log would delete it, which `assistantMayDelete` refuses). The assistant's
+ * own log goes even when reviewed: a replace carries the review over.
+ */
+export type ReplacePolicy = "any" | "own" | "entered";
 
 /**
  * Whose word an input's `review` may carry: `write` (clients.write — the coach's, stamped with the
@@ -320,6 +327,7 @@ export async function createSessionLog({
             id: sessionLogs.id,
             date: sessionLogs.date,
             loggedBy: sessionLogs.loggedBy,
+            enteredBy: sessionLogs.enteredBy,
             reviewedAt: sessionLogs.reviewedAt,
             reviewedBy: sessionLogs.reviewedBy,
             trainerFeedback: sessionLogs.trainerFeedback,
@@ -341,12 +349,14 @@ export async function createSessionLog({
     if ((duplicates.length > 0 && input.onDuplicate === "reject") || locked || stale) {
       const latest = locked ?? duplicates[0];
       const [{ setCount }] = await tx.select({ setCount: count() }).from(setLogs).where(eq(setLogs.sessionLogId, latest.id));
-      return { conflict: { id: latest.id, date: latest.date, setCount, loggedBy: latest.loggedBy, others: duplicates.length - 1 } } as const;
+      return { conflict: { id: latest.id, date: latest.date, setCount, loggedBy: latest.loggedBy, enteredBy: latest.enteredBy, others: duplicates.length - 1 } } as const;
     }
     // Replace hands back what it removed, in full, so Undo can write it back.
     let replaced: ReplacedLog[] = [];
     if (duplicates.length > 0 && input.onDuplicate === "replace") {
-      const ids = duplicates.map((d) => d.id).filter((id) => !input.expectedLogId || id === input.expectedLogId);
+      const targets = duplicates.filter((d) => !input.expectedLogId || d.id === input.expectedLogId);
+      if (replacePolicy === "entered" && targets.some((d) => d.loggedBy === "client" || d.enteredBy !== personId)) return { notYours: true } as const;
+      const ids = targets.map((d) => d.id);
       // Read the sets first: they go with their log (ON DELETE CASCADE).
       const removedSets = serializeSets(await tx.select().from(setLogs).where(inArray(setLogs.sessionLogId, ids)));
       const removed = await tx.delete(sessionLogs).where(inArray(sessionLogs.id, ids)).returning();
@@ -412,6 +422,7 @@ export async function createSessionLog({
         : [];
     return { log, insertedSets, replaced };
   });
+  if ("notYours" in saved) return { outcome: "not_yours" };
   if ("conflict" in saved && saved.conflict) return { outcome: "conflict", existing: saved.conflict };
   const { log, insertedSets, replaced } = saved;
 

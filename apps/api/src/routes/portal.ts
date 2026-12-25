@@ -228,6 +228,8 @@ export const portalRoutes = new Elysia({ prefix: "/v1/portal", tags: ["portal"] 
           return status(422, { error: "no active program" });
         case "unknown_exercises":
           return status(422, { error: "unknown exercises", ids: result.ids });
+        case "not_yours": // never with the portal's own policy
+          return status(403, { error: "not your log" });
         case "prep_sets":
           return status(422, { error: "movement prep is a checklist: log sets on main work only", ids: result.ids });
         case "conflict": {

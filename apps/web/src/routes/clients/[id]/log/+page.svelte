@@ -69,7 +69,7 @@
   import LoadCell, { type LoadCellText } from "$lib/components/LoadCell.svelte";
   import { asSent, draftLoad, isBwSet, restartLoads, setLoad, startLoad, type LoadMode } from "$lib/loadMode";
   import { feedbackMode } from "$lib/feedback/mode.svelte";
-  import { roleEntries } from "$lib/roleGates";
+  import { mayReplaceLog, roleEntries } from "$lib/roleGates";
   import {
     addAdhocToProgram,
     adhocPrefill,
@@ -715,6 +715,8 @@
       }
     | { mode: "duplicate"; existing: ExistingLogDto; pending: Pending };
 
+  const NOT_YOURS = "Only a coach can replace a log someone else entered. Log it a second time to keep both.";
+
   let ask = $state<Ask | null>(null);
   let dialogEl = $state<HTMLDialogElement>();
 
@@ -796,6 +798,9 @@
       programAdd: null,
     };
   }
+
+  /** An assistant replaces only a log they entered (the API refuses the rest): the dialog then offers just a second log. */
+  const canReplace = (logId: string) => mayReplaceLog(page.data.session, pastLogs.find((l) => l.id === logId));
 
   /** Send a save; a replace names the log the dialog showed (`expectedLogId`), so only that one goes. A duplicate opens (or turns) the dialog into the Replace / Log again choice. */
   async function send(p: Pending, onDuplicate: "reject" | "replace" | "add" = "reject", expectedLogId?: string) {
@@ -1629,7 +1634,7 @@
           {#if loggedNote}
             <Note tone="warn" role="note">
               {loggedNoteDone ? "Already logged" : "Noted as not done"} {fmtDay(loggedNote.date)}{isCardioSession ? "" : ` · ${loggedNote.setCount} sets`}{#if loggedNote.byClient}{" "}<span class="pill neutral by-client">by member</span>{/if}.
-              Saving again asks whether to replace it.
+              Saving again asks whether to {canReplace(loggedNote.id) ? "replace it" : "keep both"}.
             </Note>
           {/if}
           {#if draftSavedAt}
@@ -2021,6 +2026,7 @@
 <!-- One dialog for both asks: the "as prescribed" summary and the duplicate choice. Native modal: focus stays inside, Esc closes. -->
 <dialog class="ask" bind:this={dialogEl} onclose={() => (ask = null)} aria-labelledby="ask-title">
   {#if ask}
+    {@const replaceable = ask.mode === "duplicate" ? mayReplaceLog(page.data.session, ask.existing) : !!sessionLogged && canReplace(sessionLogged.id)}
     {@const others = ask.mode === "duplicate" ? (ask.existing.others ?? 0) : (logged.get(sessionId)?.length ?? 1) - 1}
     {@const othersStay = others > 0 ? ` The session's ${others === 1 ? "other log stays" : `${others} other logs stay`} either way.` : ""}
     {@const dupe = ask.mode === "duplicate" ? ask.existing : ask.pending ? sessionLogged : null}
@@ -2069,13 +2075,13 @@
         </p>
       {/if}
       {#if ask.pending && dupe}
-        <p class="ask-dupe">Already logged on {fmtDay(dupe.date)}{ask.pending.sent ? ` (${dupe.setCount} sets)` : ""}.{othersStay}</p>
+        <p class="ask-dupe">Already logged on {fmtDay(dupe.date)}{ask.pending.sent ? ` (${dupe.setCount} sets)` : ""}.{replaceable ? othersStay : ` ${NOT_YOURS}`}</p>
       {/if}
     {:else}
       <h2 id="ask-title">Already logged</h2>
       <p class="ask-line">
         {sessionName()} was already logged on {fmtDay(ask.existing.date)}{ask.pending.sent ? ` (${ask.existing.setCount} sets)` : ""}.
-        Replace it, or keep both?{othersStay}
+        {replaceable ? `Replace it, or keep both?${othersStay}` : NOT_YOURS}
       </p>
     {/if}
 
@@ -2089,8 +2095,10 @@
         <Button variant="ghost" type="button" onclick={closeAsk}>Cancel</Button>
       {:else if ask.pending && dupe}
         {@const p = ask.pending}
-        <Button variant="primary" type="button" disabled={saving} onclick={() => send(p, "replace", dupe.id)}>Replace it</Button>
-        <Button type="button" disabled={saving} onclick={() => send(p, "add")}>Log a second time</Button>
+        {#if replaceable}
+          <Button variant="primary" type="button" disabled={saving} onclick={() => send(p, "replace", dupe.id)}>Replace it</Button>
+        {/if}
+        <Button variant={replaceable ? "default" : "primary"} type="button" disabled={saving} onclick={() => send(p, "add")}>Log a second time</Button>
         {#if ask.mode === "confirm" && ask.summary?.missingLoad.length}
           <Button variant="ghost" type="button" onclick={() => fillFirst("weight")}>Fill in loads first</Button>
         {/if}

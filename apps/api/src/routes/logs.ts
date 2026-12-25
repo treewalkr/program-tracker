@@ -31,7 +31,9 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
       // the review is the coach's word to the member (clients.write): without it (an assistant) an
       // Undo may only put back the review a log of this session carries now, never write a new one
       const reviewPolicy = can("clients.write") ? "write" : "restore";
-      const result = await createSessionLog({ trainerId, personId, input: parsed.data, reviewPolicy });
+      // the same for Replace: it deletes a log, and an assistant deletes only what they entered
+      const replacePolicy = can("clients.write") ? "any" : "entered";
+      const result = await createSessionLog({ trainerId, personId, input: parsed.data, reviewPolicy, replacePolicy });
       switch (result.outcome) {
         case "program_not_found":
           return status(404, { error: "program not found" });
@@ -41,6 +43,8 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
           return status(422, { error: "unknown exercises", ids: result.ids });
         case "prep_sets":
           return status(422, { error: "movement prep is a checklist: log sets on main work only", ids: result.ids });
+        case "not_yours":
+          return status(403, { error: "Only a coach can replace a log someone else entered. Log it a second time to keep both." });
         case "conflict":
           return status(409, { error: "already logged", existing: result.existing });
       }
