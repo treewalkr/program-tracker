@@ -11,13 +11,13 @@
       docs: {
         description: {
           component:
-            'The brief an AI draft is written from, in the plan chat. Block mode: weeks and Same / A/B; week mode: the upcoming week (the only one the API drafts); fill mode: the weeks kept and the weeks written. Block mode shows the member’s sessions a week and training days read-only, from the profile (the server holds a draft to them; Edit profile changes them), and sets the start date, focus tags and a progression scheme (told to the AI in the instructions). Evidence figures from the logs sit under the lead; starter lines fill an empty note, or go on a new line under a typed one. Then the note, the rules, the size meter, what the AI reads, and the button. Sent or replaced, it locks to one line.',
+            'The brief an AI draft is written from, in the plan chat. Block mode: weeks and Same / A/B; week mode: the upcoming week (the only one the API drafts); fill mode: the weeks kept and the weeks written. Block mode shows the member’s sessions a week and training days read-only, from the profile (the server holds a draft to them; Edit profile changes them), and sets the start date, focus tags and a progression scheme (told to the AI in the instructions), and picks the block’s training goal; a week or fill reads its program’s. Evidence figures from the logs sit under the lead; starter lines fill an empty note, or go on a new line under a typed one. Then the note, the rules, the size meter, what the AI reads, and the button. Sent or replaced, it locks to one line.',
         },
       },
     },
   });
 
-  const setup = { startsOn: '2026-12-07', focus: [] as string[], scheme: null };
+  const setup = { startsOn: '2026-12-07', focus: [] as string[], scheme: null, goalId: 'max_strength' };
   const block: PlanBrief = { mode: 'block', weeks: 6, choice: 'same', note: 'Deload this week, then an intensification block.', keep: false, selected: ['builtin:weekly-volume'], targetWeek: null, ...setup };
   const ab: PlanBrief = { ...block, choice: 'alternate', weeks: 5 };
   const week: PlanBrief = { mode: 'week', weeks: 6, choice: 'same', note: '', keep: false, selected: [], targetWeek: 3, ...setup };

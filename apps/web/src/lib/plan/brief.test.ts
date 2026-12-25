@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { INSTRUCTIONS_MAX, addDays, localDateOf } from "@pt/shared";
 import type { GenerationDto, InstructionTemplateDto, ProgramDto } from "$lib/api/types";
-import { briefAsk, briefCheck, briefDefaults, briefEvidence, briefHeading, briefSchemes, briefSetup, briefTemplates, fillPlan, ledgerFold, periodContextLine, schemeAsk, sendBrief, upcomingWeek, weekNotice, type PlanBrief } from "./brief";
+import { briefAsk, briefCheck, briefDefaults, briefEvidence, briefGoalName, briefHeading, briefPreview, briefSchemes, briefSetup, briefTemplates, fillPlan, ledgerFold, periodContextLine, schemeAsk, sendBrief, upcomingWeek, weekNotice, type PlanBrief } from "./brief";
 
 const week = (n: number, rotation?: "A" | "B") => ({ week: n, ...(rotation ? { rotation } : {}), sessions: [] });
 
@@ -33,6 +33,7 @@ const brief = (o: Partial<PlanBrief> = {}): PlanBrief => ({
   startsOn: "2026-12-07",
   focus: [],
   scheme: null,
+  goalId: null,
   ...o,
 });
 
@@ -155,7 +156,7 @@ describe("sendBrief", () => {
     await sendBrief(api, b, { clientId: "c1", current: program(), check: briefCheck(b, { templates, providerId: "deepseek" }), model });
     expect(calls[0]).toEqual({
       path: "generate",
-      body: { clientId: "c1", basedOnProgramId: "p1", plannedWeeks: 6, alternate: true, direction: "Squat focus", providerId: "deepseek", model: undefined, effort: "max", instructions: undefined },
+      body: { clientId: "c1", basedOnProgramId: "p1", plannedWeeks: 6, alternate: true, direction: "Squat focus", goalId: null, providerId: "deepseek", model: undefined, effort: "max", instructions: undefined },
     });
   });
 
@@ -168,6 +169,48 @@ describe("sendBrief", () => {
     expect(calls.map((c) => c.path)).toEqual(["generate", "fill"]);
     expect(calls[0].body).toMatchObject({ targetWeek: 4, instructions: "Hold loads" });
     expect(calls[1].body).toMatchObject({ programId: "p1" });
+  });
+});
+
+describe("a brief's training goal", () => {
+  const goals = [
+    { id: "g-power", name: "Power", presetKey: "power", archivedAt: null, usedIn: 0 },
+    { id: "g-run", name: "Return to running", presetKey: null, archivedAt: null, usedIn: 1 },
+  ];
+  const live = program({ goalId: "g-run", goalName: "Return to running" });
+
+  test("a block brief starts from the current program's goal; a week or fill brief has none of its own", () => {
+    expect(briefDefaults({ mode: "block", current: live, lastChoice: "same", templates }).goalId).toBe("g-run");
+    expect(briefDefaults({ mode: "block", current: program(), lastChoice: "same", templates }).goalId).toBeNull();
+    expect(briefDefaults({ mode: "block", current: null, lastChoice: "same", templates }).goalId).toBeNull();
+    expect(briefDefaults({ mode: "week", current: live, lastChoice: "same", templates, targetWeek: 4 }).goalId).toBeNull();
+  });
+
+  test("the pick is sent with a block (none as null, so the server doesn't inherit); never with a week or a fill", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const api = {
+      generate: async (body: unknown) => (sent.push(body as never), {} as GenerationDto),
+      fillProgram: async (body: unknown) => (sent.push(body as never), {} as GenerationDto),
+    };
+    for (const b of [brief({ goalId: "g-power" }), brief({ goalId: null }), brief({ mode: "week", targetWeek: 4 }), brief({ mode: "fill" })]) {
+      await sendBrief(api, b, { clientId: "c1", current: live, check: briefCheck(b, { templates, providerId: "deepseek" }), model: { providerId: "deepseek", model: "", effort: "" } });
+    }
+    expect(sent.map((b) => ("goalId" in b ? b.goalId : "absent"))).toEqual(["g-power", null, "absent", "absent"]);
+  });
+
+  test("its name: the pick for a block, the live program's for a week or fill, and the kept name when the list isn't read", () => {
+    expect(briefGoalName(brief({ goalId: "g-power" }), live, goals)).toBe("Power");
+    expect(briefGoalName(brief({ goalId: null }), live, goals)).toBeNull();
+    expect(briefGoalName(brief({ goalId: "g-run" }), live, null)).toBe("Return to running");
+    expect(briefGoalName(brief({ goalId: "g-power" }), live, null)).toBeNull();
+    for (const mode of ["week", "fill"] as const) expect(briefGoalName(brief({ mode }), live, goals)).toBe("Return to running");
+  });
+
+  test("the preview shows the line the AI gets, and none without a goal", () => {
+    const b = brief({ goalId: "g-power" });
+    const check = briefCheck(b, { templates, providerId: "deepseek" });
+    expect(briefPreview(b, check, live, null, "Power")).toStartWith("TRAINING GOAL (this block, trainer's choice; the phase plan sits under it): Power\n\n");
+    expect(briefPreview(b, check, live, null, null)).not.toContain("TRAINING GOAL");
   });
 });
 

@@ -9,6 +9,7 @@
   import { page } from "$app/state";
   import { featureOn } from "$lib/access";
   import { planChatModeOf } from "$lib/api/auth";
+  import { roleEntries } from "$lib/roleGates";
   import { BRIEF_PARAMS, programHref, readBriefLink, type BriefLink } from "$lib/planRoutes";
   import { api } from "$lib/api";
   import type {
@@ -27,6 +28,7 @@
     ProviderDto,
     SessionLogDto,
     SignalDto,
+    TrainingGoalDto,
   } from "$lib/api/types";
   import {
     FEED_ONLY_KINDS,
@@ -73,7 +75,7 @@
   import { canRemember, chainTip, draftFollowUps, planTimeline, proposalStates, ruleLead, threadRules } from "$lib/plan/thread";
   import { activeRulesFor, ruleDecided, upsertRule } from "$lib/plan/rules";
   import { textAnchor } from "$lib/notes";
-  import { briefAsk, briefCheck, briefDefaults, briefEvidence, briefPreview, briefSchemes, briefSetup, briefTemplates, fillPlan, periodContextLine, schemeAsk, sendBrief, upcomingWeek, weeksPhrase, type BriefScheme, type HandStart, type PlanBrief } from "$lib/plan/brief";
+  import { briefAsk, briefCheck, briefDefaults, briefEvidence, briefGoalName, briefPreview, briefSchemes, briefSetup, briefTemplates, fillPlan, periodContextLine, schemeAsk, sendBrief, upcomingWeek, weeksPhrase, type BriefScheme, type HandStart, type PlanBrief } from "$lib/plan/brief";
   import { planShell } from "$lib/plan/shell.svelte";
   import { planPin, type PlanPin as PlanPinState } from "$lib/plan/pin";
   import { memberPick, type ModelPick } from "$lib/plan/modelPick";
@@ -205,6 +207,14 @@
   let examples = $state<ProgramExampleDto[]>([]);
   let lastChoice = $state<WeeksChoice>("same");
   let schemeList = $state<BriefScheme[]>([]);
+  /** The trainer's training goals (the account's, not the member's); null = not read. */
+  let goals = $state<TrainingGoalDto[] | null>(null);
+  const roles = $derived(roleEntries(page.data.session));
+  async function addGoal(name: string) {
+    const created = await api.createTrainingGoal(name);
+    goals = [...(goals ?? []), created];
+    return created;
+  }
   const templates = $derived(briefTemplates(own));
   /** The member's sessions a week and training days (read-only on a block brief), and today (its start date starts from it). */
   const profile = $derived({ sessionsPerWeek: client?.sessionsPerWeek ?? null, trainingDays: [...(client?.trainingDays ?? [])].sort((a, b) => a - b), today: localDateOf(Date.now()) });
@@ -222,6 +232,7 @@
       examples = res.examples;
       lastChoice = res.weeksChoice;
       schemeList = briefSchemes(res.schemes, res.hiddenPresets);
+      goals = res.goals ?? goals;
       briefFor = clientId;
     } catch (err) {
       if (clientId === id) sendError = (err as Error).message || "Couldn't load the brief's inputs";
@@ -837,6 +848,7 @@
       templates: checkOf(t).rules,
       learned,
       matchedExamples: matched,
+      goal: briefGoalName(t.brief, current, goals),
       // plan chat only: the program opens here, never on the old program page
       programLink: (p) => programHref(planChatModeOf(page.data.session), p),
     });
@@ -1029,7 +1041,7 @@
     } else if (g.kind === "week") {
       request = api.generate({ clientId, basedOnProgramId: g.basedOnProgramId, targetWeek: g.targetWeek ?? undefined, ...m });
     } else {
-      request = api.generate({ clientId, basedOnProgramId: g.basedOnProgramId, plannedWeeks: weeks?.length || defaultBlockWeeks(current), direction: g.direction ?? undefined, ...m });
+      request = api.generate({ clientId, basedOnProgramId: g.basedOnProgramId, plannedWeeks: weeks?.length || defaultBlockWeeks(current), direction: g.direction ?? undefined, goalId: g.goalId, ...m });
     }
     const cells = weeks ?? (g.kind === "week" && g.targetWeek ? [g.targetWeek] : g.kind === "fill" ? [...fill.writes] : []);
     await launch(clientId, request, cells, {
@@ -1302,6 +1314,25 @@
   );
 
   const rootOf = (genId: string) => revisionChain(gens, genId)[0]?.id ?? genId;
+  /** The goal a draft's block takes, by name; a week's or fill's is its program's. */
+  function goalNameOf(g: GenerationDto, basis: ProgramDto | null, made: ProgramDto | null): string | null {
+    if (made) return made.goalName ?? null;
+    if (g.kind !== "block") return basis?.goalName ?? null;
+    if (!g.goalId) return null;
+    return goals?.find((x) => x.id === g.goalId)?.name ?? programs.find((p) => p.goalId === g.goalId)?.goalName ?? null;
+  }
+  // A review opened before any brief (a reload): a goal no program of the member's names needs the list, once.
+  let goalsAsked = false;
+  $effect(() => {
+    if (goals || goalsAsked) return;
+    const unnamed = turns.some((t) => {
+      const g = t.type === "review" ? chainTip(gens, t.rootId) : null;
+      return g?.kind === "block" && !!g.goalId && !programs.some((p) => p.goalId === g.goalId);
+    });
+    if (!unnamed) return;
+    goalsAsked = true;
+    api.trainingGoals().then((list) => (goals ??= list), () => {});
+  });
   const programOf = (g: GenerationDto | null) => (g?.approvedProgramId ? (programs.find((p) => p.id === g.approvedProgramId) ?? null) : null);
 
   /**
@@ -1920,7 +1951,7 @@
         {check}
         {templates}
         ledger={ledgerOf(t)}
-        preview={briefPreview(t.brief, check, current, learned)}
+        preview={briefPreview(t.brief, check, current, learned, briefGoalName(t.brief, current, goals))}
         {firstName}
         lead={leadOf(t)}
         source={sourceOf(t)}
@@ -1940,6 +1971,10 @@
         ontemplatedelete={deleteTemplate}
         deload={client ? deloadCard : undefined}
         schemes={schemeList}
+        goals={briefFor === id ? goals : null}
+        goalpick={roles.programs}
+        goalName={briefGoalName(t.brief, current, goals)}
+        ongoalcreate={roles.library ? addGoal : undefined}
         evidence={briefFor === id ? briefEvidence(t.brief.mode === "block" ? current : liveProgram, logs, Date.now(), (kg) => fmtWeightRound(kg)) : []}
         schedule={profile}
         profileHref={`/clients/${id}#settings`}
@@ -2033,6 +2068,7 @@
           {client}
           {basis}
           program={prog}
+          goalName={goalNameOf(g, basis, prog)}
           liveName={current?.status === "active" && current.id !== prog?.id ? current.name : null}
           liveProgram={current?.status === "active" && current.id !== prog?.id ? current : null}
           archived={prog?.status === "active" && basis && basis.id !== prog.id && basis.status === "archived" ? basis.name : null}

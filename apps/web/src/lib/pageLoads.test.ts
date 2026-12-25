@@ -153,6 +153,25 @@ describe("Plan chat, a program whose logs don't load", () => {
   });
 });
 
+describe("Plan chat, the training goals", () => {
+  const loads = (api: TrainerApi, id: string, programId: string) => [loadPlanBrief(api, id), loadPlanHand(api, id), loadPlanProgram(api, id, programId)] as const;
+
+  test("the brief, the hand draft and the program panel each read them once", async () => {
+    const member = (await mockApi.clients()).find((c) => c.status === "active")!;
+    const { currentProgram } = await mockApi.client(member.id);
+    const { api, counts } = counting();
+    for (const res of await Promise.all(loads(api, member.id, currentProgram!.id))) expect(res.goals!.length).toBeGreaterThanOrEqual(9);
+    expect(counts.trainingGoals).toBe(3);
+  });
+
+  test("goals that don't load come back as unknown (null), never as an empty list, and the rest still opens", async () => {
+    const member = (await mockApi.clients()).find((c) => c.status === "active")!;
+    const { currentProgram } = await mockApi.client(member.id);
+    const failing = { ...mockApi, trainingGoals: async () => { throw new Error("502"); } } as TrainerApi;
+    for (const res of await Promise.all(loads(failing, member.id, currentProgram!.id))) expect(res.goals).toBeNull();
+  });
+});
+
 describe("Plan chat, hand-built draft", () => {
   test("reads each input once, however many programs or members there are", async () => {
     const { api, counts } = counting();

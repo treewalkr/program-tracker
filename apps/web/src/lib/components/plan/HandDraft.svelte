@@ -30,6 +30,7 @@
     PeriodizationSchemeDto,
     ProgramDto,
     SessionTypeDto,
+    TrainingGoalDto,
   } from "$lib/api/types";
   import { clearDraft, readDraft, writeDraft } from "$lib/localDraft";
   import type { DraftForm } from "$lib/programForm";
@@ -80,6 +81,9 @@
   import DirChip from "$lib/components/DirChip.svelte";
   import WeekPlanRows from "$lib/components/WeekPlanRows.svelte";
   import PasteImport from "$lib/components/PasteImport.svelte";
+  import TrainingGoalPicker from "$lib/components/TrainingGoalPicker.svelte";
+  import { keptGoal, nextBlockGoal } from "$lib/trainingGoals";
+  import { roleEntries } from "$lib/roleGates";
   import ProgramSessionCard from "./ProgramSessionCard.svelte";
   import { focusCanvasHead } from "./PlanCanvas.svelte";
   import type { HandCardDraft } from "./HandTurn.svelte";
@@ -130,6 +134,17 @@
   let types = $state<SessionTypeDto[]>([]);
   let schemes = $state<PeriodizationSchemeDto[]>([]);
   let hidden = $state<string[]>([]);
+  /** The trainer's goals; null = they couldn't be read (the picker holds what the draft has). */
+  let goals = $state<TrainingGoalDto[] | null>(null);
+  /** The goal a new draft opens with: the member's current block's. */
+  let startGoal: string | null = null;
+  const roles = $derived(roleEntries(page.data.session));
+  async function addGoal(name: string) {
+    const created = await api.createTrainingGoal(name);
+    goals = [...(goals ?? []), created];
+    return created;
+  }
+  const goalName = $derived(goals?.find((g) => g.id === h?.goalId)?.name ?? null);
   let modalities = $state<ModalityDto[]>([]);
   let cardioTemplates = $state<CardioTemplatesDto | null>(null);
   let zones = $state<HrZones | null>(null);
@@ -165,6 +180,8 @@
       types = res.sessionTypes;
       schemes = res.schemes;
       hidden = res.hiddenPresets;
+      goals = res.goals;
+      startGoal = nextBlockGoal(goals, res.detail.currentProgram);
       modalities = res.modalities;
       cardioTemplates = res.cardioTemplates;
       zones = profileOn(res.hrProfiles, localDateOf(Date.now()))?.zones ?? null;
@@ -175,6 +192,10 @@
         h = scheme ? pickHandScheme(restored, scheme, schemes) : restored;
         restoredAt = kept!.savedAt;
         reschemed = scheme ? handSchemeName(h, schemes) : null;
+        // its goal may have been deleted or archived since it was kept: cleared, and said
+        const kg = keptGoal(h.goalId, goals);
+        h.goalId = kg.goalId;
+        if (kg.notice) notice = kg.notice;
       } else {
         h = blankHandDraft({
           name: blankName(member, first),
@@ -183,6 +204,7 @@
           schemes,
           hidden,
           scheme,
+          goalId: startGoal,
           newId: uuid,
         });
       }
@@ -391,7 +413,8 @@
   /** Throw the kept draft away and start blank again (the draft stays open). */
   function startOver() {
     if (!client) return;
-    h = blankHandDraft({ name: blankName(member, first), sessionsPerWeek: client.sessionsPerWeek, trainingDays: client.trainingDays, schemes, hidden, scheme, newId: uuid });
+    h = blankHandDraft({ name: blankName(member, first), sessionsPerWeek: client.sessionsPerWeek, trainingDays: client.trainingDays, schemes, hidden, scheme, goalId: startGoal, newId: uuid });
+    notice = null;
     restoredAt = null;
     reschemed = null;
     filledFrom = null;
@@ -545,7 +568,7 @@
           <span>sessions / week</span>
         </span>
       </div>
-      <span class="days">Days: <b>{days}</b></span>
+      <span class="days">Days: <b>{days}</b>{#if goalName}{" · "}Goal: <b>{goalName}</b>{/if}</span>
     </div>
     <p class="sub">
       {#if first}Saving this creates {member}'s first program, as a draft.{/if} Kept on this device until you save it{#if keptAt}{" · "}<span class="num">{clock(keptAt)}</span>{/if}.
@@ -590,6 +613,18 @@
         {/if}
 
         {#if tab === "plan"}
+          {#if roles.programs}
+            <section class="bsec" aria-label="Training goal">
+              <TrainingGoalPicker
+                {goals}
+                value={h.goalId ?? null}
+                onchange={(v) => {
+                  if (h) h.goalId = v;
+                }}
+                oncreate={roles.library ? addGoal : undefined}
+              />
+            </section>
+          {/if}
           <section class="bsec" aria-labelledby="hp-per">
             <div class="bsec-h">
               <h3 id="hp-per">Periodization</h3>
