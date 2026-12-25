@@ -38,6 +38,7 @@ import {
   type PreferenceSignal,
   RATIONALE_SESSION_LEAD_EXAMPLE,
   DRAFT_EDIT_NOTE_PREFIX,
+  trainingGoalLine,
 } from "@pt/shared";
 
 /** The client's deload rule (deload.ts), so drafted deload weeks match the program-page button.
@@ -193,10 +194,6 @@ export interface CoachingRulePrompt {
   /** "client" = this client only; "always" = every client. */
   scope: "client" | "always";
 }
-
-/** The block's training goal as a prompt line, or nothing without one (so a prompt with no goal is unchanged). */
-export const trainingGoalLine = (goal: string | null | undefined): string[] =>
-  goal ? [`TRAINING GOAL (this block, trainer's choice; the phase plan sits under it): ${goal}`] : [];
 
 export const COACHING_RULES_HEADER =
   "COACHING RULES (confirmed by the trainer — follow strictly; client rules override general ones):";

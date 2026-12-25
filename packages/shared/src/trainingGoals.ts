@@ -35,3 +35,7 @@ export const goalPresetByKey = (key: string | null | undefined): TrainingGoalPre
 
 /** Trim + collapse inner whitespace: the form goal names are stored and compared in (as session types do). */
 export const normalizeGoalName = normalizeTypeName;
+
+/** The block's training goal as a prompt line, or nothing without one (a prompt with no goal is unchanged). The web's preview shows the same line. */
+export const trainingGoalLine = (goal: string | null | undefined): string[] =>
+  goal ? [`TRAINING GOAL (this block, trainer's choice; the phase plan sits under it): ${goal}`] : [];

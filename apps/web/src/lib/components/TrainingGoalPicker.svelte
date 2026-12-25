@@ -1,0 +1,83 @@
+<script lang="ts">
+  import type { TrainingGoalDto } from "$lib/api/types";
+  import { NO_GOAL, goalNameRefusal, goalOptions } from "$lib/trainingGoals";
+  import Field from "$lib/ui/Field.svelte";
+  import SelectCombobox from "$lib/ui/SelectCombobox.svelte";
+
+  /**
+   * What a training block is for: one goal, a preset or the trainer's own, or none (optional
+   * everywhere). A search combobox (Select 06) over "No goal", the presets and the trainer's
+   * goals. Typing a new name adds it as their own goal and picks it. An archived goal is offered
+   * only while it is the one picked. Callers show it with `programs.write`, and pass `oncreate`
+   * with `library.write` (roleGates.ts).
+   */
+  interface Props {
+    /** Every goal, archived included; null while loading or when the list couldn't be read. */
+    goals: TrainingGoalDto[] | null;
+    /** The goal picked; null = no goal. */
+    value: string | null;
+    /** The picked goal's name as its program keeps it, for when the list hasn't got it. */
+    currentName?: string | null;
+    onchange?: (goalId: string | null) => void;
+    /** Saves a new goal and returns it. Omit to hide "Add". */
+    oncreate?: (name: string) => Promise<TrainingGoalDto>;
+    label?: string;
+    hint?: string;
+    disabled?: boolean;
+    /** Why the last pick wasn't saved. */
+    error?: string | null;
+  }
+
+  let { goals, value = $bindable(), currentName = null, onchange, oncreate, label = "Training goal", hint, disabled = false, error = null }: Props = $props();
+
+  let adding = $state(false);
+  let refusal = $state<string | null>(null);
+
+  const options = $derived(goalOptions(goals ?? [], value, currentName));
+
+  function pick(id: string | null) {
+    refusal = null;
+    if (id === (value ?? null)) return;
+    value = id;
+    onchange?.(id);
+  }
+
+  async function add(name: string) {
+    if (!oncreate || !goals || adding) return;
+    refusal = goalNameRefusal(goals, name);
+    if (refusal) return;
+    adding = true;
+    try {
+      pick((await oncreate(name)).id);
+    } catch (err) {
+      refusal = (err as Error).message || "Couldn't add the goal.";
+    } finally {
+      adding = false;
+    }
+  }
+</script>
+
+<div class="goal">
+  <Field {label} {hint} error={refusal ?? error ?? undefined}>
+    <SelectCombobox
+      {label}
+      {options}
+      value={value ?? NO_GOAL}
+      onchange={(v) => pick(v === NO_GOAL ? null : v)}
+      oncreate={oncreate && goals ? add : undefined}
+      createLabel={(q) => `Add “${q}” as your own goal`}
+      placeholder={oncreate ? "Search or add a goal…" : "Search goals…"}
+      emptyText="No goals match"
+      disabled={disabled || adding || !goals}
+    />
+  </Field>
+  {#if oncreate}<a class="manage" href="/training-goals" target="_blank" rel="noopener">Manage goals</a>{/if}
+</div>
+
+<style>
+  .goal { display: grid; gap: 4px; min-width: 0; }
+  .manage { justify-self: start; font-size: 12px; }
+  @media (max-width: 720px), (pointer: coarse) {
+    .manage { display: inline-flex; align-items: center; min-height: 40px; }
+  }
+</style>
