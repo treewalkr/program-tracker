@@ -579,6 +579,9 @@ describe("session duration: first entry to Save", () => {
     const r = buildPortalLog(exerciseSession, timed("2026-11-16T10:00:00Z"), false, at("2026-11-16T10:52:20Z"));
     expect(r).toMatchObject({ input: { durationMin: 52 } });
   });
+  test("correcting a saved log sends no time: ten minutes of editing isn't how long the session took", () => {
+    expect(buildPortalLog(exerciseSession, timed("2026-11-16T12:00:00Z"), true, at("2026-11-16T12:10:00Z"))).not.toHaveProperty("input.durationMin");
+  });
   test("a quick entry after the fact, a back-dated log, or no first entry: no duration", () => {
     expect(buildPortalLog(exerciseSession, timed("2026-11-16T10:00:00Z"), false, at("2026-11-16T10:03:00Z"))).not.toHaveProperty("input.durationMin");
     expect(buildPortalLog(exerciseSession, timed("2026-11-16T10:00:00Z", "2026-11-15"), false, at("2026-11-16T10:52:00Z"))).not.toHaveProperty("input.durationMin");

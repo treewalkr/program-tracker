@@ -254,7 +254,8 @@ export function setsMissingKg(session: PortalSession, rows: readonly PortalRow[]
 
 /** The save payload, or why there's nothing to save yet. */
 export function buildPortalLog(session: PortalSession, f: PortalLogForm, replace: boolean, now = Date.now()): BuildResult {
-  const durationMin = durationOf(f, now);
+  // a correction isn't the session: its own few minutes never replace how long the session took
+  const durationMin = replace ? null : durationOf(f, now);
   const base = {
     programSessionId: session.id,
     date: f.date,
