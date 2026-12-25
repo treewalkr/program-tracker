@@ -505,8 +505,7 @@
               currentName={program.goalName}
               onchange={(v) => void panel.goal.pick(v)}
               canAdd={roles.library}
-              hint="Saved as soon as you pick it."
-              disabled={panel.goal.saving}
+              hint={panel.goal.saving ? "Saving…" : "Saved as soon as you pick it."}
               error={panel.goal.error}
             />
           </div>

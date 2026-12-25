@@ -68,6 +68,28 @@ describe("the training goal picker", () => {
     expect(picker.adding).toBeNull();
   });
 
+  test("a pick or another add while one is being saved wins, whichever answers last", async () => {
+    const { state, goals, picker } = await setup(server());
+    let release = () => {};
+    state.gate = new Promise<void>((r) => (release = r));
+    const slow = picker.add("Marathon");
+    expect(picker.adding).toBe("Marathon");
+    picker.pick("p");
+    expect(picker.adding).toBeNull();
+    release();
+    await slow;
+    // saved and in the list, but the trainer had picked Power since
+    expect([state.value, goals.nameOf("g-Marathon")]).toEqual(["p", "Marathon"]);
+
+    state.gate = new Promise<void>((r) => (release = r));
+    const older = picker.add("Triathlon");
+    state.gate = null;
+    await picker.add("Wedding");
+    release();
+    await older;
+    expect([state.value, goals.nameOf("g-Triathlon")]).toEqual(["g-Wedding", "Triathlon"]);
+  });
+
   test("the field shows the goal, by the program's name for it while the list isn't read; Manage goals only with canAdd", async () => {
     const { goals } = await setup(server());
     const html = (props: Record<string, unknown>) => render(TrainingGoalPicker, { props: { goals, value: "p", onchange: () => {}, ...props } as never }).body;

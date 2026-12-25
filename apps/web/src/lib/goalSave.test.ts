@@ -55,6 +55,30 @@ describe("GoalSave", () => {
     expect([shown(), save.error]).toEqual([[null, null], null]);
   });
 
+  test("a second pick during a save isn't lost and can't land first: one save at a time, the last pick wins", async () => {
+    let release = () => {};
+    answers = [() => new Promise<void>((r) => (release = r))];
+    const first = save.pick("b");
+    const second = save.pick("c");
+    const third = save.pick(null);
+    expect([shown(), calls, save.saving]).toEqual([[null, null], ["b"], true]);
+    release();
+    expect(await Promise.all([first, second, third])).toEqual([true, true, true]);
+    // "c" was never sent: the trainer had moved on
+    expect([calls, shown(), saved, save.saving]).toEqual([["b", null], [null, null], [null], false]);
+  });
+
+  test("a second pick refused goes back to the first, which was saved; a first refused doesn't stop the second", async () => {
+    answers = [() => Bun.sleep(1), refuse("no")];
+    save.pick("b");
+    expect(await save.pick("c")).toBe(false);
+    expect([shown(), save.error, saved]).toEqual([["b", "Balance"], "no", ["b"]]);
+    answers = [refuse("no")];
+    save.pick("a");
+    expect(await save.pick("c")).toBe(true);
+    expect([shown(), save.error]).toEqual([["c", "Fat loss"], null]);
+  });
+
   test("a program saved meanwhile keeps its new weeks and gets the goal; another program is left alone", async () => {
     answers = [() => void (program = { ...program, version: 4 })];
     await save.pick("b");

@@ -13,6 +13,8 @@ export class GoalPicker {
   #deps: GoalPickerDeps;
   /** The name being added. */
   adding = $state<string | null>(null);
+  /** Counts picks and adds: an add that lands after a newer one is saved but not picked. */
+  #turn = 0;
   #refused = $state<{ name: string; text: string; byServer: boolean } | null>(null);
 
   constructor(deps: GoalPickerDeps) {
@@ -30,26 +32,30 @@ export class GoalPicker {
   }
 
   pick(id: string | null): void {
+    this.#turn++;
+    this.adding = null;
     this.#refused = null;
     if (id !== this.#deps.value()) this.#deps.onchange(id);
   }
 
-  /** Add the typed name as the trainer's own goal and pick it. */
+  /** Add the typed name as the trainer's own goal and pick it, unless they picked or added another meanwhile. */
   async add(name: string): Promise<void> {
     const goals = this.#deps.goals();
-    if (!goals.list || this.adding !== null) return;
+    if (!goals.list) return;
     const refusal = goalNameRefusal(goals.list, name);
     this.#refused = refusal ? { name, text: refusal, byServer: false } : null;
+    const turn = ++this.#turn;
+    this.adding = refusal ? null : name;
     if (refusal) return;
-    this.adding = name;
     try {
-      this.pick((await goals.add(name)).id);
+      const made = await goals.add(name);
+      if (turn === this.#turn) this.pick(made.id);
     } catch (err) {
+      if (turn !== this.#turn) return;
+      this.adding = null;
       // taken by a goal archived elsewhere: the list was read again, and says where to restore it
       const refusal = goalNameRefusal(goals.list ?? [], name);
       this.#refused = { name, text: refusal ?? ((err as Error).message || "Couldn't add the goal."), byServer: !refusal };
-    } finally {
-      this.adding = null;
     }
   }
 }

@@ -10,7 +10,8 @@
    * goals. Typing a new name adds it as their own goal and picks it. An archived goal is offered
    * only while it is the one picked. Callers show it with `programs.write`, and pass `canAdd`
    * with `library.write` (roleGates.ts). `value` is the caller's: a pick calls `onchange` and shows
-   * once the caller takes it, so a save that fails puts the old goal back.
+   * once the caller takes it, so a save that fails puts the old goal back. The field is never
+   * disabled for a save or an add of its own: that would drop the keyboard's focus.
    */
   interface Props {
     /** The page's goals; until they're read the picker shows what it has and can't change it. */
@@ -49,9 +50,9 @@
     createLabel={(q) => `Add “${q}” as a goal`}
     placeholder={canAdd ? "Search or add a goal…" : "Search goals…"}
     emptyText="No goals match"
-    disabled={disabled || picker.adding !== null || !goals.list}
+    disabled={disabled || !goals.list}
   />
-  {#if picker.refusal || error}<p class="err" role="alert">{picker.refusal ?? error}</p>{:else if hint}<p class="hint">{hint}</p>{/if}
+  {#if picker.refusal || error}<p class="err" role="alert">{picker.refusal ?? error}</p>{:else if picker.adding || hint}<p class="hint" role="status">{picker.adding ? `Adding “${picker.adding}”…` : hint}</p>{/if}
 </div>
 
 <style>
