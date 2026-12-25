@@ -1193,6 +1193,26 @@ export function cloneProgramWeeks(weeks: ProgramWeek[]): ProgramWeek[] {
   }));
 }
 
+const isUuid = (id: string) => z.string().uuid().safeParse(id).success;
+
+/**
+ * The weeks as saved: a session or exercise id the log API can't take (`valid`: a UUID), or one
+ * already used earlier in the document, gets a fresh UUID. The first occurrence keeps its id, so
+ * logs stay linked to it.
+ */
+export function withSoundIds<W extends ProgramWeek>(weeks: readonly W[], valid: (id: string) => boolean = isUuid): W[] {
+  const taken = { session: new Set<string>(), exercise: new Set<string>() };
+  const sound = (id: string, of: "session" | "exercise") => {
+    const next = valid(id) && !taken[of].has(id) ? id : crypto.randomUUID();
+    taken[of].add(next);
+    return next;
+  };
+  return weeks.map((w) => ({
+    ...w,
+    sessions: w.sessions.map((s) => ({ ...s, id: sound(s.id, "session"), exercises: s.exercises.map((e) => ({ ...e, id: sound(e.id, "exercise") })) })),
+  }));
+}
+
 /** All sessions of one week in programming order (empty when the week has no doc). */
 export function weekSessions(weeks: ProgramWeek[], week: number): ProgramSession[] {
   const found = weeks.find((w) => w.week === week);

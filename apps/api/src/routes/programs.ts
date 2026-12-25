@@ -2,7 +2,7 @@ import { Elysia, t } from "elysia";
 import { and, count, desc, eq, ne, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, programExamples, programs, sessionLogs, trainers } from "@pt/db";
-import { localDateOf, Phasing, ProgramWeeksWrite, startsOnIssue } from "@pt/shared";
+import { localDateOf, Phasing, ProgramWeeksWrite, startsOnIssue, withSoundIds } from "@pt/shared";
 import { trainerContext } from "../lib/trainer-context";
 import { recordProgramEdit } from "../lib/llm-feedback";
 import { ProgramModel } from "../models/programs";
@@ -84,7 +84,7 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
           clientId: body.clientId ?? null,
           name: body.name,
           description: body.description ?? null,
-          sessions: parsed.data,
+          sessions: withSoundIds(parsed.data),
           phasing: phasing.value,
           direction: body.direction ?? null,
           aiAssisted: body.aiAssisted ?? false,
@@ -115,7 +115,7 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
         return status(409, { error: STALE_SAVE });
       }
 
-      const update: Record<string, unknown> = { sessions: parsed.data, version: current.version + 1 };
+      const update: Record<string, unknown> = { sessions: withSoundIds(parsed.data), version: current.version + 1 };
       if (body.phasing !== undefined) {
         const phasing = parsePhasing(body.phasing);
         if (!phasing.ok) {

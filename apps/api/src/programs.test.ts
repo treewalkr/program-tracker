@@ -260,6 +260,50 @@ describe.skipIf(!dbUp)("activating a member's program", () => {
   });
 });
 
+describe.skipIf(!dbUp)("session and exercise ids in a saved program", () => {
+  test("a repeated or non-UUID id is replaced; the first occurrence keeps its own, so its log stays linked", async () => {
+    const [member] = await db.insert(clients).values({ trainerId: await getDefaultTrainerId(), name: "ZZ-TEST Ids", email: `zz-ids-${crypto.randomUUID()}@test.dev` }).returning();
+    try {
+      const squat = (await call("GET", "/v1/exercises?q=squat")).body[0].id;
+      const [w1] = weeksWith(squat);
+      const kept = w1.sessions[0];
+      const w2 = { ...structuredClone(w1), week: 2 };
+      const w3 = { ...structuredClone(w1), week: 3 };
+      w3.sessions[0].id = "s1" as never;
+      w3.sessions[0].exercises[0].id = "e1" as never;
+      const allIds = (weeks: any[]) => weeks.flatMap((w) => w.sessions.flatMap((s: any) => [s.id, ...s.exercises.map((e: any) => e.id)]));
+
+      const made = await call("POST", "/v1/programs", { name: "Ids", clientId: member.id, weeks: [w1, w2, w3] });
+      expect(made.status).toBe(201);
+      expect(made.body.weeks[0]).toMatchObject({ sessions: [{ id: kept.id, exercises: [{ id: kept.exercises[0].id }] }] });
+      const ids = allIds(made.body.weeks);
+      expect(new Set(ids).size).toBe(6);
+      for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+
+      // Good ids are never touched, and an edit is read the same way.
+      const same = await call("PUT", `/v1/programs/${made.body.id}`, { weeks: made.body.weeks });
+      expect(allIds(same.body.weeks)).toEqual(ids);
+      const edited = await call("PUT", `/v1/programs/${made.body.id}`, { weeks: [w1, w2, w3] });
+      expect(edited.status).toBe(200);
+      expect(new Set(allIds(edited.body.weeks)).size).toBe(6);
+      expect(edited.body.weeks[0].sessions[0].id).toBe(kept.id);
+
+      // The log API takes every session of the saved program.
+      const last = edited.body.weeks[2].sessions[0];
+      const log = await call("POST", "/v1/logs/sessions", {
+        clientId: member.id,
+        programId: made.body.id,
+        programSessionId: last.id,
+        date: localDateOf(Date.now()),
+        sets: [{ exerciseId: squat, programExerciseId: last.exercises[0].id, setNumber: 1, type: "working", weightKg: 60, reps: 5 }],
+      });
+      expect(log.status).toBe(201);
+    } finally {
+      await db.delete(clients).where(eq(clients.id, member.id));
+    }
+  });
+});
+
 describe.skipIf(!dbUp)("deleting a program", () => {
   const programIds: string[] = [];
   const clientIds: string[] = [];

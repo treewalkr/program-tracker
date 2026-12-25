@@ -11,6 +11,8 @@ import {
   isAlternating,
   loggedWeeks,
   weekDraftRefusal,
+  withSoundIds,
+  type ProgramWeek,
   programWeekToDraftWeek,
   type SignalProgram,
   MAX_AI_BLOCK_WEEKS,
@@ -498,6 +500,9 @@ function canon(v: unknown): string {
       : val
   );
 }
+
+/** Mirrors the API: a repeated session or exercise id is replaced on save. The demo's own ids aren't UUIDs, so any id counts as valid. */
+const uniqueIds = (weeks: ProgramWeekDto[]) => withSoundIds(weeks as ProgramWeek[], () => true) as ProgramWeekDto[];
 
 /** Mirrors the API: a week draft is refused (409) once its week is logged or its program changed. */
 function assertWeekDraftApplies(gen: GenerationDto) {
@@ -1147,7 +1152,7 @@ const rawMockApi: TrainerApi = {
     // and which later edits would change behind the "saved" version.
     const updated: ProgramDto = {
       ...current,
-      weeks: JSON.parse(JSON.stringify(weeks)),
+      weeks: uniqueIds(JSON.parse(JSON.stringify(weeks))),
       version: current.version + 1,
       // like the API: an edit to the live program puts new content live, so its editor approved it
       ...(current.status === "active" ? { approvedBy: "me" } : {}),
@@ -1227,7 +1232,7 @@ const rawMockApi: TrainerApi = {
       approvedBy: null,
       createdFromProgramId: input.createdFromProgramId ?? null,
       direction: null,
-      weeks: input.weeks,
+      weeks: uniqueIds(input.weeks),
       createdAt: new Date().toISOString(),
       activatedAt: null,
       startsOn: null,
