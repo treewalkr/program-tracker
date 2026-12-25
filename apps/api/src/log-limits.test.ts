@@ -164,6 +164,24 @@ describe.skipIf(!dbUp)("a log's limits, from both loggers", () => {
     }
   });
 
+  test("the coach turns the hold into reps after the member logged it: the member can correct the log, and again", async () => {
+    await db.delete(sessionLogs).where(eq(sessionLogs.clientId, clientId));
+    const sets = [{ programExerciseId: holdSlot, exerciseId: plank, setNumber: 1, reps: 300 }];
+    expect((await post("/v1/portal/logs", { programSessionId: session, date: today, sets }, token)).status).toBe(201);
+    const [before] = await db.select().from(programs).where(eq(programs.id, programId));
+    const sessions = structuredClone(before.sessions);
+    sessions[0].sessions[0].exercises.find((e) => e.id === holdSlot)!.prescribedSets = [{ setNumber: 1, type: "working", reps: 8, amrap: false }];
+    await db.update(programs).set({ sessions }).where(eq(programs.id, programId));
+    try {
+      for (let i = 0; i < 2; i++) {
+        expect((await post("/v1/portal/logs", { programSessionId: session, date: today, sets, notes: `note ${i}`, onDuplicate: "replace" }, token)).status).toBe(201);
+      }
+    } finally {
+      await db.update(programs).set({ sessions: before.sessions }).where(eq(programs.id, programId));
+      await db.delete(sessionLogs).where(eq(sessionLogs.clientId, clientId));
+    }
+  });
+
   test("every other set stops at 200, and the refusal names the set and why", async () => {
     const sets = [
       { programExerciseId: liftSlot, exerciseId: plank, setNumber: 1, reps: 200 },

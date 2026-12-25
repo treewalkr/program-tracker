@@ -313,6 +313,7 @@ export async function createSessionLog({
 
   // Only a slot prescribed in seconds takes more than a set's worth of reps.
   let issues = repsLimitIssues(input.sets, timedSlotIds({ weeks: program.sessions }));
+  const overPlan = issues != null;
   if (issues && input.programSessionId) {
     // Correcting a log the coach's edit has overtaken: its sets were seconds when they were logged.
     const logged = await db
@@ -403,8 +404,10 @@ export async function createSessionLog({
         // The member correcting their log later sends no time (they weren't training): the session took what it took.
         durationMin: input.durationMin ?? (loggedBy === "client" ? (replaced.find((l) => l.durationMin != null)?.durationMin ?? null) : null),
         prepDone,
-        // Sets kept under an exercise the coach has since swapped out keep what they were measured against.
-        prescription: (loggedBy === "client" && swappedSince(program.sessions.flatMap((w) => w.sessions), input.sets).length > 0 && replaced[0]?.prescription) || prescription,
+        // Sets kept under an exercise the coach has since swapped out, or in the seconds of a slot that
+        // now counts reps, keep what they were measured against.
+        prescription:
+          (loggedBy === "client" && (overPlan || swappedSince(program.sessions.flatMap((w) => w.sessions), input.sets).length > 0) && replaced[0]?.prescription) || prescription,
         loggedBy,
         enteredBy: personId,
         ...review,

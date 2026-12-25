@@ -126,8 +126,10 @@ export function rowsOfEntry(session: PortalSession, entry: PortalLogEntry): Port
   const fill = (r: PortalRow, s: PortalLogEntry["sets"][number]): PortalRow => {
     const weight = s.weightKg ?? "";
     // no kg on a set with reps was done at bodyweight
-    const load: LoadMode = r.timed ? r.load : savedLoad(s.weightKg);
-    return { ...r, weight, reps: s.reps, rpe: s.rpe ?? "", load, planned: s.asPlanned ? { weight: String(weight), reps: String(s.reps) } : undefined };
+    // seconds stay seconds when the coach has changed the slot to reps since (and the other way round)
+    const timed = s.timed ?? r.timed;
+    const load: LoadMode = timed ? r.load : savedLoad(s.weightKg);
+    return { ...r, timed, weight, reps: s.reps, rpe: s.rpe ?? "", load, planned: s.asPlanned ? { weight: String(weight), reps: String(s.reps) } : undefined };
   };
   const slots = new Map(session.exercises.map((e) => [e.id, e]));
   const swapped = new Set(entry.sets.filter((s) => s.programExerciseId && slots.has(s.programExerciseId) && slots.get(s.programExerciseId)!.exerciseId !== s.exerciseId).map((s) => s.programExerciseId!));

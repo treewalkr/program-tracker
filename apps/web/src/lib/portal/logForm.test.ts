@@ -829,3 +829,24 @@ describe("added sets keep their own key", () => {
     expect(back.merged).toBe(false);
   });
 });
+
+describe("a hold the coach has turned into reps since", () => {
+  test("the saved seconds reopen as seconds, and the log still saves", () => {
+    const inReps: PortalSession = {
+      ...exerciseSession,
+      exercises: exerciseSession.exercises.map((e) => (e.id === "pe2" ? { ...e, prescribedSets: [{ setNumber: 1, type: "working", reps: 10, amrap: false, targetWeightKg: null }] } : e)),
+    };
+    const saved: PortalSession = {
+      ...inReps,
+      log: {
+        id: "l1",
+        loggedBy: "client",
+        date: "2026-11-16",
+        entry: { sets: [{ programExerciseId: "pe2", exerciseId: "ex-plank", setNumber: 1, type: "working", weightKg: null, reps: 300, rpe: null, asPlanned: false, timed: true }] } as never,
+      },
+    };
+    const f = formOfSession(saved, "2026-11-16");
+    expect(f.rows.find((r) => r.programExerciseId === "pe2")).toMatchObject({ timed: true, reps: 300 });
+    expect(buildPortalLog(saved, f, true)).toMatchObject({ sets: 1 });
+  });
+});

@@ -334,7 +334,7 @@ const rawMockPortalApi: PortalApi = {
     const earliest = lastWeek ? ctx.lastWeekStart! : ctx.startDate;
     if (input.date < earliest) throw fail(422, lastWeek ? "date is before last week" : "date is before this week");
     const prepDone = mockPrepDone(ctx.program.id, input.programSessionId, input.sets, input.prepDone);
-    mockRepsCheck(ctx.program.id, input.programSessionId, input.sets);
+    const overPlan = mockRepsCheck(ctx.program.id, input.programSessionId, input.sets);
     const dupes = mockState.logs.filter(
       (l) => l.clientId === CLIENT_ID && l.programId === ctx.program.id && l.programSessionId === input.programSessionId,
     );
@@ -357,8 +357,8 @@ const rawMockPortalApi: PortalApi = {
       programId: ctx.program.id,
       programSessionId: input.programSessionId,
       // the session as prescribed, kept with the log like the API
-      // (sets kept under an exercise swapped out since keep the one they were measured against)
-      prescription: (swappedSince(ctx.program.weeks.flatMap((w) => w.sessions), input.sets).length > 0 && removed[0]?.prescription) || mockLogPrescription(ctx.program.id, input.programSessionId, CLIENT_ID, input.date),
+      // (sets kept under an exercise swapped out since, or in a changed slot's seconds, keep the one they were measured against)
+      prescription: ((overPlan || swappedSince(ctx.program.weeks.flatMap((w) => w.sessions), input.sets).length > 0) && removed[0]?.prescription) || mockLogPrescription(ctx.program.id, input.programSessionId, CLIENT_ID, input.date),
       date: input.date,
       kind: normalizeKind(input.kind ?? "exercises"),
       cardio: input.cardio ?? null,
