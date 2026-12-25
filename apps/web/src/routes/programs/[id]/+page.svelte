@@ -520,9 +520,12 @@
     },
   });
 
+  /** Beside Activate and Change while edits are unsaved: both answer with the saved program, which would replace them. */
+  const EDITS_FIRST = "Save or discard your edits first";
   /** "Week 1 starts on": picked when activating, changeable on an active program. */
   let startDialog = $state<"activate" | "change" | null>(null);
   async function setStart(startsOn: string) {
+    closeEditors();
     if (!program) return;
     if (startDialog === "activate") {
       activating = true;
@@ -534,8 +537,8 @@
     } else {
       program = await api.setProgramStartsOn(program.id, startsOn);
     }
+    baseline = snapshot(program);
     startDialog = null;
-    closeEditors();
     currentWeekIndex = openingWeekIndex(weekTabDates(program, logs, today));
   }
 
@@ -618,7 +621,7 @@
         <!-- Phones and the installed app swap the crumb trail for Back: say whose program this is. -->
         {#if clientName}<span class="for-member">For <strong>{clientName}</strong> · </span>{/if}
         {programSubline(program, savedAt, weekLine(weekDates))}
-        {#if program.status === "active" && roles.programs}<button type="button" class="edit-link sub-link" onclick={() => (startDialog = "change")}>Change</button>{/if}
+        {#if program.status === "active" && roles.programs}<button type="button" class="edit-link sub-link" disabled={dirty} onclick={() => (startDialog = "change")}>Change</button>{#if dirty}<span class="held">{" · "}{EDITS_FIRST}</span>{/if}{/if}
         {#if approvedBy}<span class="approved-by"> · {approvedBy}</span>{/if}
       </p>
     </div>
@@ -641,7 +644,8 @@
           <button class="btn ghost" onclick={() => { marking = true; markError = null; }}>Mark as example</button>
         {/if}
         {#if program.status === "draft"}
-          <button class="btn primary" onclick={() => (startDialog = "activate")} disabled={activating}>
+          {#if dirty}<span class="subtle readonly-note">{EDITS_FIRST}</span>{/if}
+          <button class="btn primary" onclick={() => (startDialog = "activate")} disabled={activating || dirty}>
             {activating ? "Activating…" : "Activate program"}
           </button>
         {/if}
@@ -1200,6 +1204,7 @@
     cursor: pointer;
   }
   .edit-link:hover, .add-link:hover { text-decoration: underline; }
+  .edit-link:disabled { color: var(--faint); cursor: not-allowed; text-decoration: none; }
   .sub-link { margin-left: 6px; font-size: inherit; }
   .add-link { align-self: flex-start; }
   .add-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: baseline; }
