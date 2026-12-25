@@ -264,7 +264,7 @@ describe.skipIf(!dbUp)("client roster", () => {
     const [ada] = await db
       .insert(programs)
       // A block plan of 8 rows over 6 written weeks: the roster reports the written 6.
-      .values({ trainerId: me, clientId: ids.Ada, name: "Hypertrophy", status: "active", sessions: weeks, phasing: { plannedWeeks: 8, phase: "hypertrophy" }, activatedAt: new Date(Date.now() - 10 * DAY) })
+      .values({ trainerId: me, clientId: ids.Ada, name: "Hypertrophy", status: "active", sessions: weeks, phasing: { plannedWeeks: 8, phase: "hypertrophy" }, goalName: "Max strength", activatedAt: new Date(Date.now() - 10 * DAY) })
       .returning();
     adaProgramId = ada.id;
     const pain = (exerciseId: string) => ({ programExerciseId: null, exerciseId, kind: "pain" as const });
@@ -354,7 +354,7 @@ describe.skipIf(!dbUp)("client roster", () => {
     const { body } = await roster({ limit: 50 });
     const ada = body.items.find((i: { id: string }) => i.id === ids.Ada);
     expect(ada.lastSessionAt).toBe(day(1));
-    expect(ada.program).toEqual({ id: adaProgramId, name: "Hypertrophy", week: 2, weeks: 6 });
+    expect(ada.program).toEqual({ id: adaProgramId, name: "Hypertrophy", goalName: "Max strength", week: 2, weeks: 6 });
     const bea = body.items.find((i: { id: string }) => i.id === ids.Bea);
     expect(bea.lastSessionAt).toBe(day(20));
     expect(bea.program).toBeNull();

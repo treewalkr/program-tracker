@@ -15,6 +15,7 @@ import {
   computeHrZones,
   cooperVo2,
   fromCardioTemplate,
+  goalPresetByKey,
   cardioTemplatePreset,
   isoWeekStart,
   localDateOf,
@@ -231,9 +232,15 @@ function makeWeeks(
   });
 }
 
+/** Ids of the built-in training goals in the demo. */
+export const goalPresetId = (key: string) => `tg-${key}`;
+const withGoal = (key: string) => ({ goalId: goalPresetId(key), goalName: goalPresetByKey(key)!.name });
+const NO_GOAL = { goalId: null, goalName: null };
+
 export const programs: ProgramDto[] = [
   {
     id: "pg-maya-a",
+    ...withGoal("max_strength"),
     trainerId: "me",
     clientId: "cl-maya",
     name: "Strength Base A",
@@ -348,6 +355,7 @@ export const programs: ProgramDto[] = [
   },
   {
     id: "pg-maya-0",
+    ...NO_GOAL,
     trainerId: "me",
     clientId: "cl-maya",
     name: "Onboarding Intro",
@@ -373,6 +381,7 @@ export const programs: ProgramDto[] = [
   },
   {
     id: "pg-jonas-a",
+    ...withGoal("hypertrophy"),
     trainerId: "me",
     clientId: "cl-jonas",
     name: "Hypertrophy Block 2",
@@ -411,6 +420,7 @@ export const programs: ProgramDto[] = [
   },
   {
     id: "pg-jonas-0",
+    ...withGoal("hypertrophy"),
     trainerId: "me",
     clientId: "cl-jonas",
     name: "Hypertrophy Block 1",
@@ -433,6 +443,7 @@ export const programs: ProgramDto[] = [
   },
   {
     id: "pg-priya-a",
+    ...NO_GOAL,
     trainerId: "me",
     clientId: "cl-priya",
     name: "Maintain & Move",
@@ -690,6 +701,7 @@ const toFailure = (n: number) => many(n, 0, { amrap: true });
 
 export const trainerProgram: ProgramDto = {
   id: "pg-nat-a",
+  ...NO_GOAL,
   trainerId: "me",
   clientId: "cl-nat",
   name: "Sarcoplasmic Hypertrophy",
@@ -1000,6 +1012,7 @@ function nokWeek(week: number): ProgramWeekDto {
 
 export const nokProgram: ProgramDto = {
   id: "pg-nok-a",
+  ...NO_GOAL,
   trainerId: "me",
   clientId: "cl-nok",
   name: "General Fitness — 8 wk",

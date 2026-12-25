@@ -28,6 +28,8 @@ export interface DraftForm {
   selectedSchemeId: string;
   customWeeks: CustomWeekRow[];
   schemeName: string;
+  /** The block's training goal; missing on drafts kept before goals existed = none. */
+  goalId?: string | null;
   /** Week A when `weekB` is set, else the one template week. */
   sessions: SessionRow[];
   /** Alternate A/B weeks (FB-013): the even-week routine. null/missing = same every

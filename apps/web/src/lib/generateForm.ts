@@ -1,4 +1,4 @@
-import { INSTRUCTIONS_MAX, isAlternating, isSkippedLog, nextBlockWeeks, typicalGenerationSeconds, type WeeksChoice } from "@pt/shared";
+import { INSTRUCTIONS_MAX, isAlternating, isSkippedLog, nextBlockWeeks, trainingGoalLine, typicalGenerationSeconds, type WeeksChoice } from "@pt/shared";
 import { localIso } from "./overview";
 import { revisionChain } from "./generation";
 import type { ClientDto, GenerationDto, InstructionTemplateDto, ProgramDto, SessionLogDto } from "./api/types";
@@ -154,8 +154,14 @@ export function briefMeter(i: {
 }
 
 /** Mirrors the prompt lines in the API's buildGenerationMessages. */
-export function instructionsPreview(i: { direction: string; learned: string | null; instructions: string }): string {
-  const parts: string[] = [];
+export function instructionsPreview(i: {
+  /** The block's training goal, by name; none = no line, as in the prompt. */
+  goal?: string | null;
+  direction: string;
+  learned: string | null;
+  instructions: string;
+}): string {
+  const parts: string[] = trainingGoalLine(i.goal);
   const d = i.direction.trim();
   if (d) parts.push(`STANDING DIRECTION (block-level — applies to every generation of this block): ${d}`);
   if (i.learned) {
@@ -180,6 +186,8 @@ export function ledgerRows(i: {
   learned: string | null;
   /** Names of the example programs the AI will see. */
   matchedExamples: string[];
+  /** The block's training goal, by name; without one there is no row (goals are optional). */
+  goal?: string | null;
   /** Where "Open program" goes (default: the program page; the plan chat passes planRoutes' programHref). */
   programLink?: (p: ProgramDto) => string;
 }): LedgerRow[] {
@@ -202,6 +210,8 @@ export function ledgerRows(i: {
       ? { key: "Limitations", value: client.limitations, lamp: "green" }
       : { key: "Limitations", value: "None recorded", lamp: "gray", link: profileLink }
   );
+
+  if (i.goal) rows.push({ key: "Training goal", value: i.goal, lamp: "green" });
 
   if (current) {
     const week = i.weekMode ? ` · week ${i.weekMode} of ${i.plannedWeeks}` : "";

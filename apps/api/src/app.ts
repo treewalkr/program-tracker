@@ -18,6 +18,7 @@ import { logRoutes } from "./routes/logs";
 import { exerciseRoutes } from "./routes/exercises";
 import { schemeRoutes } from "./routes/schemes";
 import { sessionTypeRoutes } from "./routes/session-types";
+import { trainingGoalRoutes } from "./routes/training-goals";
 import { modalityRoutes } from "./routes/modalities";
 import { cardioTemplateRoutes } from "./routes/cardio-templates";
 import { chainRoutes } from "./routes/chains";
@@ -67,6 +68,7 @@ const TAGS = [
   { name: "exercises", description: "Exercise catalog" },
   { name: "schemes", description: "Periodization scheme library" },
   { name: "session-types", description: "Session type labels over the exercises/cardio formats: locked presets plus the trainer's own" },
+  { name: "training-goals", description: "What a training block is for: locked presets plus the trainer's own" },
   { name: "chains", description: "Kinetic chains — trainer-maintained muscle-group sets" },
   { name: "notifications", description: "Phase-change signals and snooze" },
   { name: "preferences", description: "Distilled trainer/client style preferences" },
@@ -176,6 +178,7 @@ export const app = assertWritesDeclared(new Elysia({ serve: { idleTimeout: 255 }
   .use(exerciseRoutes)
   .use(schemeRoutes)
   .use(sessionTypeRoutes)
+  .use(trainingGoalRoutes)
   .use(modalityRoutes)
   .use(cardioTemplateRoutes)
   .use(chainRoutes)

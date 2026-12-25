@@ -3,7 +3,9 @@ import { mockApi, mockState, mockUseBigRoster } from "$lib/api/mock/api";
 import { BIG_ROSTER_SIZE } from "$lib/api/mock/bigRoster";
 import type { TrainerApi } from "$lib/api/types";
 import { localIso } from "$lib/overview";
-import { loadDraftEditing, loadLogPage, loadMember, loadOverview, loadPlanBrief, loadPlanCanvas, loadPlanChat, loadPlanHand, loadPlanProgram, loadPlanStarts, loadPlanThreads, loadTeamPage, loadWhosNext } from "./pageLoads";
+import { GoalList } from "./goalList.svelte";
+import { ProgramPanel } from "./plan/programPanel.svelte";
+import { loadDraftEditing, loadGenerateForm, loadLogPage, loadMember, loadNewProgram, loadOverview, loadPlanBrief, loadPlanCanvas, loadPlanChat, loadPlanHand, loadPlanProgram, loadPlanStarts, loadPlanThreads, loadProgramEditing, loadTeamPage, loadWhosNext } from "./pageLoads";
 
 /**
  * No N+1 from the web (AGENTS.md): each page's opening reads run against the demo roster and the
@@ -63,13 +65,17 @@ const pages: Page[] = [
     },
   },
   // A brief opened in the plan chat, then the draft canvas beside it.
-  { name: "Plan brief", open: (api, id) => loadPlanBrief(api, id) },
+  { name: "Plan brief", open: (api, id) => loadPlanBrief(api, id, new GoalList(api)) },
   { name: "Plan draft canvas", open: (api) => loadPlanCanvas(api) },
   // Edit pressed on the canvas: what swaps, adds, session types and cardio read, once.
   { name: "Plan draft editing", open: (api) => loadDraftEditing(api) },
   // A hand-built draft opened in the plan chat (blank or pasted notes), and the hand starts' cards.
-  { name: "Plan hand draft", open: (api, id) => loadPlanHand(api, id) },
+  { name: "Plan hand draft", open: (api, id) => loadPlanHand(api, id, new GoalList(api)) },
   { name: "Plan hand starts", open: (api) => loadPlanStarts(api) },
+  // The form screens without plan chat, and the program page.
+  { name: "New program", open: (api) => loadNewProgram(api, new GoalList(api)) },
+  { name: "Generate", open: (api) => loadGenerateForm(api, new GoalList(api)) },
+  { name: "Program page", open: (api) => loadProgramEditing(api, new GoalList(api)) },
   // The owner's Settings → Team: members, invites and the history in one read.
   { name: "Team settings", open: (api) => loadTeamPage(api) },
   // The member's live program opened in the plan chat's program panel: its logs come in one call.
@@ -78,7 +84,7 @@ const pages: Page[] = [
     open: async (api, id) => {
       const { currentProgram } = await api.client(id);
       if (!currentProgram) throw new Error("the member has no live program");
-      await loadPlanProgram(api, id, currentProgram.id);
+      await loadPlanProgram(api, id, currentProgram.id, new GoalList(api));
     },
   },
 ];
@@ -136,7 +142,7 @@ describe("Plan chat, live program", () => {
     const { api, counts } = counting();
     const member = (await mockApi.clients()).find((c) => c.status === "active")!;
     const { currentProgram } = await mockApi.client(member.id);
-    const res = await loadPlanProgram(api, member.id, currentProgram!.id);
+    const res = await loadPlanProgram(api, member.id, currentProgram!.id, new GoalList(api));
     expect(counts.sessionLogs).toBe(1);
     expect(Object.values(counts).every((n) => n === 1)).toBe(true);
     expect(res.logs!.every((l) => l.programId === currentProgram!.id)).toBe(true);
@@ -147,9 +153,70 @@ describe("Plan chat, a program whose logs don't load", () => {
   test("opens with its logs unknown, never as a program without logs", async () => {
     const member = (await mockApi.clients()).find((c) => c.status === "active")!;
     const { currentProgram } = await mockApi.client(member.id);
-    const res = await loadPlanProgram({ ...mockApi, sessionLogs: async () => { throw new Error("502"); } }, member.id, currentProgram!.id);
+    const res = await loadPlanProgram({ ...mockApi, sessionLogs: async () => { throw new Error("502"); } }, member.id, currentProgram!.id, new GoalList(mockApi));
     expect(res.program.id).toBe(currentProgram!.id);
     expect(res.logs).toBeNull();
+  });
+});
+
+describe("the training goals", () => {
+  const live = async () => {
+    const member = (await mockApi.clients()).find((c) => c.status === "active")!;
+    return { id: member.id, programId: (await mockApi.client(member.id)).currentProgram!.id };
+  };
+  const pagesWithGoals: [string, (api: TrainerApi, goals: GoalList, m: { id: string; programId: string }) => Promise<unknown>][] = [
+    ["New program", (api, goals) => loadNewProgram(api, goals)],
+    ["Generate", (api, goals) => loadGenerateForm(api, goals)],
+    ["Program page", (api, goals) => loadProgramEditing(api, goals)],
+    ["Plan brief", (api, goals, m) => loadPlanBrief(api, m.id, goals)],
+    ["Plan hand draft", (api, goals, m) => loadPlanHand(api, m.id, goals)],
+    ["Plan program panel", (api, goals, m) => loadPlanProgram(api, m.id, m.programId, goals)],
+  ];
+
+  for (const [name, open] of pagesWithGoals) {
+    test(`${name}: one read, and none when the page loads again`, async () => {
+      const m = await live();
+      const { api, counts } = counting();
+      const goals = new GoalList(api);
+      await open(api, goals, m);
+      expect(counts.trainingGoals).toBe(1);
+      expect(goals.list!.length).toBeGreaterThanOrEqual(9);
+      await open(api, goals, m);
+      expect(counts.trainingGoals).toBe(1);
+    });
+
+    test(`${name}: goals that don't load are unknown (null), never an empty list, and the rest still opens`, async () => {
+      const m = await live();
+      const failing = { ...mockApi, trainingGoals: async () => { throw new Error("502"); } } as TrainerApi;
+      const goals = new GoalList(failing);
+      expect(await open(failing, goals, m)).toBeTruthy();
+      expect(goals.list).toBeNull();
+    });
+  }
+
+  test("the plan chat's brief, hand draft and program panel share one list: one read, and a goal added in the panel is in the brief's", async () => {
+    const m = await live();
+    const { api, counts } = counting();
+    const goals = new GoalList(api);
+    await loadPlanBrief(api, m.id, goals);
+    const panel = new ProgramPanel({ api, goals, ask: async () => "cancel" as never });
+    await panel.load(m.id, m.programId);
+    await loadPlanHand(api, m.id, goals);
+    expect(counts.trainingGoals).toBe(1);
+    const saved = mockState.trainingGoals;
+    try {
+      const made = await panel.goals.add("Added in the panel");
+      expect(goals.nameOf(made.id)).toBe("Added in the panel");
+      expect(counts.trainingGoals).toBe(1);
+    } finally {
+      mockState.trainingGoals = saved;
+    }
+  });
+
+  test("a program page nobody can pick on (an assistant, an archived program) reads none", async () => {
+    const { api, counts } = counting();
+    await loadProgramEditing(api, null);
+    expect(counts.trainingGoals).toBeUndefined();
   });
 });
 
@@ -157,7 +224,7 @@ describe("Plan chat, hand-built draft", () => {
   test("reads each input once, however many programs or members there are", async () => {
     const { api, counts } = counting();
     const member = (await mockApi.clients())[0];
-    await loadPlanHand(api, member.id);
+    await loadPlanHand(api, member.id, new GoalList(api));
     await loadPlanStarts(api);
     expect(counts.client).toBe(1);
     expect(counts.schemes).toBe(2);

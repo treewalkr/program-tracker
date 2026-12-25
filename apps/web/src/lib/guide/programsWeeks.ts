@@ -257,6 +257,10 @@ const en: ProgramsGuide = {
         {
           defs: [
             {
+              dt: "Training goal — what the block is for",
+              dd: "Pick one on *New program*, *Generate*, a brief or the program page: a preset like *Hypertrophy*, or type a name to add your own. The AI plans the block's drafts around it, and the next block starts on the same one. It's optional, and members don't see it. Under *Training goals* in the sidebar you rename or delete your own, and archive any you don't use.",
+            },
+            {
               dt: "Block direction — for every week of the block",
               dd: "On *Generate*, tick *Keep as the block's direction* and the note becomes the program's **Block direction** (up to 500 characters). Every weekly draft follows it until you change it, and the next block carries it over.",
             },
@@ -552,6 +556,10 @@ const th: ProgramsGuide = {
       blocks: [
         {
           defs: [
+            {
+              dt: "Training goal บอกว่าบล็อกนี้ทำเพื่ออะไร",
+              dd: "เลือกได้ทั้งใน *New program* หน้า *Generate* บรีฟ และหน้าโปรแกรม จะใช้ตัวเลือกสำเร็จรูปอย่าง *Hypertrophy* หรือพิมพ์ชื่อเพิ่มเองก็ได้ AI จะวางร่างของบล็อกตามเป้าหมายนี้ พอขึ้นบล็อกถัดไปก็เริ่มด้วยเป้าหมายเดิมให้เลย ไม่เลือกก็ได้ และเมมเบอร์จะไม่เห็น ถ้าจะเปลี่ยนชื่อหรือลบเป้าหมายที่เพิ่มเอง หรือเก็บอันที่ไม่ใช้เข้าคลัง ให้ไปที่ *Training goals* ในแถบด้านข้าง",
+            },
             {
               dt: "Block direction ใช้กับทุกสัปดาห์ของบล็อก",
               dd: "ที่หน้า *Generate* ติ๊ก *Keep as the block's direction* แล้วโน้ตนั้นจะกลายเป็น **Block direction** ของโปรแกรม (ไม่เกิน 500 ตัวอักษร) ร่างรายสัปดาห์ทุกครั้งจะทำตามจนกว่าคุณจะเปลี่ยน และบล็อกถัดไปก็จะรับไปใช้ต่อด้วย",

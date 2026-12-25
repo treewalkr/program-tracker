@@ -26,6 +26,7 @@ import {
   weekCover,
   type HandDraft,
 } from "./handDraft";
+import { GOAL_GONE, keptGoal } from "$lib/trainingGoals";
 
 let n = 0;
 const newId = () => `id-${++n}`;
@@ -226,6 +227,25 @@ describe("the builder's form", () => {
     expect(back.weekB).toHaveLength(3);
   });
 
+  test("the training goal: opens with the one given, is saved, and survives pasted notes; a draft kept before goals existed still loads", () => {
+    expect(blank().goalId).toBeNull();
+    const h = filled({ goalId: "g-power" });
+    expect(h.goalId).toBe("g-power");
+    const post = (d: HandDraft) => handProgramInput(d, { clientId: "c", catalog, types, schemes: [], newId });
+    expect(post(h).goalId).toBe("g-power");
+    expect(fromDraftForm(toDraftForm(h), { days: null, types }).goalId).toBe("g-power");
+    const { goalId: _g, ...older } = JSON.parse(JSON.stringify(h));
+    const loaded = readHandDraft(older)!;
+    expect(loaded.sessions).toHaveLength(3);
+    expect(keptGoal(loaded.goalId, [])).toEqual({ goalId: null, notice: null });
+    expect(post(loaded).goalId).toBeNull();
+  });
+
+  test("a kept draft whose goal was deleted since: cleared, and it says so", () => {
+    const kept = readHandDraft(JSON.parse(JSON.stringify(filled({ goalId: "g-gone" }))))!;
+    expect(keptGoal(kept.goalId, [{ id: "g-power", name: "Power", presetKey: "power", archivedAt: null, usedIn: 0 }])).toEqual({ goalId: null, notice: GOAL_GONE });
+  });
+
   test("a damaged kept draft reads as none", () => {
     expect(readHandDraft(null)).toBeNull();
     expect(readHandDraft({ name: "x" })).toBeNull();
@@ -253,6 +273,8 @@ describe("copy the last block", () => {
     const input = copyBlockInput({ id: "pg-1", name: "Strength Base A", description: null, weeks, phasing: { plannedWeeks: 4, phase: "base" } }, "cl-ploy");
     expect(input.name).toBe("Strength Base A II");
     expect(input.createdFromProgramId).toBe("pg-1");
+    // no goal in the request: the server takes the source block's
+    expect("goalId" in input).toBe(false);
     expect(input.weeks[0].sessions[0].id).not.toBe(weeks[0].sessions[0].id);
     expect(input.weeks[0].sessions[0].exercises[0].exerciseId).toBe("ex-squat");
   });

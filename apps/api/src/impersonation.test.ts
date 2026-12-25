@@ -17,6 +17,7 @@ import {
   sessionLogs,
   setLogs,
   trainers,
+  trainingGoals,
 } from "@pt/db";
 import { FEEDBACK_VIEWED_NOTE, feedbackHandle, unpinnedContext, type ProgramWeek } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
@@ -169,6 +170,35 @@ describe.skipIf(!dbUp)("view as trainer", () => {
       .where(eq(authSessions.id, await sha256(token)));
     const ok = await call("PATCH", `/v1/clients/${kaiClientId}`, token, { name: "ZZ Kai's client" });
     expect(ok.status).toBe(200);
+  });
+
+  test("Allow edits on an account that never opened its goals: picking an unsaved preset is a clean 404, and adding a goal saves the presets", async () => {
+    await db.delete(trainingGoals).where(eq(trainingGoals.trainerId, kaiId));
+    const [program] = await db.insert(programs).values({ trainerId: kaiId, clientId: kaiClientId, name: "ZZ Imp goal", sessions: [] }).returning();
+    const token = await adminToken();
+    await actAsKai(token, { actingWritesUntil: new Date(Date.now() + 10 * MIN) });
+    try {
+      const goals = (await (await get("/v1/training-goals", token)).json()) as { id: string; name: string }[];
+      expect(goals).toHaveLength(9);
+      expect(await db.select().from(trainingGoals).where(eq(trainingGoals.trainerId, kaiId))).toEqual([]);
+      for (const res of [
+        await call("PATCH", `/v1/programs/${program.id}/goal`, token, { goalId: goals[0].id }),
+        await call("POST", "/v1/programs", token, { name: "ZZ Imp goal 2", weeks: [], goalId: goals[0].id }),
+        await call("PATCH", `/v1/training-goals/${goals[0].id}`, token, { archived: true }),
+      ]) {
+        expect(res.status).toBe(404);
+        expect(await res.json()).toEqual({ error: "training goal not found" });
+      }
+      expect((await db.select().from(programs).where(eq(programs.id, program.id)))[0].goalId).toBeNull();
+      // a write of their own saves the presets with it, so the next pick works
+      expect((await call("POST", "/v1/training-goals", token, { name: "ZZ Kai's goal" })).status).toBe(201);
+      const saved = (await (await get("/v1/training-goals", token)).json()) as { id: string; name: string }[];
+      expect(saved).toHaveLength(10);
+      expect((await call("PATCH", `/v1/programs/${program.id}/goal`, token, { goalId: saved[0].id })).status).toBe(200);
+    } finally {
+      await db.delete(programs).where(eq(programs.id, program.id));
+      await db.delete(trainingGoals).where(eq(trainingGoals.trainerId, kaiId));
+    }
   });
 
   test("a view with edits allowed never stamps who approved a program: what was there stays", async () => {
@@ -675,12 +705,15 @@ describe.skipIf(!dbUp)("view as trainer", () => {
       // the sweep really reached the seeding routes as Kai
       expect(statuses).toContain("200 /v1/chains/");
       expect(statuses).toContain("200 /v1/session-types/");
+      expect(statuses).toContain("200 /v1/training-goals/");
       expect(statuses).toContain("200 /v1/feedback/:id");
       expect(await snapshot()).toEqual(before);
 
       // and the seeded defaults still came back, unsaved
       const types = (await (await get("/v1/session-types", token)).json()) as unknown[];
       expect(types.length).toBeGreaterThan(0);
+      const goals = (await (await get("/v1/training-goals", token)).json()) as unknown[];
+      expect(goals).toHaveLength(9);
       const { chains } = (await (await get("/v1/chains", token)).json()) as { chains: unknown[] };
       expect(chains.length).toBeGreaterThan(0);
     } finally {

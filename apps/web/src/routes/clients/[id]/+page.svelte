@@ -674,6 +674,7 @@
                 <a href={entries.aiDraft ? generateHref(planMode, id, member) : newProgramHref(planMode, id, member)}>plan the next block</a>.
               </Note>
             {/if}
+            {#if prog.goalName}<p class="goal-line">Training goal <Pill>{prog.goalName}</Pill></p>{/if}
             <div class="week-chips x-scroll" role="group" aria-label="Program week">
               {#each weekOptions(prog.weeks, pos?.shownWeek ?? pulseWeek) as opt (opt.week)}
                 <button
@@ -1253,6 +1254,7 @@
     margin: 0 0 8px;
   }
   .side-range { margin-left: 6px; font-weight: 500; text-transform: none; letter-spacing: 0; }
+  .goal-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 12px 16px 0; font: 500 12px var(--font-ui); }
   .prog-box { padding: 4px 14px; }
   .prog-meta { display: inline-flex; align-items: center; gap: 8px; }
   .prog-row {

@@ -153,6 +153,8 @@ export function blankHandDraft(o: {
   hidden: readonly string[];
   /** A scheme to start from instead of the default ("Use this" on the compare card). */
   scheme?: string | null;
+  /** The training goal to open with (the member's current block's). */
+  goalId?: string | null;
   newId: () => string;
 }): HandDraft {
   const n = Math.min(7, Math.max(1, o.sessionsPerWeek ?? 3));
@@ -169,6 +171,7 @@ export function blankHandDraft(o: {
     selectedSchemeId: "",
     customWeeks: DEFAULT_CUSTOM.map((r) => ({ ...r })),
     schemeName: "",
+    goalId: o.goalId ?? null,
     sessions,
     weekB: null,
   };
@@ -298,6 +301,7 @@ export function handProgramInput(h: HandDraft, o: { clientId: string; catalog: C
     clientId: o.clientId,
     name: h.name.trim(),
     description: h.description.trim() || null,
+    goalId: h.goalId ?? null,
     weeks: handWeeks(h, o.catalog, o.types, o.newId),
     phasing: handPhasing(h, o.schemes),
   };
@@ -394,6 +398,7 @@ export function nextBlockName(name: string): string {
 /**
  * What "Copy as a draft" posts for the last block: its weeks with fresh ids and the working weights
  * moved up 2.5% (`raiseLoads`; reps and RPE targets kept), its plan, a new name, linked back to it.
+ * No training goal here: the server takes the source block's, an archived one included.
  */
 export function copyBlockInput(p: Pick<ProgramDto, "id" | "name" | "description" | "weeks" | "phasing">, clientId: string) {
   return {

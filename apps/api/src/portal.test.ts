@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { and, eq, inArray, isNull, like } from "drizzle-orm";
-import { clientSessions, clients, db, exercises, programs, sessionLogs, setLogs, signalOutbox, trainers } from "@pt/db";
+import { clientSessions, clients, db, exercises, programs, sessionLogs, setLogs, signalOutbox, trainers, trainingGoals } from "@pt/db";
 import { addDays, localDateOf } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { CLIENT_COOKIE, claimClient, createClientSession, deleteClientSessions } from "./lib/client-auth";
@@ -351,11 +351,14 @@ describe.skipIf(!dbUp)("portal week and logs", () => {
     siblingId = sib.id;
     const [stranger] = await db.insert(clients).values({ trainerId: otherTrainerId, name: "Stranger" }).returning();
     strangerId = stranger.id;
+    const [goal] = await db.insert(trainingGoals).values({ trainerId, name: "SECRET-TRAINING-GOAL" }).returning();
     const [p] = await db
       .insert(programs)
       .values({
         trainerId,
         clientId,
+        goalId: goal.id,
+        goalName: goal.name,
         name: "Spring Block",
         status: "active",
         activatedAt: new Date(),
@@ -409,6 +412,14 @@ describe.skipIf(!dbUp)("portal week and logs", () => {
     const r = await call("GET", "/v1/portal/week", { token });
     for (const leak of ["SECRET", "direction", "phasing", "limitations", "oneRepMaxes", "goals", "percent1rm", "role", "2026-10-01"]) {
       expect(r.text).not.toContain(leak);
+    }
+  });
+
+  test("no portal page carries the block's training goal (the trainer's own note on what the block is for)", async () => {
+    for (const path of ["/v1/portal/me", "/v1/portal/week", "/v1/portal/progress", "/v1/portal/settings"]) {
+      const r = await call("GET", path, { token });
+      expect([path, r.status]).toEqual([path, 200]);
+      for (const leak of ["SECRET-TRAINING-GOAL", "goalId", "goalName"]) expect(r.text).not.toContain(leak);
     }
   });
 

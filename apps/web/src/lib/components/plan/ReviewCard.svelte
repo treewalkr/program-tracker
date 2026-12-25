@@ -48,6 +48,8 @@
     basis?: ProgramDto | null;
     /** The program it was approved into: the new draft program, or the live one a week or fill wrote into. */
     program?: ProgramDto | null;
+    /** The training goal the block takes when approved (a week's or fill's: its program's), by name. */
+    goalName?: string | null;
     /** The member's live program now, when it isn't `program` (it stays live until this is activated). */
     liveName?: string | null;
     /** That live program: Approve cuts it short when it still has days left. */
@@ -93,6 +95,7 @@
     client,
     basis = null,
     program = null,
+    goalName = null,
     liveName = null,
     liveProgram = null,
     archived = null,
@@ -302,6 +305,7 @@
   </div>
   <p class="meta" aria-label="About this draft">
     <span>v{version}</span><span>{who}</span><span>{ago(gen.createdAt)}</span><span>{from}</span>
+    {#if goalName}<span class="goal">goal <Pill>{goalName}</Pill></span>{/if}
     {#if gen.exampleProgramIds.length > 0}<span>shaped by {plural(gen.exampleProgramIds.length, "example program")}</span>{/if}
   </p>
   <div class="quad" role="list" aria-label="At a glance">

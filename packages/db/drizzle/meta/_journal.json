@@ -547,6 +547,13 @@
       "when": 1799800000000,
       "tag": "0078_team_invites",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1799900000000,
+      "tag": "0079_training_goals",
+      "breakpoints": true
     }
   ]
 }

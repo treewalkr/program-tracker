@@ -80,6 +80,10 @@
   import DirChip from "$lib/components/DirChip.svelte";
   import WeekPlanRows from "$lib/components/WeekPlanRows.svelte";
   import PasteImport from "$lib/components/PasteImport.svelte";
+  import TrainingGoalPicker from "$lib/components/TrainingGoalPicker.svelte";
+  import type { GoalList } from "$lib/goalList.svelte";
+  import { keptGoal, nextBlockGoal } from "$lib/trainingGoals";
+  import { roleEntries } from "$lib/roleGates";
   import ProgramSessionCard from "./ProgramSessionCard.svelte";
   import { focusCanvasHead } from "./PlanCanvas.svelte";
   import type { HandCardDraft } from "./HandTurn.svelte";
@@ -101,6 +105,8 @@
    */
   interface Props {
     clientId: string;
+    /** The page's training goals (one list for the chat and what's open beside it). */
+    goals: GoalList;
     /** The member's first name. */
     member: string;
     /** No program yet: saving creates the member's first. */
@@ -123,13 +129,17 @@
     onsummary?: (draft: HandCardDraft) => void;
   }
 
-  let { clientId, member, first, start, scheme = null, onclose, onstart, onsaved, ondiscard, onsummary }: Props = $props();
+  let { clientId, goals, member, first, start, scheme = null, onclose, onstart, onsaved, ondiscard, onsummary }: Props = $props();
 
   let client = $state<ClientDto | null>(null);
   let catalog = $state<ExerciseDto[]>([]);
   let types = $state<SessionTypeDto[]>([]);
   let schemes = $state<PeriodizationSchemeDto[]>([]);
   let hidden = $state<string[]>([]);
+  /** The goal a new draft opens with: the member's current block's. */
+  let startGoal: string | null = null;
+  const roles = $derived(roleEntries(page.data.session));
+  const goalName = $derived.by(() => goals.nameOf(h?.goalId));
   let modalities = $state<ModalityDto[]>([]);
   let cardioTemplates = $state<CardioTemplatesDto | null>(null);
   let zones = $state<HrZones | null>(null);
@@ -159,12 +169,13 @@
   async function load() {
     loadError = null;
     try {
-      const res = await loadPlanHand(api, clientId);
+      const res = await loadPlanHand(api, clientId, goals);
       client = res.detail.client;
       catalog = res.exercises;
       types = res.sessionTypes;
       schemes = res.schemes;
       hidden = res.hiddenPresets;
+      startGoal = nextBlockGoal(goals.list, res.detail.currentProgram);
       modalities = res.modalities;
       cardioTemplates = res.cardioTemplates;
       zones = profileOn(res.hrProfiles, localDateOf(Date.now()))?.zones ?? null;
@@ -175,6 +186,10 @@
         h = scheme ? pickHandScheme(restored, scheme, schemes) : restored;
         restoredAt = kept!.savedAt;
         reschemed = scheme ? handSchemeName(h, schemes) : null;
+        // its goal may have been deleted or archived since it was kept: cleared, and said
+        const kg = keptGoal(h.goalId, goals.list);
+        h.goalId = kg.goalId;
+        if (kg.notice) notice = kg.notice;
       } else {
         h = blankHandDraft({
           name: blankName(member, first),
@@ -183,6 +198,7 @@
           schemes,
           hidden,
           scheme,
+          goalId: startGoal,
           newId: uuid,
         });
       }
@@ -391,7 +407,8 @@
   /** Throw the kept draft away and start blank again (the draft stays open). */
   function startOver() {
     if (!client) return;
-    h = blankHandDraft({ name: blankName(member, first), sessionsPerWeek: client.sessionsPerWeek, trainingDays: client.trainingDays, schemes, hidden, scheme, newId: uuid });
+    h = blankHandDraft({ name: blankName(member, first), sessionsPerWeek: client.sessionsPerWeek, trainingDays: client.trainingDays, schemes, hidden, scheme, goalId: startGoal, newId: uuid });
+    notice = null;
     restoredAt = null;
     reschemed = null;
     filledFrom = null;
@@ -545,7 +562,7 @@
           <span>sessions / week</span>
         </span>
       </div>
-      <span class="days">Days: <b>{days}</b></span>
+      <span class="days">Days: <b>{days}</b>{#if goalName}{" · "}Goal: <b>{goalName}</b>{/if}</span>
     </div>
     <p class="sub">
       {#if first}Saving this creates {member}'s first program, as a draft.{/if} Kept on this device until you save it{#if keptAt}{" · "}<span class="num">{clock(keptAt)}</span>{/if}.
@@ -590,6 +607,18 @@
         {/if}
 
         {#if tab === "plan"}
+          {#if roles.programs}
+            <section class="bsec" aria-label="Training goal">
+              <TrainingGoalPicker
+                {goals}
+                value={h.goalId ?? null}
+                onchange={(v) => {
+                  if (h) h.goalId = v;
+                }}
+                canAdd={roles.library}
+              />
+            </section>
+          {/if}
           <section class="bsec" aria-labelledby="hp-per">
             <div class="bsec-h">
               <h3 id="hp-per">Periodization</h3>
