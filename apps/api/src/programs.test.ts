@@ -239,6 +239,27 @@ describe.skipIf(!dbUp)("saving from a stale version (baseVersion)", () => {
   });
 });
 
+describe.skipIf(!dbUp)("activating a member's program", () => {
+  test("activations at the same moment leave exactly one active program", async () => {
+    const [member] = await db.insert(clients).values({ trainerId: await getDefaultTrainerId(), name: "ZZ-TEST Two Activations", email: `zz-activate-${crypto.randomUUID()}@test.dev` }).returning();
+    try {
+      const squat = await call("GET", "/v1/exercises?q=squat");
+      const ids: string[] = [];
+      for (let i = 0; i < 4; i++) ids.push((await call("POST", "/v1/programs", { name: `Block ${i}`, clientId: member.id, weeks: weeksWith(squat.body[0].id) })).body.id);
+      // A few rounds: every program is put back to draft, then all are activated at once.
+      for (let round = 0; round < 5; round++) {
+        await db.update(programs).set({ status: "draft" }).where(eq(programs.clientId, member.id));
+        const res = await Promise.all(ids.map((id) => call("PATCH", `/v1/programs/${id}/status`, { status: "active" })));
+        expect(res.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+        const rows = await db.select({ status: programs.status }).from(programs).where(eq(programs.clientId, member.id));
+        expect(rows.map((r) => r.status).sort()).toEqual(["active", "archived", "archived", "archived"]);
+      }
+    } finally {
+      await db.delete(clients).where(eq(clients.id, member.id));
+    }
+  });
+});
+
 describe.skipIf(!dbUp)("deleting a program", () => {
   const programIds: string[] = [];
   const clientIds: string[] = [];
