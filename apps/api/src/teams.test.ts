@@ -740,12 +740,19 @@ describe.skipIf(!dbUp)("teams", () => {
         `/v1/ai/chat?clientId=${client.kai}`,
         "/v1/ai/prompt-templates",
         `/v1/client-messages?clientId=${client.kai}`,
+        "/v1/plan/threads",
+        `/v1/plan/threads?clientId=${client.kai}`,
       ];
-      for (const path of reads) {
-        const res = await get(path, sol);
-        expect([path, res.status]).toEqual([path, 403]);
-        expect(await res.json()).toEqual(ROLE_REFUSED);
-        expect([path, (await get(path, kai)).status]).toEqual([path, 200]);
+      await setFlag("plan_chat", true, null);
+      try {
+        for (const path of reads) {
+          const res = await get(path, sol);
+          expect([path, res.status]).toEqual([path, 403]);
+          expect(await res.json()).toEqual(ROLE_REFUSED);
+          expect([path, (await get(path, kai)).status]).toEqual([path, 200]);
+        }
+      } finally {
+        await db.delete(appSettings).where(eq(appSettings.key, "flag:plan_chat"));
       }
       // and a draft of the account's, by id: the owner reads it, the assistant is refused
       const draft = await json(call("POST", "/v1/ai/generate", kai, { clientId: client.kai, providerId: "mock" }));
@@ -780,8 +787,8 @@ describe.skipIf(!dbUp)("teams", () => {
       const kai = await tokenFor("kai");
       const ids: string[] = [];
       try {
-        // the owner logs and reviews it
-        const first = await json(call("POST", "/v1/logs/sessions", kai, logBody()));
+        // the assistant logs it, the owner reviews it
+        const first = await json(call("POST", "/v1/logs/sessions", sol, logBody()));
         ids.push(first.id);
         expect((await call("PATCH", `/v1/logs/sessions/${first.id}/review`, kai, { reviewed: true, feedback: "ZZ keep this" })).status).toBe(200);
         const [reviewed] = await db.select().from(sessionLogs).where(eq(sessionLogs.id, first.id));
@@ -799,6 +806,50 @@ describe.skipIf(!dbUp)("teams", () => {
         expect((await call("DELETE", `/v1/logs/sessions/${swapped.id}`, sol)).status).toBe(204);
         const [row] = await db.select().from(sessionLogs).where(eq(sessionLogs.id, back.id));
         expect(row).toMatchObject({ trainerFeedback: "ZZ keep this", reviewedAt: reviewed.reviewedAt, reviewedBy: id.kai });
+      } finally {
+        await db.delete(sessionLogs).where(inArray(sessionLogs.id, ids));
+      }
+    });
+
+    test("an assistant can't use Replace to remove a log they didn't enter; a second log and their own Replace and Undo work", async () => {
+      const sol = await solAssistant();
+      const kai = await tokenFor("kai");
+      const ids: string[] = [];
+      const save = async (token: string, extra = {}) => {
+        const log = await json(call("POST", "/v1/logs/sessions", token, logBody(extra)));
+        ids.push(log.id);
+        return log.id as string;
+      };
+      const left = async () => (await db.select({ id: sessionLogs.id }).from(sessionLogs).where(inArray(sessionLogs.id, ids))).map((r) => r.id).sort();
+      try {
+        const member = await save(sol);
+        await db.update(sessionLogs).set({ loggedBy: "client", enteredBy: null }).where(eq(sessionLogs.id, member));
+        const coachs = await save(kai);
+        // named, or every log of the session as an older web build asks
+        for (const extra of [{ expectedLogId: member }, { expectedLogId: coachs }, {}]) {
+          const res = await call("POST", "/v1/logs/sessions", sol, logBody({ onDuplicate: "replace", ...extra }));
+          expect(res.status).toBe(403);
+          expect((await json(res)).error).toContain("Only a coach can replace");
+        }
+        expect(await left()).toEqual([member, coachs].sort());
+        // the 409 says who entered it, so the page knows not to offer Replace
+        const asked = await call("POST", "/v1/logs/sessions", sol, logBody({ onDuplicate: "reject" }));
+        expect(asked.status).toBe(409);
+        expect((await json(asked)).existing).toHaveProperty("enteredBy");
+
+        // keep both; then replace their own, and undo that
+        const own = await save(sol);
+        const swapped = await json(call("POST", "/v1/logs/sessions", sol, logBody({ onDuplicate: "replace", expectedLogId: own })));
+        ids.push(swapped.id);
+        expect(swapped.replaced.map((l: { id: string }) => l.id)).toEqual([own]);
+        const back = await call("POST", "/v1/logs/sessions", sol, logToInput(swapped.replaced[0]));
+        expect(back.status).toBe(201);
+        ids.push((await json(back)).id);
+        expect((await call("DELETE", `/v1/logs/sessions/${swapped.id}`, sol)).status).toBe(204);
+        // the owner may replace any
+        const byOwner = await json(call("POST", "/v1/logs/sessions", kai, logBody({ onDuplicate: "replace", expectedLogId: member })));
+        ids.push(byOwner.id);
+        expect(byOwner.replaced.map((l: { id: string }) => l.id)).toEqual([member]);
       } finally {
         await db.delete(sessionLogs).where(inArray(sessionLogs.id, ids));
       }

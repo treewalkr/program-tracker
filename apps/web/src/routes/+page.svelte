@@ -55,8 +55,8 @@
   let providers = $state<ProviderDto[]>([]);
   let loadError = $state<string | null>(null);
   let currentNames = $state<Record<string, string>>({});
-  /** Each client's portal access link: a string when it's on, null when it's off. */
-  let portals = $state<Record<string, string | null>>({});
+  /** Each client's portal: on or off, and its access link (null when off, or hidden during a "View as"). */
+  let portals = $state<Record<string, { on: boolean; link: string | null }>>({});
   let signals = $state<SignalDto[]>([]);
   /** Signal ids hidden on this visit (snoozed; the next load leaves them out). */
   let hidden = $state<string[]>([]);
@@ -109,7 +109,7 @@
       signals = sigs.filter((s) => s.clientId && shown.has(s.clientId));
       const built = overview.map((row) => {
         currentNames[row.client.id] = row.currentProgram?.name ?? "—";
-        portals[row.client.id] = row.portalLink;
+        portals[row.client.id] = { on: row.portalEnabled, link: row.portalLink };
         return buildClientStrip(row.client, row.currentProgram, row.logs, weeks, today);
       });
       strips = exceptionOrder(built);
@@ -327,9 +327,11 @@
                   <td><StatusPill status={c.status} /></td>
                   <td class="r sess-col">{c.sessionsPerWeek ?? "—"} / wk</td>
                   {#if entries.portal}<td class="portal-col">
-                    {#if portals[c.id]}
-                      <CopyButton text={portals[c.id] ?? ""} label="Copy link" quiet ariaLabel={`Copy link for ${c.name}`} />
-                    {:else if portals[c.id] === null}
+                    {#if portals[c.id]?.link}
+                      <CopyButton text={portals[c.id].link ?? ""} label="Copy link" quiet ariaLabel={`Copy link for ${c.name}`} />
+                    {:else if portals[c.id]?.on}
+                      <span class="subtle">Link hidden</span>
+                    {:else if portals[c.id]}
                       <a class="portal-on" href={`/clients/${c.id}#settings`} aria-label={`Turn on the portal for ${c.name}`}>Turn on…</a>
                     {/if}
                   </td>{/if}

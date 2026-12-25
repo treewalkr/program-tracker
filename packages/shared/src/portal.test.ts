@@ -228,6 +228,13 @@ describe("latestLogBySession", () => {
     expect(m.get("s2")).toEqual({ id: "b", loggedBy: "client", date: "2026-11-18" });
     expect(m.get("s3")).toEqual({ id: "c", loggedBy: "trainer", date: "2026-11-18" });
   });
+
+  test("a session both done and noted as not done reads as done, whichever came last", () => {
+    const done = { id: "d", programSessionId: "s1", date: "2026-11-16", loggedBy: "client" as const, cardio: { modality: "Running", durationSec: 600 } as { skipped?: { reason: "time" } } };
+    const skip = { id: "n", programSessionId: "s1", date: "2026-11-18", loggedBy: "trainer" as const, cardio: { modality: "Running", skipped: { reason: "time" as const } } };
+    expect(latestLogBySession([done, skip]).get("s1")).toEqual({ id: "d", loggedBy: "client", date: "2026-11-16" });
+    expect(latestLogBySession([skip, done]).get("s1")).toEqual({ id: "d", loggedBy: "client", date: "2026-11-16" });
+  });
 });
 
 describe("sessionDateIn", () => {

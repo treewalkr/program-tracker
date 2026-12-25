@@ -74,7 +74,7 @@
   import type { Snippet } from "svelte";
   import type { CardioIntervalType, CardioMetric, DistanceUnit, SkipReason } from "@pt/shared";
   import { distanceUnit, showDistance, storeDistance } from "$lib/units.svelte";
-  import { CARDIO_FORM_ERROR, cardioFormCalc, PACE_WORDS_EN, INTERVAL_TYPE_LABEL, SKIP_REASON_LABEL, type CardioForm, type IntervalResultRow } from "$lib/cardioForm";
+  import { CARDIO_FORM_ERROR, cardioFormCalc, markUnreadable, PACE_WORDS_EN, INTERVAL_TYPE_LABEL, SKIP_REASON_LABEL, type CardioForm, type IntervalResultRow } from "$lib/cardioForm";
   import { farUnderPlan, formatDuration, RANGE_WORDS_EN } from "$lib/ui/input/duration";
   import InputDuration from "$lib/ui/InputDuration.svelte";
   import InputUnit from "$lib/ui/InputUnit.svelte";
@@ -166,8 +166,11 @@
   /** A problem inside the folded section opens it, so the named field is on screen. */
   let moreOpen = $state(false);
   $effect(() => {
-    if (problem === "intervalRange" || problem === "caloriesRange") moreOpen = true;
+    if (problem === "intervalRange" || problem === "intervalUnreadable" || problem === "caloriesRange") moreOpen = true;
   });
+  const isUnreadable = (field: string) => !!value.unreadable?.includes(field);
+  /** An interval's time cell, once a save was refused for it. */
+  const rowTimeError = (row: IntervalResultRow) => (problem === "intervalUnreadable" && isUnreadable(row.key) ? text.junkTime : null);
   const distLabel = $derived(text.distanceUnits[distanceUnit()]);
   /** "Work 3 of 5" in the form's language. */
   function rowLabel(row: IntervalResultRow): string {
@@ -235,7 +238,7 @@
           <InputField label={text.modality} placeholder={text.modalityPlaceholder} bind:value={() => showModality(value.modality), (v) => (value.modality = storeModality(v))} maxlength={80} error={problem === "modality" ? text.modalityError : null} />
         {/if}
       </div>
-      <InputDuration label={text.duration} bind:value={value.durationSec} min={1} max={18000} junkText={text.junkTime} placeholder={text.timePlaceholder} rangeWords={text.rangeWords} hint={durationHint} error={problem === "duration" ? text.durationHint : errorOf("durationRange")} />
+      <InputDuration label={text.duration} bind:value={value.durationSec} bind:unreadable={() => isUnreadable("duration"), (v) => markUnreadable(value, "duration", v)} min={1} max={18000} junkText={text.junkTime} placeholder={text.timePlaceholder} rangeWords={text.rangeWords} hint={durationHint} error={problem === "duration" ? text.durationHint : problem === "durationUnreadable" ? text.junkTime : errorOf("durationRange")} />
       <div class="lbl-field rpe-field">
         <span class="lbl">{text.rpe}</span>
         <SelectStepper label={text.rpe} values={RPE} columns={5} start={5} scale={rpeScale} bind:value={value.rpe} block stepWords={text.stepWords} describe={(v) => text.rpeFeel[Math.min(4, Math.floor((v - 1) / 2))]} />
@@ -268,7 +271,7 @@
         {#if value.intervals.length}
           <div class="ivs">
             <span class="lbl">{text.intervals}</span>
-            {#if problem === "intervalRange"}<p class="err" role="alert">{text.errors.intervalRange}</p>{:else}<p class="hint">{text.intervalsHint}</p>{/if}
+            {#if problem === "intervalRange" || problem === "intervalUnreadable"}<p class="err" role="alert">{text.errors[problem]}</p>{:else}<p class="hint">{text.intervalsHint}</p>{/if}
             {#if repCards}
               <ol class="reps">
                 {#each value.intervals as row (row.key)}
@@ -276,7 +279,7 @@
                   <li class="rep" class:work={row.type === "work"}>
                     <span class="rep-name">{label}</span>
                     <div class="rep-fields">
-                      <InputDuration label={text.time} bind:value={row.durationSec} step={5} junkText={text.junkTime} placeholder={text.timePlaceholder} rangeWords={text.rangeWords} />
+                      <InputDuration label={text.time} bind:value={row.durationSec} bind:unreadable={() => isUnreadable(row.key), (v) => markUnreadable(value, row.key, v)} error={rowTimeError(row)} step={5} junkText={text.junkTime} placeholder={text.timePlaceholder} rangeWords={text.rangeWords} />
                       <InputUnit rangeWords={text.rangeWords} label={distLabel} unit={distLabel} step={0.1} min={0} bind:value={() => (row.distanceKm == null ? null : showDistance(row.distanceKm)), (v) => (row.distanceKm = v == null ? null : storeDistance(v))} />
                       <InputUnit rangeWords={text.rangeWords} label={text.avgHr} unit="bpm" min={30} max={240} bind:value={row.avgHr} />
                       <InputUnit rangeWords={text.rangeWords} label="RPE" unit="/10" min={1} max={10} bind:value={row.rpe} />
@@ -295,7 +298,7 @@
                     {@const label = rowLabel(row)}
                     <tr class:work={row.type === "work"}>
                       <td>{label}</td>
-                      <td class="r num"><InputDuration label="{text.time} · {label}" bind:value={row.durationSec} cell step={5} junkText={text.junkTime} placeholder={text.timePlaceholder} rangeWords={text.rangeWords} /></td>
+                      <td class="r num"><InputDuration label="{text.time} · {label}" bind:value={row.durationSec} bind:unreadable={() => isUnreadable(row.key), (v) => markUnreadable(value, row.key, v)} error={rowTimeError(row)} cell step={5} junkText={text.junkTime} placeholder={text.timePlaceholder} rangeWords={text.rangeWords} /></td>
                       <td class="r num"><InputCell label="{distLabel} · {label}" figure value={cellNum(row.distanceKm == null ? null : showDistance(row.distanceKm))} oncommit={(v) => setCell(row, "distanceKm", v)} /></td>
                       <td class="r num"><InputCell label="{text.avgHr} · {label}" figure value={cellNum(row.avgHr)} oncommit={(v) => setCell(row, "avgHr", v)} /></td>
                       <td class="r num"><InputCell label="RPE · {label}" figure value={cellNum(row.rpe)} oncommit={(v) => setCell(row, "rpe", v)} /></td>

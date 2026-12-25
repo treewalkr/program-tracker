@@ -1,12 +1,19 @@
 import { z } from "zod";
 import { and, count, desc, eq, gte, inArray, lte, ne, sql, type SQL } from "drizzle-orm";
-import { db, sessionLogs, setLogs, exercises, programs, clientHrProfiles } from "@pt/db";
+import { db, clients, sessionLogs, setLogs, exercises, programs, clientHrProfiles } from "@pt/db";
 import {
   CardioLog,
   cardioLogIssues,
   carriedReview,
+  LOG_SECONDS_MAX,
+  LOG_SETS_MAX,
+  LOG_SETS_PER_SLOT,
   logPrepCheck,
   profileOn,
+  repsLimitIssues,
+  skipsWholeSession,
+  swappedSince,
+  timedSlotIds,
   upgradeCardioLog,
   withDurationMin,
   Readiness,
@@ -17,6 +24,7 @@ import {
   type LogPrescription,
   type ProgramWeek,
   type ReviewFieldsOf,
+  type SkippableLog,
 } from "@pt/shared";
 import { queueSignalsForOutbox } from "./signals-service";
 
@@ -56,8 +64,9 @@ export const SessionLogFields = z.object({
   /** When this program session is already logged: 409 (reject), swap it (replace), or keep both (add). */
   onDuplicate: z.enum(["reject", "replace", "add"]).default("reject"),
   /**
-   * Replace only this log: when the session's newest log is another one (a stale save landing
-   * late, after a newer save), it's a 409 with that log instead. Optional: absent, replace as before.
+   * Replace only this log; the session's other logs stay. When it's gone (a stale save landing
+   * late, after a newer save), it's a 409 with the newest one instead. Optional: absent (an older
+   * web build), every log of the session is replaced, as before.
    */
   expectedLogId: z.string().uuid().optional(),
   sets: z
@@ -65,28 +74,31 @@ export const SessionLogFields = z.object({
       z.object({
         programExerciseId: z.string().uuid().nullable().optional(),
         exerciseId: z.string().uuid(),
-        setNumber: z.number().int().min(1).max(20),
+        setNumber: z.number().int().min(1).max(LOG_SETS_PER_SLOT),
         type: SetType.default("working"),
         weightKg: z.number().min(0).max(600).optional(),
-        reps: z.number().int().min(0).max(200),
+        /** Reps, or seconds on a slot prescribed in seconds; createSessionLog holds the rest to 200. */
+        reps: z.number().int().min(0).max(LOG_SECONDS_MAX),
         rpe: z.number().min(1).max(10).optional(),
         /** Saved untouched from the prescription (portal one-tap save). */
         asPlanned: z.boolean().optional(),
       })
     )
-    .max(100),
+    .max(LOG_SETS_MAX),
 });
 
-/** Same four cardio rules as the shared SessionLog (domain.ts). */
+const NO_SETS = "exercise log requires at least 1 set";
+
+/** Same kind rules as the shared SessionLog (domain.ts). Which exercises a log with no sets must skip, createSessionLog checks. */
 export function refineLogKind(
-  val: { kind: SessionKind; cardio?: unknown; sets: unknown[] },
+  val: { kind: SessionKind; cardio?: unknown; sets: unknown[]; flags?: SkippableLog["flags"] },
   ctx: z.RefinementCtx
 ): void {
   if (val.kind === "exercises") {
-    if (val.sets.length < 1) {
+    if (val.sets.length < 1 && !val.flags?.some((f) => f.kind === "skipped")) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "exercise log requires at least 1 set",
+        message: NO_SETS,
         path: ["sets"],
       });
     }
@@ -164,7 +176,7 @@ export interface LogQuery {
 }
 
 /**
- * Session logs, newest first, each with its sets — two queries whatever the
+ * Session logs, newest first (on one day, the last saved), each with its sets — two queries whatever the
  * number of clients. Shared by GET /v1/logs/sessions and the home overview.
  */
 export async function loadLogsWithSets(q: LogQuery) {
@@ -188,9 +200,9 @@ export async function loadLogsWithSets(q: LogQuery) {
       .where(where)
       .as("ranked");
     const newest = db.select({ id: ranked.id }).from(ranked).where(lte(ranked.rank, q.limit));
-    logs = await db.select().from(sessionLogs).where(inArray(sessionLogs.id, newest)).orderBy(desc(sessionLogs.date));
+    logs = await db.select().from(sessionLogs).where(inArray(sessionLogs.id, newest)).orderBy(desc(sessionLogs.date), desc(sessionLogs.createdAt));
   } else {
-    logs = await db.select().from(sessionLogs).where(where).orderBy(desc(sessionLogs.date)).limit(q.limit);
+    logs = await db.select().from(sessionLogs).where(where).orderBy(desc(sessionLogs.date), desc(sessionLogs.createdAt)).limit(q.limit);
   }
   const sets = logs.length
     ? await db.select().from(setLogs).where(inArray(setLogs.sessionLogId, logs.map((l) => l.id)))
@@ -198,7 +210,7 @@ export async function loadLogsWithSets(q: LogQuery) {
   const byLog = Map.groupBy(serializeSets(sets), (s) => s.sessionLogId);
   return logs.map((l) => ({ ...l, sets: byLog.get(l.id) ?? [] }));
 }
-type ReplacedLog = typeof sessionLogs.$inferSelect & { sets: SerializedSet[] };
+export type ReplacedLog = typeof sessionLogs.$inferSelect & { sets: SerializedSet[] };
 
 export type CreateSessionLogResult =
   | { outcome: "created"; log: typeof sessionLogs.$inferSelect; sets: SerializedSet[]; replaced: ReplacedLog[] }
@@ -206,7 +218,11 @@ export type CreateSessionLogResult =
   | { outcome: "program_mismatch" }
   | { outcome: "unknown_exercises"; ids: string[] }
   | { outcome: "prep_sets"; ids: string[] }
-  | { outcome: "conflict"; existing: { id: string; date: string; setCount: number; loggedBy: LoggedBy } };
+  | { outcome: "invalid"; issues: unknown }
+  /** A replace naming a log the policy keeps from this person (`entered`). */
+  | { outcome: "not_yours" }
+  /** `others`: how many more logs the session has besides this one (a Replace leaves them). */
+  | { outcome: "conflict"; existing: { id: string; date: string; setCount: number; loggedBy: LoggedBy; enteredBy: string | null; others: number } };
 
 /** The program session a log fulfils, wherever it sits in the weeks document; null for freestyle or a stale id. */
 export function findProgramSession(weeks: readonly ProgramWeek[], programSessionId: string | null | undefined) {
@@ -240,10 +256,19 @@ export async function logPrescription(
   return snapshot;
 }
 
+/** Postgres' foreign-key error, as Drizzle wraps it. */
+const isForeignKeyViolation = (err: unknown): boolean =>
+  [err, (err as { cause?: unknown } | null)?.cause].some((e) => (e as { code?: unknown } | null)?.code === "23503");
+
 type ReviewFields = ReviewFieldsOf<Date>;
 
-/** Which duplicates a `replace` may remove: any (the trainer), or only the client's own (the portal). */
-export type ReplacePolicy = "any" | "own";
+/**
+ * Which duplicates a `replace` may remove: any (the trainer), only the client's own (the portal),
+ * or only what this person entered (`entered`: a team assistant, no clients.write — replacing the
+ * member's or a coach's log would delete it, which `assistantMayDelete` refuses). The assistant's
+ * own log goes even when reviewed: a replace carries the review over.
+ */
+export type ReplacePolicy = "any" | "own" | "entered";
 
 /**
  * Whose word an input's `review` may carry: `write` (clients.write — the coach's, stamped with the
@@ -300,8 +325,28 @@ export async function createSessionLog({
 
   // Movement prep is a checklist: a set on a prep slot is refused, so no logged-set metric ever sees prep.
   // Only the session's prep slot ids are kept as ticks.
-  const { prepSets, prepDone } = logPrepCheck(findProgramSession(program.sessions, input.programSessionId), input.sets, input.prepDone);
+  const session = findProgramSession(program.sessions, input.programSessionId);
+  const { prepSets, prepDone } = logPrepCheck(session, input.sets, input.prepDone);
   if (prepSets.length) return { outcome: "prep_sets", ids: prepSets };
+
+  // A strength log holds no sets only when the whole session was skipped, exercise by exercise.
+  if (input.kind === "exercises" && input.sets.length === 0 && !skipsWholeSession(session, input.flags)) {
+    return { outcome: "invalid", issues: z.treeifyError(new z.ZodError([{ code: "custom", path: ["sets"], message: NO_SETS, input: input.sets }])) };
+  }
+
+  // Only a slot prescribed in seconds takes more than a set's worth of reps.
+  let issues = repsLimitIssues(input.sets, timedSlotIds({ weeks: program.sessions }));
+  const overPlan = issues != null;
+  if (issues && input.programSessionId) {
+    // Correcting a log the coach's edit has overtaken: its sets were seconds when they were logged.
+    const logged = await db
+      .select({ prescription: sessionLogs.prescription })
+      .from(sessionLogs)
+      .where(and(eq(sessionLogs.clientId, input.clientId), eq(sessionLogs.programId, input.programId), eq(sessionLogs.programSessionId, input.programSessionId)));
+    const asLogged = logged.flatMap((l) => (l.prescription ? [{ week: 0, sessions: [l.prescription.session] }] : []));
+    if (asLogged.length) issues = repsLimitIssues(input.sets, timedSlotIds({ weeks: [...program.sessions, ...asLogged] }));
+  }
+  if (issues) return { outcome: "invalid", issues };
 
   const prescription = await logPrescription(program, input.clientId, input.programSessionId, input.date);
 
@@ -318,6 +363,7 @@ export async function createSessionLog({
             id: sessionLogs.id,
             date: sessionLogs.date,
             loggedBy: sessionLogs.loggedBy,
+            enteredBy: sessionLogs.enteredBy,
             reviewedAt: sessionLogs.reviewedAt,
             reviewedBy: sessionLogs.reviewedBy,
             trainerFeedback: sessionLogs.trainerFeedback,
@@ -330,7 +376,8 @@ export async function createSessionLog({
               eq(sessionLogs.programSessionId, programSessionId)
             )
           )
-          .orderBy(desc(sessionLogs.date))
+          // two on one day: the one saved last is the newest, so it's the one the dialog names
+          .orderBy(desc(sessionLogs.date), desc(sessionLogs.createdAt))
       : [];
     // Under "own", a log someone else entered is never replaced (nor added beside): it's a 409.
     const locked = replacePolicy === "own" ? duplicates.find((d) => d.loggedBy !== loggedBy) : undefined;
@@ -339,12 +386,14 @@ export async function createSessionLog({
     if ((duplicates.length > 0 && input.onDuplicate === "reject") || locked || stale) {
       const latest = locked ?? duplicates[0];
       const [{ setCount }] = await tx.select({ setCount: count() }).from(setLogs).where(eq(setLogs.sessionLogId, latest.id));
-      return { conflict: { id: latest.id, date: latest.date, setCount, loggedBy: latest.loggedBy } } as const;
+      return { conflict: { id: latest.id, date: latest.date, setCount, loggedBy: latest.loggedBy, enteredBy: latest.enteredBy, others: duplicates.length - 1 } } as const;
     }
     // Replace hands back what it removed, in full, so Undo can write it back.
     let replaced: ReplacedLog[] = [];
     if (duplicates.length > 0 && input.onDuplicate === "replace") {
-      const ids = duplicates.map((d) => d.id);
+      const targets = duplicates.filter((d) => !input.expectedLogId || d.id === input.expectedLogId);
+      if (replacePolicy === "entered" && targets.some((d) => d.loggedBy === "client" || d.enteredBy !== personId)) return { notYours: true } as const;
+      const ids = targets.map((d) => d.id);
       // Read the sets first: they go with their log (ON DELETE CASCADE).
       const removedSets = serializeSets(await tx.select().from(setLogs).where(inArray(setLogs.sessionLogId, ids)));
       const removed = await tx.delete(sessionLogs).where(inArray(sessionLogs.id, ids)).returning();
@@ -379,9 +428,13 @@ export async function createSessionLog({
         // An empty readiness or flag list stores as null, like an old row.
         readiness: input.readiness && Object.keys(input.readiness).length > 0 ? input.readiness : null,
         flags: input.flags?.length ? input.flags : null,
-        durationMin: input.durationMin ?? null,
+        // The member correcting their log later sends no time (they weren't training): the session took what it took.
+        durationMin: input.durationMin ?? (loggedBy === "client" ? (replaced.find((l) => l.durationMin != null)?.durationMin ?? null) : null),
         prepDone,
-        prescription,
+        // Sets kept under an exercise the coach has since swapped out or removed, or in the seconds of a slot that
+        // now counts reps, keep what they were measured against.
+        prescription:
+          (loggedBy === "client" && (overPlan || swappedSince(session, input.sets).length > 0) && replaced[0]?.prescription) || prescription,
         loggedBy,
         enteredBy: personId,
         ...review,
@@ -410,6 +463,7 @@ export async function createSessionLog({
         : [];
     return { log, insertedSets, replaced };
   });
+  if ("notYours" in saved) return { outcome: "not_yours" };
   if ("conflict" in saved && saved.conflict) return { outcome: "conflict", existing: saved.conflict };
   const { log, insertedSets, replaced } = saved;
 
@@ -420,6 +474,52 @@ export async function createSessionLog({
   );
 
   return { outcome: "created", log, sets: serializeSets(insertedSets), replaced };
+}
+
+/**
+ * Write back a log a Replace removed, from the server's own signed copy (`openSealedLog`): same id,
+ * same author, same everything. It sits beside whatever is logged now. Undoing twice (a dropped
+ * answer) finds it already there and changes nothing. The signature says what the log was, not that
+ * it still fits: null when its member, program or an exercise is gone, or the member has logged the
+ * session again since. Under `restore` (no clients.write) its review comes back only while a log of
+ * the session still carries it, like any other Undo.
+ */
+export async function restoreSessionLog(
+  trainerId: string,
+  { sets, ...log }: ReplacedLog,
+  reviewPolicy: ReviewPolicy
+): Promise<{ log: typeof sessionLogs.$inferSelect; sets: SerializedSet[] } | null> {
+  const saved = await db.transaction(async (tx) => {
+    const [owned] = await tx
+      .select({ id: programs.id })
+      .from(programs)
+      .innerJoin(clients, eq(clients.id, programs.clientId))
+      .where(and(eq(programs.id, log.programId), eq(clients.id, log.clientId), eq(clients.trainerId, trainerId)));
+    if (!owned) return null;
+    const now = log.programSessionId
+      ? await tx.select().from(sessionLogs).where(and(eq(sessionLogs.programId, log.programId), eq(sessionLogs.programSessionId, log.programSessionId)))
+      : [];
+    if (log.loggedBy === "client" && now.some((l) => l.loggedBy === "client" && l.id !== log.id)) return null;
+    if (reviewPolicy === "restore" && (log.reviewedAt || log.trainerFeedback != null)) {
+      const kept = restoredReview({ reviewedAt: log.reviewedAt?.toISOString() ?? null, trainerFeedback: log.trainerFeedback }, now);
+      log = { ...log, ...(kept ?? { reviewedAt: null, reviewedBy: null, trainerFeedback: null }) };
+    }
+    const [row] = await tx.insert(sessionLogs).values(log).onConflictDoNothing({ target: sessionLogs.id }).returning();
+    if (row && sets.length > 0) {
+      await tx.insert(setLogs).values(
+        sets.map((s) => ({ ...s, weightKg: s.weightKg != null ? String(s.weightKg) : null, rpe: s.rpe != null ? String(s.rpe) : null }))
+      );
+    }
+    const [stored] = row ? [row] : await tx.select().from(sessionLogs).where(eq(sessionLogs.id, log.id));
+    return { log: stored, sets: serializeSets(await tx.select().from(setLogs).where(eq(setLogs.sessionLogId, log.id))) };
+  }).catch((err) => {
+    // a row it points at (an exercise, a person) was deleted since
+    if (isForeignKeyViolation(err)) return null;
+    throw err;
+  });
+  if (!saved) return null;
+  await queueSignalsForOutbox(trainerId, log.clientId).catch((err) => console.error("signal outbox queue failed:", err));
+  return saved;
 }
 
 /** Remove a log by id within `scope`; its sets go by cascade, then signals re-queue. */

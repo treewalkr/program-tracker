@@ -10,6 +10,7 @@ import {
   lockedExerciseSessions,
   loggedWeeks,
   programWeekToDraftWeek,
+  weekDraftRefusal,
   withLockedWeeks,
   type AiProgramDraft,
   type ProgramWeek,
@@ -44,6 +45,15 @@ export async function programLoggedWeeks(p: ProgramRow, q: typeof db | Tx = db):
     .from(sessionLogs)
     .where(eq(sessionLogs.programId, p.id));
   return loggedWeeks(toSignalProgram(p), rows);
+}
+
+/** Why this week draft can't be written into its program any more, or null (also for any other kind of draft). */
+export async function deadWeekDraft(
+  gen: Pick<AiGenerationRow, "kind" | "targetWeek" | "basedOnProgramId" | "basedOnProgramVersion">
+): Promise<string | null> {
+  if (gen.kind !== "week" || !gen.targetWeek || !gen.basedOnProgramId) return null;
+  const [prog] = await db.select().from(programs).where(eq(programs.id, gen.basedOnProgramId));
+  return prog ? weekDraftRefusal(gen.targetWeek, await programLoggedWeeks(prog), gen.basedOnProgramVersion, prog.version) : null;
 }
 
 export type FillStart =
@@ -139,6 +149,21 @@ export function refillLocked(revised: AiProgramDraft, parent: AiProgramDraft): A
   return { ...withLockedWeeks(revised, locked), ...(parent.phasing ? { phasing: parent.phasing } : {}) };
 }
 
+/**
+ * Custom exercise rows for a draft's genuinely new movements, by lowercased name; the trainer
+ * renames/recategorizes later. A name spelled in two letter cases is one movement: the first spelling wins.
+ */
+export async function createExercises(tx: Tx, trainerId: string, names: Iterable<string>): Promise<Map<string, string>> {
+  const nameToId = new Map<string, string>();
+  for (const name of names) {
+    const key = name.toLowerCase();
+    if (nameToId.has(key)) continue;
+    const [row] = await tx.insert(exercises).values({ trainerId, name, primaryMuscleGroup: "full_body", equipment: "other" }).returning();
+    nameToId.set(key, row.id);
+  }
+  return nameToId;
+}
+
 export type FillApply =
   | { ok: false; status: 404 | 409 | 422; error: string; refs?: string[] }
   | { ok: true; program: ProgramRow; written: number[]; skipped: number[] };
@@ -188,11 +213,7 @@ export async function applyFill(tx: Tx, trainerId: string, gen: AiGenerationRow,
     return { ok: false, status: 409, error: "Every remaining week has been logged since this fill was drafted; nothing to write." };
   }
 
-  const nameToId = new Map<string, string>();
-  for (const name of created) {
-    const [row] = await tx.insert(exercises).values({ trainerId, name, primaryMuscleGroup: "full_body", equipment: "other" }).returning();
-    nameToId.set(name.toLowerCase(), row.id);
-  }
+  const nameToId = await createExercises(tx, trainerId, created);
   const doc = ProgramWeeksDocument.safeParse(bindPendingExercises(weeks, nameToId));
   if (!doc.success) return { ok: false, status: 422, error: "invalid weeks document" };
   const [updated] = await tx

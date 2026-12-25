@@ -244,13 +244,17 @@
    * page shot is the screen the trainer was looking at, not the whole page.
    * Fixed overlays (toasts, banners, docks) are left out: the capture paints
    * them from the top of the page, so they'd land on whatever is up there,
-   * often the very thing being reported. One holding `target` stays.
+   * often the very thing being reported. One holding `target` stays. What is
+   * marked `data-feedback-secret` (a member's access link) is never painted.
    */
   async function shoot(node: HTMLElement, kind: "element" | "page", target: Element): Promise<File | undefined> {
+    if (node.closest("[data-feedback-secret]")) return undefined;
     try {
       const { domToPng, domToCanvas } = await import("modern-screenshot");
       const filter = (n: Node) =>
-        !isFeedbackUi(n) && !(n instanceof Element && !n.contains(target) && getComputedStyle(n).position === "fixed");
+        !isFeedbackUi(n) &&
+        !(n instanceof Element && n.matches("[data-feedback-secret]")) &&
+        !(n instanceof Element && !n.contains(target) && getComputedStyle(n).position === "fixed");
       // Capture on the page canvas so dark-theme shots don't get a white backdrop.
       const backgroundColor = getComputedStyle(document.body).backgroundColor;
       let blob: Blob;

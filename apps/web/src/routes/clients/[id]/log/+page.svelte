@@ -27,10 +27,10 @@
     type SessionLogDto,
     type SessionLogInput,
   } from "$lib/api/types";
-  import { groupKind, logToInput, mainWork, type ProgramWeek, movementPrep, oneRepMaxKg, prepTag, sessionTag, sessionsByWeekday, timedExerciseIds, timedSlotIds, type Equipment, type ExerciseRole } from "@pt/shared";
+  import { groupKind, isSkippedLog, logToInput, mainWork, type ProgramWeek, movementPrep, oneRepMaxKg, prepTag, sessionTag, sessionsByWeekday, skipsWholeSession, timedExerciseIds, timedSlotIds, type Equipment, type ExerciseRole } from "@pt/shared";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { chipFor, coachSheet, historySets, suggestionNote, type Suggestion } from "$lib/logCoach";
-  import { dateForSession, linkedPick, openingPick, sessionForDate, weekMismatch, type SessionPick } from "$lib/logDate";
+  import { dateForSession, linkedPick, openingPick, sessionForDate, sessionMark, weekMismatch, type SessionPick } from "$lib/logDate";
   import Icon from "$lib/ui/Icon.svelte";
   import Button from "$lib/ui/Button.svelte";
   import ToggleChip from "$lib/ui/ToggleChip.svelte";
@@ -69,7 +69,7 @@
   import LoadCell, { type LoadCellText } from "$lib/components/LoadCell.svelte";
   import { asSent, draftLoad, isBwSet, restartLoads, setLoad, startLoad, type LoadMode } from "$lib/loadMode";
   import { feedbackMode } from "$lib/feedback/mode.svelte";
-  import { roleEntries } from "$lib/roleGates";
+  import { mayReplaceLog, roleEntries } from "$lib/roleGates";
   import {
     addAdhocToProgram,
     adhocPrefill,
@@ -108,6 +108,7 @@
     type PrescribedSummary,
     rowLabels,
     rowsToSave,
+    repsMax,
     serverFieldErrors,
     takesNoKg,
     sheetCounts,
@@ -180,6 +181,8 @@
   let sessionId = $state<string>("");
   const today = localIso(new Date());
   let date = $state(today);
+  /** The trainer chose this session (the pickers, or a link that named it): a new date leaves it alone. */
+  let sessionPicked = $state(false);
   /** Explains the last automatic date or session pick, under the selects. */
   let pickNote = $state<string | null>(null);
   /** Energy, sleep and soreness before the session — all optional. */
@@ -239,12 +242,15 @@
     savedLogId && counts.logged + counts.skipped === 0 ? (logged.get(sessionId)?.find((l) => l.id === savedLogId) ?? null) : null
   );
   const tally = $derived(
-    justSaved
-      ? `Logged · ${justSaved.setCount} ${justSaved.setCount === 1 ? "set" : "sets"}`
-      : [`${counts.logged} logged`, counts.skipped ? `${counts.skipped} skipped` : "", counts.open ? `${counts.open} open` : ""]
-          .filter(Boolean)
-          .join(" · ")
+    justSaved?.notDone
+      ? "Noted as not done"
+      : justSaved
+        ? `Logged · ${justSaved.setCount} ${justSaved.setCount === 1 ? "set" : "sets"}`
+        : [`${counts.logged} logged`, counts.skipped ? `${counts.skipped} skipped` : "", counts.open ? `${counts.open} open` : ""]
+            .filter(Boolean)
+            .join(" · ")
   );
+  const wasNotDone = (logId: string) => pastLogs.some((l) => l.id === logId && isSkippedLog(l));
   /** Warn about an earlier log, never about the one just saved here. */
   const loggedNote = $derived(sessionLogged && sessionLogged.id !== savedLogId ? sessionLogged : null);
   const prefillable = $derived(rows.some((r) => !r.skipped && isBlank(r.reps) && r.rx));
@@ -268,8 +274,8 @@
         day,
         label: day === 0 ? "Any day" : DAY_NAMES[day - 1],
         items: (by.get(day) ?? []).map((s: ProgramSessionDto) => {
-          const done = logged.get(s.id)?.[0];
-          return { id: s.id, label: `${sessionTag(s)} · ${s.name}${done ? ` ✓ ${fmtDay(done.date)}` : ""}`, session: s };
+          const mark = program ? sessionMark(pastLogs, program.id, s.id) : null;
+          return { id: s.id, label: `${sessionTag(s)} · ${s.name}${mark ? ` ${mark.done ? "✓" : "· not done"} ${fmtDay(mark.date)}` : ""}`, session: s };
         }),
       }))
       .filter((g) => g.items.length > 0);
@@ -281,6 +287,8 @@
     sessionId ? weekSessionsList.find((ws) => ws.id === sessionId)?.session ?? null : null
   );
   const isCardioSession = $derived(selectedSession?.kind === "cardio");
+  /** Every exercise is skipped whole and nothing else is entered: the save notes the session as not done (`skipsWholeSession`). */
+  const wholeSkip = $derived(counts.logged === 0 && skipsWholeSession(selectedSession, sessionFlags(rows, {})));
   /** The date sits outside the session's week (#11): say which week the log counts for. Never blocks a save. */
   const mismatch = $derived(program && sessionId ? weekMismatch(program, pastLogs, selectedWeekNumber, sessionId, date, today) : null);
   /** The same slot in the date's week, for "Log Week 2's Session 3"; null when that week isn't written. */
@@ -544,6 +552,8 @@
         return `Picked ${name}: an any-day session not logged yet — nothing else is open in week ${p.week}.`;
       case "logged":
         return `Picked ${name}: scheduled ${day}, already logged.`;
+      case "not-done":
+        return `Picked ${name}: scheduled ${day}, noted as not done.`;
       case "first":
         return `Picked ${name}: nothing scheduled on ${day}, so the first session of week ${p.week}.`;
       case "linked":
@@ -577,6 +587,7 @@
     undo = null;
     const same = weekSessionsList.find((ws) => ws.session.kind === was?.kind && ws.session.seq === was?.seq);
     sessionId = (same ?? weekSessionsList[0])?.id ?? "";
+    sessionPicked = true;
     loadSession();
     dateFromSession();
   }
@@ -601,6 +612,7 @@
   async function changeSession(next: string) {
     if (!(await confirmSwitch())) return;
     sessionId = next;
+    sessionPicked = true;
     undo = null;
     loadSession();
     dateFromSession();
@@ -609,20 +621,20 @@
   /** What the date field shows while it differs from `date`; null follows `date`. */
   let dateTyped = $state<string | null>(null);
 
-  async function changeDate(value: string) {
+  function changeDate(value: string) {
     let next = value;
     // Mid-typing ("0202-…") or cleared: wait for a real date; blur puts the old one back.
     if (!next || next < "2000-01-01") return;
     if (next > today) next = today;
-    const pick = program ? sessionForDate(program, pastLogs, next) : null;
+    const held = sessionPicked || dirty || (isCardioSession && cardioFormDirty(cardioForm, cardioBase));
+    const pick = program ? sessionForDate(program, pastLogs, next, held) : null;
     if (!pick || (pick.week === selectedWeekNumber && pick.sessionId === sessionId)) {
       date = next;
       dateTyped = null;
       pickNote = null;
       return;
     }
-    dateTyped = null; // until the trainer agrees
-    if (!(await confirmSwitch())) return;
+    dateTyped = null;
     selectedWeekNumber = pick.week;
     sessionId = pick.sessionId;
     undo = null;
@@ -707,6 +719,8 @@
       }
     | { mode: "duplicate"; existing: ExistingLogDto; pending: Pending };
 
+  const NOT_YOURS = "Only a coach can replace a log someone else entered. Log it a second time to keep both.";
+
   let ask = $state<Ask | null>(null);
   let dialogEl = $state<HTMLDialogElement>();
 
@@ -789,12 +803,15 @@
     };
   }
 
-  /** Send a save. A duplicate opens (or turns) the dialog into the Replace / Log again choice. */
-  async function send(p: Pending, onDuplicate: "reject" | "replace" | "add" = "reject") {
+  /** An assistant replaces only a log they entered (the API refuses the rest): the dialog then offers just a second log. */
+  const canReplace = (logId: string) => mayReplaceLog(page.data.session, pastLogs.find((l) => l.id === logId));
+
+  /** Send a save; a replace names the log the dialog showed (`expectedLogId`), so only that one goes. A duplicate opens (or turns) the dialog into the Replace / Log again choice. */
+  async function send(p: Pending, onDuplicate: "reject" | "replace" | "add" = "reject", expectedLogId?: string) {
     saving = true;
     error = null;
     try {
-      const saved = await api.logSession({ ...p.input, onDuplicate });
+      const saved = await api.logSession({ ...p.input, onDuplicate, ...(expectedLogId ? { expectedLogId } : {}) });
       closeAsk();
       await afterSave(saved, p);
       adding = p.programAdd;
@@ -836,6 +853,8 @@
     recap = recapOf(p, saved);
     void findNext();
     savedLogId = saved.id;
+    // this session is done with: the next date picks its own again
+    sessionPicked = false;
     // why the session was picked ("…not logged yet") is stale now; a note about the date stays
     if (pickNote?.startsWith("Picked ")) pickNote = null;
     undo = {
@@ -887,6 +906,11 @@
       ? [{ tone: "muted", text: `Replaced the ${saved.replaced.map((l) => fmtDay(l.date)).join(", ")} log` }]
       : [];
     if (p.sent === null && p.input.cardio?.skipped) return { title: `${name} noted as not done`, counts: "doesn't count toward this week's cardio, and isn't missed", notes: replaced };
+    if (p.sent?.length === 0) {
+      // the title says every exercise was skipped: only what was flagged is left to name
+      const notes = recapNotes({ ...saveRecap(p.snapshot.rows, p.snapshot.flags), skipped: [] }, nameOf);
+      return { title: `${name} noted as not done`, counts: "doesn't count as done, and isn't missed", notes: [...notes, ...replaced] };
+    }
     if (p.sent === null) return { title: `${name} logged`, counts: "counts toward this week's cardio", notes: replaced };
     const r = saveRecap(p.snapshot.rows.map(asSent), p.snapshot.flags);
     const prep = prepTag(selectedSession?.exercises, p.snapshot.prepDone);
@@ -939,9 +963,9 @@
   async function save() {
     const filled = rowsToSave(rows.map(asSent));
     if (!program || !sessionId) return;
-    if (filled.length === 0) {
+    if (filled.length === 0 && !wholeSkip) {
       error = rows.length > 0 && rows.every((r) => r.skipped)
-        ? "Every set is marked skipped — there is nothing to log."
+        ? "Every set is marked skipped. Skip each exercise to note the session as not done, or enter a set."
         : `Enter at least one set — ${weightUnit()} or reps.`;
       return;
     }
@@ -1006,7 +1030,8 @@
     const preview = ask.preview;
     closeAsk();
     rows = preview;
-    await save();
+    // every exercise skipped: the sheet's own Save notes it as not done, never this button
+    if (!wholeSkip) await save();
   }
 
   /** A card's name by its slot, for the summary's links. */
@@ -1102,7 +1127,7 @@
     cardio: boolean;
     snapshot: Snapshot;
     /** The logs a Replace removed — Undo writes them back. */
-    replaced: SessionLogDto[];
+    replaced: SavedLogDto["replaced"];
     sessionName: string;
   }
   let undo = $state<UndoState | null>(null);
@@ -1434,6 +1459,8 @@
       ? d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
       : fmtDay(localIso(d));
   };
+  /** A kg the sheet offers for a set: its target on the plate grid, last time's load as it was lifted. */
+  const kgShown = (r: Row, kg: number) => (kg === r.rx?.targetWeightKg ? showLoad(kg) : showWeight(kg));
   /**
    * Placeholder = what "as prescribed" would log, so a blank cell reads as the
    * plan. With no kg in the plan, the suggested load stands in for it.
@@ -1461,6 +1488,7 @@
       const pick = linkedPick(program, q.get("session"), q.get("date"), today) ?? openingPick(program, pastLogs, today);
       selectedWeekNumber = pick?.week ?? program.weeks[0].week;
       sessionId = pick?.sessionId ?? weekSessionsList[0]?.id ?? "";
+      sessionPicked = pick?.why === "linked";
       loadSession();
       if (pick && !draftSavedAt) {
         date = pick.date;
@@ -1617,8 +1645,8 @@
           {/if}
           {#if loggedNote}
             <Note tone="warn" role="note">
-              Already logged {fmtDay(loggedNote.date)}{isCardioSession ? "" : ` · ${loggedNote.setCount} sets`}{#if loggedNote.byClient}{" "}<span class="pill neutral by-client">by member</span>{/if}.
-              Saving again asks whether to replace it.
+              {loggedNote.notDone ? "Noted as not done" : "Already logged"} {fmtDay(loggedNote.date)}{isCardioSession || loggedNote.notDone ? "" : ` · ${loggedNote.setCount} sets`}{#if loggedNote.byClient}{" "}<span class="pill neutral by-client">by member</span>{/if}.
+              Saving again asks whether to {canReplace(loggedNote.id) ? "replace it" : "keep both"}.
             </Note>
           {/if}
           {#if draftSavedAt}
@@ -1847,15 +1875,15 @@
                   {@const hint = (f: SheetField) => (lastCell?.key === r.key && lastCell.field === f ? "done" : "next")}
                   <div class="c-kg" data-cell={`${r.key}:weight`}>
                     {#if r.timed}
-                      <LogStepper bind:value={() => kgCells.get(r.key, r.weight), (v) => (r.weight = kgCells.set(r.key, v))} label={`${label}, ${weightUnit()}`} unit={weightUnit()} step={weightStepIn()} min={0} max={Math.ceil(showWeight(600))} from={p.weight != null ? showLoad(p.weight) : null} placeholder={p.weight != null ? String(showLoad(p.weight)) : "—"} error={fe?.weight} errorId={`${r.key}-weight-err`} copied={isCopied(r, "weight")} enterkeyhint={hint("weight")} onedit={() => edited(r.key, "weight")} oncommit={() => fillKg(r.key)} />
+                      <LogStepper bind:value={() => kgCells.get(r.key, r.weight, r.rx?.targetWeightKg), (v) => (r.weight = kgCells.set(r.key, v))} label={`${label}, ${weightUnit()}`} unit={weightUnit()} step={weightStepIn()} min={0} max={Math.ceil(showWeight(600))} from={p.weight != null ? kgShown(r, p.weight) : null} placeholder={p.weight != null ? String(kgShown(r, p.weight)) : "—"} error={fe?.weight} errorId={`${r.key}-weight-err`} copied={isCopied(r, "weight")} enterkeyhint={hint("weight")} onedit={() => edited(r.key, "weight")} oncommit={() => fillKg(r.key)} />
                     {:else}
                       {@const added = isBodyweight(r.exerciseId)}
                       <!-- the load held or added: BW is none, and the set logs no kg -->
-                      <LoadCell compact bind:value={() => kgCells.get(r.key, r.weight), (v) => (r.weight = kgCells.set(r.key, v))} mode={r.load} onmode={(m) => switchLoad(r.key, m)} {added} label={`${label}, ${added ? `added ${weightUnit()}` : weightUnit()}`} text={loadText(label)} step={weightStepIn()} min={0} max={Math.ceil(showWeight(600))} from={p.weight != null ? showLoad(p.weight) : null} placeholder={p.weight != null ? String(showLoad(p.weight)) : "—"} error={fe?.weight} errorId={`${r.key}-weight-err`} copied={isCopied(r, "weight")} enterkeyhint={hint("weight")} onedit={() => edited(r.key, "weight")} oncommit={() => fillKg(r.key)} />
+                      <LoadCell compact bind:value={() => kgCells.get(r.key, r.weight, r.rx?.targetWeightKg), (v) => (r.weight = kgCells.set(r.key, v))} mode={r.load} onmode={(m) => switchLoad(r.key, m)} {added} label={`${label}, ${added ? `added ${weightUnit()}` : weightUnit()}`} text={loadText(label)} step={weightStepIn()} min={0} max={Math.ceil(showWeight(600))} from={p.weight != null ? kgShown(r, p.weight) : null} placeholder={p.weight != null ? String(kgShown(r, p.weight)) : "—"} error={fe?.weight} errorId={`${r.key}-weight-err`} copied={isCopied(r, "weight")} enterkeyhint={hint("weight")} onedit={() => edited(r.key, "weight")} oncommit={() => fillKg(r.key)} />
                     {/if}
                   </div>
                   <div class="c-reps" data-cell={`${r.key}:reps`}>
-                    <LogStepper bind:value={r.reps} label={`${label}, ${r.timed ? "seconds" : "reps"}`} unit={r.timed ? "sec" : "reps"} step={r.timed ? 5 : 1} min={0} max={r.timed ? 3600 : 200} from={p.reps} inputmode="numeric" placeholder={p.reps != null ? String(p.reps) : r.rx?.amrap ? "max" : "—"} error={fe?.reps} errorId={`${r.key}-reps-err`} enterkeyhint={hint("reps")} onedit={() => edited(r.key, "reps")} />
+                    <LogStepper bind:value={r.reps} label={`${label}, ${r.timed ? "seconds" : "reps"}`} unit={r.timed ? "sec" : "reps"} step={r.timed ? 5 : 1} min={0} max={repsMax(r)} from={p.reps} inputmode="numeric" placeholder={p.reps != null ? String(p.reps) : r.rx?.amrap ? "max" : "—"} error={fe?.reps} errorId={`${r.key}-reps-err`} enterkeyhint={hint("reps")} onedit={() => edited(r.key, "reps")} />
                   </div>
                   <div class="c-rpe" data-cell={`${r.key}:rpe`}>
                     <LogStepper bind:value={r.rpe} label={`${label}, RPE`} unit="RPE" step={0.5} min={1} max={10} from={p.rpe ?? 7.5} placeholder={p.rpe != null ? String(p.rpe) : "—"} error={fe?.rpe} errorId={`${r.key}-rpe-err`} enterkeyhint={hint("rpe")} onedit={() => edited(r.key, "rpe")} />
@@ -1989,7 +2017,7 @@
             </button>
           {/if}
           <Button variant={dirty ? "primary" : "default"} type="submit" id="log-save" disabled={saving} aria-keyshortcuts={isMac ? "Meta+Enter" : "Control+Enter"}>
-            {saving ? "Saving…" : "Save session"}
+            {saving ? "Saving…" : wholeSkip ? "Save as not done" : "Save session"}
           </Button>
         </div>
       </div>
@@ -2010,6 +2038,9 @@
 <!-- One dialog for both asks: the "as prescribed" summary and the duplicate choice. Native modal: focus stays inside, Esc closes. -->
 <dialog class="ask" bind:this={dialogEl} onclose={() => (ask = null)} aria-labelledby="ask-title">
   {#if ask}
+    {@const replaceable = ask.mode === "duplicate" ? mayReplaceLog(page.data.session, ask.existing) : !!sessionLogged && canReplace(sessionLogged.id)}
+    {@const others = ask.mode === "duplicate" ? (ask.existing.others ?? 0) : (logged.get(sessionId)?.length ?? 1) - 1}
+    {@const othersStay = others > 0 ? ` The session's ${others === 1 ? "other log stays" : `${others} other logs stay`} either way.` : ""}
     {@const dupe = ask.mode === "duplicate" ? ask.existing : ask.pending ? sessionLogged : null}
     {#if ask.mode === "confirm"}
       <h2 id="ask-title">Log as prescribed?</h2>
@@ -2052,17 +2083,17 @@
       {/if}
       {#if !ask.pending && ask.summary && !ask.summary.openAmrap}
         <p class="ask-sub">
-          {ask.summary.sets === 0 ? "Nothing to log yet — every set is skipped." : "Some cells need fixing before this can be logged."}
+          {ask.summary.sets === 0 ? (wholeSkip ? "Every exercise is skipped, so nothing was done as prescribed. Save on the sheet notes the session as not done." : "Nothing to log yet — every set is skipped.") : "Some cells need fixing before this can be logged."}
         </p>
       {/if}
       {#if ask.pending && dupe}
-        <p class="ask-dupe">Already logged on {fmtDay(dupe.date)}{ask.pending.sent ? ` (${dupe.setCount} sets)` : ""}.</p>
+        <p class="ask-dupe">{wasNotDone(dupe.id) ? "Already noted as not done" : "Already logged"} on {fmtDay(dupe.date)}{ask.pending.sent && !wasNotDone(dupe.id) ? ` (${dupe.setCount} sets)` : ""}.{replaceable ? othersStay : ` ${NOT_YOURS}`}</p>
       {/if}
     {:else}
       <h2 id="ask-title">Already logged</h2>
       <p class="ask-line">
-        {sessionName()} was already logged on {fmtDay(ask.existing.date)}{ask.pending.sent ? ` (${ask.existing.setCount} sets)` : ""}.
-        Replace it, or keep both?
+        {sessionName()} was already {wasNotDone(ask.existing.id) ? "noted as not done" : "logged"} on {fmtDay(ask.existing.date)}{ask.pending.sent && !wasNotDone(ask.existing.id) ? ` (${ask.existing.setCount} sets)` : ""}.
+        {replaceable ? `Replace it, or keep both?${othersStay}` : NOT_YOURS}
       </p>
     {/if}
 
@@ -2076,8 +2107,10 @@
         <Button variant="ghost" type="button" onclick={closeAsk}>Cancel</Button>
       {:else if ask.pending && dupe}
         {@const p = ask.pending}
-        <Button variant="primary" type="button" disabled={saving} onclick={() => send(p, "replace")}>Replace it</Button>
-        <Button type="button" disabled={saving} onclick={() => send(p, "add")}>Log a second time</Button>
+        {#if replaceable}
+          <Button variant="primary" type="button" disabled={saving} onclick={() => send(p, "replace", dupe.id)}>Replace it</Button>
+        {/if}
+        <Button variant={replaceable ? "default" : "primary"} type="button" disabled={saving} onclick={() => send(p, "add")}>Log a second time</Button>
         {#if ask.mode === "confirm" && ask.summary?.missingLoad.length}
           <Button variant="ghost" type="button" onclick={() => fillFirst("weight")}>Fill in loads first</Button>
         {/if}

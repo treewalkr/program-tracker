@@ -194,3 +194,20 @@ describe("demo: who approved a program", () => {
     }
   });
 });
+
+describe("mock program ids", () => {
+  test("a repeated session or exercise id is replaced on save, the first one kept (as the API does)", async () => {
+    const wk = (week: number): ProgramWeekDto => ({
+      week,
+      sessions: [{ id: "s-same", name: "Lower", seq: 1, order: 0, kind: "exercises", exercises: [{ id: "e-same", exerciseId: "ex-squat", order: 0, prescribedSets: [{ setNumber: 1, type: "working", reps: 5, amrap: false }] }] }],
+    });
+    const made = await mockApi.createProgram({ clientId: "cl-priya", name: "Ids", weeks: [1, 2].map(wk) });
+    const ids = (p: typeof made) => p.weeks.map((w) => [w.sessions[0].id, w.sessions[0].exercises[0].id]);
+    expect(ids(made)[0]).toEqual(["s-same", "e-same"]);
+    expect(new Set(ids(made).flat()).size).toBe(4);
+    const saved = await mockApi.saveProgram(made.id, [1, 2].map(wk));
+    expect(ids(saved)[0]).toEqual(["s-same", "e-same"]);
+    expect(new Set(ids(saved).flat()).size).toBe(4);
+    await mockApi.deleteProgram(made.id);
+  });
+});

@@ -13,6 +13,7 @@ import {
   effectiveDeload,
 } from "./deload";
 import type { PrescribedSet, ProgramWeek } from "./domain";
+import { resolveLoadKg } from "./load";
 
 const set = (n: number, p: Partial<PrescribedSet> = {}): PrescribedSet => ({
   setNumber: n,
@@ -76,6 +77,30 @@ describe("deloadWeek", () => {
     expect(top.targetWeightKg).toBe(135);
     expect(backoff.targetWeightKg).toBe(125);
     expect(backoff.targetWeightKg!).toBeLessThan(top.targetWeightKg!);
+  });
+
+  test("lowers a %1RM load by the same share as a kg load, on a 0.5 grid", () => {
+    const [heavy] = deloadWeek(week([[set(1, { percent1rm: 85, targetWeightKg: 170 })]])).sessions[0].exercises[0].prescribedSets;
+    expect(heavy.percent1rm).toBe(76.5);
+    // With a 200 kg 1RM it is the kg target's own deload, on the plate grid.
+    expect(resolveLoadKg(heavy, 200)).toBe(heavy.targetWeightKg!);
+    const [odd] = deloadWeek(week([[set(1, { percent1rm: 77.5 })]])).sessions[0].exercises[0].prescribedSets;
+    expect(odd.percent1rm).toBe(70);
+    const [same] = deloadWeek(week([[set(1, { percent1rm: 77.3 })]]), { ...DEFAULT_DELOAD, loadPercent: 0 }).sessions[0].exercises[0].prescribedSets;
+    expect(same.percent1rm).toBe(77.3);
+  });
+
+  test("an RIR target follows the capped RPE; an easier one keeps its effort", () => {
+    const one = (p: Partial<PrescribedSet>, s = DEFAULT_DELOAD) => {
+      const [x] = deloadWeek(week([[set(1, p)]]), s).sessions[0].exercises[0].prescribedSets;
+      return [x.targetRpe, x.targetRir];
+    };
+    expect(one({ targetRpe: 9, targetRir: 1 })).toEqual([6, 4]);
+    expect(one({ targetRir: 1 })).toEqual([6, 4]);
+    expect(one({ targetRir: 5 })).toEqual([5, 5]);
+    expect(one({ targetRir: 10 })).toEqual([1, 9]);
+    expect(one({ targetRpe: 9 })).toEqual([6, undefined]);
+    expect(one({ targetRir: 1 }, { ...DEFAULT_DELOAD, rpeCap: null })).toEqual([undefined, 1]);
   });
 
   test("leaves auto-regulated sets without a load", () => {
@@ -171,6 +196,12 @@ describe("custom deload settings", () => {
     expect(out[0].prescribedSets.map((s) => s.targetWeightKg)).toEqual([107.5, 107.5, 107.5]);
     expect(out[1].prescribedSets[0].targetWeightKg).toBe(35);
     expect(out[2].prescribedSets[0].targetWeightKg).toBe(27.5);
+  });
+
+  test("week-1 basis reads the slot's week-1 %1RM too", () => {
+    const pct = (p: number) => week([[set(1, { percent1rm: p })]]);
+    const [s] = deloadWeek(pct(90), custom({ loadBasis: "week1" }), pct(70)).sessions[0].exercises[0].prescribedSets;
+    expect(s.percent1rm).toBe(63);
   });
 
   test("week-1 basis without week 1 falls back to last week", () => {

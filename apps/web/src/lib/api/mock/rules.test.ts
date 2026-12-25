@@ -36,6 +36,21 @@ describe("mock adapter: notes and coaching rules", () => {
     ).rejects.toThrow("write a note");
   }, 15_000);
 
+  test("with AI writing off a note is saved and no rule is proposed", async () => {
+    const gen = await draft();
+    const before = (await mockApi.coachingRules()).length;
+    const g = globalThis as { location?: unknown };
+    g.location = { search: "?features=-ai_drafts" };
+    try {
+      const res = await mockApi.addNote({ subjectKind: "generation", subjectId: gen.id, anchor: anchorOf(gen), comment: "too heavy", scope: "always" });
+      expect(res).toMatchObject({ rule: null, ruleError: "AI writing is off for this account" });
+      expect((await mockApi.llmNotes([gen.id])).map((n) => n.id)).toEqual([res.note.id]);
+    } finally {
+      delete g.location;
+    }
+    expect(await mockApi.coachingRules()).toHaveLength(before);
+  }, 15_000);
+
   test("client scope proposes a client rule; confirm, retire, dismiss and delete move it along", async () => {
     const gen = await draft();
     const res = await mockApi.addNote({

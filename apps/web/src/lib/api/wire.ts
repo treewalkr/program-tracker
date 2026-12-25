@@ -13,8 +13,9 @@ export function trainerWire(value: unknown): unknown {
 
 /** Fields the API sends as a calendar day ("2026-11-23", a Postgres `date`). Eden revives
  *  them into a Date at UTC midnight like any timestamp; they go back as the day, so a
- *  date input and day comparisons see what mock mode gives them. */
-const CALENDAR_DAYS = new Set(["startsOn", "birthDate", "startedOn", "effectiveFrom", "maxHrTestedOn", "testedOn"]);
+ *  date input and day comparisons see what mock mode gives them. `date` is a log's day and a
+ *  1RM's test day; `weekStart` (the chain panel, a week's stats) is compared with it. */
+const CALENDAR_DAYS = new Set(["date", "weekStart", "startsOn", "birthDate", "startedOn", "effectiveFrom", "maxHrTestedOn", "testedOn"]);
 
 function datesToIso(value: unknown, key?: string): unknown {
   if (value instanceof Date) return key && CALENDAR_DAYS.has(key) ? value.toISOString().slice(0, 10) : value.toISOString();

@@ -1,13 +1,18 @@
 import { mockTeamApi } from "./team";
-import { carriedReview, DeloadSettings as DeloadSettingsSchema, normalizeKind, orderPatterns, primaryPattern, schemePreset, DEFAULT_PAGE_LIMIT, PAGE_LIMITS, isPageLimit, pageOf, weekOf, PENDING_GENERATIONS_LIMIT, STALE_PENDING_MS, startsOnIssue, localDateOf, planBlockPosition } from "@pt/shared";
+import { carriedReview, DeloadSettings as DeloadSettingsSchema, normalizeKind, orderPatterns, primaryPattern, schemePreset, DEFAULT_PAGE_LIMIT, PAGE_LIMITS, isPageLimit, pageOf, weekOf, PENDING_GENERATIONS_LIMIT, STALE_PENDING_MS, startsOnIssue, localDateOf, planBlockPosition, skipsWholeSession } from "@pt/shared";
 import { asRelease1, withKindAlias } from "./kindAlias";
 import { mockPortalPermissions, setMockPortalPermissions } from "./portalPermissions";
 import {
   AiProgramDraft as AiProgramDraftSchema,
   draftWeek,
+  fitBlocks,
+  orderByBlock,
   fillLockedWeeks,
   isAlternating,
   loggedWeeks,
+  weekDraftRefusal,
+  withSoundIds,
+  type ProgramWeek,
   programWeekToDraftWeek,
   type SignalProgram,
   MAX_AI_BLOCK_WEEKS,
@@ -98,6 +103,8 @@ import {
   isIsoDate,
   cardioLogIssues,
   logPrepCheck,
+  repsLimitIssues,
+  timedSlotIds,
   CardioTemplatePrescription,
   cardioTemplatePreset,
   CARDIO_TEMPLATE_PRESETS,
@@ -176,8 +183,8 @@ import {
   type StoredLog,
 } from "./data";
 import { bigRoster } from "./bigRoster";
-import { mockInTeam, mockScenarioName, mockTeamCan } from "./scenario";
-import { DuplicateLogError, type OverviewLogDto, type SessionLogDto } from "../types";
+import { mockFeatureOn, mockInTeam, mockScenarioName, mockTeamCan } from "./scenario";
+import { DuplicateLogError, type OverviewLogDto, type SessionFlagDto, type SessionLogDto } from "../types";
 
 import { uuid } from "$lib/uuid";
 function mockUnits(): DisplayUnits {
@@ -227,18 +234,23 @@ const logDto = (l: StoredLog): SessionLogDto => ({
   trainerFeedback: l.trainerFeedback ?? null,
   sets: l.sets.map((s) => ({ ...s })),
   loggedBy: l.loggedBy ?? "trainer",
+  enteredBy: l.enteredBy ?? null,
 });
+
+/** Logs a Replace removed, by the `restore` text it handed back: the mock of the API's signed copy. */
+const removedLogs = new Map<string, StoredLog>();
 
 /** A log as the overview sends it: what the week strips read, from the full log. */
 const overviewLog = (l: StoredLog): OverviewLogDto => {
-  const { programId, programSessionId, date, kind, cardio, sets } = logDto(l);
+  const { programId, programSessionId, date, kind, cardio, flags, sets } = logDto(l);
   return {
     programId,
     programSessionId,
     date,
     kind,
     cardio,
-    sets: sets.map(({ exerciseId, type, weightKg, reps }) => ({ exerciseId, type, weightKg, reps })),
+    flags,
+    sets: sets.map(({ programExerciseId, exerciseId, type, weightKg, reps }) => ({ programExerciseId: programExerciseId ?? null, exerciseId, type, weightKg, reps })),
   };
 };
 
@@ -457,6 +469,23 @@ export function mockPrepDone(programId: string, programSessionId: string | null 
   return prepDone;
 }
 
+/** Same rule as the API: a strength log holds no sets only when every main-work exercise carries a skip. */
+export function mockSkipCheck(programId: string, input: { kind?: string | null; programSessionId?: string | null; sets: readonly unknown[]; flags?: readonly SessionFlagDto[] | null }): void {
+  if (normalizeKind(input.kind ?? "exercises") !== "exercises" || input.sets.length > 0) return;
+  const session = state.programs.find((p) => p.id === programId)?.weeks.flatMap((w) => w.sessions).find((x) => x.id === input.programSessionId);
+  if (!skipsWholeSession(session, input.flags)) throw validationError("invalid log");
+}
+
+/** Same rep limit as the API: over 200 only on a slot prescribed in seconds. True when only the log being corrected lets them through. */
+export function mockRepsCheck(programId: string, programSessionId: string | null | undefined, sets: readonly { programExerciseId?: string | null; reps: number }[]): boolean {
+  // …or that was when the log being corrected was written
+  const asLogged = programSessionId ? state.logs.flatMap((l) => (l.programId === programId && l.programSessionId === programSessionId && l.prescription ? [{ week: 0, sessions: [l.prescription.session] }] : [])) : [];
+  const weeks = state.programs.find((p) => p.id === programId)?.weeks ?? [];
+  const issues = repsLimitIssues(sets, timedSlotIds({ weeks: [...weeks, ...asLogged] }));
+  if (issues) throw Object.assign(validationError("invalid log"), { issues });
+  return repsLimitIssues(sets, timedSlotIds({ weeks })) != null;
+}
+
 function logPrescriptionOf(programId: string, programSessionId: string | null | undefined, clientId: string, date: string): LogPrescription | null {
   if (!programSessionId) return null;
   const program = state.programs.find((p) => p.id === programId);
@@ -496,11 +525,23 @@ function canon(v: unknown): string {
   );
 }
 
+/** Mirrors the API: a repeated session or exercise id is replaced on save. The demo's own ids aren't UUIDs, so any id counts as valid. */
+const uniqueIds = (weeks: ProgramWeekDto[], logged?: ReadonlySet<string>) => withSoundIds(weeks as ProgramWeek[], () => true, logged) as ProgramWeekDto[];
+
+/** Mirrors the API: a week draft is refused (409) once its week is logged or its program changed. */
+function assertWeekDraftApplies(gen: GenerationDto) {
+  const prog = gen.kind === "week" ? state.programs.find((p) => p.id === gen.basedOnProgramId) : undefined;
+  if (!prog || !gen.targetWeek) return;
+  const refusal = weekDraftRefusal(gen.targetWeek, loggedWeeks(prog as unknown as SignalProgram, state.logs), gen.basedOnProgramVersion, prog.version);
+  if (refusal) throw Object.assign(new Error(refusal), { status: 409 });
+}
+
 function reviseDraftInState(s: typeof state, id: string, message: string): GenerationDto {
   const gen = s.generations.find((g) => g.id === id);
   if (!gen || gen.status !== "validated" || !gen.draft) {
     throw new Error("generation is not validated");
   }
+  assertWeekDraftApplies(gen);
   // Same as the API's free-text revise: the block plan stays unless the message is about it.
   const locked = lockPhasing(gen.draft as any, mockReviseDraft(gen.draft as any, message), message);
   const child: GenerationDto = {
@@ -991,6 +1032,7 @@ const rawMockApi: TrainerApi = {
             .sort((a, b) => b.date.localeCompare(a.date))
             .slice(0, 200)
             .map(overviewLog),
+          portalEnabled: portalDto(c.id).enabled,
           portalLink: portalDto(c.id).link,
         };
       });
@@ -1135,7 +1177,8 @@ const rawMockApi: TrainerApi = {
     // and which later edits would change behind the "saved" version.
     const updated: ProgramDto = {
       ...current,
-      weeks: JSON.parse(JSON.stringify(weeks)),
+      // a repeated session id that a log names stays, as in the API
+      weeks: uniqueIds(JSON.parse(JSON.stringify(weeks)), new Set(state.logs.flatMap((l) => (l.programId === id && l.programSessionId ? [l.programSessionId] : [])))),
       version: current.version + 1,
       // like the API: an edit to the live program puts new content live, so its editor approved it
       ...(current.status === "active" ? { approvedBy: "me" } : {}),
@@ -1215,7 +1258,7 @@ const rawMockApi: TrainerApi = {
       approvedBy: null,
       createdFromProgramId: input.createdFromProgramId ?? null,
       direction: null,
-      weeks: input.weeks,
+      weeks: uniqueIds(input.weeks),
       createdAt: new Date().toISOString(),
       activatedAt: null,
       startsOn: null,
@@ -1317,7 +1360,8 @@ const rawMockApi: TrainerApi = {
           (!programId || l.programId === programId) &&
           (!opts?.from || l.date.slice(0, 10) >= opts.from),
       )
-      // Newest first, like the API — the limit keeps the newest.
+      // Newest first (on one day, the last saved), like the API — the limit keeps the newest.
+      .reverse()
       .sort((a, b) => b.date.localeCompare(a.date))
       .slice(0, opts?.limit ?? 200)
       .map(logDto);
@@ -1325,6 +1369,15 @@ const rawMockApi: TrainerApi = {
 
   async logSession(input: SessionLogInput) {
     await delay(500);
+    // Undo after Replace, like the API: the removed log as it was, whatever else the input says —
+    // unless the member has logged the session again since. A copy it doesn't know counts for nothing.
+    const old = input.restore ? removedLogs.get(input.restore) : undefined;
+    if (old) {
+      const again = state.logs.some((l) => l.sessionLogId !== old.sessionLogId && l.programId === old.programId && !!l.programSessionId && l.programSessionId === old.programSessionId && l.loggedBy === "client");
+      if (old.loggedBy === "client" && again) throw validationError("the replaced log can't be put back any more");
+      if (!state.logs.some((l) => l.sessionLogId === old.sessionLogId)) state.logs.push(old);
+      return { ...logDto(old), replaced: [] };
+    }
     // Same rule as the API: never in the future (a day of slack for a phone ahead of the server).
     if (input.date > addDays(localDateOf(Date.now()), 1)) throw validationError("date is in the future");
     // Same cardio rule as the API: a completed log needs seconds and RPE (a minutes-only one is the old build's).
@@ -1332,7 +1385,9 @@ const rawMockApi: TrainerApi = {
       const issues = cardioLogIssues(upgradeCardioLog(input.cardio));
       if (issues.length) throw validationError(issues[0]);
     }
+    mockSkipCheck(input.programId, input);
     const prepDone = mockPrepDone(input.programId, input.programSessionId, input.sets, input.prepDone);
+    mockRepsCheck(input.programId, input.programSessionId, input.sets);
     // Same rule as the API: this exact program session again; ad-hoc logs never are.
     const dupes = input.programSessionId
       ? state.logs
@@ -1342,18 +1397,26 @@ const rawMockApi: TrainerApi = {
               l.programId === input.programId &&
               l.programSessionId === input.programSessionId,
           )
+          .reverse() // on one day, the last saved first
           .sort((a, b) => b.date.localeCompare(a.date))
       : [];
     const mode = input.onDuplicate ?? "reject";
-    if (dupes.length > 0 && mode === "reject") {
+    // like the API: a replace that names a log no longer there is a 409 with the newest one
+    const stale = mode === "replace" && !!input.expectedLogId && dupes.length > 0 && !dupes.some((l) => l.sessionLogId === input.expectedLogId);
+    if ((dupes.length > 0 && mode === "reject") || stale) {
       const [latest] = dupes;
-      throw new DuplicateLogError({ id: latest.sessionLogId, date: latest.date, setCount: latest.sets.length });
+      throw new DuplicateLogError({ id: latest.sessionLogId, date: latest.date, setCount: latest.sets.length, loggedBy: latest.loggedBy ?? "trainer", enteredBy: latest.enteredBy ?? null, others: dupes.length - 1 });
     }
-    // Like the API, Replace hands back what it removed so Undo can write it back.
-    const replaced = dupes.length > 0 && mode === "replace" ? dupes : [];
+    // Like the API, Replace removes the log it names (all of them when it names none) and hands
+    // back what it removed so Undo can write it back.
+    const replaced = mode === "replace" ? dupes.filter((l) => !input.expectedLogId || l.sessionLogId === input.expectedLogId) : [];
+    if (!mockTeamCan("clients.write") && replaced.some((l) => l.loggedBy === "client" || l.enteredBy !== "me")) {
+      throw Object.assign(new Error("Only a coach can replace a log someone else entered. Log it a second time to keep both."), { status: 403 });
+    }
     if (replaced.length > 0) state.logs = state.logs.filter((l) => !replaced.includes(l));
     const stored: StoredLog = {
       sessionLogId: uuid(),
+      enteredBy: "me",
       clientId: input.clientId,
       programId: input.programId,
       programSessionId: input.programSessionId ?? null,
@@ -1366,6 +1429,7 @@ const rawMockApi: TrainerApi = {
       readiness: input.readiness && Object.keys(input.readiness).length > 0 ? { ...input.readiness } : null,
       flags: input.flags?.length ? input.flags.map((f) => ({ ...f })) : null,
       notes: input.notes,
+      durationMin: input.durationMin ?? null,
       prepDone,
       // Same as the API: a replace keeps the coach's review; an Undo write-back restores it as it was.
       ...(input.review
@@ -1379,10 +1443,18 @@ const rawMockApi: TrainerApi = {
         weightKg: s.weightKg,
         reps: s.reps,
         rpe: s.rpe,
+        ...(s.asPlanned ? { asPlanned: true } : {}),
       })),
     };
     state.logs.push(stored);
-    return { ...logDto(stored), replaced: replaced.map(logDto) };
+    return {
+      ...logDto(stored),
+      replaced: replaced.map((l) => {
+        const restore = `mock-restore-${uuid()}`;
+        removedLogs.set(restore, l);
+        return { ...logDto(l), restore };
+      }),
+    };
   },
 
   async clientPortal(clientId) {
@@ -1634,11 +1706,14 @@ const rawMockApi: TrainerApi = {
       const logs = state.logs.filter((l) => l.programId === basedOn.id).map((l) => ({ programId: l.programId, date: l.date, sets: [] }));
       const currentWeek = weekOf(basedOn, logs);
       if (input.targetWeek !== currentWeek + 1) throw validationError(`target week must be the upcoming week (week ${currentWeek} + 1)`);
+      const refusal = weekDraftRefusal(input.targetWeek!, loggedWeeks(basedOn as unknown as SignalProgram, state.logs), null, basedOn.version);
+      if (refusal) throw validationError(refusal);
     }
     const gen: GenerationDto = {
       id: uuid(),
       clientId: input.clientId,
       basedOnProgramId: input.basedOnProgramId ?? null,
+      basedOnProgramVersion: isWeek ? (basedOn?.version ?? null) : null,
       kind: isWeek ? "week" : "block",
       targetWeek: input.targetWeek ?? null,
       direction: input.direction ?? basedOn?.direction ?? null,
@@ -1927,6 +2002,7 @@ const rawMockApi: TrainerApi = {
     if (!parent || parent.status !== "validated" || !parent.draft) {
       throw new Error("generation is not validated");
     }
+    assertWeekDraftApplies(parent);
     const child: GenerationDto = {
       id: uuid(),
       clientId: parent.clientId,
@@ -2284,7 +2360,7 @@ const rawMockApi: TrainerApi = {
           kind === "cardio"
             ? []
             : normalizeGroups(
-                shownExerciseOrder(s.exercises, mergedLabels(), { keepOrder: gen.trainerOrder }).map((e, ei) => ({
+                orderByBlock(fitBlocks(shownExerciseOrder(s.exercises, mergedLabels(), { keepOrder: gen.trainerOrder }))).map((e, ei) => ({
                   id: uuid(),
                   exerciseId: e.exerciseId ?? e.exerciseName ?? uuid(),
                   exerciseName: e.exerciseName ?? nameOf(e.exerciseId ?? ""),
@@ -2293,6 +2369,7 @@ const rawMockApi: TrainerApi = {
                   prescribedSets: e.prescribedSets,
                   notes: e.notes,
                   ...(e.group ? { group: e.group } : {}),
+                  ...(e.block ? { block: e.block } : {}),
                 }))
               );
         return {
@@ -2343,6 +2420,7 @@ const rawMockApi: TrainerApi = {
     if (gen.kind === "week") {
       const targetProg = state.programs.find((p) => p.id === gen.basedOnProgramId);
       if (!targetProg) throw new Error("based-on program not found");
+      assertWeekDraftApplies(gen);
       // Keep the old week's placement by session key; new sessions land unscheduled.
       const oldWeek = targetProg.weeks.find((w) => w.week === gen.targetWeek);
       const oldAt = new Map((oldWeek?.sessions ?? []).map((s) => [sessionKey(s), s]));
@@ -2423,6 +2501,7 @@ const rawMockApi: TrainerApi = {
         programSessionId: l.programSessionId ?? null,
         kind: l.kind,
         cardio: l.cardio ?? null,
+        flags: l.flags ?? null,
         sets: l.sets,
       }));
     const stats = weekSummary({
@@ -2667,6 +2746,9 @@ const rawMockApi: TrainerApi = {
       return { messages: rows, generation: null };
     }
 
+    const about = state.generations.find((g) => g.id === input.generationId);
+    if (about) assertWeekDraftApplies(about);
+
     // Question-shaped messages never draft (same heuristic as the API mock).
     const question = /^(why|what|how|who|when|where|which|does|do|is|are|can|could|should|\?)/i.test(trimmed);
     // Reply-only turns answer fast; revising mirrors live revise latency so
@@ -2734,6 +2816,7 @@ const rawMockApi: TrainerApi = {
     if (state.generations.some((g) => g.parentGenerationId === parent?.id && g.manualEdit && g.status === "validated")) {
       throw new Error("the draft was edited by hand since this proposal — ask again");
     }
+    if (parent) assertWeekDraftApplies(parent);
     const pending: GenerationDto = {
       ...structuredClone(parent!),
       id: uuid(),
@@ -2993,6 +3076,8 @@ async function learnFrom(input: {
   source?: "note" | "chat";
 }): Promise<LearnedDto> {
   if (input.scope === "once" || (!input.comment && !input.correction)) return { rule: null, ruleError: null };
+  // like the API: proposing a rule is AI writing
+  if (!mockFeatureOn("aiDrafts")) return { rule: null, ruleError: "AI writing is off for this account" };
   await delay(500);
   const extracted = mockExtractRule({ ...input, scope: input.scope });
   const clientId = input.scope === "client" ? subjectClientId(input.subjectKind, input.subjectId) : null;

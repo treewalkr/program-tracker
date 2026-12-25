@@ -181,6 +181,7 @@
   function reps(s: PrescribedSetDto, raw: string): PrescribedSetDto {
     const r = parseRange(raw);
     if (!r) return s;
+    if (mode === "max") return { ...s, reps: Math.min(100, Math.round(r.max)) };
     const max = Math.min(100, Math.max(1, Math.round(r.max)));
     return { ...s, reps: max, repsMin: r.min != null ? Math.round(r.min) : undefined };
   }

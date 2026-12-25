@@ -8,11 +8,11 @@ import {
   clientCookieSecure,
   clientForLink,
   clientForToken,
-  createClientSession,
   deleteClientSession,
+  signInWithLink,
 } from "../lib/client-auth";
 import { clientContext } from "../lib/client-context";
-import { createSessionLog, deleteSessionLog, refineCardioLog, refineLogKind, SessionLogFields } from "../lib/log-service";
+import { createSessionLog, deleteSessionLog, findProgramSession, refineCardioLog, refineLogKind, SessionLogFields } from "../lib/log-service";
 import { loadPortalProgress, loadPortalWeek, portalWeekContext } from "../lib/portal";
 import { ErrorBody, oneOf } from "../models/shared";
 import { UnitsModel } from "../models/account";
@@ -61,9 +61,8 @@ const portalSignIn = new Elysia({ tags: ["portal"] })
   .post(
     "/link/:token",
     async ({ params, status, cookie }) => {
-      const found = await clientForLink(params.token);
-      if (!found) return status(404, { error: "link not found" });
-      const session = await createClientSession(found.clientId);
+      const session = await signInWithLink(params.token);
+      if (!session) return status(404, { error: "link not found" });
       cookie[CLIENT_COOKIE].set({
         value: session.token,
         httpOnly: true,
@@ -209,6 +208,8 @@ export const portalRoutes = new Elysia({ prefix: "/v1/portal", tags: ["portal"] 
       // this week's sessions, plus last week's as a grace window (a Sunday session remembered on Monday)
       const lastWeek = ctx.lastWeekSessionIds.has(input.programSessionId);
       if (!lastWeek && !ctx.currentSessionIds.has(input.programSessionId)) {
+        // the coach took the session out, or started another program, while the form was open
+        if (!findProgramSession(ctx.program.sessions, input.programSessionId)) return status(422, { error: "this session isn't in your program any more" });
         return status(422, { error: "only this week's and last week's sessions can be logged" });
       }
       if (input.date > latest) return status(422, { error: "date is in the future" });
@@ -228,10 +229,16 @@ export const portalRoutes = new Elysia({ prefix: "/v1/portal", tags: ["portal"] 
           return status(422, { error: "no active program" });
         case "unknown_exercises":
           return status(422, { error: "unknown exercises", ids: result.ids });
+        case "not_yours": // never with the portal's own policy
+          return status(403, { error: "not your log" });
         case "prep_sets":
           return status(422, { error: "movement prep is a checklist: log sets on main work only", ids: result.ids });
-        case "conflict":
-          return status(409, { error: "already logged", existing: result.existing });
+        case "invalid":
+          return status(422, { error: "invalid log", issues: result.issues });
+        case "conflict": {
+          const { id, date, setCount, loggedBy } = result.existing;
+          return status(409, { error: "already logged", existing: { id, date, setCount, loggedBy } });
+        }
       }
       return status(201, {
         id: result.log.id,

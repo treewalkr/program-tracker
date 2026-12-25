@@ -316,7 +316,9 @@
           startPolling(latest.id);
           return;
         }
-        failReason = latest?.error ?? (err as Error).message ?? null;
+        // a refused request (a logged week, a changed program) wrote no draft: the newest one's error isn't this one's
+        const refused = [409, 422].includes((err as { status?: number }).status ?? 0);
+        failReason = (refused ? null : latest?.error) ?? (err as Error).message ?? null;
       } catch {
         failReason = (err as Error).message || null;
       }

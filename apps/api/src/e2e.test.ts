@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { db, trainers, signalOutbox, aiGenerations, chatMessages, programs, exercises, clients, sessionLogs, periodizationSchemes } from "@pt/db";
-import { EXERCISE_ROLES, INSTRUCTIONS_MAX, draftNoticeText, type WeekPlan, mockChatReply, stampWeeks, type AiProgramDraft } from "@pt/shared";
+import { addDays, localDateOf, EXERCISE_ROLES, INSTRUCTIONS_MAX, draftNoticeText, type WeekPlan, mockChatReply, stampWeeks, type AiProgramDraft } from "@pt/shared";
 import { mockWeekDraft } from "./ai/mock";
 import { loadRevisionConversation } from "./lib/revision";
 import { assertTestDatabaseUrl } from "./testing/test-db";
@@ -1772,18 +1772,17 @@ describe.skipIf(!dbUp)("cardio logging and weekly target", () => {
   test("notifications include cardio-behind when behind", async () => {
     // F18: nothing is due on the client's first day — age the client a month.
     await db.update(clients).set({ createdAt: new Date(Date.now() - 30 * 86_400_000) }).where(eq(clients.id, clientId));
-    const feed = await call("GET", "/v1/notifications");
-    expect(feed.status).toBe(200);
-    // target 150 min; only this week's cardio logs count. weekday-dependent —
-    // the signal exists only Thu–Sun (unit tests pin the rule with fixed now).
-    const wd = (new Date().getDay() + 6) % 7 + 1;
-    const find = () =>
-      feed.body.signals.find((s: any) => s.id === `cardio-behind:${clientId}`);
-    if (wd >= 4) {
-      expect(find()).toBeDefined();
-    } else {
-      expect(find()).toBeUndefined();
-    }
+    // The week is the program's block week, not the calendar's, so its start date (not today's
+    // weekday) decides whether the signal is due: 35 of 150 min is behind from day 4 on.
+    const signalOnDay = async (day: number) => {
+      const startsOn = addDays(localDateOf(Date.now()), 1 - day);
+      expect((await call("PATCH", `/v1/programs/${programId}/starts-on`, { startsOn })).status).toBe(200);
+      const feed = await call("GET", "/v1/notifications");
+      expect(feed.status).toBe(200);
+      return feed.body.signals.find((s: any) => s.id === `cardio-behind:${clientId}`);
+    };
+    expect(await signalOnDay(3)).toBeUndefined();
+    expect(await signalOnDay(6)).toBeDefined();
   });
 });
 

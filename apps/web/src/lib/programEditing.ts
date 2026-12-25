@@ -5,6 +5,7 @@ import {
   copyWeekTo,
   deloadBasisWeek,
   forwardWeeks,
+  isSkippedLog,
   matchAlternatingWeeks,
   placeSession,
   placeSessions,
@@ -42,12 +43,13 @@ export function nowWeekOf(dates: readonly WeekTabDate[] | null): number | null {
 /** Which weeks, sessions and exercises hold logs, read from the program's log view. */
 export function logChecks(view: () => ProgramLogView | null, weeks: () => readonly ProgramWeek[]) {
   const logsOf = (sid: string): SessionLogDto[] => view()?.bySession.get(sid) ?? [];
-  const weekLogCount = (w: Pick<ProgramWeek, "sessions">, wi: number) =>
-    w.sessions.reduce((n, s) => n + logsOf(s.id).length, 0) + (view()?.otherByWeek.get(wi)?.length ?? 0);
+  const weekLogs = (w: Pick<ProgramWeek, "sessions">, wi: number) => [...w.sessions.flatMap((s) => logsOf(s.id)), ...(view()?.otherByWeek.get(wi) ?? [])];
+  /** What the week tab counts as logged: a session noted as not done isn't, though its log still protects the week. */
+  const weekLogCount = (w: Pick<ProgramWeek, "sessions">, wi: number) => weekLogs(w, wi).filter((l) => !isSkippedLog(l)).length;
   const hasLogs = (week: number) => {
     const ws = weeks();
     const wi = ws.findIndex((w) => w.week === week);
-    return wi >= 0 && weekLogCount(ws[wi], wi) > 0;
+    return wi >= 0 && weekLogs(ws[wi], wi).length > 0;
   };
   const sessionHasLogs = (_week: number, sid: string) => logsOf(sid).length > 0;
   const exerciseHasLogs = (_week: number, sid: string, e: Pick<ProgramExercise, "id" | "exerciseId">) =>
@@ -55,7 +57,14 @@ export function logChecks(view: () => ProgramLogView | null, weeks: () => readon
   return { logsOf, weekLogCount, hasLogs, sessionHasLogs, exerciseHasLogs };
 }
 
+/** Shown while a program's logs couldn't be read: no week can be told from a logged one. */
+export const LOGS_MISSING = "This program's logs didn't load, so logged weeks can't be told from the rest. Changes stay on the open week until they do.";
+/** Said when a tool that writes several weeks is pressed meanwhile. */
+export const LOGS_HELD = "Nothing changed: this writes other weeks, and the program's logs didn't load. Load them first.";
+
 export interface ForwardContext {
+  /** The logs couldn't be read: nothing goes forward, and the toast says the edit stayed on its week. */
+  logsMissing?: boolean;
   nowWeek: number | null;
   sessionHasLogs: (week: number, sessionId: string) => boolean;
   exerciseHasLogs: (week: number, sessionId: string, exercise: ProgramExercise) => boolean;
@@ -73,6 +82,7 @@ export function forwardEdits(weeks: ProgramWeek[], from: number, before: Program
   if (!after) return { weeks: null, text: null };
   const edits = weekStructureDiff(before, after);
   if (edits.length === 0) return { weeks: null, text: null };
+  if (ctx.logsMissing) return { weeks: null, text: `Changed W${from} only: the program's logs didn't load.` };
   const r = applyForward(weeks, from, edits, {
     targets: forwardWeeks(weeks, from, ctx.nowWeek),
     sessionHasLogs: ctx.sessionHasLogs,

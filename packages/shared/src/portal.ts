@@ -22,10 +22,11 @@ import {
 } from "./domain";
 import { oneRepMaxKg, resolveLoadKg } from "./load";
 import { addDays, isoWeekday } from "./importHistory";
-import { cardioDone, cardioLogSec, cardioWeekTotals, isoWeekStart, sessionLoad, type CardioCountLog } from "./cardio";
+import { cardioDone, cardioLogSec, cardioWeekTotals, isoWeekStart, sessionLoad, type CardioCountLog, type LogPrescription } from "./cardio";
 import { zoneBpm, type HrZones } from "./hr";
 import { Vo2Protocol } from "./vo2max";
 import { localDateOf } from "./metrics";
+import { isSkippedLog, type SkippableLog } from "./skips";
 
 // ---------------------------------------------------------------------------
 // Client portal — what a client may see of their program. An explicit
@@ -94,6 +95,9 @@ export const PortalLoggedSet = z.object({
   rpe: z.number().nullable(),
   /** Saved untouched from the prescription. */
   asPlanned: z.boolean(),
+  /** As prescribed when it was logged: its reps are seconds, or it was added on the day (optional: older API builds, and logs without a snapshot, don't say). */
+  timed: z.boolean().optional(),
+  extra: z.boolean().optional(),
 });
 export type PortalLoggedSet = z.infer<typeof PortalLoggedSet>;
 
@@ -107,6 +111,8 @@ export const PortalLogEntry = z.object({
   flags: z.array(SessionFlag).nullable(),
   /** Movement-prep items ticked (program-exercise ids; optional: older API builds don't send it). */
   prepDone: z.array(z.string()).optional(),
+  /** Names of exercises logged here that the session doesn't name where they stand: swapped, removed since, or added on the day (exercise id → name). */
+  exerciseNames: z.record(z.string(), z.string()).optional(),
   /** The coach's note on this log and when they reviewed it (optional: older API builds don't send them). */
   trainerFeedback: z.string().nullable().optional(),
   reviewedAt: z.string().nullable().optional(),
@@ -118,7 +124,7 @@ export const PortalSessionLog = z.object({
   id: z.string(),
   loggedBy: LoggedBy,
   date: z.string(),
-  /** A cardio log marked "didn't do it": the session is resolved but not done (optional: older API builds don't send it). */
+  /** Marked "didn't do it" (`isSkippedLog`): the session is answered but not done (optional: older API builds don't send it). */
   skipped: z.boolean().optional(),
   /**
    * What was logged. The client's own log: what they entered. A coach's log (`loggedBy: "trainer"`):
@@ -190,7 +196,7 @@ export const PortalWeek = z.object({
   /** First and last calendar day of this block week (YYYY-MM-DD). */
   startDate: z.string(),
   endDate: z.string(),
-  /** The current week, and last week's unlogged sessions (`lastWeek`), can be logged from the portal. */
+  /** The current week, and last week's open or own-logged sessions (`lastWeek`), can be logged from the portal. */
   loggable: z.boolean(),
   /** Why this week looks different, in words the client can have — never the directive itself. */
   weekLabel: z.enum(["deload", "test"]).nullable().optional(),
@@ -221,8 +227,9 @@ export const PortalWeekDto = z.object({
   currentWeek: z.number().int().nullable(),
   weeks: z.array(PortalWeek),
   /**
-   * Last week's sessions that still have no log: a grace window so a Sunday session
-   * remembered on Monday isn't lost. Absent when there is nothing to catch up on.
+   * Last week's sessions the client can still log or correct: a grace window so a Sunday session
+   * remembered on Monday isn't lost. The ones without a log, and the ones they logged themselves with
+   * that log (an older web build hides these); a coach's log is left out. Absent when there are none.
    */
   lastWeek: PortalWeek.nullable().optional(),
   /** Null when the coach set no cardio target. */
@@ -293,6 +300,7 @@ export function portalLogEntry(
     prepDone?: readonly string[] | null;
     trainerFeedback?: string | null;
     reviewedAt?: Date | string | null;
+    prescription?: LogPrescription | null;
   },
   sets: readonly {
     programExerciseId?: string | null;
@@ -303,8 +311,17 @@ export function portalLogEntry(
     reps: number;
     rpe?: number | string | null;
     asPlanned?: boolean | null;
-  }[]
+  }[],
+  exerciseNames?: Record<string, string>
 ): PortalLogEntry {
+  const asked = new Map((log.prescription?.session.exercises ?? []).map((e) => [e.id, e.prescribedSets]));
+  /** What the set was when it was logged, from the log's own copy of the session. */
+  const then = (s: { programExerciseId?: string | null; setNumber: number }) => {
+    const rx = s.programExerciseId ? asked.get(s.programExerciseId) : undefined;
+    if (!rx?.length) return {};
+    const own = rx.find((ps) => ps.setNumber === s.setNumber);
+    return { ...((own ?? rx[rx.length - 1]).durationSeconds != null ? { timed: true } : {}), ...(own ? {} : { extra: true }) };
+  };
   return {
     sets: [...sets]
       .sort((a, b) => a.setNumber - b.setNumber)
@@ -317,6 +334,7 @@ export function portalLogEntry(
         reps: s.reps,
         rpe: num(s.rpe),
         asPlanned: s.asPlanned ?? false,
+        ...then(s),
       })),
     cardio: log.cardio ?? null,
     notes: log.notes ?? null,
@@ -324,18 +342,36 @@ export function portalLogEntry(
     readiness: log.readiness ?? null,
     flags: log.flags ?? null,
     prepDone: [...(log.prepDone ?? [])],
+    ...(exerciseNames && Object.keys(exerciseNames).length ? { exerciseNames } : {}),
     trainerFeedback: log.trainerFeedback ?? null,
     reviewedAt: log.reviewedAt instanceof Date ? log.reviewedAt.toISOString() : (log.reviewedAt ?? null),
   };
 }
+
+type LoggedOn = { programExerciseId?: string | null; exerciseId: string };
+
+/**
+ * Exercises in a log that its session doesn't name where they stand: the coach swapped the slot's
+ * exercise (in the log itself, or in the program since), took it out, or added one on the day. The
+ * page needs their names. `logged`: the log's sets, and its flags (a skip or pain is given for an
+ * exercise too).
+ */
+export function exercisesToName(session: Pick<ProgramSession, "exercises"> | null | undefined, logged: readonly LoggedOn[]): string[] {
+  const now = new Map((session?.exercises ?? []).map((e) => [e.id, e.exerciseId] as const));
+  return [...new Set(logged.filter((s) => !s.programExerciseId || now.get(s.programExerciseId) !== s.exerciseId).map((s) => s.exerciseId))];
+}
+
+/** Exercises logged on a slot that doesn't hold them any more: the coach has swapped it since, or taken it out of the session. */
+export const swappedSince = (session: Pick<ProgramSession, "exercises"> | null | undefined, sets: readonly LoggedOn[]): string[] =>
+  exercisesToName(session, sets.filter((s) => s.programExerciseId));
 
 /**
  * A coach's log as the client may read it: the sets, the cardio figures, any skip and the
  * coach's feedback. The coach's session notes, the readiness they noted and every free-text
  * aside (flag and pain notes) stay with the coach.
  */
-export function portalCoachLogEntry(log: Parameters<typeof portalLogEntry>[0], sets: Parameters<typeof portalLogEntry>[1]): PortalLogEntry {
-  const entry = portalLogEntry(log, sets);
+export function portalCoachLogEntry(...log: Parameters<typeof portalLogEntry>): PortalLogEntry {
+  const entry = portalLogEntry(...log);
   const cardio = entry.cardio?.pain ? { ...entry.cardio, pain: { reported: entry.cardio.pain.reported } } : entry.cardio;
   return {
     ...entry,
@@ -558,7 +594,7 @@ export function portalSessions(
   return sessionsInSeqOrder(sessions).map((s) => portalSession(s, maxes, logOf(s.id), loads));
 }
 
-/** The latest log per program session (by date, then creation). A skipped cardio log says so. */
+/** The latest log per program session (by date, then creation), one that was done before one noted as not done. A skipped one says so (`isSkippedLog`; a strength log needs its sets for that). */
 export function latestLogBySession<
   L extends {
     id: string;
@@ -566,15 +602,15 @@ export function latestLogBySession<
     date: string;
     loggedBy: LoggedBy;
     createdAt?: string | Date;
-    cardio?: { skipped?: unknown } | null;
-  }
+  } & SkippableLog
 >(logs: readonly L[]): Map<string, PortalSessionLog> {
   const out = new Map<string, PortalSessionLog & { at: string }>();
   for (const l of logs) {
     if (!l.programSessionId) continue;
-    const at = `${l.date}|${l.createdAt instanceof Date ? l.createdAt.toISOString() : (l.createdAt ?? "")}`;
+    const notDone = isSkippedLog(l);
+    const skipped = notDone ? { skipped: true } : {};
+    const at = `${notDone ? 0 : 1}|${l.date}|${l.createdAt instanceof Date ? l.createdAt.toISOString() : (l.createdAt ?? "")}`;
     const prev = out.get(l.programSessionId);
-    const skipped = l.cardio?.skipped != null ? { skipped: true } : {};
     if (!prev || at > prev.at) out.set(l.programSessionId, { id: l.id, loggedBy: l.loggedBy, date: l.date, ...skipped, at });
   }
   return new Map([...out].map(([k, { at: _at, ...v }]) => [k, v]));

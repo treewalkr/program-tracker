@@ -598,6 +598,42 @@ describe.skipIf(!dbUp)("per-trainer features", () => {
     expect(rule.body).not.toEqual(featureOffBody("ai_drafts"));
   });
 
+  test("AI writing off, for the account or everywhere: a note and a 👎 are saved, no model is called and no rule proposed", async () => {
+    const kai = await tokenFor("kai");
+    const [broken] = await db
+      .insert(coachingRules)
+      .values({ trainerId: ids.kai, text: "ZZ No barbell squats", category: "style", status: "active", source: "manual" } as typeof coachingRules.$inferInsert)
+      .returning();
+    const words = { comment: "Too heavy", correction: "Belt squat 3×8", scope: "always", violatedRuleId: broken.id };
+    // a drafted one: extraction follows the model that wrote the output (the mock)
+    const drafted = await call("POST", "/v1/ai/generate", { token: kai, body: { clientId: clientOf.kai, providerId: "mock" } });
+    const subject = { subjectKind: "generation", subjectId: drafted.body.id };
+    const sends: [string, unknown][] = [
+      ["/v1/ai/feedback/notes", { ...subject, anchor: { type: "text", quote: "Back squat", start: 0, end: 10 }, ...words }],
+      ["/v1/ai/feedback", { ...subject, signal: "thumbs_down", ...words }],
+    ];
+    const off = [() => override("kai", "ai_drafts", "off"), async () => void (process.env.AI_DRAFTS = "off")];
+    for (const turnOff of off) {
+      await db.delete(trainerFeatures);
+      await turnOff();
+      for (const [path, body] of sends) {
+        const before = await writtenCounts();
+        const r = await call("POST", path, { token: kai, body });
+        expect(r.status, path).toBe(201);
+        expect(r.body, path).toMatchObject({ rule: null, ruleError: featureOffBody("ai_drafts").error });
+        // the feedback row is the only thing written: no llm_calls row, no proposed rule
+        expect(await writtenCounts(), path).toEqual({ ...before, llmFeedback: before.llmFeedback + 1 });
+      }
+    }
+    // the broken-rule count needs no AI
+    expect((await db.select().from(coachingRules).where(eq(coachingRules.id, broken.id)))[0].violatedCount).toBe(4);
+    // back on, the same note proposes a rule
+    delete process.env.AI_DRAFTS;
+    await db.delete(trainerFeatures);
+    const on = await call("POST", sends[0][0], { token: kai, body: sends[0][1] });
+    expect(on.body.rule).toMatchObject({ status: "proposed" });
+  });
+
   test("one trainer's client portal off never closes another's: B's session and link still work", async () => {
     const kaiPortal = await openPortal("kai");
     const annPortal = await openPortal("ann");

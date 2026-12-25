@@ -1,4 +1,4 @@
-import { INSTRUCTIONS_MAX, isAlternating, nextBlockWeeks, typicalGenerationSeconds, type WeeksChoice } from "@pt/shared";
+import { INSTRUCTIONS_MAX, isAlternating, isSkippedLog, nextBlockWeeks, typicalGenerationSeconds, type WeeksChoice } from "@pt/shared";
 import { localIso } from "./overview";
 import { revisionChain } from "./generation";
 import type { ClientDto, GenerationDto, InstructionTemplateDto, ProgramDto, SessionLogDto } from "./api/types";
@@ -65,7 +65,7 @@ export function approvedDraftVersion(gens: GenerationDto[], programId: string): 
 
 export function recentLogCount(logs: SessionLogDto[], now: Date = new Date()): number {
   const since = localIso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - LOG_WINDOW_DAYS));
-  return logs.filter((l) => l.date >= since).length;
+  return logs.filter((l) => l.date >= since && !isSkippedLog(l)).length;
 }
 
 export function generateTitle(current: ProgramDto | null, weekMode: number | null): string {

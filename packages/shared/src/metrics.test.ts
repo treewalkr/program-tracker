@@ -447,6 +447,28 @@ describe("weekSummary", () => {
     expect(w3.prs).toEqual([]); // regress, and other program's logs ignored
   });
 
+  test("weekSummary counts each planned session once, and a cardio noted not done never", () => {
+    const run = { ...session(1), id: "s-run", kind: "cardio" as const };
+    const lift = { ...session(1), id: "s-w2" };
+    const p = { ...summaryProgram, weeks: [{ week: 1, sessions: [session(1), session(2), run] }, { week: 2, sessions: [lift] }] } as SignalProgram;
+    const squat = (date: string, programSessionId: string | null) => ({ ...L(date, [{ exerciseId: "ex-squat", type: "working", weightKg: 100, reps: 5 }]), programSessionId });
+    const skipped = (date: string): SignalLog => ({ ...L(date, []), kind: "cardio", programSessionId: "s-run", cardio: { modality: "Running", skipped: { reason: "time" } } as never });
+    const stats = (logs: SignalLog[], week = 1) => {
+      const s = weekSummary({ program: p, logs, week, catalog });
+      return s && [s.sessionsLogged, s.adherencePct];
+    };
+    // Session 1 twice and the run noted not done: 1 of 3
+    expect(stats([squat("2026-10-01", "s-1"), squat("2026-10-02", "s-1"), skipped("2026-10-03")])).toEqual([1, 33]);
+    // the repeat was picked from Week 2: still Session 1
+    expect(stats([squat("2026-10-01", "s-1"), squat("2026-10-02", "s-w2")])).toEqual([1, 33]);
+    // the sets of a repeat still count
+    expect(weekSummary({ program: p, logs: [squat("2026-10-01", "s-1"), squat("2026-10-02", "s-1")], week: 1, catalog })!.overallVolume).toBe(1000);
+    // freestyle logs name no session: each is one
+    expect(stats([squat("2026-10-01", null), squat("2026-10-02", null)])).toEqual([2, 67]);
+    // nothing but a run that didn't happen: nothing to summarise
+    expect(stats([skipped("2026-10-03")])).toBeNull();
+  });
+
   test("weekSummary computes adherence and nextWeek; null when no logs in window", () => {
     const logs: SignalLog[] = [
       // Week 1: 1 of 2 planned sessions → 50%
@@ -545,6 +567,22 @@ describe("back-off sets and timed holds (F02, F15)", () => {
     expect(w1.sets).toBe(3);
     const w2 = weekSummary({ program, logs, week: 2, catalog })!;
     expect(w2.prs.map((p) => p.exerciseId)).not.toContain("ex-plank");
+  });
+
+  test("a hold swapped for another exercise is still seconds: in the pulse, its drill, the summary and next week's PRs", () => {
+    // The plank's slot, done as a suitcase hold the program doesn't list: 40 kg for 60 then 70 s.
+    const hold = (date: string, reps: number) =>
+      L(date, [
+        { exerciseId: "ex-squat", programExerciseId: "pe-sq", type: "working", weightKg: 150, reps: 3, rpe: 8 },
+        { exerciseId: "ex-suitcase", programExerciseId: "pe-pl", type: "working", weightKg: 40, reps, rpe: 8 },
+      ]);
+    const swapped = [hold("2026-10-02", 60), hold("2026-10-09", 70)];
+    const pulse = blockPulse(program, swapped);
+    expect(pulse.slice(0, 2).map((w) => [w.sets, w.reps, w.overallVolume, Object.keys(w.e1rmByExercise)])).toEqual([[2, 3, 450, ["ex-squat"]], [2, 3, 450, ["ex-squat"]]]);
+    expect(pulseCellSets(program, swapped, 1, "sets").map((s) => [s.exerciseId, s.timed, s.e1rm])).toEqual([["ex-squat", false, 165], ["ex-suitcase", true, null]]);
+    expect(pulseCellSets(program, swapped, 1, "volume").map((s) => s.exerciseId)).toEqual(["ex-squat"]);
+    const w2 = weekSummary({ program, logs: swapped, week: 2, catalog: [] })!;
+    expect(w2).toMatchObject({ sets: 2, overallVolume: 450, overallVolumeDelta: 0, bestE1rm: 165, prs: [] });
   });
 
   test("chainSetCounts counts back-off sets", () => {
@@ -890,6 +928,15 @@ describe("blockWeekOfLog (#11)", () => {
     const again = log("2026-11-30", "w1s3");
     expect(weekOf1(onTime, [again, onTime])).toBe(1);
     expect(weekOf1(again, [again, onTime])).toBe(2);
+  });
+
+  test("a session noted as not done, then done late: the late one is the make-up", () => {
+    const skip: SignalLog = { ...log("2026-11-27", "w1s3"), kind: "exercises", flags: [{ programExerciseId: null, exerciseId: "sq", kind: "skipped" }] as never };
+    const done: SignalLog = { ...log("2026-11-30", "w1s3"), sets: [{ exerciseId: "sq", type: "working", weightKg: 100, reps: 5 }] };
+    expect(weekOf1(done, [skip, done])).toBe(1);
+    // and with nothing done, the note itself keeps the session's week
+    const late = { ...skip, date: "2026-11-30" };
+    expect(weekOf1(late, [late])).toBe(1);
   });
 
   test("a make-up more than a week after the block's end counts on its date", () => {

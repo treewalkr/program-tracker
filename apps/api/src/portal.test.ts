@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { and, eq, inArray, isNull, like } from "drizzle-orm";
 import { clientSessions, clients, db, exercises, programs, sessionLogs, setLogs, signalOutbox, trainers } from "@pt/db";
 import { addDays, localDateOf } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { CLIENT_COOKIE, claimClient, createClientSession, deleteClientSessions } from "./lib/client-auth";
+import * as clientAuth from "./lib/client-auth";
 import type { GoogleProfile } from "./lib/auth";
 import { app } from "./app";
 import { getDefaultTrainerId } from "./lib/trainer";
@@ -193,6 +194,40 @@ describe.skipIf(!dbUp)("portal Google sign-in", () => {
       .returning();
     expect(await claimClient(profile({ sub: `${RUN_G}-twice`, email }))).toEqual({ clientId: newer.id });
     expect(older.id).not.toBe(newer.id);
+  });
+
+  test("an earlier trainer's portal is closed: the Google link moves to the open one, and stays while that is open", async () => {
+    const email = `${RUN_G}-moved@client.dev`;
+    const me = profile({ sub: `${RUN_G}-moved`, email });
+    const subOf = async (id: string) => (await db.select({ sub: clients.portalGoogleSub }).from(clients).where(eq(clients.id, id)))[0].sub;
+    const [earlier] = await db
+      .insert(clients)
+      .values({ trainerId: trainerA, name: "Moved", email, portalEnabledAt: new Date(Date.now() - 86400_000) })
+      .returning();
+    // two tabs signing in at once are the same person: both get in
+    expect(await Promise.all([claimClient(me), claimClient(me)])).toEqual([{ clientId: earlier.id }, { clientId: earlier.id }]);
+    const [open] = await db.insert(clients).values({ trainerId: trainerB, name: "Moved", email, portalEnabledAt: new Date() }).returning();
+    // both open: the linked portal keeps the link, however new the other invite is
+    expect(await claimClient(me)).toEqual({ clientId: earlier.id });
+    expect([await subOf(earlier.id), await subOf(open.id)]).toEqual([me.sub, null]);
+
+    // closed by the account (the portal's own columns stay): the link moves
+    await db.update(trainers).set({ disabledAt: new Date() }).where(eq(trainers.id, trainerA));
+    try {
+      expect(await claimClient(me)).toEqual({ clientId: open.id });
+      expect([await subOf(earlier.id), await subOf(open.id)]).toEqual([null, me.sub]);
+      expect(await claimClient(me)).toEqual({ clientId: open.id });
+    } finally {
+      await db.update(trainers).set({ disabledAt: null }).where(eq(trainers.id, trainerA));
+    }
+    // the earlier portal opening again doesn't take it back
+    expect(await claimClient(me)).toEqual({ clientId: open.id });
+
+    // closed with nowhere open to move to: refused, and the link stays where it was
+    await db.update(clients).set({ portalEnabledAt: null }).where(inArray(clients.id, [earlier.id, open.id]));
+    expect(await claimClient(me)).toEqual({ rejection: "not_allowed" });
+    expect(await subOf(open.id)).toBe(me.sub);
+    await db.delete(clients).where(inArray(clients.id, [earlier.id, open.id]));
   });
 
   test("?as=client keeps the trainer callback and remembers who is signing in", async () => {
@@ -486,6 +521,23 @@ describe.skipIf(!dbUp)("portal week and logs", () => {
     expect((await call("DELETE", `/v1/portal/logs/${trainerLog.id}`, { token })).status).toBe(404);
   });
 
+  test("a session with every exercise skipped saves as not done, tells the coach about pain, and can be done after all", async () => {
+    const [mine] = await db.select().from(sessionLogs).where(and(eq(sessionLogs.clientId, clientId), eq(sessionLogs.programSessionId, s1)));
+    const skip = { programExerciseId: slot1, exerciseId: squatId, kind: "skipped", reason: "pain" };
+    await db.delete(signalOutbox).where(like(signalOutbox.signalId, `pain-flag:${clientId}:%`));
+    const saved = await call("POST", "/v1/portal/logs", { token, body: logBody(s1, { sets: [], flags: [skip], onDuplicate: "replace", expectedLogId: mine.id }) });
+    expect(saved.status).toBe(201);
+    const logOf = async () => (await call("GET", "/v1/portal/week", { token })).body.weeks[0].sessions.find((s: any) => s.id === s1).log;
+    expect(await logOf()).toMatchObject({ id: saved.body.id, skipped: true, entry: { sets: [], flags: [skip] } });
+    expect(await db.select().from(signalOutbox).where(like(signalOutbox.signalId, `pain-flag:${clientId}:%`))).toHaveLength(1);
+    // no sets and no skip is still refused, and says so in words the app knows
+    const bare = await call("POST", "/v1/portal/logs", { token, body: logBody(s1, { sets: [], onDuplicate: "replace" }) });
+    expect([bare.status, bare.body.error]).toEqual([422, "invalid log"]);
+    const done = await call("POST", "/v1/portal/logs", { token, body: logBody(s1, { onDuplicate: "replace", expectedLogId: saved.body.id }) });
+    expect(done.status).toBe(201);
+    expect((await logOf()).skipped).toBeUndefined();
+  });
+
   test("a stale replace (it names a log that's since been replaced) is a 409 with the newer log", async () => {
     const ofS1 = () => db.select().from(sessionLogs).where(and(eq(sessionLogs.clientId, clientId), eq(sessionLogs.programSessionId, s1)));
     const [before] = await ofS1();
@@ -653,7 +705,7 @@ describe.skipIf(!dbUp)("portal week and logs", () => {
       }
     };
 
-    test("/week lists last week's unlogged sessions apart from the weeks, and drops one once logged", () =>
+    test("/week lists last week's sessions apart from the weeks: the open ones, and the member's own logs to correct", () =>
       inWeekTwo(async () => {
         const w = await call("GET", "/v1/portal/week", { token });
         expect(w.body.currentWeek).toBe(2);
@@ -666,7 +718,19 @@ describe.skipIf(!dbUp)("portal week and logs", () => {
         expect(r.status).toBe(201);
         expect(r.body).toMatchObject({ programSessionId: s1, date: addDays(today, -6), loggedBy: "client" });
         const after = await call("GET", "/v1/portal/week", { token });
-        expect(after.body.lastWeek.sessions.map((s: any) => s.id)).not.toContain(s1);
+        // logged by the member: still there with its log, so it can be reopened and saved again
+        const own = after.body.lastWeek.sessions.find((s: any) => s.id === s1);
+        expect(own.log).toMatchObject({ id: r.body.id, loggedBy: "client", date: addDays(today, -6) });
+        expect(own.log.entry.sets.length).toBeGreaterThan(0);
+        expect((await call("POST", "/v1/portal/logs", { token, body: logBody(s1, { date: addDays(today, -5), onDuplicate: "replace", expectedLogId: r.body.id }) })).status).toBe(201);
+        // the coach's log is the coach's to change: it leaves the list. This week's own list doesn't move.
+        await db.insert(sessionLogs).values({ clientId, programId, programSessionId: s2, date: addDays(today, -6), kind: "exercises", loggedBy: "trainer" });
+        const later = await call("GET", "/v1/portal/week", { token });
+        expect(later.body.lastWeek.sessions.map((s: any) => [s.id, s.log?.date ?? null]).sort()).toEqual([[s1, addDays(today, -5)], [cardio1, null]].sort());
+        const states = (b: any) => b.weeks.map((x: any) => [x.week, x.sessions.map((s: any) => [s.id, s.log])]);
+        expect(states(later.body)).toEqual(states(w.body));
+        // "Last time" on a reopened log is the time before it, never the log itself
+        expect(own.exercises[0].last).toBeNull();
       }));
 
     test("last week's session can be logged on the last day, or today (a Sunday remembered on Monday)", () =>
@@ -728,7 +792,7 @@ describe.skipIf(!dbUp)("portal week and logs", () => {
           const r = await call("POST", "/v1/portal/logs", { token, body: logBody(next1, { date: today }) });
           expect(r.status).toBe(201);
           const w = await call("GET", "/v1/portal/week", { token });
-          expect(w.body.lastWeek ?? null).toBeNull();
+          expect(w.body.lastWeek.sessions.map((s: any) => [s.id, s.log?.id])).toEqual([[next1, r.body.id]]);
           expect(w.body.endedOn).toBe(addDays(today, -1));
         },
         addDays(today, -14),
@@ -814,6 +878,101 @@ describe.skipIf(!dbUp)("trainer portal controls", () => {
     expect(off.body).toMatchObject({ enabled: false, link: null, googleLinked: false });
     expect((await call("GET", "/v1/portal/me", { token: again })).status).toBe(401);
     expect((await call("GET", `/v1/portal/link/${fresh}`)).status).toBe(404);
+  });
+
+  describe("a wrong email", () => {
+    const wrong = `${RUN}-wrong@client.dev`;
+    const right = `${RUN}-right@client.dev`;
+    const google = (who: string, email: string): GoogleProfile => ({ sub: `${RUN}-${who}`, email, emailVerified: true, name: who, picture: null });
+    const stranger = google("stranger", wrong);
+    const member = google("member", right);
+    let id = "";
+    const signedIn = async (token: string) => (await call("GET", "/v1/portal/me", { token })).status === 200;
+    const googleLinked = async () => (await asTrainer("GET", `/v1/clients/${id}/portal`)).body.googleLinked;
+
+    /** A member filed under the wrong email, whose portal a stranger has opened with that Google account. */
+    beforeEach(async () => {
+      id = (await asTrainer("POST", "/v1/clients", { name: "Typo Tan", email: wrong })).body.id;
+      await asTrainer("POST", `/v1/clients/${id}/portal`);
+      expect(await claimClient(stranger)).toEqual({ clientId: id });
+    });
+    afterEach(async () => {
+      await db.delete(clients).where(eq(clients.id, id));
+    });
+
+    test("correcting it cuts the wrong Google account off and lets the right one in", async () => {
+      const { token } = await createClientSession(id);
+      const link = (await asTrainer("GET", `/v1/clients/${id}/portal`)).body.link;
+      expect((await asTrainer("PATCH", `/v1/clients/${id}`, { email: right })).status).toBe(200);
+      expect(await signedIn(token)).toBe(false);
+      expect(await googleLinked()).toBe(false);
+      expect(await claimClient(stranger)).toEqual({ rejection: "not_allowed" });
+      expect(await claimClient(member)).toEqual({ clientId: id });
+      // the portal itself stays on, with the link the member already has
+      expect((await asTrainer("GET", `/v1/clients/${id}/portal`)).body).toMatchObject({ enabled: true, link, googleLinked: true });
+    });
+
+    test("removing it cuts the Google account off too", async () => {
+      const { token } = await createClientSession(id);
+      await asTrainer("PATCH", `/v1/clients/${id}`, { email: "" });
+      expect(await signedIn(token)).toBe(false);
+      expect(await claimClient(stranger)).toEqual({ rejection: "not_allowed" });
+    });
+
+    test("the same email in other letters, or an edit of something else, changes nothing", async () => {
+      const { token } = await createClientSession(id);
+      await asTrainer("PATCH", `/v1/clients/${id}`, { email: wrong.toUpperCase(), name: "Typo T." });
+      await asTrainer("PATCH", `/v1/clients/${id}`, { goals: "squat" });
+      expect(await signedIn(token)).toBe(true);
+      expect(await googleLinked()).toBe(true);
+    });
+
+    test("with no Google account linked, a new email leaves the link's sessions signed in", async () => {
+      await db.update(clients).set({ portalGoogleSub: null }).where(eq(clients.id, id));
+      const { token } = await createClientSession(id);
+      await asTrainer("PATCH", `/v1/clients/${id}`, { email: right });
+      expect(await signedIn(token)).toBe(true);
+    });
+
+    /** `change` holds the member's row while `signIn` starts, then commits: what a Reset or a new email in the same moment does. */
+    async function during<T>(change: Partial<typeof clients.$inferInsert>, signIn: () => Promise<T>): Promise<T> {
+      const { promise: held, resolve: holds } = Promise.withResolvers<void>();
+      const { promise: go, resolve: commit } = Promise.withResolvers<void>();
+      const writer = db.transaction(async (tx) => {
+        await tx.update(clients).set(change).where(eq(clients.id, id));
+        await deleteClientSessions(id, tx);
+        holds();
+        await go;
+      });
+      await held;
+      const signing = signIn();
+      await Bun.sleep(150); // long enough to reach the row, and wait there
+      commit();
+      await writer;
+      return signing;
+    }
+    const sessions = async () => (await db.select().from(clientSessions).where(eq(clientSessions.clientId, id))).length;
+
+    test("a link reset while someone signs in through it leaves no session behind", async () => {
+      const old = (await asTrainer("GET", `/v1/clients/${id}/portal`)).body.link.split("/").pop();
+      const res = await during({ portalToken: `${RUN}-new-token` }, () => call("POST", `/v1/portal/link/${old}`));
+      expect(res.status).toBe(404);
+      expect(await sessions()).toBe(0);
+    });
+
+    test("an email corrected while the wrong Google account signs in leaves no session behind", async () => {
+      const res = await during({ email: right, portalGoogleSub: null }, () => clientAuth.signInWithGoogle(stranger));
+      expect(res).toEqual({ rejection: "not_allowed" });
+      expect(await sessions()).toBe(0);
+    });
+
+    test("Reset link clears the Google link too", async () => {
+      const { token } = await createClientSession(id);
+      const reset = await asTrainer("POST", `/v1/clients/${id}/portal/reset`);
+      expect(reset.body).toMatchObject({ enabled: true, googleLinked: false });
+      expect(await signedIn(token)).toBe(false);
+      expect((await db.select().from(clients).where(eq(clients.id, id)))[0].portalGoogleSub).toBeNull();
+    });
   });
 
   test("another trainer's client is a 404", async () => {

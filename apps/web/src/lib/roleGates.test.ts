@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { teamCapabilitiesOf, type TeamRole } from "@pt/shared";
 import type { Session } from "./api/auth";
-import { approvedByLine, navShows, roleEntries, roleRedirect } from "./roleGates";
+import { approvedByLine, mayReplaceLog, navShows, roleEntries, roleRedirect } from "./roleGates";
 
 const inTeam = (role: TeamRole, own = false): Session => ({
   kind: "signedIn",
@@ -77,5 +77,17 @@ describe("approved by", () => {
     expect(approvedByLine({ kind: "signedOut" }, byKai)).toBeNull();
     expect(approvedByLine(coach, { approvedBy: null, approvedByName: null })).toBeNull();
     expect(approvedByLine(coach, { approvedBy: "t2", approvedByName: null })).toBeNull();
+  });
+});
+
+describe("replacing a log", () => {
+  test("an assistant replaces only a log they entered; a coach, an owner and a solo trainer any", () => {
+    const own = { loggedBy: "trainer", enteredBy: "t1" };
+    const others = [{ loggedBy: "trainer", enteredBy: "t2" }, { loggedBy: "client", enteredBy: null }, { loggedBy: "trainer", enteredBy: null }, undefined];
+    expect(mayReplaceLog(assistant, own)).toBe(true);
+    for (const log of others) {
+      expect(mayReplaceLog(assistant, log)).toBe(false);
+      for (const s of [coach, solo, inTeam("owner", true)]) expect(mayReplaceLog(s, log)).toBe(true);
+    }
   });
 });

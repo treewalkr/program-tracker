@@ -125,6 +125,52 @@ describe("applyProgression", () => {
     expect(idsOf(out[2]).some((id) => seen.has(id))).toBe(false);
   });
 
+  test("a week in another order keeps each exercise's id, the second time an exercise appears too", () => {
+    const w1 = week1();
+    const top = w1.sessions[0].exercises[0];
+    w1.sessions[0].exercises.push({ ...structuredClone(top), id: "e-sq-2", order: 3 });
+    const w2 = { ...structuredClone(w1), week: 2 };
+    w2.sessions[0].exercises = ["e-dl", "e-sq", "e-pl", "e-sq-2"].map((id, order) => ({ ...w2.sessions[0].exercises.find((e) => e.id === id)!, id: `${id}-w2`, order }));
+    const out = applyProgression([w1, w2], plan([{ week: 1, directive: "base" }, { week: 2, directive: "base" }]));
+    expect(out[1].sessions[0].exercises.map((e) => e.id)).toEqual(["e-sq-w2", "e-dl-w2", "e-pl-w2", "e-sq-2-w2"]);
+  });
+
+  test("a session only a later week has stays there, and doesn't spread to the weeks after it", () => {
+    const w1 = week1();
+    const w2 = { ...structuredClone(w1), week: 2 };
+    const extra = (id: string, seq: number) => ({ ...structuredClone(w1.sessions[0]), id, name: "Test day", seq, order: 1 });
+    w2.sessions.push(extra("x2", 2));
+    const out = applyProgression([w1, w2], plan([{ week: 1, directive: "base" }, { week: 2, directive: "base" }, { week: 3, directive: "base" }]));
+    expect(out[1].sessions.map((s) => s.id)).toEqual(["s1", "c1", "x2"]);
+    expect(out[1].sessions[2]).toEqual(w2.sessions[2]);
+    expect(out[2].sessions.map((s) => s.name)).toEqual(["Lower", "Run"]);
+  });
+
+  test("a kept session leaves a day week 1 has since filled, so the week still saves", () => {
+    const w1 = week1();
+    const day = (seq: number) => ({ ...structuredClone(w1.sessions[0]), id: `d${seq}`, seq, weekday: 1, order: seq - 1 });
+    const full = { ...w1, sessions: [1, 2, 3, 4].map(day) };
+    const w2 = { week: 2, sessions: [day(1), { ...day(5), order: 1 }] };
+    const out = applyProgression([full, w2], plan([{ week: 1, directive: "base" }, { week: 2, directive: "base" }]));
+    expect(out[1].sessions.map((s) => [s.seq, s.weekday ?? null])).toEqual([[1, 1], [2, 1], [3, 1], [4, 1], [5, null]]);
+  });
+
+  test("a logged week is left exactly as it is; the week after builds on its loads", () => {
+    const w1 = week1();
+    const w2 = { ...structuredClone(w1), week: 2 };
+    w2.sessions[0].exercises[0].prescribedSets = [set(1, { targetWeightKg: 110 })];
+    w2.sessions.push({ ...structuredClone(w1.sessions[0]), id: "x2", name: "Test day", seq: 2 });
+    const kg = { kind: "kg" as const, amount: 2.5 };
+    const { weeks: out } = progressBlock(
+      [w1, w2],
+      plan([{ week: 1, directive: "base" }, { week: 2, directive: "+intensity", progression: kg }, { week: 3, directive: "+intensity", progression: kg }]),
+      [1, 2]
+    );
+    expect(out[1]).toBe(w2);
+    expect(loads(out[2], "sq")).toEqual([112.5]);
+    expect(out[2].sessions.map((s) => s.name)).toEqual(["Lower", "Run"]);
+  });
+
   test("never goes below 0 kg or 1 %", () => {
     const out = applyProgression([week1()], plan([{ week: 1, directive: "base" }, { week: 2, directive: "deload", progression: { kind: "kg", amount: -50 } }]));
     expect(loads(out[1], "sq")).toEqual([50, 50, 30]);

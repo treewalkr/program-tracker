@@ -171,6 +171,19 @@ describe("sessionsByWeek", () => {
     expect(weekLabel("2026-10-19")).toBe("Week of 19 Oct");
   });
 
+  test("a session noted as not done says so, strength or cardio", () => {
+    const [week] = sessionsByWeek(
+      [
+        log({ programSessionId: "s1", sets: [], flags: [{ programExerciseId: "e-bench", exerciseId: "bench", kind: "skipped", reason: "pain" }] }),
+        log({ kind: "cardio", cardio: { modality: "Run", skipped: { reason: "time" } }, sets: [] }),
+        log({ sets: [set("bench", 45, 5)] }),
+      ],
+      [program],
+      nameOf,
+    );
+    expect(week.sessions.map((s) => [s.name, s.notDone, s.pain])).toEqual([["Upper", true, true], ["Run", true, false], ["Freestyle", false, false]]);
+  });
+
   test("a session with movement prep shows Prep n/m from the logged snapshot", () => {
     const prepped = structuredClone(program);
     const s1 = prepped.weeks[0].sessions[0];

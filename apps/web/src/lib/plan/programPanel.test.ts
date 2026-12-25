@@ -13,6 +13,7 @@ const TODAY = "2026-11-28";
 
 let stored: ProgramDto;
 let logs: SessionLogDto[];
+let logsDown: boolean;
 let saves: { baseVersion?: number }[];
 let answer: Answer;
 let asked: AskOptions[];
@@ -52,7 +53,10 @@ function fakeApi(): TrainerApi {
   return {
     program: async () => clone(stored),
     client: async () => ({ ...ctx.detail, currentProgram: clone(stored) }),
-    sessionLogs: async () => clone(logs),
+    sessionLogs: async () => {
+      if (logsDown) throw new Error("502");
+      return clone(logs);
+    },
     exercises: () => mockApi.exercises(),
     sessionTypes: async () => [],
     modalities: async () => [],
@@ -121,6 +125,7 @@ beforeEach(async () => {
   ctx = await fixture();
   stored = clone(ctx.program);
   logs = clone(ctx.logs);
+  logsDown = false;
   saves = [];
   answer = "cancel";
   asked = [];
@@ -407,6 +412,85 @@ describe("ProgramPanel: saving", () => {
     expect(panel.dirty).toBe(true);
     expect(names(panel, 2)).not.toContain("Romanian Deadlift");
     expect(panel.weekDates?.[0].start).toBe("2026-11-23");
+  });
+
+  test("a new start date doesn't take another tab's version: the next save still conflicts", async () => {
+    const panel = await open();
+    removeRdl(panel, 2);
+    stored = { ...stored, version: 4, weeks: stored.weeks.map((w) => (w.week === 5 ? { ...w, sessions: w.sessions.map((s) => ({ ...s, notes: "Other tab" })) } : w)) };
+    await panel.setStart("change", "2026-11-23");
+    expect(await panel.save()).toBe(false);
+    expect(saves).toEqual([{ baseVersion: 3 }]);
+    expect(panel.stale).toBe(true);
+    expect(stored.weeks[4].sessions[0].notes).toBe("Other tab");
+  });
+});
+
+describe("ProgramPanel: the logs didn't load", () => {
+  /** Opened with a failing logs read: W2's logged Romanian Deadlift isn't known. */
+  async function openWithoutLogs() {
+    logsDown = true;
+    return open();
+  }
+  const others = (panel: ProgramPanel, n: number) => clone(panel.program!.weeks.filter((w) => w.week !== n));
+
+  test("it says so, and an edit stays on its week until the logs load", async () => {
+    const panel = await openWithoutLogs();
+    expect(panel.logsMissing).toBe(true);
+    const rest = others(panel, 1);
+    removeRdl(panel, 1);
+    expect(names(panel, 1)).not.toContain("Romanian Deadlift");
+    expect(others(panel, 1)).toEqual(rest);
+    expect(panel.toast).toMatchObject({ undo: false });
+    expect(panel.toast?.text).toContain("W1 only");
+    expect(await panel.save()).toBe(true);
+  });
+
+  test("moves stay on the open week; tools that write several weeks are held", async () => {
+    const panel = await openWithoutLogs();
+    panel.selectWeek(0);
+    const rest = others(panel, 1);
+    panel.place(lower(panel, 1).id, 7, 0);
+    expect(lower(panel, 1).weekday).toBe(7);
+    expect(others(panel, 1)).toEqual(rest);
+
+    const all = clone(panel.program!.weeks);
+    panel.copyTo([2, 3]);
+    panel.autoPlace();
+    panel.applyPlan([]);
+    await panel.setRotation(true);
+    panel.removeWeek(6);
+    expect(panel.program!.weeks).toEqual(all);
+    expect(panel.toast?.text).toContain("logs");
+    expect(panel.removeWeekWhy(6)).toContain("logs");
+  });
+
+  test("Try again loads them, keeps the edits and lets edits go forward again, past the logged exercise", async () => {
+    const panel = await openWithoutLogs();
+    panel.selectWeek(0);
+    panel.place(lower(panel, 1).id, 7, 0);
+    await panel.retryLogs();
+    expect(panel.logsMissing).toBe(true);
+    logsDown = false;
+    await panel.retryLogs();
+    expect(panel.logsMissing).toBe(false);
+    expect(lower(panel, 1).weekday).toBe(7);
+    removeRdl(panel, 2);
+    expect(names(panel, 3)).not.toContain("Romanian Deadlift");
+  });
+
+  test("a program with no member has no logs to wait for", async () => {
+    stored.clientId = null;
+    const panel = await openWithoutLogs();
+    expect(panel.logsMissing).toBe(false);
+  });
+
+  test("Reload latest keeps the logs it already has when they don't come back", async () => {
+    const panel = await open();
+    logsDown = true;
+    await panel.reloadLatest();
+    expect(panel.logsMissing).toBe(false);
+    expect(panel.checks.hasLogs(2)).toBe(true);
   });
 });
 

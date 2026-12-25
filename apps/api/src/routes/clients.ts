@@ -29,6 +29,9 @@ import {
 const normEmail = <B extends { email?: string | null }>(body: B): B =>
   body.email === "" ? { ...body, email: null } : body;
 
+/** Two emails as Google sign-in tells them apart: letter case and spaces around them don't count. */
+const sameEmail = (a: string | null, b: string | null) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
+
 /** The latest calendar day anywhere right now (UTC+14), so a client's local "today" is never refused. */
 const latestToday = () => new Date(Date.now() + 14 * 3_600_000).toISOString().slice(0, 10);
 
@@ -48,7 +51,7 @@ const normPhone = <B extends { phone?: string | null }>(body: B): B =>
 /** The trainer's view of a client's portal access. */
 const PortalStatus = t.Object({
   enabled: t.Boolean(),
-  /** The personal access link; null while the portal is off, and for a role without clients.write (it's a credential). */
+  /** The personal access link; null while the portal is off, and whenever `maySeeLink` says no (it's a credential). */
   link: t.Nullable(t.String()),
   /** The client has signed in with Google at least once. */
   googleLinked: t.Boolean(),
@@ -57,8 +60,16 @@ const PortalStatus = t.Object({
   permissions: PortalPermissionsModel.dto,
 });
 
-/** `withLink`: the access link is a credential — only for a role that may manage the portal (clients.write). */
-const portalStatus = (c: ClientRow, withLink = true) => ({
+/**
+ * The access link is a credential: it signs its holder in as the member. Only a role that may manage
+ * the portal (clients.write) gets it, and never a "View as", Allow edits included — a copied link
+ * would outlive the view.
+ */
+const maySeeLink = ({ can, impersonating }: { can: (cap: "clients.write") => boolean; impersonating: unknown }) =>
+  !impersonating && can("clients.write");
+
+/** `withLink`: this request's `maySeeLink`, on writes too. */
+const portalStatus = (c: ClientRow, withLink: boolean) => ({
   enabled: c.portalEnabledAt != null,
   link: withLink && c.portalEnabledAt != null && c.portalToken ? portalLink(c.portalToken) : null,
   googleLinked: c.portalGoogleSub != null,
@@ -106,7 +117,8 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
   // Before "/:id", so "overview" is never read as a client id.
   .get(
     "/overview",
-    async ({ trainerId, can }) => {
+    async ({ trainerId, can, impersonating }) => {
+      const withLink = maySeeLink({ can, impersonating });
       const [rows, mine, portal] = await Promise.all([
         db.select().from(clients).where(and(eq(clients.trainerId, trainerId), ne(clients.status, "archived"))),
         trainerDeloadSettings(trainerId),
@@ -132,8 +144,8 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
           client: clientDto(c, mine),
           currentProgram: program ? toProgramDto(program) : null,
           logs: logsOf.get(c.id) ?? [],
-          // the link signs the member in: an assistant (no clients.write) never gets it
-          portalLink: portal === "on" ? portalStatus(c, can("clients.write")).link : null,
+          portalEnabled: portal === "on" && c.portalEnabledAt != null,
+          portalLink: portal === "on" ? portalStatus(c, withLink).link : null,
         };
       });
     },
@@ -194,18 +206,28 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
     async ({ params, body, status, trainerId }) => {
       const invalid = basicsError(body);
       if (invalid) return status(422, { error: invalid });
-      // Archiving is the delete: it also turns the portal off, in the same write — on the
-      // change to archived only, so a later edit of an archived member leaves the portal alone.
-      const [before] = await db.select({ status: clients.status }).from(clients).where(eq(clients.id, params.id));
-      if (!before) return status(404, { error: MEMBER_NOT_FOUND });
-      const archiving = body.status === "archived" && before.status !== "archived";
-      const [updated] = await db
-        .update(clients)
-        .set({ ...normPhone(normEmail(body)), ...(archiving ? PORTAL_OFF : {}) })
-        .where(eq(clients.id, params.id))
-        .returning();
+      const updated = await db.transaction(async (tx) => {
+        const [before] = await tx
+          .select({ status: clients.status, email: clients.email, googleSub: clients.portalGoogleSub })
+          .from(clients)
+          .where(eq(clients.id, params.id))
+          .for("update");
+        if (!before) return null;
+        // Archiving is the delete: it also turns the portal off, in the same write — on the
+        // change to archived only, so a later edit of an archived member leaves the portal alone.
+        const archiving = body.status === "archived" && before.status !== "archived";
+        // A new email means the linked Google account may be someone else's: it's unlinked and
+        // signed out, so whoever holds the new email can link theirs. The portal and its link stay.
+        const relink = before.googleSub != null && body.email !== undefined && !sameEmail(before.email, body.email);
+        const [row] = await tx
+          .update(clients)
+          .set({ ...normPhone(normEmail(body)), ...(relink ? { portalGoogleSub: null } : {}), ...(archiving ? PORTAL_OFF : {}) })
+          .where(eq(clients.id, params.id))
+          .returning();
+        if (archiving || relink) await deleteClientSessions(row.id, tx);
+        return row;
+      });
       if (!updated) return status(404, { error: MEMBER_NOT_FOUND });
-      if (archiving) await deleteClientSessions(updated.id);
       return clientDto(updated, await trainerDeloadSettings(trainerId));
     },
     {
@@ -213,7 +235,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
       params: t.Object({ id: t.String() }),
       body: ClientModel.update,
       response: { 200: ClientModel.dto, 404: ErrorBody, 422: ErrorBody },
-      detail: { summary: "Edit a client; status archived also turns the client portal off" },
+      detail: { summary: "Edit a client; status archived also turns the client portal off, a new email unlinks their Google sign-in" },
     }
   )
   .put(
@@ -247,10 +269,10 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
   )
   .get(
     "/:id/portal",
-    async ({ params, status, can }) => {
+    async ({ params, status, can, impersonating }) => {
       const [client] = await db.select().from(clients).where(eq(clients.id, params.id));
       if (!client) return status(404, { error: MEMBER_NOT_FOUND });
-      return portalStatus(client, can("clients.write"));
+      return portalStatus(client, maySeeLink({ can, impersonating }));
     },
     {
       feature: "client_portal",
@@ -261,7 +283,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
   )
   .post(
     "/:id/portal",
-    async ({ params, status }) => {
+    async ({ params, status, can, impersonating }) => {
       const [client] = await db.select().from(clients).where(eq(clients.id, params.id));
       if (!client) return status(404, { error: MEMBER_NOT_FOUND });
       const [updated] = await db
@@ -269,7 +291,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
         .set({ portalEnabledAt: client.portalEnabledAt ?? new Date(), portalToken: client.portalToken ?? newPortalToken() })
         .where(eq(clients.id, params.id))
         .returning();
-      return portalStatus(updated);
+      return portalStatus(updated, maySeeLink({ can, impersonating }));
     },
     {
       feature: "client_portal",
@@ -281,27 +303,27 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
   )
   .post(
     "/:id/portal/reset",
-    async ({ params, status }) => {
+    async ({ params, status, can, impersonating }) => {
       const [updated] = await db
         .update(clients)
-        .set({ portalToken: newPortalToken() })
+        .set({ portalToken: newPortalToken(), portalGoogleSub: null })
         .where(eq(clients.id, params.id))
         .returning();
       if (!updated) return status(404, { error: MEMBER_NOT_FOUND });
       await deleteClientSessions(updated.id);
-      return portalStatus(updated);
+      return portalStatus(updated, maySeeLink({ can, impersonating }));
     },
     {
       feature: "client_portal",
       requires: "clients.write",
       params: t.Object({ id: t.String() }),
       response: { 200: PortalStatus, 404: ErrorBody },
-      detail: { summary: "New access link; the old one stops working and every portal session signs out" },
+      detail: { summary: "New access link; the old one stops working, Google is unlinked and every portal session signs out" },
     }
   )
   .delete(
     "/:id/portal",
-    async ({ params, status }) => {
+    async ({ params, status, can, impersonating }) => {
       const [updated] = await db
         .update(clients)
         .set(PORTAL_OFF)
@@ -309,7 +331,7 @@ export const clientRoutes = new Elysia({ prefix: "/v1/clients", tags: ["clients"
         .returning();
       if (!updated) return status(404, { error: MEMBER_NOT_FOUND });
       await deleteClientSessions(updated.id);
-      return portalStatus(updated);
+      return portalStatus(updated, maySeeLink({ can, impersonating }));
     },
     {
       requires: "clients.write",

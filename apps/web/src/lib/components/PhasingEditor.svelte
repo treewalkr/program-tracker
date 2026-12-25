@@ -3,6 +3,7 @@
   import type { ProgramPhasingDto, ProgramWeekDto, WeekDirective, WeekMetric } from "$lib/api/types";
   import type { OneRepMaxes } from "@pt/shared";
   import { phasingToRows, progressionPreview, rowsToPhasing, type PhasingRow } from "$lib/phasing";
+  import { weekList, weekSpan } from "$lib/programEdit";
   import WeekPlanRows from "./WeekPlanRows.svelte";
   import InputField from "$lib/ui/InputField.svelte";
   import Note from "$lib/ui/Note.svelte";
@@ -12,6 +13,7 @@
     weeksCount,
     weeks = null,
     oneRepMaxes = null,
+    hasLogs,
     onapply,
   }: {
     phasing: ProgramPhasingDto | null | undefined;
@@ -20,6 +22,8 @@
     weeks?: ProgramWeekDto[] | null;
     /** The client's 1RMs, for the planned volume in the preview. */
     oneRepMaxes?: OneRepMaxes | null;
+    /** Weeks with logs: the preview says so and Write weeks leaves them as they are. */
+    hasLogs?: (week: number) => boolean;
     /** Writes the generated weeks into the program (unsaved until the trainer saves). */
     onapply?: (weeks: ProgramWeekDto[]) => void;
   } = $props();
@@ -44,7 +48,7 @@
 
   const hasRules = $derived(rows.some((r, i) => i > 0 && r.progKind && r.progAmount));
   let previewOpen = $state(false);
-  const preview = $derived(previewOpen && weeks && phasing ? progressionPreview(weeks, phasing, oneRepMaxes) : null);
+  const preview = $derived(previewOpen && weeks && phasing ? progressionPreview(weeks, phasing, oneRepMaxes, hasLogs) : null);
   const fmtTonnage = (t: number) => tonnage(t, undefined, " ");
   const MAX_CHANGES = 6;
 
@@ -54,7 +58,15 @@
     previewOpen = false;
   }
 
+  /** What the editor holds. Opening it writes nothing: the seeded rows are a suggestion until a field changes. */
+  const held = $derived(JSON.stringify([enabled, phase, nextPhase, rows, weeksCount]));
+  // svelte-ignore state_referenced_locally
+  const opened = held;
+  let touched = false;
+
   $effect(() => {
+    if (!touched && held === opened) return;
+    touched = true;
     if (!enabled) {
       phasing = null;
     } else {
@@ -106,7 +118,11 @@
     {#if preview}
       <section class="prog-preview" aria-label="Progression preview">
         <p class="prog-lead">
-          Weeks 2–{preview.weeks.length} rebuilt from week 1. Replaces what those weeks hold now; nothing is saved until you save the program.
+          {#if preview.written.length === 0}
+            Every week after week 1 has logs, so there's nothing to write.
+          {:else}
+            {weekSpan(preview.written)} rebuilt from week 1. Replaces what {preview.written.length === 1 ? "that week holds" : "those weeks hold"} now, except sessions week 1 doesn't have; nothing is saved until you save the program.{#if preview.logged.length > 0}{" "}{weekList(preview.logged)} {preview.logged.length === 1 ? "has logs, so it stays" : "have logs, so they stay"} as {preview.logged.length === 1 ? "it is" : "they are"}.{/if}
+          {/if}
         </p>
         <ol class="prog-weeks">
           {#each preview.rows as row (row.week)}
@@ -132,7 +148,9 @@
           {/each}
         </ol>
         <div class="add-row">
-          <button type="button" class="btn small" onclick={apply}>Write weeks 2–{preview.weeks.length}</button>
+          {#if preview.written.length > 0}
+            <button type="button" class="btn small" onclick={apply}>Write {weekSpan(preview.written)}</button>
+          {/if}
           <button type="button" class="btn ghost small" onclick={() => (previewOpen = false)}>Cancel</button>
         </div>
       </section>

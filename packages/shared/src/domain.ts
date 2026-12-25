@@ -2,6 +2,7 @@ import { z } from "zod";
 import { blockOf, mainWork, MAX_MAIN_EXERCISES, MAX_PREP_EXERCISES, orderByBlock, SessionBlock } from "./blocks";
 import { exerciseUnits, groupIssues, normalizeGroups } from "./groups";
 import { normalizeKind } from "./sessionKind";
+import { LOG_SECONDS_MAX } from "./logLimits";
 
 // ---------------------------------------------------------------------------
 // Core enums / vocabularies
@@ -1193,6 +1194,37 @@ export function cloneProgramWeeks(weeks: ProgramWeek[]): ProgramWeek[] {
   }));
 }
 
+const isUuid = (id: string) => z.string().uuid().safeParse(id).success;
+
+/**
+ * The weeks as saved: a session or exercise id the log API can't take (`valid`: a UUID), or one
+ * already used earlier in the document, gets a fresh UUID. The first occurrence keeps its id, so
+ * logs stay linked to it. A repeated session id in `logged` stays everywhere: its logs count for
+ * the week of their date (`sessionWeeks`), and a fresh id would move them all to the first week.
+ */
+export function withSoundIds<W extends ProgramWeek>(
+  weeks: readonly W[],
+  valid: (id: string) => boolean = isUuid,
+  logged: ReadonlySet<string> = new Set()
+): W[] {
+  const taken = { session: new Set<string>(), exercise: new Set<string>() };
+  const sound = (id: string, of: "session" | "exercise") => {
+    const next = valid(id) && (!taken[of].has(id) || (of === "session" && logged.has(id))) ? id : crypto.randomUUID();
+    taken[of].add(next);
+    return next;
+  };
+  return weeks.map((w) => ({
+    ...w,
+    sessions: w.sessions.map((s) => ({ ...s, id: sound(s.id, "session"), exercises: s.exercises.map((e) => ({ ...e, id: sound(e.id, "exercise") })) })),
+  }));
+}
+
+/** UUID session ids written more than once in the document (a copy that kept its ids). */
+export function repeatedSessionIds(weeks: readonly ProgramWeek[]): string[] {
+  const ids = weeks.flatMap((w) => w.sessions.map((s) => s.id));
+  return [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i && isUuid(id)))];
+}
+
 /** All sessions of one week in programming order (empty when the week has no doc). */
 export function weekSessions(weeks: ProgramWeek[], week: number): ProgramSession[] {
   const found = weeks.find((w) => w.week === week);
@@ -1349,7 +1381,7 @@ export function addSession(w: ProgramWeek, kind: SessionKind = "exercises", week
 }
 
 /** Rewrite within-day order to 0..n-1 for every weekday. */
-function compactOrder(sessions: ProgramSession[]): ProgramSession[] {
+export function compactOrder(sessions: ProgramSession[]): ProgramSession[] {
   const next = new Map<number, number>();
   const ranked = [...sessions].sort((a, b) => (a.weekday ?? 0) - (b.weekday ?? 0) || a.order - b.order);
   const orderOf = new Map<string, number>();
@@ -1609,7 +1641,8 @@ export const LoggedSet = z.object({
   type: SetType.default("working"),
   /** Kilograms, one side of the story — unit policy lives in app settings. */
   weightKg: z.number().min(0).max(600).optional(),
-  reps: z.number().int().min(0).max(200),
+  /** Reps, or seconds on a slot prescribed in seconds (`repsLimitIssues` holds the rest to 200). */
+  reps: z.number().int().min(0).max(LOG_SECONDS_MAX),
   /** Actual RPE 1–10, client-reported. */
   rpe: z.number().min(1).max(10).optional(),
 });
@@ -1664,7 +1697,7 @@ export const CardioLog = z
     maxHr: z.number().int().min(L.hr.min).max(L.hr.max).optional(),
     calories: z.number().int().min(L.calories.min).max(L.calories.max).optional(),
     pain: z.object({ reported: z.boolean(), note: z.string().trim().max(280).optional() }).optional(),
-    /** Set when the member didn't do the session: it resolves the session (never "missed") but isn't done. */
+    /** Set when the member didn't do the session: it answers the session but isn't done (`logSkip`). */
     skipped: z.object({ reason: SkipReason }).optional(),
     intervals: z.array(CardioIntervalResult).max(200).optional(),
   })
@@ -1727,7 +1760,8 @@ export const SessionLog = z
   })
   .superRefine((val, ctx) => {
     if (val.kind === "exercises") {
-      if (val.sets.length < 1) {
+      // no sets only when the session was skipped, exercise by exercise (`isSkippedLog`, skips.ts)
+      if (val.sets.length < 1 && !val.flags?.some((f) => f.kind === "skipped")) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: "exercise log requires at least 1 set",

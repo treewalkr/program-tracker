@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { ClientDto, ProgramDto, SessionLogDto } from "$lib/api/types";
+import { blockWeekOfLog } from "@pt/shared";
+import type { ClientDto, OverviewLogDto, ProgramDto, SessionLogDto } from "$lib/api/types";
 import {
   buildClientStrip,
   carriedOver,
@@ -129,6 +130,26 @@ test("days before the block started are never missed (F07)", () => {
   expect(current(s)[2].status).toBe("missed");
 });
 
+test("a Week 1 session done before Week 1 starts counts for Week 1, as in the pulse", () => {
+  // Activated on Fri 30 Oct with Week 1 set to start on Mon 2 Nov; Monday's session done on Sun 1 Nov.
+  const p = { ...multiWeek("2026-10-30T03:00:00.000Z"), startsOn: "2026-11-02" } as ProgramDto;
+  const early = log("2026-11-01", "w1a");
+  const s = buildClientStrip(client, p, [early], weeks, "2026-11-05");
+  expect(blockWeekOfLog(p, [early], early)).toBe(1);
+  expect(day(s, "2026-11-02").sessions).toEqual([{ id: "w1a", name: "Session 1", status: "logged", planned: true, kind: "exercises", loggedOn: "2026-11-01" }]);
+  // the day itself shows what was done, and the week before Week 1 still plans nothing
+  expect(day(s, "2026-11-01").sessions).toEqual([{ id: "w1a", name: "Session 1", status: "logged", planned: false, kind: "exercises" }]);
+  expect(day(s, "2026-10-30").sessions).toEqual([]);
+});
+
+test("a cardio noted not done before Week 1 starts shows on its planned day only", () => {
+  const p = { ...program([session("run", 1, 1, "cardio")]), activatedAt: "2026-10-30T03:00:00.000Z", startsOn: "2026-11-02" } as ProgramDto;
+  const skip = { ...log("2026-11-01", "run", [], "p1", "cardio"), cardio: { modality: "Run", skipped: { reason: "time" } } } as OverviewLogDto;
+  const s = buildClientStrip(client, p, [skip], weeks, "2026-11-05");
+  expect(day(s, "2026-11-02").sessions).toMatchObject([{ id: "run", status: "skipped", skipReasons: ["time"] }]);
+  expect(day(s, "2026-11-01").sessions).toEqual([]);
+});
+
 test("days before the client was created are never missed, but backfilled logs still show", () => {
   const newClient = { ...client, createdAt: "2026-11-04T03:00:00.000Z" } as ClientDto;
   const p = multiWeek("2026-10-26T08:00:00.000Z");
@@ -174,6 +195,13 @@ test("logged days are shaded 1–4 against the client's usual day", () => {
   expect(day(s, "2026-11-02").level).toBe(4);
   expect(day(s, "2026-10-07").level).toBe(1);
   expect(day(s, "2026-10-06")).toMatchObject({ status: "rest", level: 0, volume: null });
+});
+
+test("a timed hold swapped for another exercise adds no tonnage: its reps are seconds", () => {
+  const hold = { ...session("a", 1, 1), exercises: [{ id: "pe-hold", exerciseId: "plank", prescribedSets: [{ durationSeconds: 60 }] }] };
+  const done = log("2026-11-02", "a", [set(100, 5), { ...set(40, 60), exerciseId: "suitcase", programExerciseId: "pe-hold" } as never]);
+  const s = buildClientStrip(client, program([hold]), [done], weeks, "2026-11-04");
+  expect(day(s, "2026-11-02").volume).toEqual({ basis: "tonnage", amount: 500 });
 });
 
 test("a planned day done on another day still reads as logged (level ≥ 1)", () => {
@@ -447,6 +475,29 @@ test("the cardio chip counts the block week (#9)", () => {
   expect(buildClientStrip(pim, null, ["2026-12-03", "2026-12-05", "2026-12-08"].map(run), stripWeeks(new Date(2026, 11, 8, 9)), "2026-12-08").cardio?.since).toBe("2026-12-07");
 });
 
+describe("a strength session with every exercise skipped (a neutral 'not done' too)", () => {
+  const flag = (reason?: string) => ({ programExerciseId: "pe", exerciseId: "squat", kind: "skipped", ...(reason ? { reason } : {}) });
+  const skip = (date: string, sid: string, ...reasons: string[]) =>
+    ({ ...log(date, sid, []), flags: reasons.length ? reasons.map((r) => flag(r)) : [flag()] }) as unknown as SessionLogDto;
+  const p = program([session("a", 1, 1), session("b", 3, 2)]);
+
+  test("it is skipped, not logged, missed or open, and adds nothing to the day", () => {
+    const s = buildClientStrip(client, p, [skip("2026-11-02", "a", "time", "pain")], weeks, "2026-11-05");
+    const mon = day(s, "2026-11-02");
+    expect(mon.sessions[0]).toMatchObject({ status: "skipped", skipReasons: ["time", "pain"] });
+    expect([mon.status, mon.openSessionId, mon.volume, mon.level]).toEqual(["skipped", undefined, null, 0]);
+    expect(weekTally([s])).toMatchObject({ logged: 0, planned: 2 });
+    expect(daySentence("Ada", mon)).toBe("Ada, Monday, Nov 2: Session 1 not done · No time · Pain or injury.");
+  });
+
+  test("with no reason given it is still skipped; filed on another day it marks the planned one", () => {
+    const s = buildClientStrip(client, p, [skip("2026-11-03", "a")], weeks, "2026-11-05");
+    expect(day(s, "2026-11-02").sessions[0]).toMatchObject({ status: "skipped", skipReasons: [] });
+    expect(day(s, "2026-11-03").sessions).toEqual([]);
+    expect(daySentence("Ada", day(s, "2026-11-02"))).toBe("Ada, Monday, Nov 2: Session 1 not done.");
+  });
+});
+
 describe("skipped cardio (a neutral 'not done', never logged)", () => {
   const skip = (date: string, sid: string, reason = "time") =>
     ({ ...log(date, sid, []), kind: "cardio", cardio: { skipped: { reason } } }) as unknown as SessionLogDto;
@@ -455,7 +506,7 @@ describe("skipped cardio (a neutral 'not done', never logged)", () => {
   test("a skip on the planned day is skipped, not logged, and not counted as logged", () => {
     const s = buildClientStrip(client, p, [skip("2026-11-02", "run")], weeks, "2026-11-04");
     const mon = day(s, "2026-11-02");
-    expect(mon.sessions[0]).toMatchObject({ status: "skipped", skipReason: "time" });
+    expect(mon.sessions[0]).toMatchObject({ status: "skipped", skipReasons: ["time"] });
     expect(mon.status).toBe("skipped");
     expect(mon.openSessionId).toBeUndefined();
     expect(weekTally([s])).toMatchObject({ logged: 0, planned: 2 });
@@ -465,7 +516,7 @@ describe("skipped cardio (a neutral 'not done', never logged)", () => {
 
   test("a skip filed on another day marks the planned session skipped there", () => {
     const s = buildClientStrip(client, p, [skip("2026-11-03", "bike", "pain")], weeks, "2026-11-04");
-    expect(day(s, "2026-11-04").sessions[0]).toMatchObject({ status: "skipped", skipReason: "pain" });
+    expect(day(s, "2026-11-04").sessions[0]).toMatchObject({ status: "skipped", skipReasons: ["pain"] });
     expect(day(s, "2026-11-04").status).toBe("skipped");
     // The skip is not an extra "logged" session on Tue either.
     expect(day(s, "2026-11-03").sessions).toEqual([]);
@@ -543,7 +594,7 @@ describe("a late log counts for its own session (#11)", () => {
     } as unknown as ProgramDto;
     const skip = { ...log("2026-11-30", "w1r", []), kind: "cardio", cardio: { skipped: { reason: "pain" } } } as unknown as SessionLogDto;
     const s = buildClientStrip(client, runs, [skip], strip, "2026-12-05");
-    expect(day(s, "2026-11-27").sessions[0]).toMatchObject({ id: "w1r", status: "skipped", skipReason: "pain" });
+    expect(day(s, "2026-11-27").sessions[0]).toMatchObject({ id: "w1r", status: "skipped", skipReasons: ["pain"] });
     expect(day(s, "2026-11-30").sessions).toEqual([]);
     expect(day(s, "2026-12-04").sessions[0]).toMatchObject({ id: "w2r", status: "unlogged" });
   });

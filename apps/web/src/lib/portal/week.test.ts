@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { PortalSession, PortalWeek } from "@pt/shared";
 import { calendarDays, dateOfWeekday, dayGroups, doneCount, earlierOpen, focusSession, focusSessionId, lastWeekOpen, skippedCount } from "./week";
+import * as weekLib from "./week";
 
 const S = (id: string, weekday: number | null, seq: number, log: PortalSession["log"] = null): PortalSession => ({
   id, name: id, kind: "exercises", seq, weekday, order: 0, exercises: [], cardio: null, log,
@@ -91,6 +92,14 @@ describe("last week's catch-up", () => {
       ["2026-11-22", false, ["sun"]],
       [null, false, ["any"]],
     ]);
+  });
+
+  test("the member's own logs are listed apart, to correct; a coach's never is", () => {
+    const own = { id: "l", loggedBy: "client" as const, date: "2026-11-18" };
+    const coach = { id: "m", loggedBy: "trainer" as const, date: "2026-11-16" };
+    const w = last([S("sun", 7, 3), S("wed", 3, 2, own), S("mon", 1, 1, coach)]);
+    expect(weekLib.lastWeekLogged(w, "2026-11-23").map((d) => [d.date, d.sessions.map((s) => s.id)])).toEqual([["2026-11-18", ["wed"]]]);
+    expect(weekLib.lastWeekLogged(null, "2026-11-23")).toEqual([]);
   });
 
   test("nothing without a last week, or when all of it is logged", () => {

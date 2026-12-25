@@ -215,7 +215,7 @@
             </td>
             <td class="type"><SelectCell label="Type of {name}" options={TYPE_OPTIONS} value={iv.type} onchange={(t) => patch(i, { type: t })} /></td>
             <td class="r w-rep"><InputCell label="Repeats of {name}" figure width={narrow ? 3 : undefined} value={String(iv.repeat ?? 1)} oncommit={(v) => patch(i, { repeat: Math.min(50, Math.max(1, numOrUndef(v) ?? 1)) })} /></td>
-            <td class="r w-time"><InputDuration label="Time of {name}" cell step={15} value={iv.durationSec ?? null} onchange={(s) => patch(i, { durationSec: s && s > 0 ? s : undefined })} /></td>
+            <td class="r w-time"><InputDuration label="Time of {name}" cell revert step={15} value={iv.durationSec ?? null} onchange={(s) => patch(i, { durationSec: s && s > 0 ? s : undefined })} /></td>
             {#if !tiny}<td class="r w-dist">{@render distCell()}</td>{/if}
             {#if !narrow}
               <td class="target">{@render zoneCell()}</td>
@@ -247,7 +247,7 @@
               {#if iv.recovery}
                 <td class="rec-type"><span class="arrow" aria-hidden="true">↳</span><SelectCell label="Recovery type after {name}" options={RECOVERY_OPTIONS} value={recoveryOf(iv).type} onchange={(t) => patch(i, { recovery: { ...recoveryOf(iv), type: t } })} /></td>
                 <td class="r muted mono">{narrow ? "" : "between · "}{recoveryCount(iv)}×</td>
-                <td class="r w-time"><InputDuration label="Recovery time after {name}" cell step={15} value={iv.recovery.durationSec ?? null} onchange={(s) => patch(i, { recovery: { ...recoveryOf(iv), durationSec: s && s > 0 ? s : undefined } })} /></td>
+                <td class="r w-time"><InputDuration label="Recovery time after {name}" cell revert step={15} value={iv.recovery.durationSec ?? null} onchange={(s) => patch(i, { recovery: { ...recoveryOf(iv), durationSec: s && s > 0 ? s : undefined } })} /></td>
                 {#if !tiny}<td class="r w-dist">{@render recDist(iv, i, name)}</td>{/if}
                 {#if !narrow}
                   <td colspan="2"></td>
@@ -292,7 +292,7 @@
 
 {#snippet paceInput(label: string, secPerKm: number | undefined, set: (v: number | undefined) => void)}
   {#if pace?.kind === "duration"}
-    <span class="pace"><span class="pace-in"><InputDuration {label} cell step={5} min={pace.min} max={pace.max} placeholder="m:ss" value={secPerKm != null ? pace.show(secPerKm) : null} onchange={(v) => set(v != null && v > 0 ? pace.store(v) : undefined)} /></span><span class="unit">{pace.unit}</span></span>
+    <span class="pace"><span class="pace-in"><InputDuration {label} cell revert step={5} min={pace.min} max={pace.max} placeholder="m:ss" value={secPerKm != null ? pace.show(secPerKm) : null} onchange={(v) => set(v != null && v > 0 ? pace.store(v) : undefined)} /></span><span class="unit">{pace.unit}</span></span>
   {:else if pace?.kind === "speed"}
     <span class="pace speed"><InputCell {label} figure placeholder="—" value={secPerKm != null ? String(pace.show(secPerKm)) : ""} oncommit={(v) => { const n = numOrUndef(v, false); set(n != null ? pace.store(n) : undefined); }} /><span class="unit">{pace.unit}</span></span>
   {/if}

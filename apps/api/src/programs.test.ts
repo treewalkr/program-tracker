@@ -239,6 +239,101 @@ describe.skipIf(!dbUp)("saving from a stale version (baseVersion)", () => {
   });
 });
 
+describe.skipIf(!dbUp)("activating a member's program", () => {
+  test("activations at the same moment leave exactly one active program", async () => {
+    const [member] = await db.insert(clients).values({ trainerId: await getDefaultTrainerId(), name: "ZZ-TEST Two Activations", email: `zz-activate-${crypto.randomUUID()}@test.dev` }).returning();
+    try {
+      const squat = await call("GET", "/v1/exercises?q=squat");
+      const ids: string[] = [];
+      for (let i = 0; i < 4; i++) ids.push((await call("POST", "/v1/programs", { name: `Block ${i}`, clientId: member.id, weeks: weeksWith(squat.body[0].id) })).body.id);
+      // A few rounds: every program is put back to draft, then all are activated at once.
+      for (let round = 0; round < 5; round++) {
+        await db.update(programs).set({ status: "draft" }).where(eq(programs.clientId, member.id));
+        const res = await Promise.all(ids.map((id) => call("PATCH", `/v1/programs/${id}/status`, { status: "active" })));
+        expect(res.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+        const rows = await db.select({ status: programs.status }).from(programs).where(eq(programs.clientId, member.id));
+        expect(rows.map((r) => r.status).sort()).toEqual(["active", "archived", "archived", "archived"]);
+      }
+    } finally {
+      await db.delete(clients).where(eq(clients.id, member.id));
+    }
+  });
+});
+
+describe.skipIf(!dbUp)("session and exercise ids in a saved program", () => {
+  test("a repeated or non-UUID id is replaced; the first occurrence keeps its own, so its log stays linked", async () => {
+    const [member] = await db.insert(clients).values({ trainerId: await getDefaultTrainerId(), name: "ZZ-TEST Ids", email: `zz-ids-${crypto.randomUUID()}@test.dev` }).returning();
+    try {
+      const squat = (await call("GET", "/v1/exercises?q=squat")).body[0].id;
+      const [w1] = weeksWith(squat);
+      const kept = w1.sessions[0];
+      const w2 = { ...structuredClone(w1), week: 2 };
+      const w3 = { ...structuredClone(w1), week: 3 };
+      w3.sessions[0].id = "s1" as never;
+      w3.sessions[0].exercises[0].id = "e1" as never;
+      const allIds = (weeks: any[]) => weeks.flatMap((w) => w.sessions.flatMap((s: any) => [s.id, ...s.exercises.map((e: any) => e.id)]));
+
+      const made = await call("POST", "/v1/programs", { name: "Ids", clientId: member.id, weeks: [w1, w2, w3] });
+      expect(made.status).toBe(201);
+      expect(made.body.weeks[0]).toMatchObject({ sessions: [{ id: kept.id, exercises: [{ id: kept.exercises[0].id }] }] });
+      const ids = allIds(made.body.weeks);
+      expect(new Set(ids).size).toBe(6);
+      for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+
+      // Good ids are never touched, and an edit is read the same way.
+      const same = await call("PUT", `/v1/programs/${made.body.id}`, { weeks: made.body.weeks });
+      expect(allIds(same.body.weeks)).toEqual(ids);
+      const edited = await call("PUT", `/v1/programs/${made.body.id}`, { weeks: [w1, w2, w3] });
+      expect(edited.status).toBe(200);
+      expect(new Set(allIds(edited.body.weeks)).size).toBe(6);
+      expect(edited.body.weeks[0].sessions[0].id).toBe(kept.id);
+
+      // The log API takes every session of the saved program.
+      const last = edited.body.weeks[2].sessions[0];
+      const log = await call("POST", "/v1/logs/sessions", {
+        clientId: member.id,
+        programId: made.body.id,
+        programSessionId: last.id,
+        date: localDateOf(Date.now()),
+        sets: [{ exerciseId: squat, programExerciseId: last.exercises[0].id, setNumber: 1, type: "working", weightKg: 60, reps: 5 }],
+      });
+      expect(log.status).toBe(201);
+    } finally {
+      await db.delete(clients).where(eq(clients.id, member.id));
+    }
+  });
+
+  test("a repeated session id that has logs stays in every week, so each log keeps the week of its date", async () => {
+    const [member] = await db.insert(clients).values({ trainerId: await getDefaultTrainerId(), name: "ZZ-TEST Old Ids", email: `zz-old-ids-${crypto.randomUUID()}@test.dev` }).returning();
+    try {
+      const squat = (await call("GET", "/v1/exercises?q=squat")).body[0].id;
+      const [w1] = weeksWith(squat);
+      const made = await call("POST", "/v1/programs", { name: "Old", clientId: member.id, weeks: [w1] });
+      // as an older build stored it: weeks 2 and 3 copied with week 1's session id
+      const weeks = [1, 2, 3].map((week) => ({ ...structuredClone(w1), week }));
+      await db.update(programs).set({ sessions: weeks as never }).where(eq(programs.id, made.body.id));
+      const id = w1.sessions[0].id;
+      const sessionIds = (p: any) => p.weeks.map((w: any) => w.sessions[0].id);
+      const log = await call("POST", "/v1/logs/sessions", {
+        clientId: member.id,
+        programId: made.body.id,
+        programSessionId: id,
+        date: localDateOf(Date.now()),
+        sets: [{ exerciseId: squat, programExerciseId: w1.sessions[0].exercises[0].id, setNumber: 1, type: "working", weightKg: 60, reps: 5 }],
+      });
+      expect(log.status).toBe(201);
+      expect(sessionIds((await call("PUT", `/v1/programs/${made.body.id}`, { weeks })).body)).toEqual([id, id, id]);
+      // with no log on it there is nothing to keep: weeks 2 and 3 get their own
+      await call("DELETE", `/v1/logs/sessions/${log.body.id}`);
+      const after = sessionIds((await call("PUT", `/v1/programs/${made.body.id}`, { weeks })).body);
+      expect(after[0]).toBe(id);
+      expect(new Set(after).size).toBe(3);
+    } finally {
+      await db.delete(clients).where(eq(clients.id, member.id));
+    }
+  });
+});
+
 describe.skipIf(!dbUp)("deleting a program", () => {
   const programIds: string[] = [];
   const clientIds: string[] = [];

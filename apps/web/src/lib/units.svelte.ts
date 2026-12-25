@@ -111,17 +111,22 @@ type Cell = string | number | null | undefined;
  * A log-sheet weight cell (stored kg) behind an input in the display unit.
  * In kg it passes values through untouched. In lb it remembers what was typed
  * per row, so "62.25" stays "62.25" while the cell holds exact kg (a plain
- * kg → lb conversion would round it to 62.3 under the cursor). An untyped kg
- * shows on the 2.5 lb plate grid (37.5 kg → 82.5), so ± 5 lb lands on plates;
- * the cell keeps its exact kg until the field is edited.
+ * kg → lb conversion would round it to 62.3 under the cursor); a set filled
+ * down from it shows the same number. The set's own target (`targetKg`), still
+ * untouched, shows on the 2.5 lb plate grid like the prescription beside it
+ * (37.5 kg → 82.5), so ± 5 lb lands on plates. Any other kg (saved, drafted,
+ * last time's) shows exactly converted: it's what was lifted, not a plan.
+ * The cell keeps its exact kg until the field is edited.
  */
 export function weightCells() {
   const typed = new Map<string, number>();
   return {
-    get(key: string, cell: Cell): Cell {
+    get(key: string, cell: Cell, targetKg?: number | null): Cell {
       if (units.weight === "kg" || typeof cell !== "number") return cell;
       const t = typed.get(key);
-      return t != null && storeWeight(t) === cell ? t : showLoad(cell);
+      if (t != null && storeWeight(t) === cell) return t;
+      for (const other of typed.values()) if (storeWeight(other) === cell) return other;
+      return cell === targetKg ? showLoad(cell) : showWeight(cell);
     },
     set(key: string, v: Cell): Cell {
       if (units.weight === "kg" || typeof v !== "number" || !Number.isFinite(v)) return v;

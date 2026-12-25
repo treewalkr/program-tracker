@@ -6,6 +6,7 @@
   import {
     deloadRulesText,
     formatPatternBalance,
+    isSkippedLog,
     MAX_AI_BLOCK_WEEKS,
     nextSeq,
     profileOn,
@@ -20,7 +21,7 @@
   import { api } from "$lib/api";
   import type { ProgramDto, ProgramSessionDto } from "$lib/api/types";
   import { createLeaveGuard } from "$lib/leaveGuard.svelte";
-  import type { ExampleMark } from "$lib/programEditing";
+  import { LOGS_MISSING, type ExampleMark } from "$lib/programEditing";
   import { ProgramPanel } from "$lib/plan/programPanel.svelte";
   import { copyTargetLabel, directiveLine, programSubline, weekLine, weekPlanFigures, weekRangeLabel } from "$lib/programEdit";
   import { cardioLine } from "$lib/cardioLine";
@@ -195,7 +196,7 @@
           },
           {
             label: `Remove week ${week?.week ?? ""}`,
-            hint: removeWhy ? ((program?.weeks.length ?? 0) <= 1 ? "The only week" : "Logged weeks stay") : "Later weeks move up",
+            hint: removeWhy ? ((program?.weeks.length ?? 0) <= 1 ? "The only week" : panel.logsMissing ? "The logs didn't load" : "Logged weeks stay") : "Later weeks move up",
             disabled: !!removeWhy,
             tone: "danger" as const,
             section: "Weeks",
@@ -213,7 +214,7 @@
       : []),
     {
       label: "Delete program…",
-      hint: panel.deleteWhy ? (live ? "Live: activate another first" : panel.example ? "Remove from examples first" : "Has logs, so it stays") : "Can't be undone",
+      hint: panel.deleteWhy ? (live ? "Live: activate another first" : panel.example ? "Remove from examples first" : panel.logsMissing ? "The logs didn't load" : "Has logs, so it stays") : "Can't be undone",
       disabled: !!panel.deleteWhy,
       tone: "danger" as const,
       section: "Program",
@@ -509,6 +510,9 @@
           </div>
         {/if}
 
+        {#if panel.logsMissing}
+          <p class="pnote warn" role="alert"><span>{LOGS_MISSING}</span><Button small onclick={() => panel.retryLogs()}>Try again</Button></p>
+        {/if}
         {#if panel.toast}
           <p class="pnote toast" role="status">
             <span>{panel.toast.text}</span>
@@ -550,7 +554,8 @@
                   weeksCount={program.weeks.length}
                   weeks={program.weeks}
                   oneRepMaxes={panel.oneRepMaxes}
-                  onapply={(next) => panel.applyPlan($state.snapshot(next) as ProgramWeek[])}
+                  hasLogs={panel.checks.hasLogs}
+                  onapply={panel.logsMissing ? undefined : (next) => panel.applyPlan($state.snapshot(next) as ProgramWeek[])}
                 />
               </div>
             {/key}
@@ -578,7 +583,8 @@
                   label="Edits apply to"
                   title="Where structure edits go"
                   options={SCOPES}
-                  value={panel.later ? "later" : "one"}
+                  value={panel.later && !panel.logsMissing ? "later" : "one"}
+                  disabled={panel.logsMissing}
                   onchange={(v) => panel.setLater(v === "later")}
                   footer={`Sessions and exercises you add, remove, rename or swap, and moves between days, also go to the later ${week.rotation ? `${week.rotation} ` : ""}weeks ${member} hasn't finished. Logged sessions keep theirs. Sets and loads stay per week.`}
                 />
@@ -657,6 +663,8 @@
                   <span class="od">{logDateLabel(l.date)}</span>
                   {#if l.kind === "cardio"}
                     <span class="oc" class:skipped={!!l.cardio?.skipped}>{cardioLine(l.cardio)}{#if l.cardio?.skipped} · not done{/if}</span>
+                  {:else if isSkippedLog(l)}
+                    <span class="oc skipped">Not done</span>
                   {:else}
                     {#each l.sets as d, di (di)}<span class="oc">{nameOf(d.exerciseId)} {loggedSetLabel(d, false)}</span>{/each}
                   {/if}

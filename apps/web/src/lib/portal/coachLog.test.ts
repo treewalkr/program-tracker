@@ -28,6 +28,31 @@ describe("coachLogLines", () => {
     ]);
   });
 
+  test("sets go by the exercise they were done with: swapped, removed since, or added on the day", () => {
+    const session = { exercises: [ex("sq", "Leg Press"), ex("row", "Row"), ex("curl", "Curl")] } as never;
+    const on = (pe: string | null, exerciseId: string, n: number) => ({ ...set(pe, n, 40, 8), exerciseId });
+    const lines = coachLogLines(session, {
+      sets: [on("sq", "ex-squat", 1), on("sq", "ex-squat", 2), on("row", "ex-row", 1), on("gone", "ex-lunge", 1), on(null, "ex-plank", 1)],
+      flags: [{ programExerciseId: "curl", exerciseId: "ex-dip", kind: "skipped" }],
+      exerciseNames: { "ex-squat": "Back Squat", "ex-lunge": "Lunge", "ex-plank": "Plank", "ex-dip": "Dip" },
+    } as never);
+    expect(lines.map((l) => [l.name, l.sets.map((s) => s.setNumber), !!l.skipped])).toEqual([
+      ["Back Squat", [1, 2], false],
+      ["Row", [1], false],
+      ["Dip", [], true],
+      ["Lunge", [1], false],
+      ["Plank", [1], false],
+    ]);
+    expect(new Set(lines.map((l) => l.key)).size).toBe(lines.length);
+  });
+
+  test("the slot's seconds and bodyweight speak only for its own exercise", () => {
+    const hang = { ...ex("h", "Hang", undefined, [{ setNumber: 1, durationSeconds: 30 }]), bodyweight: true };
+    const one = (exerciseId: string) => coachLogLines({ exercises: [hang] } as never, { sets: [{ ...set("h", 1, null, 12), exerciseId }], flags: null, exerciseNames: { "ex-row": "Row" } } as never)[0];
+    expect([one("ex-h").name, one("ex-h").timed, one("ex-h").bodyweight]).toEqual(["Hang", true, true]);
+    expect([one("ex-row").name, one("ex-row").timed, one("ex-row").bodyweight]).toEqual(["Row", false, false]);
+  });
+
   test("a hold prescribed in seconds is timed: its reps are seconds", () => {
     const session = { exercises: [ex("ski", "SkiErg", undefined, [{ setNumber: 1, durationSeconds: 40 }]), ex("sq", "Squat", undefined, [{ setNumber: 1, reps: 5 }])] } as never;
     expect(coachLogLines(session, { sets: [], flags: null } as never).map((l) => [l.key, l.timed])).toEqual([

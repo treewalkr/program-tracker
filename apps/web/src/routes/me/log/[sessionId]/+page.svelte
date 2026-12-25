@@ -3,9 +3,9 @@
   import { page } from "$app/state";
   import { beforeNavigate, invalidateAll } from "$app/navigation";
   import { refusalKey } from "$lib/portal/permissions";
-  import { addDays, groupKind, localDateOf, modalityMetric, movementPrep, type PortalSession, type PortalWeek } from "@pt/shared";
+  import { addDays, groupKind, isPainFlag, localDateOf, modalityMetric, movementPrep, type PortalSession, type PortalWeek } from "@pt/shared";
   import { portalApi, PortalDuplicateError, type PortalLogInput, type PortalSavedLog } from "$lib/api/portal";
-  import { blocksOf, roundBreaks, roundOrder, setSkipReason, skipExercise, unskipExercise, withExtraSet, withoutExtra, MAX_SETS, SKIP_REASONS, type RoundBreak, type SkipReason } from "$lib/logSheet";
+  import { blocksOf, LOG_KG_MAX, repsMax, roundBreaks, roundOrder, setSkipReason, skipExercise, unskipExercise, withExtraSet, withoutExtra, MAX_SETS, SKIP_REASONS, type RoundBreak, type SkipReason } from "$lib/logSheet";
   import { EMPTY_READINESS, FLAG_NOTE_MAX, setFlagNote, toggleFlag, type ExerciseFlags, type ReadinessForm } from "$lib/logFlags";
   import LogStepper from "$lib/components/LogStepper.svelte";
   import LoadCell, { type LoadCellText } from "$lib/components/LoadCell.svelte";
@@ -23,10 +23,13 @@
     cardioFormOf,
     cachedLastWeekSession,
     cachedSession,
-    defaultLogDate,
+    cellIssues,
+    dateOnNewDay,
     extraRow,
-    formOfSession,
+    openedForm,
+    openSwappedSlot,
     parsePortalDraft,
+    pickedDate,
     draftWrite,
     portalDraftJson,
     portalDraftKey,
@@ -37,8 +40,9 @@
     sameForm,
     saveSummary,
     setLoad,
-    setsMissingKg,
+    swappedOut,
     touchedExercises,
+    type CellIssue,
     type PortalLogForm,
     type PortalRow,
   } from "$lib/portal/logForm";
@@ -47,6 +51,7 @@
   import RestTimer, { restActive } from "$lib/portal/RestTimer.svelte";
   import { restOf } from "$lib/portal/restTimer";
   import { PortalTimeoutError, SAVE_TIMEOUT_MS, withTimeout } from "$lib/portal/timeout";
+  import { saveRefusal } from "$lib/portal/saveRefusal";
   import { duplicateAction, mayHaveLanded, replacingLog } from "$lib/portal/saveRetry";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -56,7 +61,7 @@
   import InputNote from "$lib/ui/InputNote.svelte";
   import Pill from "$lib/ui/Pill.svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
-  import { showLoad, units, weightCells, weightStepIn } from "$lib/units.svelte";
+  import { showLoad, showWeight, units, weightCells, weightStepIn } from "$lib/units.svelte";
 
   let { data } = $props();
   /** Weight cells in the member's unit (kg passes straight through). */
@@ -65,7 +70,8 @@
   const me = $derived(data.portal.kind === "signedIn" ? data.portal.me : null);
 
   const sessionId = $derived(page.params.sessionId ?? "");
-  const today = localDateOf(Date.now());
+  /** The phone's day: read again when a session loads and when the page is looked at again. */
+  let today = $state(localDateOf(Date.now()));
 
   let week = $state<PortalWeek | null>(null);
   /** The session is one of last week's still-unlogged ones (the grace window), not this week's. */
@@ -86,7 +92,7 @@
   let startedAt = $state<string | null>(null);
   /** A skipped exercise's rows as they were, so Undo skip brings back what was typed. */
   let beforeSkip = $state<Record<string, PortalRow[]>>({});
-  let date = $state(today);
+  let date = $state(localDateOf(Date.now()));
   let current = $state(0);
   let restored = $state(false);
   /** The coach changed the session since the draft: what still matched was kept. */
@@ -110,10 +116,12 @@
   /** "Skip or pain?" opened on this card. Paging closes it, unless the card has a skip or pain to show. */
   let issuesOpen = $state(false);
 
-  /** Set after a save was refused for missing kg: from then on the missing cells are ringed live. */
-  let kgChecked = $state(false);
+  /** Set after a save was refused for a cell: from then on the cells still to fix are ringed live. */
+  let cellsChecked = $state(false);
   let saving = $state(false);
   let error = $state<string | null>(null);
+  /** The save was refused because the coach changed the session or program: the error line reloads it. */
+  let behind = $state(false);
   let saved = $state<{ log: PortalSavedLog; sets: number; replaced: boolean; skipped: boolean; pain: boolean; prep?: { done: number; total: number } | null } | null>(null);
   let undoing = $state(false);
   let undone = $state(false);
@@ -127,12 +135,41 @@
   const block = $derived(blocks[Math.min(current, blocks.length - 1)] ?? null);
   /** The form as the page opened it — nothing touched yet, so nothing worth a draft. */
   /** The form as the page opened it — the client's own saved log, else the plan. */
-  const freshForm = (s: PortalSession): PortalLogForm => formOfSession(s, defaultLogDate(s, week?.startDate ?? null, today, week?.endDate ?? null));
+  const freshForm = (s: PortalSession): PortalLogForm => openedForm(s, week, today);
   const pristine = $derived(session ? freshForm(session).rows : []);
   const touched = $derived(touchedExercises(pristine, rows));
-  const missingKg = $derived(kgChecked && session ? setsMissingKg(session, rows) : []);
-  const missingKeys = $derived(new Set(missingKg.map((r) => r.key)));
+  const issues = $derived(cellsChecked && session && !cardioSession ? cellIssues(session, rows) : []);
+  /** A set's cell errors by field, as the cells show them. */
+  const cellErrors = (r: PortalRow) => Object.fromEntries(issues.filter((i) => i.key === r.key).map((i) => [i.field, cellErrorText(i, !!r.extra)])) as Partial<Record<CellIssue["field"], string>>;
+  const cellErrorText = (i: CellIssue, extra: boolean) =>
+    i.kind === "whole"
+      ? t("log.wholeOnly")
+      : i.kind === "range"
+        ? i.field === "weight"
+          ? t("log.kgRange", { max: Math.floor(showWeight(LOG_KG_MAX)).toLocaleString("en-US"), unit: wUnit })
+          : t(i.field === "rpe" ? "log.rpeRange" : i.timed ? "log.secondsRange" : "log.repsRange")
+        : i.field === "weight" ? t("log.kgCell") : i.timed ? t(extra ? "log.secondsCellExtra" : "log.secondsCell") : t(extra ? "log.repsCellExtra" : "log.repsCell");
+  /** The save bar's line: what the first set to fix is missing, and how many are missing the same. */
+  const issueLine = $derived.by(() => {
+    const first = issues[0];
+    if (!first) return "";
+    if (first.kind !== "missing") {
+      const r = rows.find((x) => x.key === first.key);
+      return r ? t("log.fixCell", { name: r.name, n: r.setNumber, problem: cellErrorText(first, !!r.extra) }) : "";
+    }
+    const n = issues.filter((i) => i.kind === "missing" && i.field === first.field && i.timed === first.timed).length;
+    if (first.field === "weight") return n === 1 ? t("log.needKgOne") : t("log.needKg", { n });
+    if (first.timed) return n === 1 ? t("log.needSecondsOne") : t("log.needSeconds", { n });
+    return n === 1 ? t("log.needRepsOne") : t("log.needReps", { n });
+  });
   const exerciseOf = (peId: string) => session?.exercises.find((e) => e.id === peId) ?? null;
+  /** The exercise as this form logs it: a saved log's own, when the coach has swapped the slot since. */
+  const loggedRow = (peId: string) => rows.find((r) => r.programExerciseId === peId);
+  const nameOf = (peId: string) => loggedRow(peId)?.name ?? exerciseOf(peId)?.exerciseName ?? "";
+  const swappedAt = (peId: string) => {
+    const r = loggedRow(peId);
+    return !!r && swappedOut(r);
+  };
   /**
    * The card's sets as they're done on the floor. A superset or circuit runs round by
    * round under a "Set N" header (extras last, under their own); a single exercise as built.
@@ -159,21 +196,23 @@
     return `${kind} · ${n === 1 ? t("log.roundsOne") : t("log.rounds", { n })}`;
   });
   /** Every exercise on a card, as the Next button names it: "SkiErg + Wall Ball". */
-  const blockName = (b: { memberIds: string[] }) => b.memberIds.map((id) => exerciseOf(id)?.exerciseName ?? "").join(" + ");
+  const blockName = (b: { memberIds: string[] }) => b.memberIds.map((id) => nameOf(id)).join(" + ");
   /** Movement prep: a checklist above the main sets, never counted. */
   const prepItems = $derived(
     session && !cardioSession
       ? movementPrep(session.exercises).map((e) => ({ id: e.id, name: e.exerciseName, rx: setParts(e.prescribedSets, t)[0], lang: latinLang(e.exerciseName) }))
       : [],
   );
-  /** "Save · 12 sets · prep 3/4" on a session with prep; the plain label otherwise. */
+  /** "Save · 12 sets · prep 3/4" on a session with prep, "Save as not done" once every exercise is skipped; the plain label otherwise. */
   const summary = $derived(session ? saveSummary(session, { rows, prepDone }) : null);
   const saveLabel = $derived(
-    summary?.prep
-      ? summary.sets === 0
-        ? t("log.needMain")
-        : t("log.saveWithPrep", { n: summary.sets, done: summary.prep.done, total: summary.prep.total })
-      : t("log.save"),
+    summary?.skipped
+      ? t("log.saveSkipped")
+      : summary?.prep
+        ? summary.sets === 0
+          ? t("log.needMain")
+          : t("log.saveWithPrep", { n: summary.sets, done: summary.prep.done, total: summary.prep.total })
+        : t("log.save"),
   );
   /** The rest this exercise prescribes (a superset: its first member's), for the timer. */
   const blockRest = $derived(block ? restOf(block.memberIds.flatMap((id) => exerciseOf(id)?.prescribedSets ?? [])) : null);
@@ -193,16 +232,18 @@
     beforeSkip = {};
     date = f.date;
     current = 0;
-    kgChecked = false;
+    cellsChecked = false;
   }
 
   async function load(id: string) {
     loadState = "loading";
+    today = localDateOf(Date.now());
     // the recap links straight to the next session: same page, fresh state
     saved = null;
     undone = false;
     announce = "";
     error = null;
+    behind = false;
     restored = false;
     merged = false;
     otherTab = false;
@@ -357,6 +398,17 @@
   const flushDraft = () => writeDraft(draftNow);
   beforeNavigate(flushDraft);
 
+  /** Back on a page left open: the last edit is written on leaving; on return, the day may have turned. */
+  function onVisibility() {
+    if (document.visibilityState === "hidden") return flushDraft();
+    const now = localDateOf(Date.now());
+    if (now === today) return;
+    if (loadState === "ready" && session && !saved && !byCoach) {
+      date = dateOnNewDay(session, week, { rows, cardio, readiness, notes, date, flags, startedAt, prepDone }, today, now);
+    }
+    today = now;
+  }
+
   /** Another tab wrote or cleared this session's draft: stop overwriting it, offer a reload. */
   function onStorage(e: StorageEvent) {
     if (!draftKey || e.key !== draftKey || e.storageArea !== localStorage) return;
@@ -385,7 +437,7 @@
 
   function toggleSkip(peId: string) {
     if (rows.some((r) => r.programExerciseId === peId && r.exerciseSkip)) {
-      rows = unskipExercise(rows, peId, beforeSkip[peId]);
+      rows = openSwappedSlot(session!, unskipExercise(rows, peId, beforeSkip[peId]), peId, flags);
       const { [peId]: _gone, ...rest } = beforeSkip;
       beforeSkip = rest;
     } else {
@@ -433,14 +485,17 @@
   }
   const toggleMissed = (key: string) => (rows = rows.map((r) => (r.key === key ? { ...r, skipped: !r.skipped } : r)));
 
-  /** Page to the first set still missing its kg, scroll it into view, ring it, and put the cursor there. */
-  async function jumpToMissing() {
-    const first = missingKg[0];
+  const CELL_ID: Record<CellIssue["field"], string> = { weight: "kg", reps: "reps", rpe: "rpe" };
+  /** Page to the first cell that stops the save, scroll it into view, ring it, and put the cursor there. */
+  async function jumpToIssue() {
+    const first = issues[0];
     if (!first) return;
+    // the RPE cells may be folded away
+    if (first.field === "rpe") showRpe = true;
     const at = blocks.findIndex((b) => b.memberIds.includes(first.programExerciseId));
     if (at >= 0 && at !== current) goTo(at);
     await tick();
-    const el = document.getElementById(`kg-${first.key}`);
+    const el = document.getElementById(`${CELL_ID[first.field]}-${first.key}`);
     if (!el) return;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     el.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
@@ -450,12 +505,13 @@
   async function save() {
     if (!session || saving) return;
     error = null;
+    behind = false;
     cardioProblem = null;
     const built = buildPortalLog(session, { rows, cardio, readiness, notes, date, flags, startedAt, prepDone }, byYou);
     if ("error" in built) {
-      if (built.error === "kg") {
-        kgChecked = true;
-        await jumpToMissing();
+      if ("sets" in built) {
+        cellsChecked = true;
+        await jumpToIssue();
         return;
       }
       if (built.error === "nothing") {
@@ -485,7 +541,7 @@
             resent = true;
             continue;
           }
-          saveFailed(e);
+          saveFailed(e, built.skipped);
           return;
         }
       }
@@ -494,7 +550,7 @@
     }
   }
 
-  function saveFailed(e: unknown) {
+  function saveFailed(e: unknown, skipped: boolean) {
     // only a save that could have reached the server counts as maybe landed; offline it never left
     if (mayHaveLanded(e, navigator.onLine !== false)) lastSaveLost = true;
     const refused = refusalKey(e);
@@ -510,14 +566,15 @@
     } else if (e instanceof PortalTimeoutError) {
       error = t("log.timeout");
     } else {
-      const status = (e as { status?: unknown }).status;
-      // the server's schema refused a value: say so, never "check your connection"
-      error = status === 422 ? (/invalid log/.test((e as Error).message) ? t("log.invalid") : t("log.notThisWeek")) : t("log.error");
+      // the server refused the save itself: say what it refused, never "check your connection"
+      const refusal = (e as { status?: unknown }).status === 422 ? saveRefusal((e as Error).message, skipped) : null;
+      error = t(refusal?.key ?? "log.error");
+      behind = !!refusal?.changed;
     }
   }
 
   /** The save landed: the draft goes, the recap shows. */
-  function done(log: PortalSavedLog, built: { sets: number; input: PortalLogInput }, replaced: boolean) {
+  function done(log: PortalSavedLog, built: { sets: number; input: PortalLogInput; skipped: boolean }, replaced: boolean) {
     if (!session) return;
     try {
       if (draftKey) localStorage.removeItem(draftKey);
@@ -526,7 +583,10 @@
       // private mode: nothing was kept
     }
     lastSaveLost = false;
-    saved = { log, sets: built.sets, prep: summary?.prep ?? null, replaced, skipped: !!built.input.cardio?.skipped, pain: !!built.input.cardio?.pain?.reported || built.input.cardio?.skipped?.reason === "pain" };
+    const { cardio: done, flags: noted } = built.input;
+    // a session not done because of pain says the same as a cardio one
+    const pain = !!done?.pain?.reported || done?.skipped?.reason === "pain" || (built.skipped && !!noted?.some(isPainFlag));
+    saved = { log, sets: built.sets, prep: built.skipped ? null : (summary?.prep ?? null), replaced, skipped: built.skipped, pain };
     undone = false;
     window.scrollTo({ top: 0 });
     void focusRecap();
@@ -574,6 +634,8 @@
     modality: "log.cardioNeedsActivity",
     duration: "log.cardioNeedsDuration",
     durationRange: "log.cardioDurationRange",
+    durationUnreadable: "log.cardioDurationUnreadable",
+    intervalUnreadable: "log.cardioIntervalUnreadable",
     rpe: "log.cardioNeedsRpe",
     maxHr: "log.cardioMaxHr",
     avgHrRange: "log.cardioAvgHrRange",
@@ -660,11 +722,14 @@
     toLoad: t("log.toLoad", { name: r.name, n: r.setNumber }),
   });
 
+  /** A bodyweight move's kg is added weight. */
+  const onBodyweight = (r: PortalRow) => !swappedOut(r) && !!exerciseOf(r.programExerciseId)?.bodyweight;
+
   /** "Target 6–8 reps · 100 kg · RPE 8" — the plan beside the cells, always with its unit. */
   function targetOf(r: PortalRow): string {
     const ex = exerciseOf(r.programExerciseId);
     const ps = ex?.prescribedSets.find((s) => s.setNumber === r.setNumber);
-    if (!ps || r.extra) return "";
+    if (!ps || r.extra || swappedOut(r)) return "";
     const [, ...rest] = setParts([ps], t);
     return [`${t("log.target")} ${setTarget(ps, t)}`, ...rest.filter((p) => !p.startsWith(t("rx.rest", { t: "" }).trim()))].join(" · ");
   }
@@ -706,7 +771,7 @@
 <svelte:head><title>{session?.name ?? t("app.title")} · Program Tracker</title></svelte:head>
 
 <svelte:window ononline={() => (offline = false)} onstorage={onStorage} onpagehide={flushDraft} />
-<svelte:document onvisibilitychange={() => document.visibilityState === "hidden" && flushDraft()} />
+<svelte:document onvisibilitychange={onVisibility} />
 
 <PortalBar coach={me?.trainer.name ?? null} />
 
@@ -721,7 +786,7 @@
       <input
         class="tnum"
         type="date"
-        bind:value={date}
+        bind:value={() => date, (v) => (date = pickedDate(v, date))}
         min={minDate}
         max={maxDate}
         lang={i18n.locale}
@@ -862,14 +927,14 @@
           {#if groupKicker}<p class="kicker">{groupKicker}</p>{/if}
           <h2 id="ex-title" tabindex="-1">
             {#each block.memberIds as peId, i (peId)}
-              {#if i > 0}<span class="plus">{" + "}</span>{/if}<span lang={latinLang(exerciseOf(peId)?.exerciseName)}>{exerciseOf(peId)?.exerciseName ?? ""}</span>
+              {#if i > 0}<span class="plus">{" + "}</span>{/if}<span lang={latinLang(nameOf(peId))}>{nameOf(peId)}</span>
             {/each}
           </h2>
           {#if cardIssues.length > 0}
             <!-- what's flagged stays in sight while the panel is shut; a tap opens it at that exercise -->
             <ul class="tags">
               {#each cardIssues as is (`${is.kind}-${is.peId}`)}
-                {@const label = `${is.kind === "skip" ? t("log.tagSkipped") : t("log.tagPain")}${block.memberIds.length > 1 ? ` · ${exerciseOf(is.peId)?.exerciseName ?? ""}` : ""}`}
+                {@const label = `${is.kind === "skip" ? t("log.tagSkipped") : t("log.tagPain")}${block.memberIds.length > 1 ? ` · ${nameOf(is.peId)}` : ""}`}
                 <li>
                   <button type="button" class="tag" aria-controls="issues-panel" onclick={() => openIssue(is.peId)}>
                     <Pill tone={is.kind === "pain" ? "bad" : "neutral"}>{label}</Pill>
@@ -880,10 +945,17 @@
           {/if}
           {#each block.memberIds as peId (peId)}
             {@const ex = exerciseOf(peId)}
+            {#if !ex}
+              <p class="cue">{t("log.removedSince", { name: nameOf(peId) })}</p>
+            {:else if swappedAt(peId)}
+              <!-- the target, cue and last time are the new exercise's: none of them speak about these sets -->
+              <p class="cue">{t("log.swappedSince", { was: nameOf(peId), now: ex.exerciseName })}</p>
+            {:else}
             {#if ex?.notes}<p class="cue"><span>{t("session.coachNote")}</span> {ex.notes}</p>{/if}
             {#if ex?.last}
               <!-- a reference to beat or match, not a suggestion: the coach sets the load -->
               <p class="last"><span>{t("log.last", { date: fmtShortDate(ex.last.date) })}{#if block.memberIds.length > 1}{" · "}<span lang={latinLang(ex.exerciseName)}>{ex.exerciseName}</span>{/if}</span> <span class="tnum">{lastSetText(ex.last, t)}</span></p>
+            {/if}
             {/if}
           {/each}
 
@@ -915,7 +987,7 @@
             <div class="adds" role="group" aria-label={t("log.addSet")}>
               <span class="adds-k" aria-hidden="true"><Icon name="plus" />{t("log.addSet")}</span>
               {#each addable as peId (peId)}
-                {@const name = exerciseOf(peId)?.exerciseName ?? ""}
+                {@const name = nameOf(peId)}
                 <button type="button" class="add add-ex" aria-label={`${t("log.addSet")} · ${name}`} lang={latinLang(name)} onclick={() => addSet(peId)}>{name}</button>
               {/each}
             </div>
@@ -934,7 +1006,7 @@
                 {@const hurt = hurtOn(peId)}
                 {@const named = block.memberIds.length > 1}
                 <div class="issues" id={`issue-${peId}`} role={named ? "group" : undefined} aria-labelledby={named ? `issue-${peId}-name` : undefined}>
-                  {#if named}<p class="issue-name" id={`issue-${peId}-name`} lang={latinLang(ex?.exerciseName)}>{ex?.exerciseName ?? ""}</p>{/if}
+                  {#if named}<p class="issue-name" id={`issue-${peId}-name`} lang={latinLang(nameOf(peId))}>{nameOf(peId)}</p>{/if}
                   <div class="issue-btns">
                     <button type="button" class="chip" aria-pressed={!!skip} onclick={() => toggleSkip(peId)}>{skip ? t("log.unskip") : t("log.skip")}</button>
                     <button type="button" class="chip" class:bad={hurt} aria-pressed={hurt} onclick={() => (flags = toggleFlag(flags, peId, "pain"))}>{t("log.hurt")}</button>
@@ -981,13 +1053,15 @@
 
       <div class="savebar">
         <div role="alert" class="alerts">
-          {#if missingKg.length > 0}
-            <button type="button" class="err err-btn" onclick={jumpToMissing}>
-              {missingKg.length === 1 ? t("log.needKgOne") : t("log.needKg", { n: missingKg.length })}<Icon name="chevron" />
+          {#if issues.length > 0}
+            <button type="button" class="err err-btn" onclick={jumpToIssue}>
+              {issueLine}<Icon name="chevron" />
             </button>
+          {:else if error && behind}
+            <button type="button" class="err err-btn" onclick={() => (flushDraft(), load(sessionId))}>{error}<Icon name="chevron" /></button>
           {:else if error}<p class="err">{error}</p>{/if}
         </div>
-        <button type="submit" class="btn primary save" disabled={saving || (!!summary?.prep && summary.sets === 0)}>{saving ? t("log.saving") : saveLabel}</button>
+        <button type="submit" class="btn primary save" disabled={saving || (!!summary?.prep && summary.sets === 0 && !summary.skipped)}>{saving ? t("log.saving") : saveLabel}</button>
       </div>
     {/if}
   </form>
@@ -996,6 +1070,7 @@
 {#snippet setItem(r: PortalRow, inRound: boolean)}
   {@const i = rows.findIndex((x) => x.key === r.key)}
   {@const target = targetOf(r)}
+  {@const errors = cellErrors(r)}
   <li class="set">
     <div class="set-head">
       <!-- the row's name over its target: in a round the header says the set, so the row names the exercise -->
@@ -1020,27 +1095,30 @@
       {#if !r.timed}
         <!-- the load held or added: BW is none. kg is stored; the member sees and types their own unit -->
         <LoadCell
-          bind:value={() => kgCells.get(r.key, rows[i].weight), (v) => (rows[i].weight = kgCells.set(r.key, v))}
+          bind:value={() => kgCells.get(r.key, rows[i].weight, r.rx?.targetWeightKg), (v) => (rows[i].weight = kgCells.set(r.key, v))}
           mode={r.load}
           onmode={(m) => (rows = setLoad(rows, r.key, m))}
-          added={!!exerciseOf(r.programExerciseId)?.bodyweight}
+          added={onBodyweight(r)}
           id={`kg-${r.key}`}
-          error={missingKeys.has(r.key) ? t("log.kgCell") : undefined}
+          error={errors.weight}
           errorId={`kg-${r.key}-err`}
           text={loadText(r)}
-          label={`${r.name} ${t("log.set", { n: r.setNumber })}, ${exerciseOf(r.programExerciseId)?.bodyweight ? t("log.addedUnit", { unit: wUnit }) : wUnit}`} step={weightStepIn()} min={0} max={units.weight === "lb" ? 1300 : 600} from={r.rx?.targetWeightKg != null ? showLoad(r.rx.targetWeightKg) : null} />
+          label={`${r.name} ${t("log.set", { n: r.setNumber })}, ${onBodyweight(r) ? t("log.addedUnit", { unit: wUnit }) : wUnit}`} step={weightStepIn()} min={0} max={units.weight === "lb" ? 1300 : 600} from={r.rx?.targetWeightKg != null ? showLoad(r.rx.targetWeightKg) : null} />
       {/if}
       <LogStepper
+        id={`reps-${r.key}`}
+        error={errors.reps}
+        errorId={`reps-${r.key}-err`}
         bind:value={rows[i].reps}
         label={`${r.name} ${t("log.set", { n: r.setNumber })}, ${r.timed ? t("log.seconds") : t("log.reps")}`}
         unit={r.timed ? t("log.seconds") : t("log.reps")}
         step={r.timed ? 5 : 1}
         min={0}
-        max={r.timed ? 3600 : 200}
+        max={repsMax(r)}
         inputmode="numeric"
       />
       {#if showRpe}
-        <LogStepper bind:value={rows[i].rpe} label={`${r.name} ${t("log.set", { n: r.setNumber })}, RPE`} unit={`${t("log.rpe")} · ${t("log.optional")}`} step={0.5} min={1} max={10} from={r.rx?.targetRpe ?? 7} />
+        <LogStepper id={`rpe-${r.key}`} error={errors.rpe} errorId={`rpe-${r.key}-err`} bind:value={rows[i].rpe} label={`${r.name} ${t("log.set", { n: r.setNumber })}, RPE`} unit={`${t("log.rpe")} · ${t("log.optional")}`} step={0.5} min={1} max={10} from={r.rx?.targetRpe ?? 7} />
       {/if}
     </div>
     {/if}

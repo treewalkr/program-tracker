@@ -114,6 +114,23 @@ describe("validateRows", () => {
     expect(errs.y).toBeUndefined();
   });
 
+  test("a set prescribed in seconds takes up to an hour, and its message says seconds", () => {
+    const errs = validateRows([
+      row({ key: "hold", timed: true, reps: 300 }),
+      row({ key: "swapped", timed: true, exerciseId: "ex9", reps: 3600 }),
+      row({ key: "long", timed: true, reps: 3601 }),
+      row({ key: "half", timed: true, reps: 30.5 }),
+      row({ key: "blank", timed: true, extra: true, prescribedReps: null, weight: 10 }),
+      row({ key: "reps", reps: 201 }),
+    ]);
+    expect(errs).toEqual({
+      long: { reps: "Seconds 0–3,600" },
+      half: { reps: "Whole seconds only" },
+      blank: { reps: "Enter seconds" },
+      reps: { reps: "Reps 0–200" },
+    });
+  });
+
   test("skipped rows are not validated", () => {
     expect(validateRows([row({ key: "s", reps: -4, skipped: true })])).toEqual({});
   });
@@ -390,10 +407,15 @@ describe("loggedBySession", () => {
       "pg1"
     );
     expect(m.get("s1")).toEqual([
-      { id: "b", date: "2026-11-07", setCount: 12, byClient: true },
-      { id: "a", date: "2026-11-02", setCount: 14, byClient: false },
+      { id: "b", date: "2026-11-07", setCount: 12, byClient: true, notDone: false },
+      { id: "a", date: "2026-11-02", setCount: 14, byClient: false, notDone: false },
     ]);
     expect(m.get("s2")?.map((l) => l.id)).toEqual(["c"]);
+  });
+
+  test("a session with every exercise skipped is noted as not done", () => {
+    const skipped = { ...log("a", "s1", "2026-11-02", 0), kind: "exercises", flags: [{ kind: "skipped" as const }] };
+    expect(loggedBySession([skipped], "pg1").get("s1")![0]).toMatchObject({ setCount: 0, notDone: true });
   });
 
   test("ad-hoc logs and other programs are left out", () => {

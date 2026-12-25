@@ -13,7 +13,9 @@ import {
 } from "@pt/db";
 import {
   FEEDBACK_STATUSES,
+  maskAccessLinks,
   ownedRouteRef,
+  redactContext,
   type FeedbackAuthor,
   type FeedbackComment,
   type FeedbackItem,
@@ -212,7 +214,7 @@ async function hydrate(rows: ListRow[], viewerId: string | null, admin: boolean,
             }
           : null,
         ship: c.ship,
-        body: c.body,
+        body: c.body && maskAccessLinks(c.body),
         status: c.status,
         silent: admin && c.silent,
         attachments: itemImages?.get(c.id) ?? [],
@@ -221,6 +223,10 @@ async function hydrate(rows: ListRow[], viewerId: string | null, admin: boolean,
     );
     return {
       ...r,
+      // Security boundary: tickets stored before links were masked on the way in may still hold one.
+      comment: maskAccessLinks(r.comment),
+      route: maskAccessLinks(r.route),
+      context: redactContext(r.context),
       // For whoever sees every ticket: the reporter is an admin or support account, so nobody may view as them.
       authorIsPlatform: admin && !!authorEmail && roleOf(isAdminEmail(authorEmail), authorRole) !== null,
       // For whoever sees every ticket: the team account it was filed from, so View as opens that account.

@@ -1,5 +1,5 @@
 import { isPrep } from "./blocks";
-import { isAlternating, rotationOfWeek, sessionKey, type Phasing, type PrescribedSet, type ProgramExercise, type ProgramSession, type ProgramWeek, type WeekProgression } from "./domain";
+import { compactOrder, isAlternating, MAX_SESSIONS_PER_WEEKDAY, rotationOfWeek, sessionKey, type Phasing, type PrescribedSet, type ProgramExercise, type ProgramSession, type ProgramWeek, type WeekProgression } from "./domain";
 
 // ---------------------------------------------------------------------------
 // Block progression: generate weeks 2…n from week 1 with each week's rule. Pure.
@@ -64,21 +64,45 @@ export function raiseLoads<W extends ProgramWeek>(weeks: readonly W[], pct = COP
   }));
 }
 
+/** Each exercise's slot: its catalog id and which time that exercise appears in the session ("squat:1", "squat:2"). */
+function slotsOf(exercises: readonly ProgramExercise[]): Map<string, ProgramExercise> {
+  const seen = new Map<string, number>();
+  const out = new Map<string, ProgramExercise>();
+  for (const e of [...exercises].sort((a, b) => a.order - b.order)) {
+    const n = (seen.get(e.exerciseId) ?? 0) + 1;
+    seen.set(e.exerciseId, n);
+    out.set(`${e.exerciseId}:${n}`, e);
+  }
+  return out;
+}
+
 /** Copy `base` as week `week`, reusing ids from `existing` where the same session/exercise is already there. */
 function deriveWeek(base: ProgramWeek, week: number, rule: WeekProgression | undefined, existing: ProgramWeek | undefined): ProgramWeek {
   const sessions: ProgramSession[] = base.sessions.map((s) => {
     const old = existing?.sessions.find((x) => sessionKey(x) === sessionKey(s));
+    const oldSlots = slotsOf(old?.exercises ?? []);
+    const oldId = new Map([...slotsOf(s.exercises)].map(([slot, e]) => [e, oldSlots.get(slot)?.id]));
     return {
       ...s,
       id: old?.id ?? crypto.randomUUID(),
       cardio: s.cardio ? structuredClone(s.cardio) : s.cardio,
-      exercises: s.exercises.map((e, i) => {
-        const oldEx = old?.exercises[i]?.exerciseId === e.exerciseId ? old.exercises[i] : undefined;
-        return { ...progressExercise(e, s.kind === "exercises" ? rule : undefined), id: oldEx?.id ?? crypto.randomUUID() };
-      }),
+      exercises: s.exercises.map((e) => ({ ...progressExercise(e, s.kind === "exercises" ? rule : undefined), id: oldId.get(e) ?? crypto.randomUUID() })),
     };
   });
   return base.rotation ? { week, rotation: rotationOfWeek(week), sessions } : { week, sessions };
+}
+
+/** The sessions only the written week has go back into its rewrite, on their day while it has room. */
+function withOwnSessions(derived: ProgramWeek, existing: ProgramWeek | undefined): ProgramWeek {
+  const keys = new Set(derived.sessions.map(sessionKey));
+  const own = existing?.sessions.filter((s) => !keys.has(sessionKey(s))) ?? [];
+  if (own.length === 0) return derived;
+  const sessions = [...derived.sessions];
+  for (const s of own) {
+    const full = s.weekday != null && sessions.filter((x) => x.weekday === s.weekday).length >= MAX_SESSIONS_PER_WEEKDAY;
+    sessions.push(full ? { ...s, weekday: null } : s);
+  }
+  return { ...derived, sessions: compactOrder(sessions) };
 }
 
 /**
@@ -86,7 +110,9 @@ function deriveWeek(base: ProgramWeek, week: number, rule: WeekProgression | und
  * `progression` rule to the week before (no rule = a copy). Week 1 is returned
  * as-is. A deload week without a rule keeps its own sets (when it exists), and
  * the week after a deload builds on the last non-deload week. Existing session
- * and exercise ids are reused so logged sets stay linked.
+ * and exercise ids are reused (exercises by catalog id and occurrence, not by
+ * position), and a session only that week has is kept there.
+ * A `logged` week is left exactly as it is; the week after builds on its loads.
  *
  * Alternating (A/B) blocks progress each letter on its own track: the first
  * week of each letter is kept as written (W1 A, W2 B), and a later week builds
@@ -100,7 +126,8 @@ export function applyProgression(weeks: ProgramWeek[], phasing: Pick<Phasing, "p
  *  letter's track (`firstOfLetter`: [2] for a usual A/B block). */
 export function progressBlock(
   weeks: ProgramWeek[],
-  phasing: Pick<Phasing, "plannedWeeks" | "weeks">
+  phasing: Pick<Phasing, "plannedWeeks" | "weeks">,
+  logged: readonly number[] = []
 ): { weeks: ProgramWeek[]; firstOfLetter: number[] } {
   const firstOfLetter: number[] = [];
   const w1 = weeks.find((w) => w.week === 1);
@@ -129,8 +156,11 @@ export function progressBlock(
       continue;
     }
     const next = deriveWeek(from, n, plan?.progression, existing);
-    out.push(next);
-    if (plan?.directive !== "deload") base.set(track, next);
+    const kept = existing && logged.includes(n) ? existing : null;
+    out.push(kept ?? withOwnSessions(next, existing));
+    // The next week builds on the block's own sessions: as logged, else as written now.
+    const own = new Map(kept?.sessions.map((s) => [sessionKey(s), s]));
+    if (plan?.directive !== "deload") base.set(track, { ...next, sessions: next.sessions.map((s) => own.get(sessionKey(s)) ?? s) });
   }
   return { weeks: out, firstOfLetter };
 }

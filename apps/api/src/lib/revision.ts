@@ -5,7 +5,7 @@ import { currentBlockWeek } from "./signals-service";
 import { callLlm, contextSnapshot } from "../ai/llm";
 import { settleGeneration } from "./settle-generation";
 import { stampWeekDraft } from "./draft-weeks";
-import { refillLocked } from "./fill";
+import { deadWeekDraft, refillLocked } from "./fill";
 import { recordFeedback } from "./llm-feedback";
 import { providerRuntime, resolveEffort, ContextError } from "../ai/runtime";
 import {
@@ -54,6 +54,10 @@ export async function runRevision(
   if (parent.status !== "validated") {
     return { ok: false, status: 409, error: `generation is ${parent.status}, not validated` };
   }
+
+  // A week draft that can't be applied any more isn't revised: the AI call would be paid for nothing.
+  const refusal = await deadWeekDraft(parent);
+  if (refusal) return { ok: false, status: 409, error: refusal };
 
   const [pendingChild] = await db
     .select()

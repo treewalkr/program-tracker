@@ -1,7 +1,7 @@
 import { normalizeKind } from "@pt/shared";
 
 /** Fields that carry a calendar day (YYYY-MM-DD) — everything else that Eden revived is a timestamp. */
-const DAY_KEYS = new Set(["date", "startDate", "endDate"]);
+const DAY_KEYS = new Set(["date", "startDate", "endDate", "startsOn", "endedOn", "since", "testedOn"]);
 
 /**
  * Eden revives ISO-looking strings into Dates; the portal DTOs hold strings.

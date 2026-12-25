@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { sameDraft, type AiProgramDraft } from "@pt/shared";
+import { blockOf, sameDraft, type AiProgramDraft } from "@pt/shared";
 import { mockApi } from "./api";
 
 describe("mock adapter: draft hand edits", () => {
@@ -69,6 +69,22 @@ describe("mock adapter: draft hand edits", () => {
       const seq = g.draft!.weeks[0].sessions.slice(0, day).filter((s) => s.kind !== "cardio").length;
       const s = program.weeks[0].sessions.find((x) => x.kind === "exercises" && x.seq === seq)!;
       expect(s.exercises.map((e) => e.exerciseName)).toEqual(next);
+    },
+    15000
+  );
+
+  test(
+    "an exercise moved to movement prep in a draft is movement prep in the approved program",
+    async () => {
+      const g = await mockApi.generate({ clientId: "cl-maya" });
+      const day = g.draft!.weeks[0].sessions.findIndex((s) => s.kind !== "cardio" && s.exercises.length > 1) + 1;
+      const res = await mockApi.editDraft(g.id, [{ op: "block", refs: [{ day, slot: 2 }], to: "prep" }]);
+      const shown = res.generation.draft!.weeks[0].sessions[day - 1].exercises.map((e) => [e.exerciseName, blockOf(e)]);
+      expect(shown[0][1]).toBe("prep");
+      const program = await mockApi.approveGeneration(res.generation.id);
+      const seq = g.draft!.weeks[0].sessions.slice(0, day).filter((s) => s.kind !== "cardio").length;
+      const s = program.weeks[0].sessions.find((x) => x.kind === "exercises" && x.seq === seq)!;
+      expect(s.exercises.map((e) => [e.exerciseName, blockOf(e)])).toEqual(shown);
     },
     15000
   );

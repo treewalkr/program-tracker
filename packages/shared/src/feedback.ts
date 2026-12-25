@@ -5,7 +5,7 @@
  */
 
 import { z } from "zod";
-import { redactJson } from "./redact";
+import { maskAccessLinks, maskAccessLinksIn, redactJson } from "./redact";
 
 export const FEEDBACK_STATUSES = ["new", "accepted", "in_progress", "done", "wontfix"] as const;
 export type FeedbackStatus = (typeof FEEDBACK_STATUSES)[number];
@@ -189,11 +189,16 @@ export interface FeedbackContext {
 /**
  * The context with its free data redacted (`redactJson`): page data now,
  * runtime entries and the reporter's expected/actual text as they come. The
- * web runs it before sending, the API again on ingest.
+ * page's address and the picked element keep their words, but for a member's
+ * portal access link, which would sign its reader in. The web runs it before
+ * sending, the API again on ingest.
  */
 export function redactContext(c: FeedbackContext): FeedbackContext {
   return {
     ...c,
+    // the link's own page has its token in the params too (a `token` key)
+    route: { ...c.route, path: maskAccessLinks(c.route.path), params: redactJson(c.route.params) },
+    target: maskAccessLinksIn(c.target),
     pageData: redactJson(c.pageData),
     ...(c.runtime ? { runtime: redactJson(c.runtime) } : {}),
     ...(c.report ? { report: redactJson(c.report) } : {}),

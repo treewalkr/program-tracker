@@ -23,10 +23,12 @@ describe("mockApi clientsOverview", () => {
           date: l.date,
           kind: l.kind,
           cardio: l.cardio,
-          sets: l.sets.map((s) => ({ exerciseId: s.exerciseId, type: s.type, weightKg: s.weightKg, reps: s.reps })),
+          flags: l.flags,
+          sets: l.sets.map((s) => ({ programExerciseId: s.programExerciseId ?? null, exerciseId: s.exerciseId, type: s.type, weightKg: s.weightKg, reps: s.reps })),
         }))
       );
       expect(row.portalLink).toBe(portal.link);
+      expect(row.portalEnabled).toBe(portal.enabled);
     });
     await Promise.all(checks);
     // the seed has at least one member training, one with logs and one with the portal on

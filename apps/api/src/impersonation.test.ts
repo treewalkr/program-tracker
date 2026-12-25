@@ -223,6 +223,51 @@ describe.skipIf(!dbUp)("view as trainer", () => {
     }
   });
 
+  test("no response of a view carries a member's access link, Allow edits included; the trainer still gets it", async () => {
+    const kaiToken = (await createSession(kaiId)).token;
+    const portal = `/v1/clients/${kaiClientId}/portal`;
+    type Status = { enabled: boolean; link: string | null };
+    type Row = { client: { id: string }; portalEnabled: boolean; portalLink: string | null };
+    const storedToken = async () => (await db.select({ t: clients.portalToken }).from(clients).where(eq(clients.id, kaiClientId)))[0].t;
+    /** A view's call: it works, and neither the link nor its secret (before or after) is in the body. */
+    const hidden = async (method: string, path: string, token: string, body?: unknown) => {
+      const before = await storedToken();
+      const res = await call(method, path, token, body);
+      expect(res.status, `${method} ${path}`).toBe(200);
+      const text = await res.text();
+      expect(text, `${method} ${path}`).not.toContain("/me/link/");
+      for (const secret of [before, await storedToken()]) if (secret) expect(text, `${method} ${path}`).not.toContain(secret);
+      return JSON.parse(text);
+    };
+    try {
+      const on = (await (await call("POST", portal, kaiToken)).json()) as Status;
+      expect(on.link).toContain("/me/link/");
+      const readOnly = await adminToken();
+      await actAsKai(readOnly);
+      const editing = await adminToken();
+      await actAsKai(editing, { actingWritesUntil: new Date(Date.now() + 10 * MIN) });
+      for (const token of [readOnly, editing]) {
+        // on, with the link left out: not to be read as switched off
+        expect(await hidden("GET", portal, token)).toMatchObject({ enabled: true, link: null });
+        const row = ((await hidden("GET", "/v1/clients/overview", token)) as Row[]).find((r) => r.client.id === kaiClientId);
+        expect(row).toMatchObject({ portalEnabled: true, portalLink: null });
+        await hidden("GET", `/v1/clients/${kaiClientId}`, token);
+      }
+      expect(await hidden("POST", portal, editing)).toMatchObject({ enabled: true, link: null });
+      expect(await hidden("POST", `${portal}/reset`, editing)).toMatchObject({ enabled: true, link: null });
+      await hidden("PATCH", `/v1/clients/${kaiClientId}`, editing, { name: "ZZ Kai's client" });
+      await hidden("PATCH", `${portal}/permissions`, editing, { log: true });
+
+      const mine = (await (await get(portal, kaiToken)).json()) as Status;
+      expect(mine.link).toContain(await storedToken());
+      const row = ((await (await get("/v1/clients/overview", kaiToken)).json()) as Row[]).find((r) => r.client.id === kaiClientId);
+      expect(row).toMatchObject({ portalEnabled: true, portalLink: mine.link });
+      expect(await hidden("DELETE", portal, editing)).toMatchObject({ enabled: false, link: null });
+    } finally {
+      await call("DELETE", portal, kaiToken);
+    }
+  });
+
   test("a view past its time falls back to the admin", async () => {
     const token = await adminToken();
     await actAsKai(token, { actingUntil: new Date(Date.now() - 1000) });

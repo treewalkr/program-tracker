@@ -12,7 +12,7 @@ test("a exercise day measures kg × reps tonnage", () => {
 });
 
 test("timed holds never count toward tonnage", () => {
-  const v = dayVolume([lift([{ weightKg: 100, reps: 5 }, { weightKg: 20, reps: 60, exerciseId: "plank" }])], new Set(["plank"]));
+  const v = dayVolume([lift([{ weightKg: 100, reps: 5 }, { weightKg: 20, reps: 60, exerciseId: "plank" }])], (s) => s.exerciseId === "plank");
   expect(v).toEqual({ basis: "tonnage", amount: 500 });
 });
 

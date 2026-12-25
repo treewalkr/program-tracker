@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { blockOf } from "./blocks";
 import { ProgramWeeksDocument, SessionLog } from "./domain";
 import { blockLabel, buildImportResult, importLines, type ImportChunk, type ImportResult } from "./import";
 import { WEEK11_12_EXTRACTION } from "./importFixture";
@@ -330,6 +331,21 @@ describe("buildHistory", () => {
     const ids1 = new Set(prog.weeks[0].sessions.map((s) => s.id));
     expect(prog.weeks[1].sessions.some((s) => ids1.has(s.id))).toBe(false);
     expect(ProgramWeeksDocument.safeParse(prog.weeks).success).toBe(true);
+  });
+
+  test("a warm-up stays movement prep; one with logged numbers is main work, so its sets stay readable", () => {
+    const r = resultOf();
+    const s = r.weeks[0].days.flatMap((d) => d.sessions).find((x) => x.kind === "exercises" && x.exercises.length > 2 && x.exercises[1].actuals?.length)!;
+    if (s.kind !== "exercises") throw new Error("no exercise session");
+    const [warm, logged] = s.exercises;
+    warm.block = "prep";
+    warm.actuals = [];
+    logged.block = "prep";
+    const saved = plan(r).programs.flatMap((p) => p.weeks.flatMap((w) => w.sessions)).find((x) => x.exercises[0]?.exerciseName === warm.name)!;
+    expect(saved.exercises.slice(0, 2).map((e) => [e.exerciseName, blockOf(e)])).toEqual([
+      [warm.name, "prep"],
+      [logged.name, "main"],
+    ]);
   });
 
   test("hasActuals", () => {

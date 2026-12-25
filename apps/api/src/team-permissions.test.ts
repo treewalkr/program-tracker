@@ -155,8 +155,8 @@ const writes = () => app.routes.filter((r) => isWrite(r.method) && r.path.starts
 
 /**
  * Reads behind a team capability. AI is the coach's workspace: every read under /v1/ai and
- * /v1/client-messages needs ai.use, so an assistant sees no chat, rule, template, draft or import.
- * Every other read is open to every role, but for TEAM_READS below.
+ * /v1/client-messages needs ai.use, so an assistant sees no chat, rule, template, draft or import;
+ * so does the plan chat's thread list, which describes the drafts. Every other read is open to every role, but for TEAM_READS below.
  */
 const READS: Record<string, TeamCapability> = {
   "GET /v1/ai/providers": "ai.use",
@@ -173,12 +173,13 @@ const READS: Record<string, TeamCapability> = {
   "GET /v1/ai/prompt-templates/": "ai.use",
   "GET /v1/client-messages/": "ai.use",
   "GET /v1/client-messages/:id": "ai.use",
+  "GET /v1/plan/threads": "ai.use",
 };
 /** The one read outside AI behind a team capability: the owner's team page (members' emails, invites, history). */
 const TEAM_READS: Record<string, TeamCapability> = {
   "GET /v1/team/": "workspace.manage",
 };
-const AI_PREFIXES = ["/v1/ai", "/v1/client-messages"];
+const AI_PREFIXES = ["/v1/ai", "/v1/client-messages", "/v1/plan"];
 
 describe("team permissions: AI reads", () => {
   test("every read under the AI prefixes is listed and declares the capability the map expects", () => {

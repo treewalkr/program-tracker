@@ -989,9 +989,10 @@
     {#if historyWeeks.length > 0}
       <Panel title="Sessions" count={historySessions} class={historyLoading ? "stale" : undefined}>
         {#each historyWeeks as w (w.start)}
+          {@const done = w.sessions.filter((s) => !s.notDone).length}
           <div class="wk-h">
             <span class="wk-name">{w.label}</span>
-            <span class="subtle">{w.sessions.length} {w.sessions.length === 1 ? "session" : "sessions"}</span>
+            <span class="subtle">{done} {done === 1 ? "session" : "sessions"}</span>
           </div>
           <ul class="sess-list">
             {#each w.sessions as s (s.id)}
@@ -1009,7 +1010,7 @@
                         <Icon name="flag" size={11} />{s.pain ? "Pain" : s.flags.length === 1 ? "1 flag" : `${s.flags.length} flags`}
                       </span>
                     {/if}
-                    <span class="sess-count subtle">{s.kind === "cardio" ? "cardio" : `${s.setCount} ${s.setCount === 1 ? "set" : "sets"}${s.prep ? ` · ${s.prep}` : ""}`}{#if s.duration}<span class="tnum" title="First entry to Save, timed in the portal"> · {s.duration}</span>{/if}</span>
+                    <span class="sess-count subtle">{s.notDone ? "not done" : s.kind === "cardio" ? "cardio" : `${s.setCount} ${s.setCount === 1 ? "set" : "sets"}${s.prep ? ` · ${s.prep}` : ""}`}{#if s.duration}<span class="tnum" title="First entry to Save, timed in the portal"> · {s.duration}</span>{/if}</span>
                   </button>
                   <a class="sess-prog" href={programHref(planMode, { id: s.programId, clientId: id }, member)} title="Open {s.programName}">{s.programName}</a>
                 </div>

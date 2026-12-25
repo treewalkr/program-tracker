@@ -483,10 +483,10 @@ describe.skipIf(!dbUp)("clients overview", () => {
     const ada = rowOf(rows, ids.Ada).logs as any[];
     expect(ada).toHaveLength(200);
     expect(ada.map((l) => l.date)).toEqual(Array.from({ length: 200 }, (_, i) => day(i + 1)));
-    // only what the week strips read: no notes, flags, readiness, prescription snapshot or review
-    expect(Object.keys(ada[0]).sort()).toEqual(["cardio", "date", "kind", "programId", "programSessionId", "sets"]);
+    // only what the week strips read: no notes, readiness, prescription snapshot or review
+    expect(Object.keys(ada[0]).sort()).toEqual(["cardio", "date", "flags", "kind", "programId", "programSessionId", "sets"]);
     expect(ada[0].sets).toHaveLength(2);
-    expect(ada[0].sets[0]).toEqual({ exerciseId: expect.any(String), type: "working", weightKg: 100.5, reps: 5 });
+    expect(ada[0].sets[0]).toEqual({ programExerciseId: null, exerciseId: expect.any(String), type: "working", weightKg: 100.5, reps: 5 });
     expect(ada[1].sets).toEqual([]);
     const bea = rowOf(rows, ids.Bea).logs as any[];
     expect(bea.map((l) => l.date)).toEqual([day(1), day(2), day(3)]);
@@ -501,7 +501,8 @@ describe.skipIf(!dbUp)("clients overview", () => {
       date: l.date,
       kind: l.kind,
       cardio: l.cardio ?? null,
-      sets: l.sets.map((s: any) => ({ exerciseId: s.exerciseId, type: s.type, weightKg: s.weightKg, reps: s.reps })),
+      flags: l.flags ?? null,
+      sets: l.sets.map((s: any) => ({ programExerciseId: s.programExerciseId, exerciseId: s.exerciseId, type: s.type, weightKg: s.weightKg, reps: s.reps })),
     });
     for (const name of ["Ada", "Bea"]) {
       const one = await call("GET", `/v1/logs/sessions?clientId=${ids[name]}`);
@@ -516,5 +517,6 @@ describe.skipIf(!dbUp)("clients overview", () => {
     expect(rowOf(rows, ids.Ada).portalLink).toBe(link);
     expect(rowOf(rows, ids.Ada).portalLink).toEndWith(`tok-${tok}`);
     expect(rowOf(rows, ids.Bea).portalLink).toBeNull();
+    expect([rowOf(rows, ids.Ada).portalEnabled, rowOf(rows, ids.Bea).portalEnabled]).toEqual([true, false]);
   });
 });

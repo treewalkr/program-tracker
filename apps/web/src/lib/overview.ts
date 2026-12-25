@@ -11,9 +11,10 @@ import {
   dayIntensityLevels,
   logWeekIndex,
   dayVolume,
-  isSkippedCardio,
+  isSkippedLog,
+  logSkip,
   sessionsByWeekday,
-  timedExerciseIds,
+  timedSetTest,
   nowOfDate,
   portalCardio,
   type DayVolume,
@@ -26,8 +27,8 @@ import { fmtWeightRound } from "./units.svelte";
 /**
  * A planned session's state on its date. `unlogged` is the grace period: a past
  * session not logged yet but within `GRACE_DAYS` of today (clients report late,
- * trainers log in batches); only older ones are `missed`. `skipped` is a cardio
- * session the client marked "not done": neutral, never counted as logged.
+ * trainers log in batches); only older ones are `missed`. `skipped` is a session
+ * noted as not done (`logSkip`): neutral, never counted as logged.
  */
 export type SessionStatus = "logged" | "skipped" | "missed" | "unlogged" | "today" | "upcoming";
 export type DayStatus = SessionStatus | "rest" | "before-start";
@@ -43,8 +44,8 @@ export interface StripSession {
   kind: "exercises" | "cardio";
   /** Set when a planned session was logged on another day of its week. */
   loggedOn?: string;
-  /** Why a `skipped` session wasn't done. */
-  skipReason?: SkipReason;
+  /** Why a `skipped` session wasn't done, as far as they said; set on every skipped one. */
+  skipReasons?: SkipReason[];
 }
 
 export interface StripDay {
@@ -222,7 +223,7 @@ export function buildClientStrip(
   const allSessions = program?.weeks?.flatMap((w) => w.sessions) ?? [];
   const slotById = new Map(allSessions.map((s) => [s.id, slot(s)] as const));
   const nameById = new Map(allSessions.map((s) => [s.id, s.name] as const));
-  const timed = program ? timedExerciseIds(program) : new Set<string>();
+  const timed = program ? timedSetTest(program) : undefined;
   const logsByDate = new Map<string, OverviewLogDto[]>();
   for (const l of logs) {
     const d = l.date.slice(0, 10);
@@ -240,11 +241,12 @@ export function buildClientStrip(
   /** session id → the date a late log was logged on (a real log, not a skip) */
   const lateLoggedOn = new Map<string, string>();
   /** session id → why it was skipped, when only late skips name it */
-  const lateSkipped = new Map<string, SkipReason>();
+  const lateSkipped = new Map<string, SkipReason[]>();
   for (const l of [...lateWeek.keys()].sort((a, b) => a.date.localeCompare(b.date))) {
     const id = l.programSessionId!;
-    if (isSkippedCardio(l.cardio)) {
-      if (!lateSkipped.has(id)) lateSkipped.set(id, l.cardio!.skipped!.reason);
+    const skip = logSkip(l);
+    if (skip) {
+      if (!lateSkipped.has(id)) lateSkipped.set(id, skip.reasons);
     } else if (!lateLoggedOn.has(id)) lateLoggedOn.set(id, l.date.slice(0, 10));
   }
 
@@ -256,6 +258,8 @@ export function buildClientStrip(
     if (!program || !anchor || d < anchor) return 0;
     return Math.floor(blockDayOfDate(program, programLogs, d) / 7) + 1;
   };
+  // A log dated before Week 1 (a session done a day early) counts for Week 1, as in the pulse.
+  const weekOfLogDay = (d: string) => Math.max(1, weekOfDay(d));
   const plannedByWeek = new Map<number, Map<number, NonNullable<ProgramDto["weeks"]>[number]["sessions"]>>();
   const plannedOf = (n: number) => {
     if (!hasPlan || !program || n < 1 || n > program.weeks.length) return null;
@@ -268,14 +272,15 @@ export function buildClientStrip(
   /** block week → slot → the date it was logged on in that week (a real log, not a skip; F08) */
   const slotLoggedOn = new Map<number, Map<string, string>>();
   /** block week → slot → why it was skipped, when that week has only skips for it */
-  const slotSkipped = new Map<number, Map<string, SkipReason>>();
+  const slotSkipped = new Map<number, Map<string, SkipReason[]>>();
   for (const l of [...programLogs].sort((a, b) => a.date.localeCompare(b.date))) {
     const sl = l.programSessionId ? slotById.get(l.programSessionId) : undefined;
-    const n = weekOfDay(l.date.slice(0, 10));
-    if (!sl || lateWeek.has(l) || n < 1) continue;
-    if (isSkippedCardio(l.cardio)) {
-      const m = slotSkipped.get(n) ?? new Map<string, SkipReason>();
-      if (!m.has(sl)) m.set(sl, l.cardio!.skipped!.reason);
+    if (!sl || lateWeek.has(l)) continue;
+    const n = weekOfLogDay(l.date.slice(0, 10));
+    const skip = logSkip(l);
+    if (skip) {
+      const m = slotSkipped.get(n) ?? new Map<string, SkipReason[]>();
+      if (!m.has(sl)) m.set(sl, skip.reasons);
       slotSkipped.set(n, m);
     } else {
       const m = slotLoggedOn.get(n) ?? new Map<string, string>();
@@ -286,7 +291,7 @@ export function buildClientStrip(
   /** date → kinds of the logs that name no planned session; "unknown" satisfies any kind */
   const unresolvedKinds = new Map<string, Set<string>>();
   for (const l of programLogs) {
-    if ((l.programSessionId && slotById.has(l.programSessionId)) || isSkippedCardio(l.cardio)) continue;
+    if ((l.programSessionId && slotById.has(l.programSessionId)) || isSkippedLog(l)) continue;
     const d = l.date.slice(0, 10);
     const k = l.cardio || l.kind === "cardio" ? "cardio" : l.kind === "exercises" ? "exercises" : "unknown";
     unresolvedKinds.set(d, (unresolvedKinds.get(d) ?? new Set()).add(k));
@@ -307,12 +312,12 @@ export function buildClientStrip(
           const kinds = unresolvedKinds.get(date);
           const sKind = s.kind === "cardio" ? "cardio" : "exercises";
           const logged = on !== undefined || !!kinds?.has(sKind) || !!kinds?.has("unknown");
-          const skipReason = logged ? undefined : (slotSkipped.get(n)?.get(slot(s)) ?? lateSkipped.get(s.id));
-          if (!logged && !skipReason && !due) continue;
+          const skipReasons = logged ? undefined : (slotSkipped.get(n)?.get(slot(s)) ?? lateSkipped.get(s.id));
+          if (!logged && !skipReasons && !due) continue;
           plannedSlots.add(slot(s));
           const status: SessionStatus = logged
             ? "logged"
-            : skipReason
+            : skipReasons
               ? "skipped"
               : date === today
               ? "today"
@@ -328,13 +333,13 @@ export function buildClientStrip(
             planned: true,
             kind: s.kind === "cardio" ? "cardio" : "exercises",
             ...(on && on !== date ? { loggedOn: on } : {}),
-            ...(skipReason ? { skipReason } : {}),
+            ...(skipReasons ? { skipReasons } : {}),
           });
         }
         for (const l of dayLogs) {
           const late = lateWeek.get(l);
           // A late skip did nothing on this day: it shows on the session it names.
-          if (late !== undefined && isSkippedCardio(l.cardio)) continue;
+          if (late !== undefined && isSkippedLog(l)) continue;
           const sl = l.programId === program?.id && l.programSessionId ? slotById.get(l.programSessionId) : undefined;
           // An unlinked log is absorbed only by a planned session of its kind (any, when its kind is unknown).
           const lKind = l.cardio || l.kind === "cardio" ? "cardio" : l.kind === "exercises" ? "exercises" : null;
@@ -346,9 +351,9 @@ export function buildClientStrip(
               : sl
                 ? plannedSlots.has(sl)
                 : sessions.some((x) => x.planned && (lKind === null || x.kind === lKind)));
-          const skipped = isSkippedCardio(l.cardio);
+          const skipped = logSkip(l);
           // A skip of a session planned another day this week shows on that day, not as an extra here.
-          if (skipped && sl && slotSkipped.get(n)?.has(sl)) continue;
+          if (skipped && sl && slotSkipped.get(weekOfLogDay(date))?.has(sl)) continue;
           if (!covers)
             sessions.push({
               id: (sl && l.programSessionId) || null,
@@ -356,7 +361,7 @@ export function buildClientStrip(
               status: skipped ? "skipped" : "logged",
               planned: false,
               kind: l.kind === "cardio" ? "cardio" : "exercises",
-              ...(skipped ? { skipReason: l.cardio!.skipped!.reason } : {}),
+              ...(skipped ? { skipReasons: skipped.reasons } : {}),
             });
         }
         const worst = STATUS_RANK.find((st) => sessions.some((s) => s.status === st));
@@ -368,8 +373,7 @@ export function buildClientStrip(
           status,
           sessions,
           partial: isPartial(sessions),
-          // A skip did nothing: it adds no volume (and alone, no "1 session").
-          volume: date <= today ? dayVolume(dayLogs.filter((l) => !isSkippedCardio(l.cardio)), timed) : null,
+          volume: date <= today ? dayVolume(dayLogs, timed) : null,
           level: 0,
           ...(open?.id ? { openSessionId: open.id } : {}),
         };
@@ -537,7 +541,7 @@ export const SESSION_WORDS: Record<SessionStatus, string> = {
 /** A session's state words: "logged Tue, Nov 3", "not done · No time", "missed". */
 export function sessionState(s: StripSession): string {
   if (s.loggedOn) return `logged ${dayDateLabel(s.loggedOn)}`;
-  if (s.status === "skipped" && s.skipReason) return `not done · ${SKIP_REASON_LABEL[s.skipReason]}`;
+  if (s.status === "skipped") return [SESSION_WORDS.skipped, ...(s.skipReasons ?? []).map((r) => SKIP_REASON_LABEL[r])].join(" · ");
   return SESSION_WORDS[s.status];
 }
 

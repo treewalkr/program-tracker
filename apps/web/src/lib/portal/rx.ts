@@ -5,7 +5,7 @@ import { paceField, targetMetric } from "$lib/cardioTarget";
 
 export { coachIntensity };
 import { loadIn } from "@pt/shared";
-import { showDistance, units } from "$lib/units.svelte";
+import { showDistance, showWeight, units } from "$lib/units.svelte";
 import type { MessageKey } from "./messages";
 
 /**
@@ -39,6 +39,9 @@ export function weightText(kgs: number | number[], t: T): string {
   const text = units.weight === "lb" ? t("rx.lb", { n: list }) : t("rx.kg", { n: list });
   return loads.some((l) => l.approx) ? `≈ ${text}` : text;
 }
+
+/** A weight that was lifted, in the member's unit: exactly converted ("61.2 kg", "134.9 lb"), never moved to a plate. */
+export const doneWeightText = (kg: number, t: T): string => (units.weight === "lb" ? t("rx.lb", { n: num(showWeight(kg)) }) : t("rx.kg", { n: num(kg) }));
 
 /** Stored km in the member's unit: "5.2 km", "3.23 mi". */
 export function distanceText(km: number, t: T): string {
@@ -201,6 +204,6 @@ export function intervalLines(intervals: readonly PortalCardioInterval[], t: T, 
 
 /** "62.5 kg × 8 · RPE 8", or "BW × 12" with no load — what the client did last time; RPE only when they gave it. */
 export function lastSetText(s: Pick<PortalLastSet, "weightKg" | "reps" | "rpe">, t: T): string {
-  const work = s.weightKg != null && s.weightKg > 0 ? t("rx.lastReps", { kg: weightText(s.weightKg, t), reps: s.reps }) : t("rx.lastBw", { reps: s.reps });
+  const work = s.weightKg != null && s.weightKg > 0 ? t("rx.lastReps", { kg: doneWeightText(s.weightKg, t), reps: s.reps }) : t("rx.lastBw", { reps: s.reps });
   return s.rpe != null ? `${work} · ${t("rx.rpe", { n: num(s.rpe) })}` : work;
 }

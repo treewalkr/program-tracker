@@ -207,6 +207,19 @@ describe("adherence counts exercise logs only", () => {
     expect(onlyExercises.find((s) => s.kind === "adherence")).toBeDefined();
   });
 
+  test("a session logged twice counts once; the same session of another week, and each freestyle log, count too", () => {
+    const now = new Date(2026, 9, 16, 12).getTime(); // 14 days in: week 3
+    const lift = (week: number, seq: number) => ({ id: `w${week}s${seq}`, name: `S${seq}`, seq, order: 0, kind: "exercises" as const, exercises: [] });
+    const program: SignalProgram = { ...liftProgram("2026-10-02"), weeks: [1, 2, 3, 4, 5].map((week) => ({ week, sessions: [lift(week, 1), lift(week, 2), lift(week, 3)] })) };
+    const done = (date: string, programSessionId: string | null): SignalLog => ({ programId: "pg-1", date, programSessionId, sets: [{ exerciseId: "ex-squat", type: "working", reps: 5 }] });
+    const evidence = (logs: SignalLog[]) => computeSignals(program, logs, () => "Squat", null, now).find((s) => s.kind === "adherence")?.evidence;
+    // Week 1's Session 1 three times (once picked from Week 2), then Week 2's own: 2 of 6, which is low
+    const repeats = [done("2026-10-02", "w1s1"), done("2026-10-03", "w1s1"), done("2026-10-04", "w2s1"), done("2026-10-09", "w2s1")];
+    expect(evidence(repeats)).toContain("2 of ~6");
+    expect(evidence([...repeats, done("2026-10-10", null)])).toContain("3 of ~6");
+    expect(evidence([...repeats, done("2026-10-10", null), done("2026-10-11", null)])).toBeUndefined();
+  });
+
   test("planned count is the program week's exercise sessions, not cardio or the client's setting", () => {
     // F07: the rule waits a full week, so judge on day 7 (week 2, same 4 + cardio doc).
     const now = new Date(2026, 9, 23, 12).getTime();
@@ -410,6 +423,12 @@ describe("rpe creep and stall see every set (F02, F15)", () => {
 
   test("a timed hold never reads as a stalled lift", () => {
     const hold = (date: string, kg: number) => L(date, [{ exerciseId: "ex-plank", type: "working", weightKg: kg, reps: 10 }]);
+    const logs = [hold("2026-10-05", 20), hold("2026-10-12", 15), hold("2026-10-19", 15), hold("2026-10-26", 15), hold("2026-11-02", 15)];
+    expect(computeSignals(program, logs, name, null, now).map((s) => s.kind)).not.toContain("stall");
+  });
+
+  test("nor when the hold was swapped for another exercise", () => {
+    const hold = (date: string, kg: number) => L(date, [{ exerciseId: "ex-suitcase", programExerciseId: "pe-pl", type: "working", weightKg: kg, reps: 10 }]);
     const logs = [hold("2026-10-05", 20), hold("2026-10-12", 15), hold("2026-10-19", 15), hold("2026-10-26", 15), hold("2026-11-02", 15)];
     expect(computeSignals(program, logs, name, null, now).map((s) => s.kind)).not.toContain("stall");
   });
@@ -641,6 +660,17 @@ describe("painFlagSignals", () => {
     expect(signals[0].evidence).toContain("(skipped)");
     expect(signals[0].evidence).toContain("“shin”");
     expect(signals[0].id).toBe("pain-flag:cl-1:cardio:Running:2026-10-28");
+  });
+
+  test("a session skipped whole for pain raises one signal, not one per exercise", () => {
+    const skip = (exerciseId: string, reason: "pain" | "time", note?: string) => ({ programExerciseId: null, exerciseId, kind: "skipped" as const, reason, note });
+    const whole = { date: "2026-10-28", kind: "exercises", sets: [], programSessionId: "s1", flags: [skip(SQUAT, "pain", "knee"), skip(ROW, "pain")] };
+    const signals = painFlagSignals(owner, [whole], nameOf, THU);
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toMatchObject({ kind: "pain-flag", title: "Pain flagged — whole session skipped", id: "pain-flag:cl-1:session:s1:2026-10-28" });
+    expect(signals[0].evidence).toContain("Hack Squat “knee”, Cable Row");
+    // one painful exercise among other reasons still names that exercise
+    expect(painFlagSignals(owner, [{ ...whole, flags: [skip(SQUAT, "pain"), skip(ROW, "time")] }], nameOf, THU)[0].title).toBe("Pain flagged — Hack Squat");
   });
 
   test("one signal per exercise, citing dates and notes, newest first", () => {

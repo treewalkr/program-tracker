@@ -139,7 +139,17 @@ describe("Plan chat, live program", () => {
     const res = await loadPlanProgram(api, member.id, currentProgram!.id);
     expect(counts.sessionLogs).toBe(1);
     expect(Object.values(counts).every((n) => n === 1)).toBe(true);
-    expect(res.logs.every((l) => l.programId === currentProgram!.id)).toBe(true);
+    expect(res.logs!.every((l) => l.programId === currentProgram!.id)).toBe(true);
+  });
+});
+
+describe("Plan chat, a program whose logs don't load", () => {
+  test("opens with its logs unknown, never as a program without logs", async () => {
+    const member = (await mockApi.clients()).find((c) => c.status === "active")!;
+    const { currentProgram } = await mockApi.client(member.id);
+    const res = await loadPlanProgram({ ...mockApi, sessionLogs: async () => { throw new Error("502"); } }, member.id, currentProgram!.id);
+    expect(res.program.id).toBe(currentProgram!.id);
+    expect(res.logs).toBeNull();
   });
 });
 
@@ -158,7 +168,7 @@ describe("Plan chat, hand-built draft", () => {
 
 describe("a role without AI (a team assistant)", () => {
   /** Every TrainerApi read the API closes to a role without ai.use (team-permissions.test.ts READS). */
-  const AI_READS = ["providers", "generations", "pendingGenerations", "generation", "imports", "importRow", "llmVerdicts", "llmNotes", "coachingRules", "preferences", "chatMessages", "instructionTemplates", "clientMessages", "clientMessage"];
+  const AI_READS = ["providers", "generations", "pendingGenerations", "generation", "imports", "importRow", "llmVerdicts", "llmNotes", "coachingRules", "preferences", "chatMessages", "instructionTemplates", "clientMessages", "clientMessage", "planThreads"];
 
   test("the pages an assistant opens read nothing from the AI workspace", async () => {
     const { api, counts } = counting();

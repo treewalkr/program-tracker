@@ -26,3 +26,14 @@ test("toSignalLog keeps the log's session, so a late log counts for its session'
   const rows = blockPulse(program, [late], new Date(2026, 11, 2, 12).getTime());
   expect(rows.map((w) => [w.week, w.overallVolume])).toEqual([[1, 500], [2, 0]]);
 });
+
+test("toSignalLog keeps each set's slot, so a swapped hold's seconds never count as volume", () => {
+  const row = { id: "l1", programId: "p1", date: "2026-11-23", programSessionId: "s1", kind: "exercises", loggedBy: "trainer" } as unknown as SessionLogRow;
+  const set = { exerciseId: "suitcase", programExerciseId: "pe-hold", type: "working", weightKg: "40", reps: 60, rpe: null } as never;
+  const program = {
+    id: "p1", clientId: "c1", name: "Base", status: "active", startsOn: "2026-11-23", createdAt: "2026-11-01T00:00:00.000Z",
+    weeks: [{ week: 1, sessions: [{ id: "s1", exercises: [{ id: "pe-hold", exerciseId: "farmer", prescribedSets: [{ durationSeconds: 60 }] }] }] }],
+    phasing: { plannedWeeks: 1, phase: "accumulation", weeks: [] },
+  } as unknown as SignalProgram;
+  expect(blockPulse(program, [toSignalLog(row, [set])])[0]).toMatchObject({ sets: 1, reps: 0, overallVolume: 0, bestE1rm: 0 });
+});
