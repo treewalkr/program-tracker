@@ -930,6 +930,15 @@ describe("blockWeekOfLog (#11)", () => {
     expect(weekOf1(again, [again, onTime])).toBe(2);
   });
 
+  test("a session noted as not done, then done late: the late one is the make-up", () => {
+    const skip: SignalLog = { ...log("2026-11-27", "w1s3"), kind: "exercises", flags: [{ programExerciseId: null, exerciseId: "sq", kind: "skipped" }] as never };
+    const done: SignalLog = { ...log("2026-11-30", "w1s3"), sets: [{ exerciseId: "sq", type: "working", weightKg: 100, reps: 5 }] };
+    expect(weekOf1(done, [skip, done])).toBe(1);
+    // and with nothing done, the note itself keeps the session's week
+    const late = { ...skip, date: "2026-11-30" };
+    expect(weekOf1(late, [late])).toBe(1);
+  });
+
   test("a make-up more than a week after the block's end counts on its date", () => {
     // The block's last day is Sun 13 Dec; Mon 21 Dec is past the grace week.
     expect(weekOf1(log("2026-12-21", "w3s3"))).toBe(5);

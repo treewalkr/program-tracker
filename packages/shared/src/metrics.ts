@@ -1,5 +1,5 @@
 import { isPrep } from "./blocks";
-import { isSkippedLog } from "./skips";
+import { isSkippedLog, type SkippableLog } from "./skips";
 import { estimate1rm } from "./domain";
 import type { CardioLog, LoggedBy, Phasing, Readiness, SessionFlag, ProgramWeek, SetType, WeekDirective, WeekTarget } from "./domain";
 
@@ -169,13 +169,13 @@ export function sessionWeeks(program: Pick<SignalProgram, "weeks">): Map<string,
   return out;
 }
 
-type WeekLog = Pick<SignalLog, "programId" | "date" | "programSessionId" | "id">;
+type WeekLog = Pick<SignalLog, "programId" | "date" | "programSessionId" | "id"> & SkippableLog;
 
 /** What `blockWeekOfLog` reads about a program's logs — build it once per call site. */
 export interface LogWeekIndex {
   /** Session id → its week (`sessionWeeks`). */
   weekOfSession: Map<string, number>;
-  /** Session id → its earliest log in this program (by date, then list order). */
+  /** Session id → its earliest log in this program (by date, then list order); one noted as not done only when there is no other. */
   firstLog: Map<string, WeekLog>;
   /** The last day a make-up still counts for its session's week: the block's last day plus
    *  one grace week. Null when the block's length is unknown. */
@@ -187,7 +187,9 @@ export function logWeekIndex(program: SignalProgram, logs: readonly WeekLog[]): 
   for (const l of logs) {
     if (l.programId !== program.id || !l.programSessionId) continue;
     const seen = firstLog.get(l.programSessionId);
-    if (!seen || l.date.slice(0, 10) < seen.date.slice(0, 10)) firstLog.set(l.programSessionId, l);
+    const done = !isSkippedLog(l);
+    const seenDone = seen ? !isSkippedLog(seen) : false;
+    if (!seen || (done !== seenDone ? done : l.date.slice(0, 10) < seen.date.slice(0, 10))) firstLog.set(l.programSessionId, l);
   }
   const length = blockLength(program);
   const anchor = blockAnchorDate(program, logs as SignalLog[]).slice(0, 10);
