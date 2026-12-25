@@ -1,11 +1,11 @@
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { db, aiGenerations, chatMessages, programs, type AiGenerationRow } from "@pt/db";
-import { AiProgramDraft, blockDraftSchema, draftAlternates, lockedDraftWeeks, lockedExerciseSessions, lockPhasing, mockApplyProposal, mockReviseDraft, scopeToProposal, weekDraftRefusal, type ChatProposal, type SlotChange } from "@pt/shared";
+import { AiProgramDraft, blockDraftSchema, draftAlternates, lockedDraftWeeks, lockedExerciseSessions, lockPhasing, mockApplyProposal, mockReviseDraft, scopeToProposal, type ChatProposal, type SlotChange } from "@pt/shared";
 import { currentBlockWeek } from "./signals-service";
 import { callLlm, contextSnapshot } from "../ai/llm";
 import { settleGeneration } from "./settle-generation";
 import { stampWeekDraft } from "./draft-weeks";
-import { programLoggedWeeks, refillLocked } from "./fill";
+import { deadWeekDraft, refillLocked } from "./fill";
 import { recordFeedback } from "./llm-feedback";
 import { providerRuntime, resolveEffort, ContextError } from "../ai/runtime";
 import {
@@ -56,11 +56,8 @@ export async function runRevision(
   }
 
   // A week draft that can't be applied any more isn't revised: the AI call would be paid for nothing.
-  if (parent.kind === "week" && parent.targetWeek && parent.basedOnProgramId) {
-    const [prog] = await db.select().from(programs).where(eq(programs.id, parent.basedOnProgramId));
-    const refusal = prog && weekDraftRefusal(parent.targetWeek, await programLoggedWeeks(prog), parent.basedOnProgramVersion, prog.version);
-    if (refusal) return { ok: false, status: 409, error: refusal };
-  }
+  const refusal = await deadWeekDraft(parent);
+  if (refusal) return { ok: false, status: 409, error: refusal };
 
   const [pendingChild] = await db
     .select()

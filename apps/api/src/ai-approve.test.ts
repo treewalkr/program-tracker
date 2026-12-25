@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray, isNull, sql } from "drizzle-orm";
-import { aiGenerations, clients, db, exercises, programs, trainers } from "@pt/db";
+import { aiGenerations, clients, db, exercises, llmCalls, programs, trainers } from "@pt/db";
 import { localDateOf, type AiProgramDraft } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { getDefaultTrainerId } from "./lib/trainer";
@@ -204,6 +204,18 @@ describe.skipIf(!dbUp)("POST /v1/ai/generations/:id/approve — at most once", (
     expect(await x.ask()).toMatchObject({ status: 422, body: { error: LOGGED } });
     expect(await call("POST", `/v1/ai/generations/${g.body.id}/revise`, { message: "less volume" })).toMatchObject({ status: 409, body: { error: LOGGED } });
     expect(await db.select().from(aiGenerations).where(eq(aiGenerations.clientId, x.client.id))).toHaveLength(1);
+  });
+
+  test("a chat turn on a week draft that can't be applied any more is refused before the AI is called", async () => {
+    const x = await liveProgram();
+    const g = await x.ask();
+    const turn = () => call("POST", "/v1/ai/chat/turn", { clientId: x.client.id, generationId: g.body.id, message: "make Friday lighter", providerId: "mock" });
+    const paid = async () => (await db.select().from(llmCalls).where(eq(llmCalls.clientId, x.client.id))).filter((c) => c.purpose === "proposal_turn").length;
+    expect((await turn()).status).toBe(201);
+    expect(await paid()).toBe(1);
+    await x.save();
+    expect(await turn()).toMatchObject({ status: 409, body: { error: CHANGED } });
+    expect(await paid()).toBe(1);
   });
 
   test("a program saved after the week was drafted refuses the draft and its revisions", async () => {

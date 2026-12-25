@@ -10,6 +10,7 @@ import {
   lockedExerciseSessions,
   loggedWeeks,
   programWeekToDraftWeek,
+  weekDraftRefusal,
   withLockedWeeks,
   type AiProgramDraft,
   type ProgramWeek,
@@ -44,6 +45,15 @@ export async function programLoggedWeeks(p: ProgramRow, q: typeof db | Tx = db):
     .from(sessionLogs)
     .where(eq(sessionLogs.programId, p.id));
   return loggedWeeks(toSignalProgram(p), rows);
+}
+
+/** Why this week draft can't be written into its program any more, or null (also for any other kind of draft). */
+export async function deadWeekDraft(
+  gen: Pick<AiGenerationRow, "kind" | "targetWeek" | "basedOnProgramId" | "basedOnProgramVersion">
+): Promise<string | null> {
+  if (gen.kind !== "week" || !gen.targetWeek || !gen.basedOnProgramId) return null;
+  const [prog] = await db.select().from(programs).where(eq(programs.id, gen.basedOnProgramId));
+  return prog ? weekDraftRefusal(gen.targetWeek, await programLoggedWeeks(prog), gen.basedOnProgramVersion, prog.version) : null;
 }
 
 export type FillStart =

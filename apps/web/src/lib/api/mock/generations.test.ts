@@ -154,7 +154,9 @@ describe("mock week drafts never overwrite a logged or changed week", () => {
     const { p, ask } = await liveProgram();
     const gen = await ask();
     await mockApi.saveProgram(p.id, p.weeks);
-    await expect(mockApi.approveGeneration(gen.id)).rejects.toMatchObject({ status: 409, message: "This program changed after week 2 was drafted. Draft the week again." });
+    const message = "This program changed after week 2 was drafted. Draft the week again.";
+    await expect(mockApi.approveGeneration(gen.id)).rejects.toMatchObject({ status: 409, message });
+    await expect(mockApi.chatTurn({ clientId: gen.clientId!, generationId: gen.id, message: "make Friday lighter" })).rejects.toMatchObject({ status: 409, message });
   }, 20_000);
 });
 

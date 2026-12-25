@@ -2691,6 +2691,9 @@ const rawMockApi: TrainerApi = {
       return { messages: rows, generation: null };
     }
 
+    const about = state.generations.find((g) => g.id === input.generationId);
+    if (about) assertWeekDraftApplies(about);
+
     // Question-shaped messages never draft (same heuristic as the API mock).
     const question = /^(why|what|how|who|when|where|which|does|do|is|are|can|could|should|\?)/i.test(trimmed);
     // Reply-only turns answer fast; revising mirrors live revise latency so
