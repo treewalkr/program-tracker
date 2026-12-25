@@ -44,6 +44,11 @@
   import ExerciseEditor from "$lib/components/ExerciseEditor.svelte";
   import ExerciseGroup from "$lib/components/ExerciseGroup.svelte";
   import SessionTypePicker from "$lib/components/SessionTypePicker.svelte";
+  import TrainingGoalPicker from "$lib/components/TrainingGoalPicker.svelte";
+  import { GoalList } from "$lib/goalList.svelte";
+  import { loadNewProgram } from "$lib/pageLoads";
+  import { keptGoal, nextBlockGoal } from "$lib/trainingGoals";
+  import { roleEntries } from "$lib/roleGates";
   import DirChip from "$lib/components/DirChip.svelte";
   import EmptyState from "$lib/ui/EmptyState.svelte";
   import ConfirmButton from "$lib/ui/ConfirmButton.svelte";
@@ -92,6 +97,13 @@
     types.push(created);
     return created;
   }
+
+  const goals = new GoalList(api);
+  $effect(() => goals.watch());
+  let goalId = $state<string | null>(null);
+  /** A kept draft's goal is gone or archived since: said once, until the next pick. */
+  let goalNotice = $state<string | null>(null);
+  const roles = $derived(roleEntries(page.data.session));
 
   let name = $state("");
   let description = $state("");
@@ -213,7 +225,7 @@
   const formSnapshot = (): DraftForm =>
     $state.snapshot({
       name, description, plannedWeeks, phase, nextPhase, usePhasing,
-      schemeMode, selectedSchemeId, customWeeks, schemeName, sessions, weekB,
+      schemeMode, selectedSchemeId, customWeeks, schemeName, goalId, sessions, weekB,
     });
 
   function applyForm(f: DraftForm) {
@@ -224,6 +236,7 @@
     nextPhase = f.nextPhase;
     usePhasing = f.usePhasing;
     schemeName = f.schemeName;
+    ({ goalId, notice: goalNotice } = keptGoal(f.goalId, goals.list));
     customWeeks = f.customWeeks;
     sessions = f.sessions.length > 0 ? f.sessions : [newRow()];
     weekB = f.weekB && f.weekB.length > 0 ? f.weekB : null;
@@ -485,6 +498,7 @@
         clientId: id,
         name: name.trim(),
         description: description.trim() || null,
+        goalId,
         weeks,
         phasing: usePhasing
           ? {
@@ -531,12 +545,9 @@
     api.modalities().then((m) => (modalities = m), () => {});
     api.cardioTemplates().then((t) => (cardioTemplates = t), () => {});
     api.hrProfiles(id).then((v) => (hrZones = profileOn(v, localDateOf(Date.now()))?.zones ?? null), () => {});
-    [catalog, schemes, types, hiddenPresets] = await Promise.all([
-      api.exercises(),
-      api.schemes(),
-      api.sessionTypes(),
-      api.hiddenSchemePresets(),
-    ]);
+    ({ exercises: catalog, schemes, sessionTypes: types, hiddenPresets } = await loadNewProgram(api, goals));
+    // the next block starts on the current one's goal; the trainer changes it here
+    goalId = nextBlockGoal(goals.list, detail.currentProgram);
     pick(defaultPick());
     await tick(); // let derived fields (scheme weeks → plannedWeeks) settle first
     defaults = formSnapshot();
@@ -705,6 +716,10 @@
         <div class="stack ident">
           <InputField label="Name" placeholder="e.g. Strength Base B" bind:value={name} maxlength={120} />
           <InputField label="Description" optional placeholder="Focus, notes to self…" bind:value={description} maxlength={300} />
+          <div class="goal-pick">
+            <TrainingGoalPicker {goals} value={goalId} onchange={(v) => ((goalId = v), (goalNotice = null))} canAdd={roles.library} />
+            {#if goalNotice}<Note tone="warn" role="status">{goalNotice}</Note>{/if}
+          </div>
         </div>
 
         <div class="phasing">
@@ -959,6 +974,7 @@
 
   /* —— basics —— */
   .basics-body { display: flex; flex-direction: column; gap: 14px; }
+  .goal-pick { display: grid; gap: 8px; min-width: 0; }
   .phasing { border-top: 1px solid var(--line-soft); padding-top: 14px; display: flex; flex-direction: column; gap: 14px; }
   .check { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
   .check input { margin-top: 3px; }

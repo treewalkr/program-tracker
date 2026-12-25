@@ -1,6 +1,6 @@
-import { isoWeekStart, localDateOf, type CardioLog } from "@pt/shared";
+import { isoWeekStart, localDateOf, TRAINING_GOAL_PRESETS, type CardioLog } from "@pt/shared";
 import type { ClientDto, ProgramDto, ProgramExerciseDto, ProgramSessionDto, ProgramWeekDto } from "../types";
-import type { StoredLog } from "./data";
+import { goalPresetId, type StoredLog } from "./data";
 
 /**
  * The big-roster demo: one trainer with 25 members, for checking that a page's request count
@@ -106,8 +106,12 @@ export function bigRoster(now = Date.now()): BigRoster {
       return { week, sessions };
     };
     const weeks = Array.from({ length: WEEKS + 4 }, (_, i) => weekOf(i + 1));
+    // Two in three blocks have a training goal; the rest show "No goal".
+    const goal = n % 3 ? TRAINING_GOAL_PRESETS[n % TRAINING_GOAL_PRESETS.length] : null;
     programs.push({
       id: programId,
+      goalId: goal ? goalPresetId(goal.key) : null,
+      goalName: goal?.name ?? null,
       trainerId: "me",
       clientId: id,
       name: `Block ${n}`,

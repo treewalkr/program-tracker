@@ -154,6 +154,7 @@ const en: ProgramsGuide = {
             },
             { dt: "Schedule", dd: "*Sessions a week* and *Training days* come from the member's profile and can't be changed here. *Edit profile* changes them." },
             { dt: "Progression scheme", dd: "Sets the shape of the weeks. Not sure? Leave it on *The AI picks*." },
+            { dt: "Training goal", dd: "What the block is for. It starts on the live block's goal: pick another, type a new one or choose *No goal*. Week and fill briefs follow their program's goal." },
             { dt: "Focus and notes", dd: "Tap the focus chips, then add a note in *Anything else*. Tick *Keep this as the block's direction* to keep it for later weekly drafts." },
             {
               dt: "Coaching rules and templates",
@@ -326,6 +327,7 @@ const en: ProgramsGuide = {
             "Edit it as on the program page; edits wait in the save bar. *Save changes* makes the next version, and **on a live program the member sees your saved changes at once**.",
             "Here *Edits apply to* starts on *W3 and later*, not *This week only* as on a draft: swaps, and added or removed exercises and sessions, go to the later weeks the member hasn't finished. Logged sessions keep theirs. Pick *W3 only* to change one week.",
             "A live program has its *Direction* (every weekly draft follows it) and *Fill remaining weeks with AI*, which opens a fill brief in the chat.",
+            "*Training goal* is saved as soon as you pick it. It isn't a new version, and the member doesn't see it.",
             "The ⋯ menu: *Add a week*, *Remove week 3*, *Mark as an example…* and *Delete program…*. You can't remove a week that has logs, or a week before one (the menu says *Logged weeks stay*), and you can't delete a live program: activate another one first.",
             "*Change*, after *Week 1 started…* under the name, moves a live program's start date.",
             "*Deload rule*, by the week tools, shows or changes the member's rule. *More on the program page* opens the full page, with the whole log history.",
@@ -564,6 +566,7 @@ const th: ProgramsGuide = {
             },
             { dt: "ตารางซ้อม", dd: "*Sessions a week* กับ *Training days* ดึงมาจากโปรไฟล์ของเมมเบอร์ แก้ตรงนี้ไม่ได้ ถ้าจะเปลี่ยนให้กด *Edit profile*" },
             { dt: "รูปแบบการเพิ่มโหลด", dd: "กำหนดหน้าตาของแต่ละสัปดาห์ ถ้าไม่แน่ใจ ปล่อยไว้ที่ *The AI picks* ก็ได้" },
+            { dt: "เป้าหมายของบล็อก", dd: "ช่อง *Training goal* บอกว่าบล็อกนี้ทำเพื่ออะไร ตอนเปิดบรีฟจะตั้งไว้ตามบล็อกที่ใช้งานอยู่ จะเลือกอันอื่น พิมพ์เพิ่มใหม่ หรือเลือก *No goal* ก็ได้ ส่วนบรีฟรายสัปดาห์กับบรีฟเติมสัปดาห์ใช้เป้าหมายของโปรแกรม" },
             { dt: "จุดเน้นและโน้ต", dd: "แตะชิปจุดเน้น แล้วเพิ่มโน้ตใน *Anything else* ถ้าติ๊ก *Keep this as the block's direction* ร่างรายสัปดาห์ครั้งต่อ ๆ ไปก็จะยึดโน้ตนี้ด้วย" },
             {
               dt: "กฎการโค้ชและเทมเพลต",
@@ -736,6 +739,7 @@ const th: ProgramsGuide = {
             "แก้ได้เหมือนในหน้าโปรแกรม การแก้จะรออยู่ในแถบบันทึก พอกด *Save changes* ก็จะได้เวอร์ชันถัดไป และ**ถ้าเป็นโปรแกรมที่ใช้งานอยู่ เมมเบอร์จะเห็นการแก้ที่บันทึกแล้วทันที**",
             "ตรงนี้ *Edits apply to* เริ่มที่ *W3 and later* ไม่ใช่ *This week only* แบบในร่าง ท่าที่เปลี่ยน รวมถึงท่าหรือเซสชันที่เพิ่มหรือลบ จะเปลี่ยนตามไปถึงสัปดาห์หลัง ๆ ที่เมมเบอร์ยังซ้อมไม่จบ เซสชันที่บันทึกแล้วคงของเดิมไว้ ถ้าจะแก้แค่สัปดาห์เดียว ให้เลือก *W3 only*",
             "โปรแกรมที่ใช้งานอยู่มี *Direction* (ร่างรายสัปดาห์ทุกครั้งจะทำตาม) และ *Fill remaining weeks with AI* ซึ่งเปิดบรีฟเติมสัปดาห์ในแชท",
+            "*Training goal* เลือกแล้วบันทึกทันที ไม่นับเป็นเวอร์ชันใหม่ และเมมเบอร์จะไม่เห็น",
             "เมนู ⋯ มี *Add a week* *Remove week 3* *Mark as an example…* และ *Delete program…* สัปดาห์ที่มีบันทึก หรือสัปดาห์ที่อยู่ก่อนสัปดาห์แบบนั้น ลบไม่ได้ (เมนูจะบอกว่า *Logged weeks stay*) และโปรแกรมที่ใช้งานอยู่ก็ลบไม่ได้ ต้องเปิดใช้โปรแกรมอื่นก่อน",
             "*Change* ที่อยู่ต่อจาก *Week 1 started…* ใต้ชื่อ ใช้ย้ายวันเริ่มของโปรแกรมที่ใช้งานอยู่",
             "*Deload rule* ข้างเครื่องมือของสัปดาห์ แสดงหรือเปลี่ยนกฎดีโหลดของเมมเบอร์ *More on the program page* เปิดหน้าโปรแกรมเต็ม พร้อมประวัติบันทึกทั้งหมด",

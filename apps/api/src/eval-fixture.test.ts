@@ -40,6 +40,14 @@ for (const dir of suites) {
       }
     });
 
+    test("no case carries a training goal, so no frozen prompt renders the line", () => {
+      for (const f of suite.fixtures) {
+        const m = messagesFor(f, suite.catalog);
+        expect({ id: f.id, line: `${m.system}\n${m.user}`.includes("TRAINING GOAL") }).toEqual({ id: f.id, line: false });
+        expect(Object.keys(f.context).filter((k) => /goal/i.test(k))).toEqual([]);
+      }
+    });
+
     test("client names come from the invented list", () => {
       for (const f of suite.fixtures) expect(INVENTED_NAMES as readonly string[]).toContain(f.context.client.name);
     });

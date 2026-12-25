@@ -13,8 +13,9 @@
     "dev:web": "bun run --filter @pt/web dev",
     "storybook": "bun run --filter @pt/web storybook",
     "build": "bun run --filter '@pt/*' build",
-    "typecheck": "bun run --filter @pt/shared typecheck && bun run --filter @pt/db typecheck && bun run --filter @pt/api typecheck && bun run --filter @pt/web check && tsc -p scripts",
+    "typecheck": "bun run --filter @pt/shared typecheck && bun run --filter @pt/db typecheck && bun run --filter @pt/api typecheck && bun run --filter @pt/web check && tsc -p scripts && tsc -p e2e",
     "test": "bun run --filter @pt/shared test && bun run --filter @pt/db test && bun run --filter @pt/api test && bun run --filter @pt/web test && bun test ./scripts/",
+    "e2e": "playwright test -c e2e --project=webkit",
     "seed:exercises": "bun run --filter @pt/db seed:exercises",
     "backfill:patterns": "bun run --filter @pt/db backfill:patterns",
     "feedback:export": "bun run apps/api/scripts/feedback-export.ts",
@@ -36,6 +37,7 @@
     "db:studio": "bun run --filter @pt/db studio"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.0",
     "@types/bun": "^1.4.4",
     "concurrently": "^9.1.2",
     "typescript": "^5.8.3"

@@ -29,6 +29,8 @@ export const AiGenerationModel = {
     ...ProviderChoice,
     instructions: t.Optional(nonNull(AiGenerationValues.properties.instructions)),
     direction: t.Optional(nonNull(AiGenerationValues.properties.direction)),
+    /** Block drafts: the goal the approved program takes. Absent = the based-on program's (older web builds); null = none. Week drafts follow their program's and ignore it. */
+    ...spread(t.Pick(AiGenerationUpdate, ["goalId"])),
     targetWeek: t.Optional(nonNull(AiGenerationValues.properties.targetWeek)),
     /** Block drafts: weeks to write (the trainer's field wins over the AI's plan). Not a column. */
     plannedWeeks: t.Optional(t.Integer({ minimum: MIN_BLOCK_WEEKS, maximum: MAX_AI_BLOCK_WEEKS })),

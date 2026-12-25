@@ -124,6 +124,7 @@
       items: [
         { href: "/exercises", label: "Exercise library", short: "Exercises", icon: "dumbbell" },
         { href: "/session-types", label: "Session types", short: "Sessions", icon: "layers" },
+        { href: "/training-goals", label: "Training goals", short: "Goals", icon: "flag" },
         { href: "/cardio-library", label: "Cardio library", short: "Cardio", icon: "timer" },
         { href: "/schemes", label: "Progression schemes", short: "Schemes", icon: "trending" },
         { href: "/vocabulary", label: "Vocabulary", short: "Vocab", icon: "pencil" },

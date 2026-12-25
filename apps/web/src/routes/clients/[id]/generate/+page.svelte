@@ -41,6 +41,10 @@
   import Panel from "$lib/ui/Panel.svelte";
   import ModelSettings from "$lib/components/ModelSettings.svelte";
   import InputLedger from "$lib/components/InputLedger.svelte";
+  import { GoalList } from "$lib/goalList.svelte";
+  import { loadGenerateForm } from "$lib/pageLoads";
+  import TrainingGoalPicker from "$lib/components/TrainingGoalPicker.svelte";
+  import { roleEntries } from "$lib/roleGates";
   import SkeletonHead from "$lib/ui/SkeletonHead.svelte";
   import SkeletonPanel from "$lib/ui/SkeletonPanel.svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
@@ -76,6 +80,12 @@
   let model = $state("");
   let effort = $state("");
   const provider = $derived(providers.find((p) => p.id === providerId) ?? null);
+  /** Until they're read (or if they can't be) the block keeps the current program's goal. */
+  const goals = new GoalList(api);
+  $effect(() => goals.watch());
+  /** The new block's goal: the current program's until the trainer picks another. */
+  let goalId = $state<string | null>(null);
+  const roles = $derived(roleEntries(page.data.session));
   let instructions = $state("");
   let keep = $state(false);
   let peek = $state(false);
@@ -240,6 +250,14 @@
   /** The generate body: templates first, then the note — or the note as the block direction when "Keep" is ticked. */
   const request = $derived(composeRequest({ note: instructions, keep: keep && !fillTarget, weekMode, templates: selectedTemplates }));
   /** The brief against the AI's limit — the note counts unless it goes as the block direction. */
+  /** The goal this draft plans under, by name: a fill's and a week's program has it already. */
+  const goalName = $derived(
+    fillTarget
+      ? fillTarget.goalName
+      : weekMode || goalId === (current?.goalId ?? null)
+        ? (current?.goalName ?? null)
+        : goals.nameOf(goalId)
+  );
   const noteAsDirection = $derived(keep && !fillTarget && !weekMode);
   const meter = $derived(briefMeter({ instructions: request.instructions, note: instructions, keep: noteAsDirection, templates: selectedTemplates }));
   const fmt = (n: number) => n.toLocaleString("en-US");
@@ -278,6 +296,7 @@
         plannedWeeks: weekMode ? undefined : blockWeeks,
         alternate: weekMode ? undefined : weeksChoice === "alternate",
         direction: weekMode ? undefined : request.direction || undefined,
+        goalId: weekMode ? undefined : goalId,
         providerId,
         model: model || undefined,
         effort: effort || undefined,
@@ -405,6 +424,7 @@
 
   const preview = $derived(
     instructionsPreview({
+      goal: goalName,
       direction: weekMode ? (current?.direction ?? "") : request.direction,
       learned,
       instructions: request.instructions,
@@ -424,6 +444,7 @@
           templates: selectedTemplates,
           learned,
           matchedExamples: matchedExamples.map((e) => e.program.name),
+          goal: goalName,
         })
       : []
   );
@@ -451,6 +472,7 @@
     try {
       const p = await api.setProgramStatus(pending.id, "active", startsOn);
       current = p;
+      goalId = p.goalId ?? null;
       activated = p;
       pending = null;
       weekMode = null;
@@ -494,6 +516,7 @@
     const [detail, gens, provList] = await Promise.all([data.member ?? api.client(id), api.generations(id), api.providers()]);
     api.hrProfiles(id).then((v) => (hrZones = profileOn(v, localDateOf(Date.now()))?.zones ?? null), () => {});
     current = detail.currentProgram;
+    goalId = current?.goalId ?? null;
     programs = detail.programs;
     providers = provList.filter((p) => p.configured);
     if (providers.length) providerId = providers[0].id;
@@ -540,20 +563,13 @@
   }
 
   async function loadRest(params: URLSearchParams) {
-    const [exList, prefs, ownList, savedChoice, exampleList] = await Promise.all([
-      api.exercises(),
-      api.preferences(),
-      api.instructionTemplates(),
-      api.weeksChoice().catch(() => "same" as const),
-      api.examples(),
-      loadProgramContext(),
-    ]);
-    learned = effectivePreferences(prefs, id);
-    catalogById = new Map(exList.map((e) => [e.id, e]));
-    own = ownList;
-    examples = exampleList;
+    const [res] = await Promise.all([loadGenerateForm(api, goals), loadProgramContext()]);
+    learned = effectivePreferences(res.preferences, id);
+    catalogById = new Map(res.exercises.map((e) => [e.id, e]));
+    own = res.templates;
+    examples = res.examples;
     blockWeeks = defaultBlockWeeks(current);
-    weeksChoice = defaultWeeksChoice(current, savedChoice);
+    weeksChoice = defaultWeeksChoice(current, res.weeksChoice);
 
     // Phase-signal handoff (?tpl=<templateId>&note=<prefill>), or the brief kept from before a detour.
     const brief = initialBrief(
@@ -731,6 +747,9 @@
               <span class="pill" class:over={meter.over}>{fmt(meter.used)} / {fmt(meter.max)}</span>
             </div>
           {/if}
+          {#if (weekMode || fillTarget) && goalName}
+            <p class="goal-read"><strong>Training goal</strong> · {goalName}</p>
+          {/if}
           {#if weekMode && current?.direction}
             <div class="standing"><strong>Block direction</strong> · {current.direction}</div>
           {:else if !weekMode && !fillTarget}
@@ -742,6 +761,11 @@
             <p class="box-help bad">AI fills blocks of up to {MAX_AI_BLOCK_WEEKS} weeks; this one has {fillTarget.weeks.length}. Fill the rest by hand.</p>
           {/if}
           {#if !weekMode && !fillTarget}
+            {#if roles.programs}
+              <div class="goal-pick">
+                <TrainingGoalPicker {goals} value={goalId} currentName={current?.goalName} onchange={(v) => (goalId = v)} canAdd={roles.library} />
+              </div>
+            {/if}
             <div class="block-shape">
               <div class="len">
                 <InputUnit
@@ -1029,6 +1053,8 @@
   .box textarea::placeholder { color: var(--muted); }
   .block-shape { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px 18px; padding: 6px 14px 10px; }
   .len { min-width: 0; }
+  .goal-pick { max-width: 340px; padding: 4px 14px 6px; }
+  .goal-read { margin: 0; padding: 0 14px 10px; font-size: 13px; }
   .box-help { margin: -4px 14px 10px; font-size: 12px; }
   .box-help.bad { color: var(--bad); }
   .wait { font: 500 12px/1 var(--font-mono); color: var(--muted); }

@@ -117,6 +117,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
             targetDirective,
             target,
             direction: ctx.programDirection,
+            goal: ctx.programGoal,
             trainerInstructions: body.instructions ?? "",
           });
 
@@ -154,6 +155,7 @@ export const aiRoutes = new Elysia({ prefix: "/v1/ai", tags: ["ai"] })
                 targetDirective,
                 target,
                 direction: ctx.programDirection,
+                goal: ctx.programGoal,
                 trainerInstructions: body.instructions ?? "",
               }),
               messages: [

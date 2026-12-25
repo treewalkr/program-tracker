@@ -54,6 +54,8 @@ const example: ProgramExampleDto = {
 describe("toReuseInput", () => {
   test("copies name, phasing and provenance, clones weeks, clears description", () => {
     const input = toReuseInput(example, "cl-maya");
+    // no goal in the request: the server takes the example's
+    expect("goalId" in input).toBe(false);
 
     expect(input.clientId).toBe("cl-maya");
     expect(input.name).toBe("Gold Standard Block");

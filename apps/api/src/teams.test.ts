@@ -21,6 +21,7 @@ import {
   teamMembers,
   trainerFeatures,
   trainers,
+  trainingGoals,
 } from "@pt/db";
 import { DEFAULT_DELOAD, TEAM_CAPABILITIES, TEAM_LIMIT_ERRORS, TEAM_MAX_PEOPLE, TEAM_MAX_WAITING_INVITES, logToInput, unpinnedContext } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
@@ -703,6 +704,34 @@ describe.skipIf(!dbUp)("teams", () => {
       }
     });
 
+    test("an assistant reads the training goals and a program's goal; all four goal writes answer 403", async () => {
+      const kai = await tokenFor("kai");
+      const goal = await json(call("POST", "/v1/training-goals", kai, { name: `ZZ goal ${crypto.randomUUID().slice(0, 6)}` }));
+      expect((await call("PATCH", `/v1/programs/${kaiProgram.id}/goal`, kai, { goalId: goal.id })).status).toBe(200);
+      const sol = await solAssistant();
+      try {
+        const listed = (await json(get("/v1/training-goals", sol))) as { id: string; usedIn: number }[];
+        expect(listed.find((g) => g.id === goal.id)).toMatchObject({ name: goal.name, usedIn: 1 });
+        expect(await json(get(`/v1/programs/${kaiProgram.id}`, sol))).toMatchObject({ goalId: goal.id, goalName: goal.name });
+        const refused: [string, string, unknown?][] = [
+          ["POST", "/v1/training-goals", { name: "ZZ assistant goal" }],
+          ["PATCH", `/v1/training-goals/${goal.id}`, { name: "ZZ assistant rename" }],
+          ["DELETE", `/v1/training-goals/${goal.id}`],
+          ["PATCH", `/v1/programs/${kaiProgram.id}/goal`, { goalId: null }],
+        ];
+        for (const [method, path, body] of refused) {
+          const res = await call(method, path, sol, body);
+          expect([method, path, res.status]).toEqual([method, path, 403]);
+          expect(await res.json()).toEqual(ROLE_REFUSED);
+        }
+        expect(await json(get(`/v1/programs/${kaiProgram.id}`, kai))).toMatchObject({ goalId: goal.id, goalName: goal.name });
+        expect(await db.select().from(trainingGoals).where(eq(trainingGoals.name, "ZZ assistant goal"))).toEqual([]);
+      } finally {
+        await db.update(programs).set({ goalId: null, goalName: null }).where(eq(programs.id, kaiProgram.id));
+        await db.delete(trainingGoals).where(eq(trainingGoals.id, goal.id));
+      }
+    });
+
     test("an assistant's AI routes answer 403 and no llm_calls row appears", async () => {
       const sol = await solAssistant();
       const calls = async () => (await db.select({ n: count() }).from(llmCalls).where(eq(llmCalls.trainerId, id.kai)))[0].n;
@@ -934,11 +963,13 @@ describe.skipIf(!dbUp)("teams", () => {
       await db.insert(teamMembers).values({ workspaceTrainerId: id.bo, memberTrainerId: id.sol, role: "assistant" });
       await db.delete(kineticChains).where(eq(kineticChains.trainerId, id.bo));
       await db.delete(sessionTypes).where(eq(sessionTypes.trainerId, id.bo));
+      await db.delete(trainingGoals).where(eq(trainingGoals.trainerId, id.bo));
       const sol = await tokenFor("sol");
       await setWorkspace(sol, id.bo);
-      for (const path of ["/v1/chains", "/v1/session-types", "/v1/modalities"]) expect((await get(path, sol)).status).toBe(200);
+      for (const path of ["/v1/chains", "/v1/session-types", "/v1/modalities", "/v1/training-goals"]) expect((await get(path, sol)).status).toBe(200);
       expect(await db.select().from(kineticChains).where(eq(kineticChains.trainerId, id.bo))).toEqual([]);
       expect(await db.select().from(sessionTypes).where(eq(sessionTypes.trainerId, id.bo))).toEqual([]);
+      expect(await db.select().from(trainingGoals).where(eq(trainingGoals.trainerId, id.bo))).toEqual([]);
       // a coach's read does (as the owner's always has)
       const mia = await tokenFor("mia");
       await setWorkspace(mia, id.bo);

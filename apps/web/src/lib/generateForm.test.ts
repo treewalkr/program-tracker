@@ -383,3 +383,17 @@ describe("briefMeter", () => {
     expect(m.over).toBe(false);
   });
 });
+
+test("the goal comes first in the preview, worded as in the prompt; without one nothing changes", () => {
+  expect(instructionsPreview({ goal: "Power", direction: "D", learned: null, instructions: "x" })).toBe(
+    "TRAINING GOAL (this block, trainer's choice; the phase plan sits under it): Power\n\nSTANDING DIRECTION (block-level — applies to every generation of this block): D\n\nTRAINER INSTRUCTIONS: x"
+  );
+  const plain = instructionsPreview({ direction: "D", learned: null, instructions: "x" });
+  expect(instructionsPreview({ goal: null, direction: "D", learned: null, instructions: "x" })).toBe(plain);
+  expect(plain).not.toContain("TRAINING GOAL");
+});
+
+test("the ledger names the goal when there is one, and says nothing without", () => {
+  expect(ledgerRows({ ...ledgerBase, goal: "Power" }).find((r) => r.key === "Training goal")).toEqual({ key: "Training goal", value: "Power", lamp: "green" });
+  for (const goal of [null, undefined]) expect(ledgerRows({ ...ledgerBase, goal }).some((r) => r.key === "Training goal")).toBe(false);
+});

@@ -14,7 +14,7 @@ import {
   blockPosition,
 } from "@pt/shared";
 import { SCHEME_PRESETS } from "@pt/shared";
-import type { InstructionTemplateDto, PeriodizationSchemeDto, ProgramDto, SessionLogDto, TrainerApi } from "$lib/api/types";
+import type { InstructionTemplateDto, PeriodizationSchemeDto, ProgramDto, SessionLogDto, TrainerApi, TrainingGoalDto } from "$lib/api/types";
 import { nextMonday } from "$lib/startDate";
 import {
   briefMeter,
@@ -150,6 +150,12 @@ export interface PlanBrief {
   focus: string[];
   /** Block mode: a progression scheme to follow (`preset:<key>` or the trainer's scheme id); null = the AI picks. */
   scheme: string | null;
+  /**
+   * Block mode: the training goal the trainer picked in this brief; null = none, on purpose. Absent
+   * until they pick: the block follows the current program's goal, as it is when the brief is sent.
+   * A week or fill always follows its program's.
+   */
+  goalId?: string | null;
 }
 
 /** The brief's focus tags, as the mock's. */
@@ -207,7 +213,8 @@ export function briefTemplates(own: readonly InstructionTemplateDto[]): Instruct
 
 /**
  * The brief a card opens with. Block length and Weeks start from the program the draft builds on
- * (its planned length, its A/B setting), else 4 weeks and the trainer's last Weeks choice. A
+ * (its planned length, its A/B setting), else 4 weeks and the trainer's last Weeks choice. The
+ * training goal isn't set: it follows that program until the trainer picks one. A
  * training signal's note and hinted rule ride in, as they do on Generate (a rule no longer in the
  * library is dropped).
  */
@@ -328,14 +335,33 @@ export function sendBrief(
     plannedWeeks: b.weeks,
     alternate: b.choice === "alternate",
     direction: i.check.request.direction || undefined,
+    // absent = the server takes the program's
+    ...(b.goalId === undefined ? {} : { goalId: b.goalId }),
     ...m,
     instructions,
   });
 }
 
+/** The goal a block brief's picker shows: the trainer's pick, else the current program's. */
+export const briefGoalId = (b: Pick<PlanBrief, "goalId">, current: Partial<Pick<ProgramDto, "goalId">> | null): string | null =>
+  b.goalId === undefined ? (current?.goalId ?? null) : b.goalId;
+
+/** The goal a brief's draft plans under, by name: a block's own pick, else (week, fill) the live program's. */
+export function briefGoalName(
+  b: Pick<PlanBrief, "mode" | "goalId">,
+  current: Partial<Pick<ProgramDto, "goalId" | "goalName">> | null,
+  goals: readonly TrainingGoalDto[] | null,
+): string | null {
+  if (b.mode !== "block") return current?.goalName ?? null;
+  const id = briefGoalId(b, current);
+  if (!id) return null;
+  return goals?.find((g) => g.id === id)?.name ?? (id === current?.goalId ? (current.goalName ?? null) : null);
+}
+
 /** The prompt lines the AI gets from this brief (the card's "as the AI gets them" fold). */
-export function briefPreview(b: PlanBrief, check: BriefCheck, current: Pick<ProgramDto, "direction"> | null, learned: string | null): string {
+export function briefPreview(b: PlanBrief, check: BriefCheck, current: Pick<ProgramDto, "direction"> | null, learned: string | null, goal: string | null = null): string {
   return instructionsPreview({
+    goal,
     direction: b.mode === "block" ? check.request.direction : (current?.direction ?? ""),
     learned,
     instructions: check.request.instructions,

@@ -17,11 +17,18 @@
   });
 </script>
 
+<script lang="ts">
+  import { api } from '$lib/api';
+  import { GoalList } from '$lib/goalList.svelte';
+
+  const goals = new GoalList(api);
+</script>
+
 <!-- A blank start for Maya: her sessions a week on her training days, the trainer's first scheme. -->
 <Story name="Blank" asChild>
   <div style="height: 860px; display: grid; grid-template-columns: minmax(0, 1fr) min(640px, 100%);">
     <div></div>
-    <HandDraft clientId="cl-maya" member="Maya" first={false} start="blank" onclose={() => {}} onsaved={() => {}} />
+    <HandDraft {goals} clientId="cl-maya" member="Maya" first={false} start="blank" onclose={() => {}} onsaved={() => {}} />
   </div>
 </Story>
 
@@ -29,6 +36,6 @@
 <Story name="Paste notes" asChild>
   <div style="height: 860px; display: grid; grid-template-columns: minmax(0, 1fr) min(640px, 100%);">
     <div></div>
-    <HandDraft clientId="cl-maya" member="Maya" first={false} start="paste" onclose={() => {}} onsaved={() => {}} />
+    <HandDraft {goals} clientId="cl-maya" member="Maya" first={false} start="paste" onclose={() => {}} onsaved={() => {}} />
   </div>
 </Story>

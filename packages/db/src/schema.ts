@@ -20,7 +20,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { normalizeKind, normalizeKinds, upgradeDraft } from "@pt/shared";
 import type {
   WeeksChoice,
@@ -268,6 +268,33 @@ export const exercises = pgTable("exercises", {
 });
 
 // ---------------------------------------------------------------------------
+// Training goals — what a block is for (see @pt/shared trainingGoals)
+// ---------------------------------------------------------------------------
+
+export const trainingGoals = pgTable(
+  "training_goals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The account (a team's goals belong to its owner's account). */
+    trainerId: uuid("trainer_id")
+      .notNull()
+      .references(() => trainers.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** lower(name): names are unique per trainer in any letter case. */
+    nameKey: text("name_key")
+      .notNull()
+      .generatedAlwaysAs((): SQL => sql`lower(${trainingGoals.name})`),
+    /** A `TRAINING_GOAL_PRESETS` key = a locked preset (archive/restore only); null = the trainer's own goal. */
+    presetKey: text("preset_key"),
+    /** Set = out of the picker; programs that carry it keep it. */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("training_goals_trainer_name_unique").on(t.trainerId, t.nameKey)]
+);
+export type TrainingGoalRow = typeof trainingGoals.$inferSelect;
+
+// ---------------------------------------------------------------------------
 // Programs — versioned documents
 // ---------------------------------------------------------------------------
 
@@ -294,6 +321,10 @@ export const programs = pgTable("programs", {
   phasing: jsonb("phasing").$type<Phasing>(),
   /** Standing direction (block-level steer) — every weekly generation follows it. */
   direction: text("direction"),
+  /** What this block is for, the trainer's pick; null = no goal. */
+  goalId: uuid("goal_id").references(() => trainingGoals.id, { onDelete: "set null" }),
+  /** The goal's name, kept with the program; a rename of the trainer's own goal updates it. */
+  goalName: text("goal_name"),
   /** The person who last put this program's content live through an approval gate: activating it
    *  or approving an AI draft into it. Hand edits don't stamp it; null on older rows. */
   approvedBy: uuid("approved_by").references(() => trainers.id, { onDelete: "set null" }),
@@ -482,6 +513,8 @@ export const aiGenerations = pgTable("ai_generations", {
   kind: text("kind").$type<GenerationKind>().notNull().default("block"),
   targetWeek: integer("target_week"),
   direction: text("direction"),
+  /** Block drafts: the goal the approved program takes. Week and fill drafts leave it null (the program has it). */
+  goalId: uuid("goal_id").references(() => trainingGoals.id, { onDelete: "set null" }),
   providerId: text("provider_id").notNull(),
   model: text("model").notNull(),
   effort: text("effort"),

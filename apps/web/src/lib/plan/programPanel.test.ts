@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { mockApi } from "$lib/api/mock/api";
 import type { ProgramDto, ProgramExampleDto, SessionLogDto, TrainerApi } from "$lib/api/types";
 import type { Answer, AskOptions } from "$lib/leaveGuard.svelte";
+import { GoalList } from "$lib/goalList.svelte";
 import { ProgramPanel } from "./programPanel.svelte";
 
 /**
@@ -49,6 +50,12 @@ async function fixture() {
 
 let ctx: Awaited<ReturnType<typeof fixture>>;
 
+const GOALS = [
+  { id: "g-power", name: "Power", presetKey: "power", archivedAt: null, usedIn: 0 },
+  { id: "g-old", name: "Old one", presetKey: null, archivedAt: "2026-12-01T00:00:00Z", usedIn: 1 },
+];
+let goalDown = false;
+
 function fakeApi(): TrainerApi {
   return {
     program: async () => clone(stored),
@@ -78,6 +85,13 @@ function fakeApi(): TrainerApi {
     deleteProgram: async () => {
       deleted = true;
     },
+    trainingGoals: async () => clone(GOALS),
+    createTrainingGoal: async (name: string) => ({ id: "g-new", name, presetKey: null, archivedAt: null, usedIn: 0 }),
+    saveProgramGoal: async (_id: string, goalId: string | null) => {
+      if (goalDown) throw Object.assign(new Error("That training goal is archived. Restore it or pick another."), { status: 422 });
+      stored = { ...stored, goalId, goalName: goalId === "g-new" ? "Marathon" : (GOALS.find((g) => g.id === goalId)?.name ?? null) };
+      return clone(stored);
+    },
     saveProgramDirection: async (_id: string, direction: string | null) => {
       stored = { ...stored, direction };
       return clone(stored);
@@ -96,8 +110,10 @@ function fakeApi(): TrainerApi {
 }
 
 async function open(): Promise<ProgramPanel> {
+  const api = fakeApi();
   const panel = new ProgramPanel({
-    api: fakeApi(),
+    api,
+    goals: new GoalList(api),
     today: TODAY,
     ask: async (o) => {
       asked.push(o);
@@ -148,7 +164,7 @@ describe("ProgramPanel: opening", () => {
   });
 
   test("another member's program opens as theirs, never editable", async () => {
-    const panel = new ProgramPanel({ api: fakeApi(), today: TODAY, ask: async () => answer });
+    const panel = new ProgramPanel({ api: fakeApi(), goals: new GoalList(fakeApi()), today: TODAY, ask: async () => answer });
     await panel.load("someone-else", stored.id);
     expect(panel.foreignOwner).toBe(ctx.member.id);
     expect(panel.program).toBeNull();
@@ -515,6 +531,43 @@ describe("ProgramPanel: direction", () => {
     panel.direction = "   ";
     await panel.saveDirection();
     expect(stored.direction).toBeNull();
+  });
+});
+
+describe("ProgramPanel: training goal", () => {
+  test("a pick is saved on its own: no new version, unsaved edits stay; clearing it too", async () => {
+    const panel = await open();
+    expect(panel.goals.list?.map((g) => g.id)).toEqual(["g-power", "g-old"]);
+    removeRdl(panel, 2);
+    expect(await panel.goal.pick("g-power")).toBe(true);
+    expect(stored).toMatchObject({ goalId: "g-power", goalName: "Power", version: 3 });
+    expect(panel.program).toMatchObject({ goalId: "g-power", goalName: "Power" });
+    expect(panel.dirty).toBe(true);
+    expect(names(panel, 3)).not.toContain("Romanian Deadlift");
+    expect(await panel.goal.pick(null)).toBe(true);
+    expect(panel.program).toMatchObject({ goalId: null, goalName: null });
+  });
+
+  test("a goal added from the picker joins the list", async () => {
+    const panel = await open();
+    const made = await panel.goals.add("Marathon");
+    await panel.goal.pick(made.id);
+    expect(panel.goals.list?.at(-1)?.name).toBe("Marathon");
+    expect(panel.program?.goalName).toBe("Marathon");
+  });
+
+  test("a refused save puts the old goal back and says why", async () => {
+    stored = { ...stored, goalId: "g-power", goalName: "Power" };
+    const panel = await open();
+    goalDown = true;
+    try {
+      expect(await panel.goal.pick("g-old")).toBe(false);
+      expect(panel.program).toMatchObject({ goalId: "g-power", goalName: "Power" });
+      expect(panel.goal.error).toBe("That training goal is archived. Restore it or pick another.");
+      expect(panel.goal.saving).toBe(false);
+    } finally {
+      goalDown = false;
+    }
   });
 });
 

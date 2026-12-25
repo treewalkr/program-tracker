@@ -87,9 +87,14 @@
   import { isSkippedLog, profileOn, sessionDateIn, type HrZones } from "@pt/shared";
   import WeekCalendar from "$lib/components/WeekCalendar.svelte";
   import PhasingEditor from "$lib/components/PhasingEditor.svelte";
+  import { GoalList } from "$lib/goalList.svelte";
+  import { GoalSave } from "$lib/goalSave.svelte";
+  import { loadProgramEditing } from "$lib/pageLoads";
+  import TrainingGoalPicker from "$lib/components/TrainingGoalPicker.svelte";
   import RoleChip from "$lib/components/RoleChip.svelte";
   import SetChips from "$lib/components/SetChips.svelte";
   import StatusPill from "$lib/components/StatusPill.svelte";
+  import Pill from "$lib/ui/Pill.svelte";
   import Crumbs from "$lib/ui/Crumbs.svelte";
   import InputField from "$lib/ui/InputField.svelte";
   import InputNote from "$lib/ui/InputNote.svelte";
@@ -164,6 +169,9 @@
     types.push(created);
     return created;
   }
+  const goals = new GoalList(api);
+  $effect(() => goals.watch());
+  const goalSave = new GoalSave({ api, goals, program: () => program });
   /** A type labels the session for the whole block: copy it to the same session (kind + seq) in every
    *  week — every same-letter week in an A/B block, since A and B sessions differ. */
   function labelAllWeeks(key: string, t: SessionTypeDto) {
@@ -407,7 +415,7 @@
     // null = couldn't be read (a member's program): the page says so and holds edits to other weeks.
     let pLogs: SessionLogDto[] | null = p.clientId ? null : [];
     try {
-      [catalog, types] = await Promise.all([api.exercises(), api.sessionTypes()]);
+      ({ exercises: catalog, sessionTypes: types } = await loadProgramEditing(api, roles.programs && p.status !== "archived" ? goals : null));
       // cardio editor: the modality list and templates (a failed read leaves the free-text path)
       api.modalities().then((m) => (modalities = m), () => {});
       api.cardioTemplates().then((t) => (cardioTemplates = t), () => {});
@@ -692,6 +700,14 @@
     </p>
   {:else if program.status === "archived"}
     <p class="hint">Archived block — kept for history. Start a new block from the member page.</p>
+  {/if}
+
+  {#if editable}
+    <div class="goal-row">
+      <TrainingGoalPicker {goals} value={program.goalId ?? null} currentName={program.goalName} onchange={(v) => void goalSave.pick(v)} canAdd={roles.library} hint={goalSave.saving ? "Saving…" : "Saved as soon as you pick it."} error={goalSave.error} />
+    </div>
+  {:else if program.goalName}
+    <p class="goal-read">Training goal <Pill>{program.goalName}</Pill></p>
   {/if}
 
   {#if program.weeks.length > 1}
@@ -1046,6 +1062,8 @@
 {/if}
 
 <style>
+  .goal-row { max-width: 340px; margin: 4px 0 16px; }
+  .goal-read { display: flex; align-items: center; gap: 8px; margin: 4px 0 16px; font: 500 12px var(--font-ui); }
   h1 { display: flex; align-items: center; gap: 10px; }
   .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .lib-state { font-size: 13px; }

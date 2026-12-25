@@ -19,6 +19,7 @@
   import ListToolbar from "$lib/ui/ListToolbar.svelte";
   import Note from "$lib/ui/Note.svelte";
   import PageHead from "$lib/ui/PageHead.svelte";
+  import Pill from "$lib/ui/Pill.svelte";
   import Pager from "$lib/ui/Pager.svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import SelectPrefixed from "$lib/ui/SelectPrefixed.svelte";
@@ -288,6 +289,9 @@
                         <span style:width="{Math.min(100, (c.program.week / c.program.weeks) * 100)}%"></span>
                       </div>
                     {/if}
+                    {#if c.program.goalName}
+                      <div class="goal"><Pill><span class="sr-only">Training goal: </span>{c.program.goalName}</Pill></div>
+                    {/if}
                   {:else}
                     <span class="faint">No program</span>
                     {#if c.status === "active" && roles.programs}<a class="write" href={newProgramHref(planMode, c.id)}>Write one</a>{/if}
@@ -386,6 +390,7 @@
   .track { height: 4px; margin-top: 6px; max-width: 160px; border-radius: 99px; background: var(--well-2); overflow: hidden; }
   .track span { display: block; height: 100%; border-radius: 99px; background: var(--blue); }
   .prog.over + .track span { background: var(--warn); }
+  .goal { margin-top: 6px; }
   .write { margin-left: 8px; font-size: 13px; }
 
   .last { white-space: nowrap; }

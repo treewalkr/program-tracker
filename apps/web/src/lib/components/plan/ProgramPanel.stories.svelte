@@ -17,11 +17,18 @@
   });
 </script>
 
+<script lang="ts">
+  import { api } from '$lib/api';
+  import { GoalList } from '$lib/goalList.svelte';
+
+  const goals = new GoalList(api);
+</script>
+
 <!-- Nok's live 8-week block: W1 logged, W2 is now. Edit, change something, then Undo or Discard. -->
 <Story name="Live program" asChild>
   <div style="height: 860px; display: grid; grid-template-columns: minmax(0, 1fr) min(640px, 100%);">
     <div></div>
-    <ProgramPanel clientId="cl-nok" programId="pg-nok-a" member="Nok" onclose={() => {}} />
+    <ProgramPanel {goals} clientId="cl-nok" programId="pg-nok-a" member="Nok" onclose={() => {}} />
   </div>
 </Story>
 
@@ -29,6 +36,6 @@
 <Story name="Not active yet" asChild>
   <div style="height: 860px; display: grid; grid-template-columns: minmax(0, 1fr) min(640px, 100%);">
     <div></div>
-    <ProgramPanel clientId="cl-priya" programId="pg-priya-a" member="Priya" onclose={() => {}} />
+    <ProgramPanel {goals} clientId="cl-priya" programId="pg-priya-a" member="Priya" onclose={() => {}} />
   </div>
 </Story>

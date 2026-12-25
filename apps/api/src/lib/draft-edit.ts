@@ -172,6 +172,7 @@ export async function saveDraftEdit(targetId: string, rawOps: unknown): Promise<
           kind: target.kind,
           targetWeek: target.targetWeek,
           direction: target.direction,
+          goalId: target.goalId,
           providerId: target.providerId,
           model: target.model,
           effort: target.effort,

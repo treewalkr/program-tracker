@@ -42,6 +42,8 @@ import type {
 import type { Answer, AskOptions } from "$lib/leaveGuard.svelte";
 import { isDeloaded, type DeloadUndo } from "$lib/deloadUndo";
 import { clientDeload } from "$lib/draftReview";
+import type { GoalList } from "$lib/goalList.svelte";
+import { GoalSave } from "$lib/goalSave.svelte";
 import { loadPlanProgram } from "$lib/pageLoads";
 import { validateProgramDoc } from "$lib/programDoc";
 import { currentWeekIndex as openingWeekIndex, endedNote, snapshot, weekSpan, weekTabDates } from "$lib/programEdit";
@@ -99,6 +101,8 @@ export interface ProgramPanelDeps {
   api: TrainerApi;
   /** The page's confirm dialog (the leave guard's asker): A/B off asks which routine to keep. */
   ask: (opts: AskOptions) => Promise<Answer>;
+  /** The page's training goals, shared with the brief beside the panel. */
+  goals: GoalList;
   /** Today, local (YYYY-MM-DD); tests pin it. */
   today?: string;
   /** After a save, a start date change or activation: the page refreshes its own copy. */
@@ -145,6 +149,9 @@ export class ProgramPanel {
   directionError = $state<string | null>(null);
   /** The direction just saved: "Saved" shows until it is typed in again. */
   directionSaved = $state(false);
+  /** The training goals its picker offers, and the program's own, saved as it is picked. */
+  readonly goals: GoalList;
+  readonly goal: GoalSave;
   /** Its entry in the example library, if it is in it. */
   example = $state<ProgramExampleDto | null>(null);
   markingExample = $state(false);
@@ -194,6 +201,8 @@ export class ProgramPanel {
 
   constructor(deps: ProgramPanelDeps) {
     this.#deps = deps;
+    this.goals = deps.goals;
+    this.goal = new GoalSave({ api: deps.api, goals: this.goals, program: () => this.program, onsaved: (p) => deps.onchange?.(p) });
     if (deps.today) this.today = deps.today;
   }
 
@@ -229,7 +238,7 @@ export class ProgramPanel {
     this.loadError = null;
     this.foreignOwner = null;
     try {
-      const r = await loadPlanProgram(this.#deps.api, clientId, programId);
+      const r = await loadPlanProgram(this.#deps.api, clientId, programId, this.goals);
       // Another member's program: its logs were read for the wrong member, so no logged week would be safe.
       if (r.program.clientId && r.program.clientId !== clientId) {
         this.program = null;
@@ -267,6 +276,7 @@ export class ProgramPanel {
     this.direction = program.direction ?? "";
     this.directionSaved = false;
     this.directionError = null;
+    this.goal.error = null;
     this.baseline = snapshot(program);
     this.#committed = this.baseline;
     this.history = [];
