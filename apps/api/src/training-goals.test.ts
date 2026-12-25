@@ -77,6 +77,36 @@ describe.skipIf(!dbUp)("training goals", () => {
     expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
   });
 
+  /** Holds a rename of `id` open in a transaction while `during` starts, then commits it and returns `during`'s answer. */
+  const whileRenaming = async <T>(id: string, name: string, during: () => Promise<T>): Promise<T> => {
+    const { started, done } = await db.transaction(async (tx) => {
+      await tx.update(trainingGoals).set({ name }).where(eq(trainingGoals.id, id));
+      const started = during();
+      await Bun.sleep(250); // the request has read the old rows and waits on this one
+      return { started, done: true };
+    });
+    expect(done).toBe(true);
+    return started;
+  };
+
+  test("a rename or an add that loses a race for a name is the same 409 as an ordinary duplicate", async () => {
+    const [a, b] = [await custom(), await custom()];
+    const [first, second] = [uniq(), uniq()];
+    expect(await whileRenaming(a.id, first, () => call("PATCH", `/v1/training-goals/${b.id}`, { name: first.toUpperCase() }))).toEqual({
+      status: 409,
+      body: { error: `"${first.toUpperCase()}" is already a training goal` },
+    });
+    expect((await list()).find((g) => g.id === b.id).name).toBe(b.name);
+    expect(await whileRenaming(a.id, second, () => call("POST", "/v1/training-goals", { name: second }))).toEqual({
+      status: 409,
+      body: { error: `"${second}" is already a training goal` },
+    });
+    // and through the API alone, both at once
+    const name = uniq();
+    const both = await Promise.all([a, b].map((g) => call("PATCH", `/v1/training-goals/${g.id}`, { name })));
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
+
   test("empty, over-length, missing and malformed input is a 422", async () => {
     for (const body of [{}, { name: "" }, { name: "   " }, { name: "x".repeat(41) }, { name: 5 }]) {
       expect([body, (await call("POST", "/v1/training-goals", body)).status]).toEqual([body, 422]);

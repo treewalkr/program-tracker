@@ -39,6 +39,12 @@ async function nameTaken(trainerId: string, name: string, exceptId: string) {
   return Boolean(hit);
 }
 
+/** The unique name refused this write (Postgres 23505): someone took the name after `nameTaken` looked. */
+const lostTheName = (err: unknown): boolean => {
+  const cause = (err as { cause?: { code?: string; constraint_name?: string } } | null)?.cause;
+  return cause?.code === "23505" && cause.constraint_name === "training_goals_trainer_name_unique";
+};
+
 const taken = (name: string) => ({ error: `"${name}" is already a training goal` });
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -94,18 +100,24 @@ export const trainingGoalRoutes = new Elysia({ prefix: "/v1/training-goals", tag
       }
       if (body.archived !== undefined) updates.archivedAt = body.archived ? (existing.archivedAt ?? new Date()) : null;
 
-      const row = Object.keys(updates).length
-        ? await db.transaction(async (tx) => {
-            const [renamed] = await tx.update(trainingGoals).set(updates).where(eq(trainingGoals.id, existing.id)).returning();
-            if (renamed && updates.name !== undefined) {
-              await tx
-                .update(programs)
-                .set({ goalName: updates.name })
-                .where(and(eq(programs.trainerId, trainerId), eq(programs.goalId, existing.id)));
-            }
-            return renamed;
-          })
-        : existing;
+      const write = () =>
+        db.transaction(async (tx) => {
+          const [renamed] = await tx.update(trainingGoals).set(updates).where(eq(trainingGoals.id, existing.id)).returning();
+          if (renamed && updates.name !== undefined) {
+            await tx
+              .update(programs)
+              .set({ goalName: updates.name })
+              .where(and(eq(programs.trainerId, trainerId), eq(programs.goalId, existing.id)));
+          }
+          return renamed;
+        });
+      let row: TrainingGoalRow | undefined = existing;
+      try {
+        if (Object.keys(updates).length) row = await write();
+      } catch (err) {
+        if (updates.name !== undefined && lostTheName(err)) return status(409, taken(updates.name));
+        throw err;
+      }
       if (!row) return status(404, notFound);
       return toDto(row, (await usageCounts(trainerId, row.id)).get(row.id) ?? 0);
     },
