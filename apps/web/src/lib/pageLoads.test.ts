@@ -139,7 +139,17 @@ describe("Plan chat, live program", () => {
     const res = await loadPlanProgram(api, member.id, currentProgram!.id);
     expect(counts.sessionLogs).toBe(1);
     expect(Object.values(counts).every((n) => n === 1)).toBe(true);
-    expect(res.logs.every((l) => l.programId === currentProgram!.id)).toBe(true);
+    expect(res.logs!.every((l) => l.programId === currentProgram!.id)).toBe(true);
+  });
+});
+
+describe("Plan chat, a program whose logs don't load", () => {
+  test("opens with its logs unknown, never as a program without logs", async () => {
+    const member = (await mockApi.clients()).find((c) => c.status === "active")!;
+    const { currentProgram } = await mockApi.client(member.id);
+    const res = await loadPlanProgram({ ...mockApi, sessionLogs: async () => { throw new Error("502"); } }, member.id, currentProgram!.id);
+    expect(res.program.id).toBe(currentProgram!.id);
+    expect(res.logs).toBeNull();
   });
 });
 

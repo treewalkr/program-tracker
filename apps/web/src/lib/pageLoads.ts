@@ -169,13 +169,14 @@ export async function loadPlanStarts(api: TrainerApi) {
  * The plan chat's program panel (`/plan/[clientId]?program=<id>`): the program, the member (days,
  * 1RMs, deload rule), the program's logs in one call, the catalogue and session types for edits,
  * the cardio pickers, the HR zones and its place in the example library. The side reads fall back to empty, so one failing never
- * blanks the program.
+ * blanks the program; the logs come back null, so the panel can say they're missing.
  */
 export async function loadPlanProgram(api: TrainerApi, clientId: string, programId: string) {
   const [program, detail, logs, exercises, sessionTypes, modalities, cardioTemplates, hrProfiles, examples] = await Promise.all([
     api.program(programId),
     api.client(clientId),
-    api.sessionLogs(clientId, programId).catch(() => []),
+    // null, not []: without them no week may be taken for unlogged.
+    api.sessionLogs(clientId, programId).catch(() => null),
     api.exercises(),
     api.sessionTypes(),
     api.modalities().catch(() => [] as ModalityDto[]),

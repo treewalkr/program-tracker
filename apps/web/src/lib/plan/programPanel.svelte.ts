@@ -54,6 +54,7 @@ import {
   forwardEdits,
   isDeloadWeek,
   labelAllWeeks,
+  LOGS_HELD,
   logChecks,
   markExample,
   nowWeekOf,
@@ -121,6 +122,8 @@ export interface ProgramPanelDeps {
  *   (first the later weeks, then the week itself).
  * - Save makes the next version from the version opened (`baseVersion`). A 409 means it changed
  *   elsewhere: only Reload latest gets past it, unless the server already holds these edits.
+ * - When the logs can't be read (`logsMissing`) no logged week can be told from the rest: edits stay
+ *   on the open week and the tools that write several weeks are held, until `retryLogs` gets them.
  * - Discard drops every unsaved edit; the page's leave guard asks before leaving with edits.
  */
 export class ProgramPanel {
@@ -149,6 +152,8 @@ export class ProgramPanel {
   /** The member's active program, when this one would replace it on activation. */
   replacing = $state<string | null>(null);
   logs = $state<SessionLogDto[]>([]);
+  /** The logs couldn't be read: every change stays on the open week until `retryLogs` gets them. */
+  logsMissing = $state(false);
   trainingDays = $state<number[]>([]);
   cardioDays = $state<number[] | null>(null);
   longRunDay = $state<number | null>(null);
@@ -254,8 +259,10 @@ export class ProgramPanel {
   }
 
   /** Show `program` fresh: no edits, on the member's current week (or week `keep`, while the program still has it). */
-  #open(program: ProgramDto, logs: SessionLogDto[], keep: number | null = null) {
+  #open(program: ProgramDto, read: SessionLogDto[] | null, keep: number | null = null) {
+    const logs = read ?? [];
     this.logs = logs;
+    this.logsMissing = read === null;
     this.program = program;
     this.direction = program.direction ?? "";
     this.directionSaved = false;
@@ -271,6 +278,23 @@ export class ProgramPanel {
     this.stale = false;
     this.resets++;
     this.#weekIndex = keep != null && program.weeks[keep] ? keep : openingWeekIndex(weekTabDates(program, logs, this.today));
+  }
+
+  /** Read the logs again after a failed read; the edits stay. */
+  async retryLogs() {
+    const p = this.program;
+    if (!p?.clientId) return;
+    const logs = await this.#deps.api.sessionLogs(p.clientId, p.id).catch(() => null);
+    if (!logs || this.program?.id !== p.id) return;
+    this.logs = logs;
+    this.logsMissing = false;
+    this.toast = null;
+  }
+
+  /** Without the logs a tool that writes several weeks does nothing, and says why. */
+  #held(): boolean {
+    if (this.logsMissing) this.toast = { text: LOGS_HELD, undo: false };
+    return this.logsMissing;
   }
 
   // —— commit points and Undo ———————————————————————————————————————————
@@ -304,6 +328,7 @@ export class ProgramPanel {
         sessionHasLogs: this.checks.sessionHasLogs,
         exerciseHasLogs: this.checks.exerciseHasLogs,
         phasing: $state.snapshot(this.program.phasing) ?? null,
+        logsMissing: this.logsMissing,
       },
     );
     if (r.weeks) {
@@ -377,6 +402,7 @@ export class ProgramPanel {
   async setRotation(on: boolean) {
     if (!this.program) return;
     this.commit();
+    if (this.#held()) return;
     const before = this.#snap();
     if (on || !alternatingWeeksDiffer(before)) {
       this.#step();
@@ -395,6 +421,7 @@ export class ProgramPanel {
   copyTo(targets: number[]) {
     if (!this.program || !this.currentWeek) return;
     this.commit();
+    if (this.#held()) return;
     const r = copyWeekOnto(this.#snap(), this.currentWeek.week, targets, this.checks.hasLogs);
     if (!r.weeks) {
       this.toast = { text: r.text, undo: false };
@@ -427,14 +454,15 @@ export class ProgramPanel {
     const dayChanged = (moved?.weekday ?? null) !== weekday;
     this.#step();
     const ws = this.#snap();
-    this.program.weeks = placeInWeeks(ws, this.weekIndex, sid, weekday, index, this.later, this.nowWeek);
-    const later = this.later ? forwardWeeks(ws, from, this.nowWeek) : [];
+    const forward = this.later && !this.logsMissing;
+    this.program.weeks = placeInWeeks(ws, this.weekIndex, sid, weekday, index, forward, this.nowWeek);
+    const later = forward ? forwardWeeks(ws, from, this.nowWeek) : [];
     const where = weekday ? WEEKDAY_NAMES[weekday] : "any day";
     this.#stepped(moved && dayChanged && later.length ? `Moved ${moved.name} to ${where}, also in ${weekSpan(later)}` : null);
   }
 
   autoPlace() {
-    if (!this.program) return;
+    if (!this.program || this.#held()) return;
     this.#step();
     this.program.weeks = autoPlaceWeeks(this.#snap(), { trainingDays: this.trainingDays, cardioDays: this.cardioDays, longRunDay: this.longRunDay }, this.patternOf);
     this.#stepped("Sessions placed on the member's days, every week.", true, "Every week's sessions are already on the member's days.");
@@ -461,6 +489,7 @@ export class ProgramPanel {
 
   /** Why week `week` can't be removed (logged, or the only week), or null. */
   removeWeekWhy(week: number): string | null {
+    if (this.logsMissing) return "The program's logs didn't load, so no week can be removed yet.";
     return this.program ? removeWeekRefusal(this.#snap(), week, this.checks.hasLogs) : "No program.";
   }
 
@@ -484,7 +513,7 @@ export class ProgramPanel {
 
   /** The block plan's Apply rewrote the weeks. */
   applyPlan(weeks: ProgramWeek[]) {
-    if (!this.program) return;
+    if (!this.program || this.#held()) return;
     this.#step();
     this.program.weeks = weeks;
     this.#stepped();
@@ -532,7 +561,7 @@ export class ProgramPanel {
   }
 
   labelAllWeeks(key: string, t: SessionTypeDto) {
-    if (this.program) labelAllWeeks(this.program.weeks, key, this.currentWeek?.rotation, t);
+    if (this.program && this.currentWeek) labelAllWeeks(this.logsMissing ? [this.currentWeek] : this.program.weeks, key, this.currentWeek.rotation, t);
   }
 
   patternOf = (exerciseId: string) => this.catalog.find((e) => e.id === exerciseId)?.movementPatterns?.[0] ?? null;
@@ -608,7 +637,7 @@ export class ProgramPanel {
   async reloadLatest() {
     const p = this.program;
     if (!p) return;
-    const [program, logs] = await Promise.all([this.#deps.api.program(p.id), p.clientId ? this.#deps.api.sessionLogs(p.clientId, p.id).catch(() => this.logs) : this.logs]);
+    const [program, logs] = await Promise.all([this.#deps.api.program(p.id), p.clientId ? this.#deps.api.sessionLogs(p.clientId, p.id).catch(() => (this.logsMissing ? null : this.logs)) : this.logs]);
     this.#open(program, logs, this.weekIndex);
   }
 
@@ -683,6 +712,7 @@ export class ProgramPanel {
   readonly deleteWhy = $derived.by(() => {
     if (!this.program) return "No program.";
     if (this.program.status === "active") return "A live program can't be deleted. Activate another one first.";
+    if (this.logsMissing) return "Its logs didn't load, so it can't be deleted yet.";
     if (this.logs.length > 0) return "It has logged sessions, so it stays.";
     if (this.example) return "Remove it from your examples first.";
     return null;
