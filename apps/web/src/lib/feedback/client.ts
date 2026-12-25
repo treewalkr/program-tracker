@@ -1,6 +1,8 @@
 import { apiBase } from "$lib/api/base";
 import {
   feedbackHandle,
+  maskAccessLinks,
+  maskAccessLinksIn,
   type FeedbackAttachment,
   type FeedbackComment,
   type FeedbackContext,
@@ -19,6 +21,9 @@ import { ApiError } from "./errors";
 export class EditConflict extends Error {}
 
 /**
+ * What the reporter types is sent as typed, but for a member's portal access link: it signs its
+ * reader in, so its token is masked before it leaves the browser (the API masks it again).
+ *
  * Feedback goes straight to the Elysia API (Eden), in mock and live mode
  * alike — it reviews the app, it is not app data.
  */
@@ -90,6 +95,7 @@ export const feedbackApi = {
     shots?: CapturedShot[];
     uploads?: File[];
   }) => {
+    body = { ...body, comment: maskAccessLinks(body.comment) };
     const images = [...shots.map((s) => s.file), ...uploads];
     const kinds = [...shots.map((s) => s.kind), ...uploads.map(() => "upload" as const)].join(",");
     return unwrap<{ id: string; number: number; handle: string }>(
@@ -117,7 +123,9 @@ export const feedbackApi = {
       images: File[];
     },
   ) => {
-    const res = await client.v1.feedback({ id }).content.patch(withImages(body));
+    const res = await client.v1.feedback({ id }).content.patch(
+      withImages({ ...body, comment: maskAccessLinks(body.comment), ...(body.report ? { report: maskAccessLinksIn(body.report) } : {}) }),
+    );
     if (res.error?.status === 409) {
       const value = res.error.value as { error?: string } | null;
       throw new EditConflict(value?.error ?? "This ticket changed while you were editing it.");
@@ -127,7 +135,7 @@ export const feedbackApi = {
   get: async (id: string) => normalize(await unwrap<FeedbackItem>(client.v1.feedback({ id }).get())),
   remove: (id: string) => unwrap<{ ok: boolean }>(client.v1.feedback({ id }).delete()),
   reply: async (id: string, body: string, images: File[] = []) =>
-    normalizeComment(await unwrap<FeedbackComment>(client.v1.feedback({ id }).comments.post(withImages({ body, images })))),
+    normalizeComment(await unwrap<FeedbackComment>(client.v1.feedback({ id }).comments.post(withImages({ body: maskAccessLinks(body), images })))),
   /** Stop (or resume) emails about one item, for the signed-in trainer. */
   setMuted: (id: string, muted: boolean) =>
     unwrap<{ muted: boolean }>(muted ? client.v1.feedback({ id }).mute.put() : client.v1.feedback({ id }).mute.delete()),
@@ -143,10 +151,10 @@ export const feedbackApi = {
     normalize(await unwrap<FeedbackItem>(client.v1.feedback({ id }).comments({ cid }).publish.post(body === undefined ? {} : { body }))),
   /** The reporter's 👍 (1) or 👎 (-1, optional tags and comment) on a sent AI answer; replaces any earlier rating. */
   rateAnswer: async (id: string, cid: string, rating: RateAnswerBody) =>
-    normalize(await unwrap<FeedbackItem>(client.v1.feedback({ id }).comments({ cid }).rating.put(rating))),
+    normalize(await unwrap<FeedbackItem>(client.v1.feedback({ id }).comments({ cid }).rating.put(maskAccessLinksIn(rating)))),
   /** The reporter's "Fixed for you?" on a shipped note: 👍, or 👎 (optional comment) which reopens the ticket. */
   rateFix: async (id: string, cid: string, rating: RateFixBody) =>
-    normalize(await unwrap<FeedbackItem>(client.v1.feedback({ id }).comments({ cid })["fix-rating"].put(rating))),
+    normalize(await unwrap<FeedbackItem>(client.v1.feedback({ id }).comments({ cid })["fix-rating"].put(maskAccessLinksIn(rating)))),
   unrateAnswer: async (id: string, cid: string) =>
     normalize(await unwrap<FeedbackItem>(client.v1.feedback({ id }).comments({ cid }).rating.delete())),
   /** Admin: discard an AI draft or private note. */

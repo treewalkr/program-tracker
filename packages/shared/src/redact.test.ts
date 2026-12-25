@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { REDACTED, redactJson, redactText } from "./redact";
+import { REDACTED, maskAccessLinks, maskAccessLinksIn, redactJson, redactText } from "./redact";
 
 describe("redactText", () => {
   const cases: [string, string, string][] = [
@@ -23,6 +23,38 @@ describe("redactText", () => {
     ["version stays", "0.1.33+be8f5a6", "0.1.33+be8f5a6"],
   ];
   for (const [name, input, want] of cases) test(name, () => expect(redactText(input)).toBe(want));
+});
+
+describe("maskAccessLinks", () => {
+  const T = "UixGzZJ-dQ3qKi7ybRVaYht1YR4kwpjm_8lCL00MZQs";
+  const cases: [string, string, string][] = [
+    ["the whole link", `https://pt.example.com/me/link/${T}`, "https://pt.example.com/me/link/[token]"],
+    ["in a sentence", `Open https://pt.example.com/me/link/${T}. Thanks`, "Open https://pt.example.com/me/link/[token]. Thanks"],
+    ["in Thai, no space after", `เปิด https://pt.example.com/me/link/${T}ได้เลย`, "เปิด https://pt.example.com/me/link/[token]ได้เลย"],
+    ["in HTML", `<code class="link">https://x.co/me/link/${T}</code>`, `<code class="link">https://x.co/me/link/[token]</code>`],
+    ["the page's address, a language and a query", `/th/me/link/${T}?from=line`, "/th/me/link/[token]?from=line"],
+    ["the API's address", `POST /v1/portal/link/${T} 404`, "POST /v1/portal/link/[token] 404"],
+    ["escaped inside another address", `/me/login?returnTo=%2Fme%2Flink%2F${T}&x=1`, "/me/login?returnTo=%2Fme%2Flink%2F[token]&x=1"],
+    ["cut short", "https://x.co/me/link/UixGzZJ-dQ… [truncated]", "https://x.co/me/link/[token]… [truncated]"],
+    ["already masked", "/me/link/[token]", "/me/link/[token]"],
+    ["other addresses and contact details stay", "/clients/c1/link/x a@b.co", "/clients/c1/link/x a@b.co"],
+  ];
+  for (const [name, input, want] of cases) {
+    test(name, () => {
+      expect(maskAccessLinks(input)).toBe(want);
+      expect(maskAccessLinks(want)).toBe(want);
+    });
+  }
+
+  test("redactText masks it as well", () => {
+    expect(redactText(`a@b.co /me/link/${T}`)).toBe("[email] /me/link/[token]");
+  });
+
+  test("every string of a value, nested; the rest and the input stay", () => {
+    const input = { text: `/me/link/${T}`, list: [`/me/link/${T}`, 3], email: "a@b.co", none: null };
+    expect(maskAccessLinksIn(input)).toEqual({ text: "/me/link/[token]", list: ["/me/link/[token]", 3], email: "a@b.co", none: null });
+    expect(input.text).toContain(T);
+  });
 });
 
 describe("redactJson", () => {

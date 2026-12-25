@@ -120,6 +120,42 @@ describe.skipIf(!dbUp)("feedback routes", () => {
     await db.delete(feedbackItems).where(eq(feedbackItems.id, created.id));
   });
 
+  test("stores no portal access link: comment, edit, reply, address or element, whatever the client sent", async () => {
+    const secret = "UixGzZJ-dQ3qKi7ybRVaYht1YR4kwpjm_8lCL00MZQs";
+    const link = `https://pt.example.com/me/link/${secret}`;
+    const leaky = {
+      ...context,
+      route: { path: `/me/link/${secret}`, id: "/me/link/[token]", params: { token: secret } },
+      target: { ...context.target, text: link, html: `<code>${link}</code>` },
+      pageData: { portalLink: link },
+      report: { expected: `${link} opens`, actual: link },
+    };
+    const res = await call("POST", "/v1/feedback", { comment: `Broken: ${link}`, kind: "bug", context: leaky });
+    expect(res.status).toBe(200);
+    const { id: ticket } = await json(res);
+    try {
+      const stored = async () => (await db.select().from(feedbackItems).where(eq(feedbackItems.id, ticket)))[0];
+      const row = await stored();
+      expect(JSON.stringify(row)).not.toContain(secret);
+      expect(row.comment).toBe("Broken: https://pt.example.com/me/link/[token]");
+      expect(row.route).toBe("/me/link/[token]");
+      const edited = await call("PATCH", `/v1/feedback/${ticket}/content`, {
+        comment: `Still broken: ${link}`,
+        report: { actual: link },
+        version: row.createdAt.toISOString(),
+        layout: [],
+      });
+      expect(edited.status).toBe(200);
+      const reply = await call("POST", `/v1/feedback/${ticket}/comments`, { body: `Try ${link}` });
+      expect((await json(reply)).body).toBe("Try https://pt.example.com/me/link/[token]");
+      const after = await stored();
+      expect(after.comment).toBe("Still broken: https://pt.example.com/me/link/[token]");
+      expect(JSON.stringify(after)).not.toContain(secret);
+    } finally {
+      await db.delete(feedbackItems).where(eq(feedbackItems.id, ticket));
+    }
+  });
+
   test("stores the runtime snapshot redacted, and refuses a malformed one", async () => {
     const runtime = {
       errors: [{ source: "console", message: "no client kai@x.com", msAgo: 10 }],

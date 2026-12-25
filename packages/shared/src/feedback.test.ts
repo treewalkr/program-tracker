@@ -328,6 +328,40 @@ describe("feedbackMarkdown", () => {
     expect(c.pageData).toEqual({ email: "[redacted]" });
     expect(c.runtime!.errors[0].message).toBe("no user [email]");
   });
+
+  test("redactContext masks a portal access link wherever the ticket carries one; other words stay", () => {
+    const secret = "UixGzZJ-dQ3qKi7ybRVaYht1YR4kwpjm_8lCL00MZQs";
+    const link = `https://pt.example.com/me/link/${secret}`;
+    const base = item().context;
+    const c = redactContext({
+      ...base,
+      route: { path: `/me/link/${secret}`, id: "/me/link/[token]", params: { token: secret } },
+      target: {
+        ...base.target,
+        text: `Access link ${link} mail kai@x.com`,
+        html: `<code class="link">${link}</code>`,
+        headings: [link],
+        anchor: { attr: "data-url", value: link, depth: 0 },
+      },
+      pageData: { overview: [{ portalLink: link }], note: `see ${link}` },
+      runtime: {
+        errors: [{ source: "error", message: `failed ${link}`, stack: `at ${link}:1:2`, msAgo: 0 }],
+        requests: [{ method: "GET", path: `/v1/portal/link/${secret}`, status: 404, ms: 3, requestId: null, msAgo: 0 }],
+        breadcrumbs: [{ kind: "route", detail: `/me/link/${secret}`, msAgo: 0 }],
+        session: { role: null, locale: "en", online: true, standalone: false },
+      },
+      report: { expected: `opens ${link}`, actual: link },
+    });
+    expect(JSON.stringify(c)).not.toContain(secret);
+    expect(c.route).toEqual({ path: "/me/link/[token]", id: "/me/link/[token]", params: { token: "[redacted]" } });
+    expect(c.target.text).toBe("Access link https://pt.example.com/me/link/[token] mail kai@x.com");
+    expect(c.target.html).toBe('<code class="link">https://pt.example.com/me/link/[token]</code>');
+    expect(c.target.source).toEqual(base.target.source);
+    expect(c.report!.expected).toBe("opens https://pt.example.com/me/link/[token]");
+    // an ordinary page keeps its address and ids
+    const route = { path: "/clients/01234567-0123-4abc-8def-0123456789ab/log?d=1", id: "/clients/[id]/log", params: { id: "01234567-0123-4abc-8def-0123456789ab" } };
+    expect(redactContext({ ...base, route }).route).toEqual(route);
+  });
 });
 
 describe("kinds and thin tickets", () => {

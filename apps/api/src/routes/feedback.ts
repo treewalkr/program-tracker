@@ -11,6 +11,7 @@ import {
   feedbackMarkdown,
   formatSourceLoc,
   isOpenFeedback,
+  maskAccessLinks,
   redactContext,
   type FeedbackAnswerTag,
   type FeedbackAttachmentKind,
@@ -183,7 +184,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
       const kind = body.kind ?? null;
       const read = await readImages({ ...files, kinds: kinds?.split(",") as FeedbackAttachmentKind[] | undefined });
       if ("error" in read) return status(422, { error: read.error });
-      // Redacted again here: the client's redaction is a courtesy, not a guarantee.
+      // Redacted again here, the comment's access links too: the client's redaction is a courtesy, not a guarantee.
       const { report, ...rest } = body.context as FeedbackContext;
       const cleaned = cleanReport(kind, report);
       const context = redactContext({ ...rest, ...(cleaned ? { report: cleaned } : {}) });
@@ -195,7 +196,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
             // filed from inside a team: the account it was filed from (View as opens it)
             workspaceTrainerId: trainerId !== personId ? trainerId : null,
             kind,
-            comment: body.comment.trim(),
+            comment: maskAccessLinks(body.comment.trim()),
             route: context.route.path,
             source: context.target.source ? formatSourceLoc(context.target.source) : null,
             context,
@@ -330,7 +331,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
   .patch(
     "/:id/content",
     async ({ params, body, status, can, personId, who }) => {
-      const comment = body.comment.trim();
+      const comment = maskAccessLinks(body.comment.trim());
       if (!comment) return status(422, { error: "comment is empty" });
       let bodyReport: FeedbackReport | undefined;
       if (body.report !== undefined) {
@@ -423,7 +424,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
     "/:id/comments",
     async ({ notify, params, body, status, personId, who }) => {
       if (!(await getFeedback(params.id, who))) return status(404, NOT_FOUND);
-      const text = body.body.trim();
+      const text = maskAccessLinks(body.body.trim());
       const read = await readImages({ images: body.images });
       if ("error" in read) return status(422, { error: read.error });
       if (!text && read.images.length === 0) return status(422, { error: "reply is empty" });
@@ -530,7 +531,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
       const answer = item.thread.find((c) => c.id === params.cid);
       if (!answer?.aiPublic) return status(404, { error: "AI answer not found" });
       if (!answer.aiPublic.canRate) return status(403, { error: "only the reporter can rate this answer" });
-      await rateAnswer({ trainerId: personId, commentId: answer.id, score: body.score, tags: body.tags, comment: body.comment });
+      await rateAnswer({ trainerId: personId, commentId: answer.id, score: body.score, tags: body.tags, comment: body.comment && maskAccessLinks(body.comment) });
       return (await getFeedback(params.id, who))!;
     },
     {
@@ -558,7 +559,7 @@ export const feedbackRoutes = new Elysia({ prefix: "/v1/feedback", tags: ["feedb
       const note = item.thread.find((c) => c.id === params.cid);
       if (!note?.fixPublic) return status(404, { error: "shipped note not found" });
       if (!note.fixPublic.canRate) return status(403, { error: "only the reporter can rate the fix" });
-      const comment = body.score === -1 ? body.comment?.trim() || null : null;
+      const comment = body.score === -1 ? maskAccessLinks(body.comment?.trim() ?? "") || null : null;
       const before = note.fixPublic.rating;
       const repeat = body.score === -1 && before?.score === -1 && before.comment === comment;
       const out = await db.transaction(async (tx) => {
