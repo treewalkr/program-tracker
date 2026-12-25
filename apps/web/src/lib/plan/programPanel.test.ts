@@ -479,6 +479,12 @@ describe("ProgramPanel: the logs didn't load", () => {
     expect(names(panel, 3)).not.toContain("Romanian Deadlift");
   });
 
+  test("a program with no member has no logs to wait for", async () => {
+    stored.clientId = null;
+    const panel = await openWithoutLogs();
+    expect(panel.logsMissing).toBe(false);
+  });
+
   test("Reload latest keeps the logs it already has when they don't come back", async () => {
     const panel = await open();
     logsDown = true;

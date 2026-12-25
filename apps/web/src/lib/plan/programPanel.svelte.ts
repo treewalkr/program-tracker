@@ -262,7 +262,7 @@ export class ProgramPanel {
   #open(program: ProgramDto, read: SessionLogDto[] | null, keep: number | null = null) {
     const logs = read ?? [];
     this.logs = logs;
-    this.logsMissing = read === null;
+    this.logsMissing = read === null && !!program.clientId;
     this.program = program;
     this.direction = program.direction ?? "";
     this.directionSaved = false;
