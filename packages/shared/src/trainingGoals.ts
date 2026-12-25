@@ -33,8 +33,23 @@ export const isGoalPresetKey = (key: string | null | undefined): key is string =
 
 export const goalPresetByKey = (key: string | null | undefined): TrainingGoalPreset | null => (key && PRESET_BY_KEY.get(key)) || null;
 
-/** Trim + collapse inner whitespace: the form goal names are stored and compared in (as session types do). */
-export const normalizeGoalName = normalizeTypeName;
+/** Line and tab controls, U+0085 (next line) included: a gap between words. */
+const BREAKS = /[\t-\r\u0085]/g;
+/**
+ * Characters nobody sees: the other controls (NUL, escape…), and format characters (zero-width
+ * space, bidi overrides, tags). U+200C and U+200D stay: emoji and some scripts join with them.
+ */
+const INVISIBLE = /(?![\u200C\u200D])[\p{Cc}\p{Cf}]/gu;
+
+/**
+ * The form goal names are stored and compared in: trimmed, inner whitespace collapsed (as session
+ * types do), and no invisible characters, since the name goes into the AI prompt as one line.
+ */
+export const normalizeGoalName = (name: string): string => {
+  const clean = normalizeTypeName(name.replace(BREAKS, " ").replace(INVISIBLE, ""));
+  // nothing but joiners left: an empty-looking name
+  return /^[\u200C\u200D\s]*$/.test(clean) ? "" : clean;
+};
 
 /** The block's training goal as a prompt line, or nothing without one (a prompt with no goal is unchanged). The web's preview shows the same line. */
 export const trainingGoalLine = (goal: string | null | undefined): string[] =>
