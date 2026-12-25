@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+### New
+- **A member can save a whole session as not done.** When they skip every exercise, the button becomes *Save as not done*, and the session shows as not done instead of finished. Skipping it all for pain raises one signal, not one per exercise. If they do the session after all, they can still log it.
+  - th: **เมมเบอร์บันทึกได้แล้วว่าไม่ได้เล่นทั้งเซสชัน** ถ้ากดข้ามครบทุกท่า ปุ่มจะเปลี่ยนเป็น *บันทึกว่าไม่ได้เล่น* แล้วเซสชันนั้นจะขึ้นว่าไม่ได้ทำ ไม่นับว่าเล่นจบ ถ้าข้ามทั้งหมดเพราะเจ็บ ก็จะมีสัญญาณเตือนแค่รายการเดียว ไม่แยกขึ้นทีละท่า และถ้ากลับมาเล่นทีหลังก็ยังบันทึกได้
+
+### Fixed
+- **Logging in the portal no longer gets stuck.** Adding a set, removing it and adding another could break the page, and it stayed broken on that phone. Members who were stuck can open the session again and carry on.
+  - th: **หน้าบันทึกในพอร์ทัลไม่ค้างแล้ว** เมื่อก่อนถ้าเพิ่มเซ็ต ลบออก แล้วเพิ่มใหม่ หน้าอาจพังและค้างอยู่อย่างนั้นบนมือถือเครื่องนั้น เมมเบอร์ที่เคยเจอ เปิดเซสชันเดิมแล้วบันทึกต่อได้เลย
+- **When a log can't be saved, the member sees where and why.** The page goes to the set that needs fixing and says what's wrong. Timed holds now save up to an hour, and clearing the date no longer blocks the save.
+  - th: **ถ้าบันทึกไม่ผ่าน เมมเบอร์จะรู้ว่าติดตรงไหน** หน้าจะพาไปที่เซ็ตที่ต้องแก้แล้วบอกว่าผิดอะไร ท่าค้างแบบจับเวลาบันทึกได้นานถึงหนึ่งชั่วโมงแล้ว และถึงเผลอลบวันที่ก็ยังบันทึกได้
+- **Blank reps are never filled in for the member.** A blank set used to be saved as 0 or as the planned reps. Now it needs its reps, or a tap on *Missed*. A cardio time the page can't read is no longer saved as the planned time.
+  - th: **ช่องจำนวนครั้งที่เว้นว่างไว้ ระบบไม่เติมให้เองแล้ว** เมื่อก่อนเซ็ตที่ว่างจะถูกบันทึกเป็น 0 หรือเป็นจำนวนครั้งตามแผน ตอนนี้ต้องใส่จำนวนครั้งหรือแตะ *ไม่ได้ทำ* ก่อน ส่วนเวลาคาร์ดิโอที่ระบบอ่านไม่ออก ก็ไม่ถูกบันทึกเป็นเวลาตามแผนแล้ว
+- **Members can correct last week's logs.** An edit changes only what they touched, and keeps how long the session took.
+  - th: **เมมเบอร์แก้บันทึกของสัปดาห์ก่อนได้แล้ว** แก้ตรงไหนก็เปลี่ยนแค่ตรงนั้น เวลาที่ใช้ทั้งเซสชันยังอยู่เหมือนเดิม
+- **Logged sets stay with the exercise they were done with.** Swap or remove an exercise later, and the member's sets, skips and pain notes stay where they were.
+  - th: **เซ็ตที่บันทึกแล้วอยู่กับท่าที่ทำจริง** ถึงคุณจะสลับหรือลบท่านั้นทีหลัง เซ็ต ท่าที่ข้าม และโน้ตเรื่องเจ็บของเมมเบอร์ก็ยังอยู่กับท่าเดิม
+- **Some past volume and e1RM figures will go down.** When a timed hold was swapped for another exercise, its seconds were counted as reps. They no longer are. A session logged twice now counts once in adherence and in the AI's summary, and cardio marked as not done doesn't count in weekly messages.
+  - th: **volume และ e1RM ของบางสัปดาห์ที่ผ่านมาจะลดลง** เมื่อก่อนถ้าสลับท่าค้างแบบจับเวลาไปเป็นท่าอื่น วินาทีจะถูกนับเป็นจำนวนครั้ง ตอนนี้ไม่นับแล้ว ส่วนเซสชันที่บันทึกซ้ำจะนับแค่ครั้งเดียวทั้งใน adherence และในสรุปของ AI และคาร์ดิโอที่บันทึกว่าไม่ได้ทำก็ไม่ถูกนับในข้อความรายสัปดาห์
+- **Undo after Replace brings the member's own log back.** Replace removes only the log named in the dialog. Changing a log's date keeps the session you picked.
+  - th: **กด Undo หลัง Replace แล้วได้บันทึกเดิมของเมมเบอร์กลับมา** Replace จะลบเฉพาะบันทึกที่ระบุไว้ในหน้าต่างนั้น ส่วนตอนเปลี่ยนวันที่ของบันทึก เซสชันที่เลือกไว้ก็ไม่เปลี่ยนตามแล้ว
+- **In pounds, you see the weight that was typed.** 62.25 lb stays 62.25. Only the program's target is rounded to the plates.
+  - th: **ถ้าใช้ปอนด์ น้ำหนักจะขึ้นตรงตามที่กรอก** กรอก 62.25 lb ก็ขึ้น 62.25 มีแค่น้ำหนักเป้าหมายในโปรแกรมที่ปัดให้ลงแผ่นพอดี
+- **An AI week draft can't overwrite a logged week.** It also can't replace changes you saved after it was written, and it tells you why. Block phasing leaves logged weeks alone too.
+  - th: **ร่างรายสัปดาห์จาก AI ทับสัปดาห์ที่มีบันทึกแล้วไม่ได้** ถ้าคุณแก้โปรแกรมแล้วเซฟหลังจากร่างเสร็จ ร่างนั้นก็ทับไม่ได้เหมือนกัน และจะบอกเหตุผลให้ด้วย ส่วน Block phasing ก็ไม่แตะสัปดาห์ที่มีบันทึกแล้ว
+- **Approving a draft keeps movement prep as movement prep.** A deload now also lowers loads set as %1RM, and keeps RIR in step with RPE.
+  - th: **กด Approve แล้ว movement prep ก็ยังเป็น movement prep** ส่วน deload จะลดน้ำหนักที่ตั้งเป็น %1RM ให้ด้วย และปรับ RIR ให้ตรงกับ RPE
+- If a member's logs don't load, the program page says so and holds changes to other weeks until they do.
+  - th: ถ้าโหลดบันทึกของเมมเบอร์ไม่ขึ้น หน้าโปรแกรมจะบอกไว้ และยังไม่ให้แก้สัปดาห์อื่นจนกว่าจะโหลดได้
+- **Correcting a member's email changes who can sign in.** The old Google account is unlinked and the member is signed out, so the right account can get in. *Reset link* now unlinks Google too: use it for any member whose email you corrected before this release. A member who changed trainers can sign in with Google again.
+  - th: **แก้อีเมลของเมมเบอร์แล้ว บัญชีที่เข้าได้ก็เปลี่ยนตาม** ระบบจะตัดการเชื่อมบัญชี Google เดิมและให้เมมเบอร์ออกจากระบบ บัญชีที่ถูกต้องจะได้เข้ามาแทน ปุ่ม *Reset link* ก็ตัดการเชื่อม Google ให้ด้วยแล้ว ถ้าเคยแก้อีเมลของเมมเบอร์คนไหนก่อนเวอร์ชันนี้ ให้กดปุ่มนี้ให้คนนั้น ส่วนเมมเบอร์ที่ย้ายเทรนเนอร์ก็กลับมาเข้าด้วย Google ได้แล้ว
+- A member's sign-in link is left out of feedback, both the text and the screenshot.
+  - th: ลิงก์เข้าพอร์ทัลของเมมเบอร์จะไม่ติดไปกับฟีดแบ็กแล้ว ทั้งในข้อความและภาพหน้าจอ
+- After a block ends, cardio shows what was done with no weekly target, and Log session opens on the last week. *From last week* shows the member's previous week of the block.
+  - th: พอบล็อกจบแล้ว คาร์ดิโอจะบอกแค่ว่าทำไปเท่าไหร่ ไม่มีเป้ารายสัปดาห์ และ Log session จะเปิดที่สัปดาห์สุดท้าย ส่วน *From last week* จะแสดงสัปดาห์ก่อนหน้าของบล็อก
+- With AI writing off, a note or a thumbs-down no longer calls the AI.
+  - th: ถ้าปิด AI writing ไว้ การเขียนโน้ตหรือกดไม่ถูกใจจะไม่เรียก AI แล้ว
+
 ## v0.1.63 — 2026-12-09
 
 ### New
