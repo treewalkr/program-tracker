@@ -31,6 +31,7 @@ API reference: `/openapi` (Scalar) while the API runs.
 bun run db:up             # postgres via docker compose
 bun run test              # all workspaces
 cd apps/api && bun test   # api suite only
+bun run e2e               # member logging in a phone-size browser (once: bunx playwright install webkit)
 ```
 
 DB-backed api tests (e2e) run against a dedicated `program_tracker_test` database on the
