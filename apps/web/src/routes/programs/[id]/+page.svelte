@@ -625,7 +625,7 @@
         <!-- Phones and the installed app swap the crumb trail for Back: say whose program this is. -->
         {#if clientName}<span class="for-member">For <strong>{clientName}</strong> · </span>{/if}
         {programSubline(program, savedAt, weekLine(weekDates))}
-        {#if program.status === "active" && roles.programs}<button type="button" class="edit-link sub-link" disabled={dirty} onclick={() => (startDialog = "change")}>Change</button>{#if dirty}<span class="held">{" · "}{EDITS_FIRST}</span>{/if}{/if}
+        {#if program.status === "active" && roles.programs}<button type="button" class="edit-link sub-link" disabled={dirty} onclick={() => (startDialog = "change")}>Change</button>{#if dirty}{" · "}{EDITS_FIRST}{/if}{/if}
         {#if approvedBy}<span class="approved-by"> · {approvedBy}</span>{/if}
       </p>
     </div>

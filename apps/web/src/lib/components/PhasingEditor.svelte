@@ -58,7 +58,15 @@
     previewOpen = false;
   }
 
+  /** What the editor holds. Opening it writes nothing: the seeded rows are a suggestion until a field changes. */
+  const held = $derived(JSON.stringify([enabled, phase, nextPhase, rows, weeksCount]));
+  // svelte-ignore state_referenced_locally
+  const opened = held;
+  let touched = false;
+
   $effect(() => {
+    if (!touched && held === opened) return;
+    touched = true;
     if (!enabled) {
       phasing = null;
     } else {
@@ -113,7 +121,7 @@
           {#if preview.written.length === 0}
             Every week after week 1 has logs, so there's nothing to write.
           {:else}
-            {weekSpan(preview.written)} rebuilt from week 1. Replaces what {preview.written.length === 1 ? "that week holds" : "those weeks hold"} now; nothing is saved until you save the program.{#if preview.logged.length > 0}{" "}{weekList(preview.logged)} {preview.logged.length === 1 ? "has logs, so it stays" : "have logs, so they stay"} as {preview.logged.length === 1 ? "it is" : "they are"}.{/if}
+            {weekSpan(preview.written)} rebuilt from week 1. Replaces what {preview.written.length === 1 ? "that week holds" : "those weeks hold"} now, except sessions week 1 doesn't have; nothing is saved until you save the program.{#if preview.logged.length > 0}{" "}{weekList(preview.logged)} {preview.logged.length === 1 ? "has logs, so it stays" : "have logs, so they stay"} as {preview.logged.length === 1 ? "it is" : "they are"}.{/if}
           {/if}
         </p>
         <ol class="prog-weeks">
