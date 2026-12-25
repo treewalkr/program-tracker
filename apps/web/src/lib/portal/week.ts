@@ -84,14 +84,15 @@ export function calendarDays(week: PortalWeek, today: string, hidden: Iterable<s
     .filter((g) => g.sessions.length > 0);
 }
 
-/**
- * Last week's sessions still without a log, by day: the "Last week — not logged"
- * catch-up. The API already sends only the open ones; a log made on this phone
- * since is left out too. Nothing when there is no last week.
- */
-export function lastWeekOpen(week: PortalWeek | null | undefined, today: string): DayGroup[] {
+/** Last week's sessions still without a log, by day: the catch-up list. Nothing when there is no last week. */
+export const lastWeekOpen = (week: PortalWeek | null | undefined, today: string): DayGroup[] => lastWeekDays(week, today, (s) => !s.log);
+
+/** Last week's sessions the member logged themself, by day: still theirs to correct while this week lasts. */
+export const lastWeekLogged = (week: PortalWeek | null | undefined, today: string): DayGroup[] => lastWeekDays(week, today, (s) => s.log?.loggedBy === "client");
+
+function lastWeekDays(week: PortalWeek | null | undefined, today: string, keep: (s: PortalSession) => boolean): DayGroup[] {
   if (!week) return [];
   return dayGroups(week, today)
-    .map((g) => ({ ...g, sessions: g.sessions.filter((s) => !s.log) }))
+    .map((g) => ({ ...g, sessions: g.sessions.filter(keep) }))
     .filter((g) => g.sessions.length > 0);
 }

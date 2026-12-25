@@ -101,7 +101,7 @@ const en: Guide = {
       ],
       rulesLead: "Rules the portal enforces:",
       rules: [
-        "They can log **this week only**, for today or earlier.",
+        "They can log **this week's and last week's sessions**, for today or earlier. Last week's, logged or not, wait in their own folded list until this week ends.",
         `They can edit or undo **their own** logs. A session you logged shows ⟦neutral|${portalEn["session.loggedByCoach"]}⟧ and can't be replaced from their phone; one they logged shows ⟦good|${portalEn["session.loggedByYou"]}⟧.`,
       ],
     },
@@ -211,7 +211,7 @@ const th: Guide = {
       ],
       rulesLead: "กติกาของพอร์ทัล:",
       rules: [
-        "บันทึกได้**เฉพาะสัปดาห์นี้** และเฉพาะวันนี้หรือวันก่อนหน้า",
+        "บันทึกได้**เฉพาะเซสชันของสัปดาห์นี้กับสัปดาห์ที่แล้ว** ลงวันที่ได้ไม่เกินวันนี้ ส่วนของสัปดาห์ที่แล้วแยกพับไว้อีกหัวข้อ จะบันทึกย้อนหลังหรือแก้ที่บันทึกไว้แล้วก็ได้ จนกว่าจะจบสัปดาห์นี้",
         `แก้หรือเลิกทำได้เฉพาะบันทึก**ของตัวเอง** เซสชันที่คุณบันทึกจะขึ้น ⟦neutral|${portalTh["session.loggedByCoach"]}⟧ และเมมเบอร์แทนที่จากมือถือไม่ได้ ส่วนที่เมมเบอร์บันทึกเองจะขึ้น ⟦good|${portalTh["session.loggedByYou"]}⟧`,
       ],
     },

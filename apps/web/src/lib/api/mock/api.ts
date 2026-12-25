@@ -103,6 +103,8 @@ import {
   isIsoDate,
   cardioLogIssues,
   logPrepCheck,
+  repsLimitIssues,
+  timedSlotIds,
   CardioTemplatePrescription,
   cardioTemplatePreset,
   CARDIO_TEMPLATE_PRESETS,
@@ -460,6 +462,16 @@ export function mockPrepDone(programId: string, programSessionId: string | null 
   const { prepSets, prepDone } = logPrepCheck(session, sets, ticked);
   if (prepSets.length) throw validationError("movement prep is a checklist: log sets on main work only");
   return prepDone;
+}
+
+/** Same rep limit as the API: over 200 only on a slot prescribed in seconds. True when only the log being corrected lets them through. */
+export function mockRepsCheck(programId: string, programSessionId: string | null | undefined, sets: readonly { programExerciseId?: string | null; reps: number }[]): boolean {
+  // …or that was when the log being corrected was written
+  const asLogged = programSessionId ? state.logs.flatMap((l) => (l.programId === programId && l.programSessionId === programSessionId && l.prescription ? [{ week: 0, sessions: [l.prescription.session] }] : [])) : [];
+  const weeks = state.programs.find((p) => p.id === programId)?.weeks ?? [];
+  const issues = repsLimitIssues(sets, timedSlotIds({ weeks: [...weeks, ...asLogged] }));
+  if (issues) throw Object.assign(validationError("invalid log"), { issues });
+  return repsLimitIssues(sets, timedSlotIds({ weeks })) != null;
 }
 
 function logPrescriptionOf(programId: string, programSessionId: string | null | undefined, clientId: string, date: string): LogPrescription | null {
@@ -1352,6 +1364,7 @@ const rawMockApi: TrainerApi = {
       if (issues.length) throw validationError(issues[0]);
     }
     const prepDone = mockPrepDone(input.programId, input.programSessionId, input.sets, input.prepDone);
+    mockRepsCheck(input.programId, input.programSessionId, input.sets);
     // Same rule as the API: this exact program session again; ad-hoc logs never are.
     const dupes = input.programSessionId
       ? state.logs

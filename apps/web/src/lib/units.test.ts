@@ -49,8 +49,13 @@ describe("display units", () => {
     const kg = c.set("r1", 62.25) as number;
     expect(kg).toBe(28.24);
     expect(c.get("r1", kg)).toBe(62.25);
-    // a value that arrived as kg (prefill, fill-down) shows on the 2.5 lb plate grid
-    expect(c.get("r2", 100)).toBe(220);
+    // filled down to the next set: the number that was typed
+    expect(c.get("r2", kg)).toBe(62.25);
+    // the set's own target shows on the 2.5 lb plate grid; a saved, drafted or last-time kg converts exactly
+    expect(c.get("r3", 100, 100)).toBe(220);
+    expect(c.get("r3", 100)).toBe(220.5);
+    expect(c.get("r3", 61.23, 100)).toBe(135);
+    expect(c.get("r3", 62.5, 100)).toBe(137.8);
     applyUnits({ weight: "kg", distance: "km" });
     expect(c.set("r1", 61.25)).toBe(61.25);
     expect(c.get("r1", 61.25)).toBe(61.25);
@@ -78,7 +83,7 @@ describe("lb loads on the plate grid (B3)", () => {
     expect(showWeight(gridKg(62.5, "lb"), "lb")).toBe(137.5);
     applyUnits({ weight: "lb", distance: "km" });
     const c = weightCells();
-    const shown = c.get("r1", 37.5) as number;
+    const shown = c.get("r1", 37.5, 37.5) as number;
     expect(shown).toBe(82.5);
     expect(stepCell(shown, 5, { min: 0, max: 1300 })).toBe(87.5);
   });

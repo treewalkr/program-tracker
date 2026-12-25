@@ -5,8 +5,14 @@ import {
   CardioLog,
   cardioLogIssues,
   carriedReview,
+  LOG_SECONDS_MAX,
+  LOG_SETS_MAX,
+  LOG_SETS_PER_SLOT,
   logPrepCheck,
   profileOn,
+  repsLimitIssues,
+  swappedSince,
+  timedSlotIds,
   upgradeCardioLog,
   withDurationMin,
   Readiness,
@@ -65,16 +71,17 @@ export const SessionLogFields = z.object({
       z.object({
         programExerciseId: z.string().uuid().nullable().optional(),
         exerciseId: z.string().uuid(),
-        setNumber: z.number().int().min(1).max(20),
+        setNumber: z.number().int().min(1).max(LOG_SETS_PER_SLOT),
         type: SetType.default("working"),
         weightKg: z.number().min(0).max(600).optional(),
-        reps: z.number().int().min(0).max(200),
+        /** Reps, or seconds on a slot prescribed in seconds; createSessionLog holds the rest to 200. */
+        reps: z.number().int().min(0).max(LOG_SECONDS_MAX),
         rpe: z.number().min(1).max(10).optional(),
         /** Saved untouched from the prescription (portal one-tap save). */
         asPlanned: z.boolean().optional(),
       })
     )
-    .max(100),
+    .max(LOG_SETS_MAX),
 });
 
 /** Same four cardio rules as the shared SessionLog (domain.ts). */
@@ -206,6 +213,7 @@ export type CreateSessionLogResult =
   | { outcome: "program_mismatch" }
   | { outcome: "unknown_exercises"; ids: string[] }
   | { outcome: "prep_sets"; ids: string[] }
+  | { outcome: "invalid"; issues: unknown }
   | { outcome: "conflict"; existing: { id: string; date: string; setCount: number; loggedBy: LoggedBy } };
 
 /** The program session a log fulfils, wherever it sits in the weeks document; null for freestyle or a stale id. */
@@ -303,6 +311,20 @@ export async function createSessionLog({
   const { prepSets, prepDone } = logPrepCheck(findProgramSession(program.sessions, input.programSessionId), input.sets, input.prepDone);
   if (prepSets.length) return { outcome: "prep_sets", ids: prepSets };
 
+  // Only a slot prescribed in seconds takes more than a set's worth of reps.
+  let issues = repsLimitIssues(input.sets, timedSlotIds({ weeks: program.sessions }));
+  const overPlan = issues != null;
+  if (issues && input.programSessionId) {
+    // Correcting a log the coach's edit has overtaken: its sets were seconds when they were logged.
+    const logged = await db
+      .select({ prescription: sessionLogs.prescription })
+      .from(sessionLogs)
+      .where(and(eq(sessionLogs.clientId, input.clientId), eq(sessionLogs.programId, input.programId), eq(sessionLogs.programSessionId, input.programSessionId)));
+    const asLogged = logged.flatMap((l) => (l.prescription ? [{ week: 0, sessions: [l.prescription.session] }] : []));
+    if (asLogged.length) issues = repsLimitIssues(input.sets, timedSlotIds({ weeks: [...program.sessions, ...asLogged] }));
+  }
+  if (issues) return { outcome: "invalid", issues };
+
   const prescription = await logPrescription(program, input.clientId, input.programSessionId, input.date);
 
   const saved = await db.transaction(async (tx) => {
@@ -379,9 +401,13 @@ export async function createSessionLog({
         // An empty readiness or flag list stores as null, like an old row.
         readiness: input.readiness && Object.keys(input.readiness).length > 0 ? input.readiness : null,
         flags: input.flags?.length ? input.flags : null,
-        durationMin: input.durationMin ?? null,
+        // The member correcting their log later sends no time (they weren't training): the session took what it took.
+        durationMin: input.durationMin ?? (loggedBy === "client" ? (replaced.find((l) => l.durationMin != null)?.durationMin ?? null) : null),
         prepDone,
-        prescription,
+        // Sets kept under an exercise the coach has since swapped out, or in the seconds of a slot that
+        // now counts reps, keep what they were measured against.
+        prescription:
+          (loggedBy === "client" && (overPlan || swappedSince(program.sessions.flatMap((w) => w.sessions), input.sets).length > 0) && replaced[0]?.prescription) || prescription,
         loggedBy,
         enteredBy: personId,
         ...review,

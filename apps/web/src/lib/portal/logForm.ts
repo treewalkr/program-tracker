@@ -1,8 +1,9 @@
 import { localDateOf, mainWork, movementPrep, PortalWeek, PortalWeekDto, sessionDateIn, type PortalExercise, type PortalLogEntry, type PortalSession, type PortalSet } from "@pt/shared";
 import { cardioFormOf as planForm, cardioFormOfLog, cardioLogOf, readCardioForm, type CardioForm, type CardioFormError } from "$lib/cardioForm";
 import { EMPTY_READINESS, parseFlags, readinessInput, parseReadiness, sessionFlags, type ExerciseFlags, type ReadinessForm } from "$lib/logFlags";
-import { asPrescribed, cellNumber, isBlank, rowsToSave, setSkipReason, skipExercise, toLoggedSet, withExtraSet, type Prescription, type SheetRow } from "$lib/logSheet";
+import { asPrescribed, cellNumber, isBlank, LOG_KG_MAX, repsMax, setSkipReason, skipExercise, toLoggedSet, withExtraSet, type Prescription, type SheetField, type SheetRow } from "$lib/logSheet";
 import type { PortalLogInput } from "$lib/api/portalTypes";
+import { uuid } from "$lib/uuid";
 import { asSent, draftLoad, savedLoad, startLoad, type LoadMode } from "$lib/loadMode";
 
 export { setLoad, startLoad, type LoadMode } from "$lib/loadMode";
@@ -80,9 +81,13 @@ export function rowsOfSession(session: PortalSession): PortalRow[] {
   );
 }
 
-/** An extra set after the exercise's last one: empty, nothing prescribed. */
-export function extraRow(like: PortalRow, setNumber: number): PortalRow {
-  return { ...like, key: `${like.programExerciseId}:x${setNumber}`, setNumber, type: "working", prescribedReps: null, weight: "", reps: "", rpe: "", rx: null, extra: true, copied: undefined, loadPicked: undefined, planned: undefined };
+/**
+ * An extra set after the exercise's last one: empty, nothing prescribed. Its key is its own
+ * for good: removing an extra renumbers the ones after it, so a key made from the set number repeats.
+ * A set it follows may be marked missed; the added one never is.
+ */
+export function extraRow(like: PortalRow, setNumber: number, key = `${like.programExerciseId}:x${uuid()}`): PortalRow {
+  return { ...like, key, setNumber, type: "working", prescribedReps: null, weight: "", reps: "", rpe: "", rx: null, extra: true, copied: undefined, loadPicked: undefined, planned: undefined, skipped: undefined, exerciseSkip: undefined };
 }
 
 /** The cardio form for a session: the plan's modality, time and distance (never the RPE). */
@@ -90,10 +95,29 @@ export function cardioFormOf(c: PortalSession["cardio"]): CardioForm {
   return planForm(c);
 }
 
+/** A saved set on a slot the coach has given another exercise since: the one it was done with, no target of the new one. */
+const rowAsLogged = (r: PortalRow, s: PortalLogEntry["sets"][number], name: string | undefined): PortalRow => ({
+  ...r,
+  key: `${r.programExerciseId}:${s.extra ? "x" : ""}${s.setNumber}`,
+  exerciseId: s.exerciseId,
+  setNumber: s.setNumber,
+  type: s.type,
+  prescribedReps: null,
+  name: name ?? r.name,
+  rx: null,
+  timed: s.timed ?? false,
+  load: "kg",
+  ...(s.extra ? { extra: true } : {}),
+});
+
+/** The set was done with an exercise the coach has swapped out since. The portal has no swap of its own. */
+export const swappedOut = (r: Pick<PortalRow, "exerciseId" | "slotExerciseId">): boolean => r.exerciseId !== r.slotExerciseId;
+
 /**
  * Rows for the client's own saved log: each prescribed set shows what was saved
  * (a set left out reopens as missed), sets added on the day come back as extras.
- * A set saved as planned stays planned until it's edited.
+ * A set saved as planned stays planned until it's edited. When the coach has put another
+ * exercise in a slot since, its sets stay under the one they were done with (`swappedSince`).
  */
 export function rowsOfEntry(session: PortalSession, entry: PortalLogEntry): PortalRow[] {
   const saved = new Map(entry.sets.map((s) => [`${s.programExerciseId}:${s.setNumber}`, s]));
@@ -102,11 +126,20 @@ export function rowsOfEntry(session: PortalSession, entry: PortalLogEntry): Port
   const fill = (r: PortalRow, s: PortalLogEntry["sets"][number]): PortalRow => {
     const weight = s.weightKg ?? "";
     // no kg on a set with reps was done at bodyweight
-    const load: LoadMode = r.timed ? r.load : savedLoad(s.weightKg);
-    return { ...r, weight, reps: s.reps, rpe: s.rpe ?? "", load, planned: s.asPlanned ? { weight: String(weight), reps: String(s.reps) } : undefined };
+    // seconds stay seconds when the coach has changed the slot to reps since (and the other way round)
+    const timed = s.timed ?? r.timed;
+    const load: LoadMode = timed ? r.load : savedLoad(s.weightKg);
+    return { ...r, timed, weight, reps: s.reps, rpe: s.rpe ?? "", load, planned: s.asPlanned ? { weight: String(weight), reps: String(s.reps) } : undefined };
   };
+  const slots = new Map(session.exercises.map((e) => [e.id, e]));
+  const swapped = new Set(entry.sets.filter((s) => s.programExerciseId && slots.has(s.programExerciseId) && slots.get(s.programExerciseId)!.exerciseId !== s.exerciseId).map((s) => s.programExerciseId!));
   const base = rowsOfSession(session);
   for (const [i, r] of base.entries()) {
+    if (swapped.has(r.programExerciseId)) {
+      // the whole slot as it was logged, where its first set stood
+      if (base[i - 1]?.programExerciseId !== r.programExerciseId) out.push(...entry.sets.filter((s) => s.programExerciseId === r.programExerciseId).map((s) => fill(rowAsLogged(r, s, entry.exerciseNames?.[s.exerciseId]), s)));
+      continue;
+    }
     const key = `${r.programExerciseId}:${r.setNumber}`;
     const s = saved.get(key);
     if (s) used.add(key);
@@ -117,7 +150,8 @@ export function rowsOfEntry(session: PortalSession, entry: PortalLogEntry): Port
         const k = `${x.programExerciseId}:${x.setNumber}`;
         if (x.programExerciseId !== r.programExerciseId || used.has(k)) continue;
         used.add(k);
-        out.push(fill(extraRow(r, x.setNumber), x));
+        // a saved extra's key comes from its number, so reopening the log gives the same rows
+        out.push(fill(extraRow(r, x.setNumber, `${r.programExerciseId}:x${x.setNumber}`), x));
       }
     }
   }
@@ -148,7 +182,7 @@ export function prepTicked(session: Pick<PortalSession, "exercises">, done: read
 export function saveSummary(session: PortalSession, f: Pick<PortalLogForm, "rows" | "prepDone">): { sets: number; prep: { done: number; total: number } | null } {
   const total = movementPrep(session.exercises).length;
   return {
-    sets: session.kind === "cardio" ? 0 : rowsToSave([...f.rows]).length,
+    sets: session.kind === "cardio" ? 0 : f.rows.map(asSent).filter(toLog).length,
     prep: total > 0 && session.kind !== "cardio" ? { done: prepTicked(session, f.prepDone).length, total } : null,
   };
 }
@@ -167,25 +201,64 @@ export function durationOf(f: Pick<PortalLogForm, "startedAt" | "date">, now: nu
 export type BuildResult =
   | { input: PortalLogInput; sets: number }
   | { error: "nothing" | "activity" | Exclude<CardioFormError, "modality"> }
-  /** Weighted sets saved with no kg: how many, and the first one's slot (to page to it). */
-  | { error: "kg"; sets: number; programExerciseId: string };
+  /** Sets with a cell still to fill, or a number out of range: which, how many, and the first one's slot (to page to it). */
+  | { error: "kg" | "reps" | "range"; sets: number; programExerciseId: string };
 
 /**
- * Filled sets left in kg mode with no kg. Exempt: BW sets (no load is their answer), and
+ * A set this log means to hold: every prescribed one not marked missed, and an added one with
+ * anything in it (an added set left blank just isn't sent). 0 is an answer, a blank isn't.
+ */
+const toLog = (r: PortalRow): boolean => !r.skipped && (!r.extra || !isBlank(r.weight) || !isBlank(r.reps) || !isBlank(r.rpe));
+
+/** One cell that stops the save: `missing` still blank, `range` a number no log takes, `whole` a part of a rep. */
+export interface CellIssue {
+  kind: "missing" | "range" | "whole";
+  key: string;
+  programExerciseId: string;
+  field: SheetField;
+  /** The set counts seconds, not reps. */
+  timed: boolean;
+}
+
+/** What stops the log from being saved, in the order the sets are on the page: the server's own limits, caught before sending. */
+export function cellIssues(session: PortalSession, rows: readonly PortalRow[]): CellIssue[] {
+  const noKg = new Set(setsMissingKg(session, rows).map((r) => r.key));
+  const holds = timedSlots(session);
+  return rows.map(asSent).filter(toLog).flatMap((r) => {
+    const at = { key: r.key, programExerciseId: r.programExerciseId, timed: r.timed ?? holds.has(r.programExerciseId) };
+    const out: CellIssue[] = [];
+    const kg = cellNumber(r.weight);
+    if (noKg.has(r.key)) out.push({ ...at, field: "weight", kind: "missing" });
+    else if (kg !== undefined && !(kg >= 0 && kg <= LOG_KG_MAX)) out.push({ ...at, field: "weight", kind: "range" });
+    const reps = cellNumber(r.reps);
+    if (reps === undefined) out.push({ ...at, field: "reps", kind: "missing" });
+    else if (!(reps >= 0 && reps <= repsMax(at))) out.push({ ...at, field: "reps", kind: "range" });
+    else if (!Number.isInteger(reps)) out.push({ ...at, field: "reps", kind: "whole" });
+    const rpe = cellNumber(r.rpe);
+    if (rpe !== undefined && !(rpe >= 1 && rpe <= 10)) out.push({ ...at, field: "rpe", kind: "range" });
+    return out;
+  });
+}
+
+/** Slots whose every set is prescribed in seconds, for rows of an older draft that don't say `timed`. */
+const timedSlots = (session: PortalSession) =>
+  new Set(session.exercises.filter((e) => e.prescribedSets.length > 0 && e.prescribedSets.every((s) => s.durationSeconds != null)).map((e) => e.id));
+
+/**
+ * Sets to log left in kg mode with no kg. Exempt: BW sets (no load is their answer), and
  * timed holds (prescribed in seconds, so the page shows no kg cell), read from the session
  * as well as the rows, so a draft saved by an older version (no `timed` on its rows) still
  * checks right. 0 kg is an answer, not a blank.
  */
 export function setsMissingKg(session: PortalSession, rows: readonly PortalRow[]): PortalRow[] {
-  const timed = new Set(
-    session.exercises.filter((e) => e.prescribedSets.length > 0 && e.prescribedSets.every((s) => s.durationSeconds != null)).map((e) => e.id),
-  );
-  return rowsToSave([...rows]).filter((r) => r.load !== "bw" && !timed.has(r.programExerciseId) && !r.timed && isBlank(r.weight));
+  const timed = timedSlots(session);
+  return rows.filter(toLog).filter((r) => r.load !== "bw" && !(r.timed ?? timed.has(r.programExerciseId)) && isBlank(r.weight));
 }
 
 /** The save payload, or why there's nothing to save yet. */
 export function buildPortalLog(session: PortalSession, f: PortalLogForm, replace: boolean, now = Date.now()): BuildResult {
-  const durationMin = durationOf(f, now);
+  // a correction isn't the session: its own few minutes never replace how long the session took
+  const durationMin = replace ? null : durationOf(f, now);
   const base = {
     programSessionId: session.id,
     date: f.date,
@@ -207,10 +280,13 @@ export function buildPortalLog(session: PortalSession, f: PortalLogForm, replace
       sets: 0,
     };
   }
-  const saved = rowsToSave(f.rows.map(asSent));
+  const saved = f.rows.map(asSent).filter(toLog);
   if (saved.length === 0) return { error: "nothing" };
-  const missing = setsMissingKg(session, saved);
-  if (missing.length > 0) return { error: "kg", sets: missing.length, programExerciseId: missing[0].programExerciseId };
+  const [first, ...more] = cellIssues(session, f.rows);
+  if (first) {
+    const error = first.kind !== "missing" ? "range" : first.field === "weight" ? "kg" : "reps";
+    return { error, sets: 1 + more.filter((i) => i.field === first.field && i.kind === first.kind).length, programExerciseId: first.programExerciseId };
+  }
   // pain and whole-exercise skips: the same flags the trainer's sheet sends, so the pain signal fires
   const flags = sessionFlags(f.rows, f.flags ?? {});
   const prepDone = prepTicked(session, f.prepDone);
@@ -242,6 +318,17 @@ export function defaultLogDate(session: Pick<PortalSession, "weekday">, weekStar
   const planned = sessionDateIn(weekStart, session.weekday);
   return planned < latest ? planned : latest;
 }
+
+/** The form a session opens with on `today`, in its week. */
+export const openedForm = (session: PortalSession, week: Pick<PortalWeek, "startDate" | "endDate"> | null, today: string): PortalLogForm =>
+  formOfSession(session, defaultLogDate(session, week?.startDate ?? null, today, week?.endDate ?? null));
+
+/** The day turned while the form was open: an untouched one moves to the new day's date, one with entries keeps its own. */
+export const dateOnNewDay = (session: PortalSession, week: Pick<PortalWeek, "startDate" | "endDate"> | null, form: PortalLogForm, was: string, today: string): string =>
+  sameForm(form, openedForm(session, week, was)) ? openedForm(session, week, today).date : form.date;
+
+/** The date field's new value: an emptied field (the picker's Clear) keeps the last date, on screen and in the save. */
+export const pickedDate = (picked: string, last: string): string => picked || last;
 
 export function formOfSession(session: PortalSession, today: string): PortalLogForm {
   const entry = session.log?.loggedBy === "client" ? session.log.entry : undefined;
@@ -336,7 +423,7 @@ export function parsePortalDraft(raw: string | null, fresh: PortalRow[], freshCa
     return null;
   }
   if (!d || !Array.isArray(d.rows) || typeof d.notes !== "string" || typeof d.date !== "string" || !d.cardio) return null;
-  const stored = d.rows.filter((row): row is PortalRow => !!row && typeof row.key === "string").map((row) => draftLoad(row, fresh));
+  const stored = ownKeys(d.rows.filter((row): row is PortalRow => !!row && typeof row.key === "string")).map((row) => draftLoad(row, fresh));
   const { rows, merged, swapped } = mergeDraftRows(stored, fresh);
   const r = (d.readiness ?? {}) as Record<string, unknown>;
   const peIds = new Set(fresh.map((x) => x.programExerciseId));
@@ -355,8 +442,22 @@ export function parsePortalDraft(raw: string | null, fresh: PortalRow[], freshCa
   };
 }
 
-/** What a set's prescription looks like to the member: changed here means the coach edited it. */
-const rxSig = (r: PortalRow) => JSON.stringify([r.name, r.type, r.prescribedReps, r.rx, r.planned ?? null, r.timed ?? false, r.group ?? null]);
+/** An older build could give two added sets one key, which the page can't draw: the later one gets its own. */
+function ownKeys(rows: PortalRow[]): PortalRow[] {
+  const seen = new Set<string>();
+  return rows.map((r) => {
+    const key = seen.has(r.key) ? `${r.programExerciseId}:x${uuid()}` : r.key;
+    seen.add(key);
+    return key === r.key ? r : { ...r, key };
+  });
+}
+
+/**
+ * What a set's prescription looks like to the member: changed here means the coach edited it.
+ * Never the prefill (`planned`): with no target it's the member's own last load, which moves with
+ * their other logs.
+ */
+const rxSig = (r: PortalRow) => JSON.stringify([r.name, r.type, r.prescribedReps, r.rx, r.timed ?? false, r.group ?? null]);
 
 /** One stored row's entries on the fresh row: a set left as planned takes the coach's new target. */
 function overlay(fresh: PortalRow, was: PortalRow): PortalRow {
@@ -371,15 +472,17 @@ function overlay(fresh: PortalRow, was: PortalRow): PortalRow {
 
 /**
  * The coach put another exercise in this row's slot. The portal has no swap of its own, so
- * a stored row's exercise is always its slot's: any difference is the coach's.
+ * any difference is the coach's (a saved log's sets keep their exercise on both sides).
  */
 const swappedIn = (fresh: PortalRow, was: PortalRow) => !!was.exerciseId && fresh.exerciseId !== was.exerciseId;
 
 /**
- * Stored rows over fresh ones by key; extras on exercises still there follow their exercise.
+ * Stored rows over fresh ones by key; extras on exercises still there follow their exercise. Only the
+ * prescribed sets are compared: extras are the member's own (the ones a saved log reopens with too).
  * `swapped`: program-exercise ids whose exercise the coach changed (their skips, extras and flags go).
  */
-export function mergeDraftRows(stored: PortalRow[], fresh: PortalRow[]): { rows: PortalRow[]; merged: boolean; swapped: Set<string> } {
+export function mergeDraftRows(stored: PortalRow[], opened: PortalRow[]): { rows: PortalRow[]; merged: boolean; swapped: Set<string> } {
+  const fresh = opened.filter((r) => !r.extra);
   const byKey = new Map(stored.filter((r) => !r.extra).map((r) => [r.key, r]));
   const base = stored.filter((r) => !r.extra);
   const sameShape = base.length === fresh.length && fresh.every((r) => byKey.has(r.key));
@@ -394,7 +497,7 @@ export function mergeDraftRows(stored: PortalRow[], fresh: PortalRow[]): { rows:
     const skip = skipOf.get(f.programExerciseId);
     return skip && !row.exerciseSkip ? { ...row, exerciseSkip: skip } : row;
   });
-  const peIds = new Set(fresh.map((r) => r.programExerciseId));
+  const peIds = new Set(opened.map((r) => r.programExerciseId));
   for (const x of stored.filter((r) => r.extra && peIds.has(r.programExerciseId) && !swapped.has(r.programExerciseId))) {
     rows = withExtraSet(rows, x.programExerciseId, (n) => ({ ...x, key: `${x.programExerciseId}:x${n}`, setNumber: n }));
   }

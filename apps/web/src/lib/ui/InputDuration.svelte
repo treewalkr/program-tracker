@@ -3,7 +3,7 @@
 	import FieldFrame from './input/FieldFrame.svelte';
 	import { describedBy } from './input/field';
 	import { enterToNext, selectOnTap } from './input/entry';
-	import { durationIssue, formatDuration, parseDuration, RANGE_WORDS_EN, type RangeWords } from './input/duration';
+	import { durationIssue, formatDuration, parseDuration, RANGE_WORDS_EN, unreadableTime, type RangeWords } from './input/duration';
 
 	/**
 	 * Input 11 · Duration field — a time typed as mm:ss or h:mm:ss. Keypad
@@ -13,6 +13,9 @@
 	 * `cell` is the framed table-cell look of Input 04, for interval rows.
 	 * Focus selects the time, so typing replaces a prefilled plan; Enter moves
 	 * to the next field (a cell just closes) and never submits the form.
+	 * Text that isn't a time keeps the last value: a form with a Save binds
+	 * `unreadable` and refuses while it's true; a field that applies as it's typed
+	 * sets `revert`, so on blur it shows the value it holds.
 	 */
 	interface Props {
 		label: string;
@@ -35,6 +38,10 @@
 		cell?: boolean;
 		/** The "type a time" message, in the page's language. */
 		junkText?: string;
+		/** True while the field shows text that isn't a time (`value` is still the last one read). Setting it false puts the value back. */
+		unreadable?: boolean;
+		/** On blur, text that isn't a time goes back to the last value instead of staying with an error. */
+		revert?: boolean;
 		/** Range messages, in the page's language. */
 		rangeWords?: RangeWords;
 		onchange?: (value: number | null) => void;
@@ -55,6 +62,8 @@
 		width = 'fill',
 		cell = false,
 		junkText = 'Type a time like 35:10',
+		unreadable = $bindable(false),
+		revert = false,
 		rangeWords = RANGE_WORDS_EN,
 		onchange,
 	}: Props = $props();
@@ -65,13 +74,18 @@
 	let checked = $state(false);
 	let junk = $state(false);
 
-	// A new value from outside reformats the text; blur does its own, and keeps typed junk on screen.
+	// A new value from outside (or the form putting this one back) reformats the text; blur does its own,
+	// and keeps typed junk on screen. A field that just mounted shows its value, whatever was typed before.
+	let shown: number | null | undefined;
 	$effect(() => {
 		const v = value ?? null;
+		const bad = unreadable;
 		untrack(() => {
-			if (focused) return;
+			if (focused || (bad && v === shown)) return;
+			shown = v;
 			text = formatDuration(v, { hours });
 			junk = false;
+			if (bad) unreadable = false;
 		});
 	});
 
@@ -85,14 +99,20 @@
 	function oninput() {
 		const n = parseDuration(text);
 		junk = false;
-		if (n !== null || text.trim() === '') set(n);
+		unreadable = unreadableTime(text);
+		if (!unreadable) {
+			shown = n;
+			set(n);
+		}
 	}
 
 	function onblur() {
 		focused = false;
 		checked = true;
-		junk = text.trim() !== '' && parseDuration(text) === null;
-		if (!junk) text = formatDuration(value ?? null, { hours });
+		junk = !revert && unreadableTime(text);
+		if (junk) return;
+		unreadable = false;
+		text = formatDuration(value ?? null, { hours });
 	}
 
 	function onkeydown(e: KeyboardEvent) {
@@ -107,8 +127,11 @@
 		const by = step * (e.shiftKey ? 10 : 1) * (e.key === 'ArrowUp' ? 1 : -1);
 		let next = Math.max(min ?? 0, (value ?? 0) + by);
 		if (max !== undefined) next = Math.min(max, next);
+		shown = next;
 		set(next);
 		text = formatDuration(next, { hours });
+		junk = false;
+		unreadable = false;
 	}
 </script>
 

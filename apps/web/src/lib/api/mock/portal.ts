@@ -17,6 +17,7 @@ import {
   portalWeekLabel,
   profileOn,
   sessionDateIn,
+  swappedSince,
   DisplayUnits,
   displayUnitsOf,
   cardioWeekTotals,
@@ -34,7 +35,7 @@ import {
   type PortalPermission,
 } from "@pt/shared";
 import { uuid } from "$lib/uuid";
-import { mockExerciseName, mockLogPrescription, mockPrepDone, mockState } from "./api";
+import { mockExerciseName, mockLogPrescription, mockPrepDone, mockRepsCheck, mockState } from "./api";
 import { exercises } from "./data";
 import { nokClient, trainerClient } from "./data";
 import { withKindAlias } from "./kindAlias";
@@ -56,7 +57,7 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Demo states for browser checks, picked with `?mock=` on any portal URL and
  * kept for the tab: `empty` (no program yet), `midweek` (the block week
  * started 3 days ago, so earlier days are open), `lastweek` (Week 2 began yesterday: Week 1's
- * unlogged sessions sit in "Last week — not logged"), `cardio` (Nok, the cardio
+ * sessions sit in "Last week"), `cardio` (Nok, the cardio
  * member: intervals with bpm targets, coach feedback, VO₂max tests), `ended` (the
  * block's last written week ended two days ago: "finished", last week's leftovers
  * still loggable), `off` clears it. Link token `expired` (`/me/link/expired`) is always the dead-link page;
@@ -154,9 +155,10 @@ export function mockPortalWeek(now = Date.now(), scenario = mockScenario()): Por
     mine.map((l) => ({ id: l.sessionLogId, programSessionId: l.programSessionId ?? null, date: l.date, loggedBy: l.loggedBy ?? "trainer", cardio: l.cardio ?? null })),
   );
   // like the API: the client's own log carries what they entered; a coach's log, a read-only summary
+  const namesIn = (sets: Parameters<typeof swappedSince>[1]) => Object.fromEntries(swappedSince(program.weeks.flatMap((w) => w.sessions), sets).map((id) => [id, mockExerciseName(id)]));
   for (const [sid, log] of done) {
     const row = mine.find((l) => l.sessionLogId === log.id);
-    if (row) done.set(sid, { ...log, entry: log.loggedBy === "client" ? portalLogEntry(row, row.sets) : portalCoachLogEntry(row, row.sets) });
+    if (row) done.set(sid, { ...log, entry: log.loggedBy === "client" ? portalLogEntry(row, row.sets, namesIn(row.sets)) : portalCoachLogEntry(row, row.sets) });
   }
   const loads = {
     isBodyweight: (id: string) => loadStep(exercises.find((e) => e.id === id)?.equipment as Equipment | undefined) === null,
@@ -166,22 +168,23 @@ export function mockPortalWeek(now = Date.now(), scenario = mockScenario()): Por
     // the zones in effect today, so a zone target shows as bpm like the API
     hrZones: profileOn(mockState.hrProfiles.filter((p) => p.clientId === CLIENT_ID), localDateOf(now))?.zones ?? null,
   };
-  /** Last week's sessions without a log: the "not logged" catch-up (null when none). */
+  /** Last week's sessions without a log, or with the client's own, like the API (null when none). */
   const lastWeek = ((): PortalWeek | null => {
     if (!started || !ctx.lastWeekStart) return null;
     const week = currentWeek - 1;
     const doc = program.weeks.find((w) => w.week === week);
     const start = ctx.lastWeekStart;
-    const open = doc ? named(doc.sessions).filter((s) => !done.has(s.id)) : [];
-    if (open.length === 0) return null;
+    const own = doc ? named(doc.sessions).filter((s) => (done.get(s.id)?.loggedBy ?? "client") === "client") : [];
+    if (own.length === 0) return null;
     return {
       week,
       startDate: start,
       endDate: addDays(start, 6),
       loggable: true,
       weekLabel: portalWeekLabel(program.phasing, week),
-      sessions: portalSessions(open, maxes, () => null, {
+      sessions: portalSessions(own, maxes, (id) => done.get(id) ?? null, {
         ...loads,
+        lastSets: lastSetsOf(mockState.logs.filter((l) => l.clientId === CLIENT_ID), start),
         hrZonesFor: (weekday) => profileOn(mockState.hrProfiles.filter((p) => p.clientId === CLIENT_ID), sessionDateIn(start, weekday))?.zones ?? null,
       }).map((s, i) => ({ ...s, id: aliasOf(s.id, i + 1, "last", CLIENT_ID) })),
     };
@@ -324,12 +327,14 @@ const rawMockPortalApi: PortalApi = {
     // this week's sessions, plus last week's as a grace window
     const lastWeek = ctx.lastWeekStart != null && weekSessions(ctx.program.weeks, ctx.currentWeek - 1).some((s) => s.id === input.programSessionId);
     if (!lastWeek && !weekSessions(ctx.program.weeks, ctx.currentWeek).some((s) => s.id === input.programSessionId)) {
+      if (!ctx.program.weeks.some((w) => w.sessions.some((s) => s.id === input.programSessionId))) throw fail(422, "this session isn't in your program any more");
       throw fail(422, "only this week's and last week's sessions can be logged");
     }
     if (input.date > today) throw fail(422, "date is in the future");
     const earliest = lastWeek ? ctx.lastWeekStart! : ctx.startDate;
     if (input.date < earliest) throw fail(422, lastWeek ? "date is before last week" : "date is before this week");
     const prepDone = mockPrepDone(ctx.program.id, input.programSessionId, input.sets, input.prepDone);
+    const overPlan = mockRepsCheck(ctx.program.id, input.programSessionId, input.sets);
     const dupes = mockState.logs.filter(
       (l) => l.clientId === CLIENT_ID && l.programId === ctx.program.id && l.programSessionId === input.programSessionId,
     );
@@ -342,7 +347,8 @@ const rawMockPortalApi: PortalApi = {
     }
     if (dupes.length > 0) mockState.logs = mockState.logs.filter((l) => !dupes.includes(l));
     // Same as the API: the coach's note survives the edit; the reviewed mark follows D5.
-    const review = carriedReview([...dupes].sort((a, b) => b.date.localeCompare(a.date)), "client");
+    const removed = [...dupes].sort((a, b) => b.date.localeCompare(a.date));
+    const review = carriedReview(removed, "client");
     const id = uuid();
     mockState.logs.push({
       sessionLogId: id,
@@ -351,7 +357,8 @@ const rawMockPortalApi: PortalApi = {
       programId: ctx.program.id,
       programSessionId: input.programSessionId,
       // the session as prescribed, kept with the log like the API
-      prescription: mockLogPrescription(ctx.program.id, input.programSessionId, CLIENT_ID, input.date),
+      // (sets kept under an exercise swapped out since, or in a changed slot's seconds, keep the one they were measured against)
+      prescription: ((overPlan || swappedSince(ctx.program.weeks.flatMap((w) => w.sessions), input.sets).length > 0) && removed[0]?.prescription) || mockLogPrescription(ctx.program.id, input.programSessionId, CLIENT_ID, input.date),
       date: input.date,
       kind: normalizeKind(input.kind ?? "exercises"),
       cardio: input.cardio ?? null,
@@ -359,7 +366,8 @@ const rawMockPortalApi: PortalApi = {
       readiness: input.readiness && Object.keys(input.readiness).length > 0 ? { ...input.readiness } : null,
       flags: input.flags?.length ? input.flags.map((f) => ({ ...f })) : null,
       notes: input.notes,
-      durationMin: input.durationMin ?? null,
+      // and so does how long the session took, unless this save says
+      durationMin: input.durationMin ?? removed.find((l) => l.durationMin != null)?.durationMin ?? null,
       prepDone,
       ...review,
       sets: input.sets.map((s) => ({ ...s, type: s.type ?? "working" })),

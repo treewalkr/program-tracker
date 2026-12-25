@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { CardioLog } from "@pt/shared";
 import { cardioTemplatePreset, fromCardioTemplate } from "@pt/shared";
 import { asPrescribedForm, cardioFormCalc, cardioFormOf, cardioFormOfLog, cardioLogOf, emptyCardioForm, intervalRows, readCardioForm, steadyFromIntervals } from "./cardioForm";
+import * as cardioForm from "./cardioForm";
 
 const intervals = fromCardioTemplate(cardioTemplatePreset("intervals")!, "Running");
 
@@ -85,10 +86,34 @@ test("pace and load: 35:10 over 5.2 km is 6:46 /km; RPE 7 × 35.2 min is 246 AU"
   expect(cardioFormCalc(f, "speed", th).pace).toBe("8.9 กม./ชม.");
 });
 
+test("a time field showing text it can't read stops the save, and names the field", () => {
+  const form = { ...cardioFormOf(intervals), rpe: 6 };
+  const opened = JSON.stringify(form);
+  const row = form.intervals[1].key;
+  cardioForm.markUnreadable(form, row, true);
+  expect(cardioLogOf(form)).toEqual({ error: "intervalUnreadable" });
+  cardioForm.markUnreadable(form, "duration", true);
+  expect(cardioLogOf(form)).toEqual({ error: "durationUnreadable" });
+  // not done: the times don't matter
+  expect(cardioLogOf({ ...form, skipped: "time" })).toHaveProperty("cardio");
+  // a draft keeps the last time read, not the mark
+  expect(readCardioForm(JSON.parse(JSON.stringify(form)), cardioFormOf(intervals))).not.toHaveProperty("unreadable");
+  cardioForm.markUnreadable(form, "duration", false);
+  cardioForm.markUnreadable(form, row, false);
+  expect(JSON.stringify(form)).toBe(opened);
+  expect(cardioLogOf(form)).toHaveProperty("cardio");
+});
+
 test("readCardioForm upgrades an old draft's minutes and drops junk", () => {
   const f = readCardioForm({ modality: "Bike", durationMin: "45", hrZone: "2", intensity: "easy", rpe: "6" });
   expect(f).toMatchObject({ modality: "Bike", durationSec: 2700, rpe: 6, skipped: null });
   expect(readCardioForm("junk", emptyCardioForm("Row")).modality).toBe("Row");
+});
+
+test("a cleared duration stays cleared when the draft reopens; an older draft without one gets the plan's", () => {
+  const plan = { ...emptyCardioForm("Bike"), durationSec: 1800 };
+  expect(readCardioForm(JSON.parse(JSON.stringify({ ...plan, durationSec: null, rpe: 5 })), plan)).toMatchObject({ durationSec: null, rpe: 5 });
+  expect(readCardioForm({ modality: "Bike" }, plan).durationSec).toBe(1800);
 });
 
 describe("steadyFromIntervals", () => {

@@ -187,7 +187,7 @@
       <InputUnit label="Duration" unit="min" step={5} min={1} max={300} value={cardio.durationMin ?? null} onchange={(v) => (cardio.durationMin = v != null && v > 0 ? Math.round(v) : null)} />
       <InputUnit label="Distance" unit={distanceUnit()} optional step={0.5} min={0} max={300} value={cardio.distanceKm != null ? showDistance(cardio.distanceKm) : null} onchange={(v) => (cardio.distanceKm = v != null && v > 0 ? storeDistance(v) : undefined)} />
       {#if pace?.kind === "duration"}
-        <InputDuration label={metric === "split" ? "Split" : "Pace"} optional placeholder={pace.placeholder} hint="per {pace.unit.slice(1)}" step={5} min={pace.min} max={pace.max} value={cardio.paceSecPerKm != null ? pace.show(cardio.paceSecPerKm) : null} onchange={(v) => (cardio.paceSecPerKm = v != null && v > 0 ? pace.store(v) : undefined)} />
+        <InputDuration label={metric === "split" ? "Split" : "Pace"} optional revert placeholder={pace.placeholder} hint="per {pace.unit.slice(1)}" step={5} min={pace.min} max={pace.max} value={cardio.paceSecPerKm != null ? pace.show(cardio.paceSecPerKm) : null} onchange={(v) => (cardio.paceSecPerKm = v != null && v > 0 ? pace.store(v) : undefined)} />
       {:else if pace?.kind === "speed"}
         <InputUnit label="Speed" unit={pace.unit} optional step={pace.step} min={pace.min} max={pace.max} decimals={1} value={cardio.paceSecPerKm != null ? pace.show(cardio.paceSecPerKm) : null} onchange={(v) => (cardio.paceSecPerKm = v != null && v > 0 ? pace.store(v) : undefined)} />
       {/if}

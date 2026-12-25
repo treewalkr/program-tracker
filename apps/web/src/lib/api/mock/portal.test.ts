@@ -65,6 +65,19 @@ describe("mock portal (the demo client over the trainer mock)", () => {
     await mockPortalApi.deleteLog(edited.id);
   });
 
+  test("a member's edit keeps how long the session took, unless it carries a new time, like the API", async () => {
+    const session = mockPortalWeek().weeks[0].sessions.find((s) => s.kind === "exercises" && !s.log)!;
+    const ex = session.exercises[0];
+    const body = { programSessionId: session.id, date: localDateOf(Date.now()), sets: [{ programExerciseId: ex.id, exerciseId: ex.exerciseId, setNumber: 1, type: "working" as const, reps: 8 }] };
+    const minutesOf = (id: string) => mockState.logs.find((l) => l.sessionLogId === id)?.durationMin;
+    await mockPortalApi.log({ ...body, durationMin: 52 });
+    const edited = await mockPortalApi.log({ ...body, onDuplicate: "replace" });
+    expect(minutesOf(edited.id)).toBe(52);
+    const timed = await mockPortalApi.log({ ...body, onDuplicate: "replace", durationMin: 61 });
+    expect(minutesOf(timed.id)).toBe(61);
+    await mockPortalApi.deleteLog(timed.id);
+  });
+
   test("a session the coach logged reads back as a summary: figures and feedback, not the coach's notes", async () => {
     const dto = mockPortalWeek();
     const session = dto.weeks[0].sessions.find((s) => s.kind === "exercises" && !s.log)!;
@@ -115,6 +128,27 @@ describe("mock portal (the demo client over the trainer mock)", () => {
     await mockPortalApi.deleteLog(resend.id);
   });
 
+  test("over 200 only on a slot prescribed in seconds, for the member and the coach, like the API", async () => {
+    const dto = mockPortalWeek();
+    const session = dto.weeks[0].sessions.find((s) => !s.log && s.exercises.some((e) => e.block !== "prep" && e.prescribedSets[0]?.durationSeconds != null))!;
+    const main = session.exercises.filter((e) => e.block !== "prep");
+    const hold = main.find((e) => e.prescribedSets[0].durationSeconds != null)!;
+    const lift = main.find((e) => e.prescribedSets[0].durationSeconds == null)!;
+    const sets = (e: typeof hold, reps: number) => [{ programExerciseId: e.id, exerciseId: e.exerciseId, setNumber: 1, type: "working" as const, reps }];
+    const date = localDateOf(Date.now());
+    const program = mockState.programs.find((p) => p.id === dto.program!.id)!;
+    const real = program.weeks.find((w) => w.week === dto.currentWeek)!.sessions.find((s) => s.name === session.name)!;
+    const asMember = (e: typeof hold, reps: number) => mockPortalApi.log({ programSessionId: session.id, date, sets: sets(e, reps) });
+    const asCoach = (e: typeof hold, reps: number) => mockApi.logSession({ clientId: "cl-nat", programId: program.id, programSessionId: real.id, date, sets: sets(e, reps) });
+    for (const log of [asMember, asCoach]) {
+      const refused = await log(lift, 300).then(() => null, (e) => e);
+      expect(refused).toMatchObject({ status: 422, message: "invalid log" });
+      expect(refused.issues.properties.sets.items[0].properties.reps.errors).toHaveLength(1);
+      const saved = await log(hold, 300);
+      mockState.logs = mockState.logs.filter((l) => l.sessionLogId !== saved.id);
+    }
+  });
+
   test("a client's low readiness and note show on the coach's Overview feed", async () => {
     const session = mockPortalWeek().weeks[0].sessions.find((s) => s.kind === "exercises" && !s.log)!;
     const ex = session.exercises[0];
@@ -135,7 +169,11 @@ describe("mock portal (the demo client over the trainer mock)", () => {
     const next = mockPortalWeek().weeks[1].sessions[0];
     await expect(
       mockPortalApi.log({ programSessionId: next.id, date: localDateOf(Date.now()), sets: [] }),
-    ).rejects.toMatchObject({ status: 422 });
+    ).rejects.toMatchObject({ status: 422, message: "only this week's and last week's sessions can be logged" });
+    // one the coach took out says so, like the API
+    await expect(
+      mockPortalApi.log({ programSessionId: "ps-gone", date: localDateOf(Date.now()), sets: [] }),
+    ).rejects.toMatchObject({ status: 422, message: "this session isn't in your program any more" });
   });
 
   test("demo ids are stable: ps-nat-<n> this week, ps-nat-next-<n> next week", () => {
@@ -168,6 +206,24 @@ describe("mock portal (the demo client over the trainer mock)", () => {
     expect(dto.lastWeek!.sessions.every((s) => s.log === null && /^ps-nat-last-\d+$/.test(s.id))).toBe(true);
     // the ordinary demo is in Week 1: nothing to catch up on
     expect(mockPortalWeek(now).lastWeek ?? null).toBeNull();
+  });
+
+  test("last-week demo: a session the member logs stays in the list with its log; the coach's leaves it", () => {
+    const now = Date.now();
+    const open = mockPortalWeek(now, "lastweek").lastWeek!.sessions;
+    const program = mockState.programs.find((p) => p.id === mockPortalWeek(now, "lastweek").program!.id)!;
+    const [a, b] = open.map((s) => program.weeks[0].sessions.find((x) => x.name === s.name)!);
+    const log = (id: string, programSessionId: string, loggedBy: "client" | "trainer") =>
+      ({ sessionLogId: id, clientId: program.clientId, programId: program.id, programSessionId, date: addDays(localDateOf(now), -3), kind: "exercises", loggedBy, sets: [] }) as unknown as (typeof mockState.logs)[number];
+    const before = mockState.logs;
+    mockState.logs = [...before, log("own", a.id, "client"), log("coach", b.id, "trainer")];
+    try {
+      const after = mockPortalWeek(now, "lastweek").lastWeek!.sessions;
+      expect(after).toHaveLength(open.length - 1);
+      expect(after.filter((s) => s.log).map((s) => [s.name, s.log!.id, s.log!.loggedBy])).toEqual([[a.name, "own", "client"]]);
+    } finally {
+      mockState.logs = before;
+    }
   });
 
   test("the ended scenario sends endedOn, an empty current week and last week's leftovers", () => {
