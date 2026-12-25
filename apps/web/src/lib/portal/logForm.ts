@@ -289,6 +289,9 @@ export function defaultLogDate(session: Pick<PortalSession, "weekday">, weekStar
   return planned < latest ? planned : latest;
 }
 
+/** The date field's new value: an emptied field (the picker's Clear) keeps the last date, on screen and in the save. */
+export const pickedDate = (picked: string, last: string): string => picked || last;
+
 export function formOfSession(session: PortalSession, today: string): PortalLogForm {
   const entry = session.log?.loggedBy === "client" ? session.log.entry : undefined;
   if (!entry) return { rows: rowsOfSession(session), cardio: cardioFormOf(session.cardio), readiness: { ...EMPTY_READINESS }, notes: "", date: today, flags: {}, prepDone: [] };

@@ -28,6 +28,7 @@
     extraRow,
     formOfSession,
     parsePortalDraft,
+    pickedDate,
     draftWrite,
     portalDraftJson,
     portalDraftKey,
@@ -753,7 +754,7 @@
       <input
         class="tnum"
         type="date"
-        bind:value={date}
+        bind:value={() => date, (v) => (date = pickedDate(v, date))}
         min={minDate}
         max={maxDate}
         lang={i18n.locale}

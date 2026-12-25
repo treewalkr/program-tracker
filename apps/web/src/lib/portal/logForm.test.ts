@@ -553,6 +553,11 @@ describe("session duration: first entry to Save", () => {
   });
 });
 
+test("clearing the date keeps the last one; a picked day replaces it", () => {
+  expect(logForm.pickedDate("", "2026-11-16")).toBe("2026-11-16");
+  expect(logForm.pickedDate("2026-11-15", "2026-11-16")).toBe("2026-11-15");
+});
+
 describe("defaultLogDate", () => {
   // week of Mon 2026-11-16
   test("a planned day that has passed opens on that day", () => {
