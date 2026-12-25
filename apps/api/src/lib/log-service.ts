@@ -11,6 +11,7 @@ import {
   logPrepCheck,
   profileOn,
   repsLimitIssues,
+  swappedSince,
   timedSlotIds,
   upgradeCardioLog,
   withDurationMin,
@@ -311,7 +312,16 @@ export async function createSessionLog({
   if (prepSets.length) return { outcome: "prep_sets", ids: prepSets };
 
   // Only a slot prescribed in seconds takes more than a set's worth of reps.
-  const issues = repsLimitIssues(input.sets, timedSlotIds({ weeks: program.sessions }));
+  let issues = repsLimitIssues(input.sets, timedSlotIds({ weeks: program.sessions }));
+  if (issues && input.programSessionId) {
+    // Correcting a log the coach's edit has overtaken: its sets were seconds when they were logged.
+    const logged = await db
+      .select({ prescription: sessionLogs.prescription })
+      .from(sessionLogs)
+      .where(and(eq(sessionLogs.clientId, input.clientId), eq(sessionLogs.programId, input.programId), eq(sessionLogs.programSessionId, input.programSessionId)));
+    const asLogged = logged.flatMap((l) => (l.prescription ? [{ week: 0, sessions: [l.prescription.session] }] : []));
+    if (asLogged.length) issues = repsLimitIssues(input.sets, timedSlotIds({ weeks: [...program.sessions, ...asLogged] }));
+  }
   if (issues) return { outcome: "invalid", issues };
 
   const prescription = await logPrescription(program, input.clientId, input.programSessionId, input.date);
@@ -393,7 +403,8 @@ export async function createSessionLog({
         // The member correcting their log later sends no time (they weren't training): the session took what it took.
         durationMin: input.durationMin ?? (loggedBy === "client" ? (replaced.find((l) => l.durationMin != null)?.durationMin ?? null) : null),
         prepDone,
-        prescription,
+        // Sets kept under an exercise the coach has since swapped out keep what they were measured against.
+        prescription: (loggedBy === "client" && swappedSince(program.sessions.flatMap((w) => w.sessions), input.sets).length > 0 && replaced[0]?.prescription) || prescription,
         loggedBy,
         enteredBy: personId,
         ...review,

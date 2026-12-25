@@ -22,7 +22,7 @@ import {
 } from "./domain";
 import { oneRepMaxKg, resolveLoadKg } from "./load";
 import { addDays, isoWeekday } from "./importHistory";
-import { cardioDone, cardioLogSec, cardioWeekTotals, isoWeekStart, sessionLoad, type CardioCountLog } from "./cardio";
+import { cardioDone, cardioLogSec, cardioWeekTotals, isoWeekStart, sessionLoad, type CardioCountLog, type LogPrescription } from "./cardio";
 import { zoneBpm, type HrZones } from "./hr";
 import { Vo2Protocol } from "./vo2max";
 import { localDateOf } from "./metrics";
@@ -94,6 +94,9 @@ export const PortalLoggedSet = z.object({
   rpe: z.number().nullable(),
   /** Saved untouched from the prescription. */
   asPlanned: z.boolean(),
+  /** As prescribed when it was logged: its reps are seconds, or it was added on the day (optional: older API builds, and logs without a snapshot, don't say). */
+  timed: z.boolean().optional(),
+  extra: z.boolean().optional(),
 });
 export type PortalLoggedSet = z.infer<typeof PortalLoggedSet>;
 
@@ -107,6 +110,8 @@ export const PortalLogEntry = z.object({
   flags: z.array(SessionFlag).nullable(),
   /** Movement-prep items ticked (program-exercise ids; optional: older API builds don't send it). */
   prepDone: z.array(z.string()).optional(),
+  /** Names of exercises logged here that the slot no longer holds: the coach has swapped it since (exercise id → name). */
+  exerciseNames: z.record(z.string(), z.string()).optional(),
   /** The coach's note on this log and when they reviewed it (optional: older API builds don't send them). */
   trainerFeedback: z.string().nullable().optional(),
   reviewedAt: z.string().nullable().optional(),
@@ -293,6 +298,7 @@ export function portalLogEntry(
     prepDone?: readonly string[] | null;
     trainerFeedback?: string | null;
     reviewedAt?: Date | string | null;
+    prescription?: LogPrescription | null;
   },
   sets: readonly {
     programExerciseId?: string | null;
@@ -303,8 +309,17 @@ export function portalLogEntry(
     reps: number;
     rpe?: number | string | null;
     asPlanned?: boolean | null;
-  }[]
+  }[],
+  exerciseNames?: Record<string, string>
 ): PortalLogEntry {
+  const asked = new Map((log.prescription?.session.exercises ?? []).map((e) => [e.id, e.prescribedSets]));
+  /** What the set was when it was logged, from the log's own copy of the session. */
+  const then = (s: { programExerciseId?: string | null; setNumber: number }) => {
+    const rx = s.programExerciseId ? asked.get(s.programExerciseId) : undefined;
+    if (!rx?.length) return {};
+    const own = rx.find((ps) => ps.setNumber === s.setNumber);
+    return { ...((own ?? rx[rx.length - 1]).durationSeconds != null ? { timed: true } : {}), ...(own ? {} : { extra: true }) };
+  };
   return {
     sets: [...sets]
       .sort((a, b) => a.setNumber - b.setNumber)
@@ -317,6 +332,7 @@ export function portalLogEntry(
         reps: s.reps,
         rpe: num(s.rpe),
         asPlanned: s.asPlanned ?? false,
+        ...then(s),
       })),
     cardio: log.cardio ?? null,
     notes: log.notes ?? null,
@@ -324,9 +340,19 @@ export function portalLogEntry(
     readiness: log.readiness ?? null,
     flags: log.flags ?? null,
     prepDone: [...(log.prepDone ?? [])],
+    ...(exerciseNames && Object.keys(exerciseNames).length ? { exerciseNames } : {}),
     trainerFeedback: log.trainerFeedback ?? null,
     reviewedAt: log.reviewedAt instanceof Date ? log.reviewedAt.toISOString() : (log.reviewedAt ?? null),
   };
+}
+
+/**
+ * Exercises the client logged on a slot the coach has since given another one: the log keeps
+ * them, so the page needs their names (the session only names its own).
+ */
+export function swappedSince(sessions: readonly Pick<ProgramSession, "exercises">[], sets: readonly { programExerciseId?: string | null; exerciseId: string }[]): string[] {
+  const now = new Map(sessions.flatMap((s) => (s.exercises ?? []).map((e) => [e.id, e.exerciseId] as const)));
+  return [...new Set(sets.filter((s) => s.programExerciseId && now.has(s.programExerciseId) && now.get(s.programExerciseId) !== s.exerciseId).map((s) => s.exerciseId))];
 }
 
 /**

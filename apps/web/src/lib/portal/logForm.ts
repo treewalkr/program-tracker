@@ -94,10 +94,29 @@ export function cardioFormOf(c: PortalSession["cardio"]): CardioForm {
   return planForm(c);
 }
 
+/** A saved set on a slot the coach has given another exercise since: the one it was done with, no target of the new one. */
+const rowAsLogged = (r: PortalRow, s: PortalLogEntry["sets"][number], name: string | undefined): PortalRow => ({
+  ...r,
+  key: `${r.programExerciseId}:${s.extra ? "x" : ""}${s.setNumber}`,
+  exerciseId: s.exerciseId,
+  setNumber: s.setNumber,
+  type: s.type,
+  prescribedReps: null,
+  name: name ?? r.name,
+  rx: null,
+  timed: s.timed ?? false,
+  load: "kg",
+  ...(s.extra ? { extra: true } : {}),
+});
+
+/** The set was done with an exercise the coach has swapped out since. The portal has no swap of its own. */
+export const swappedOut = (r: Pick<PortalRow, "exerciseId" | "slotExerciseId">): boolean => r.exerciseId !== r.slotExerciseId;
+
 /**
  * Rows for the client's own saved log: each prescribed set shows what was saved
  * (a set left out reopens as missed), sets added on the day come back as extras.
- * A set saved as planned stays planned until it's edited.
+ * A set saved as planned stays planned until it's edited. When the coach has put another
+ * exercise in a slot since, its sets stay under the one they were done with (`swappedSince`).
  */
 export function rowsOfEntry(session: PortalSession, entry: PortalLogEntry): PortalRow[] {
   const saved = new Map(entry.sets.map((s) => [`${s.programExerciseId}:${s.setNumber}`, s]));
@@ -109,8 +128,15 @@ export function rowsOfEntry(session: PortalSession, entry: PortalLogEntry): Port
     const load: LoadMode = r.timed ? r.load : savedLoad(s.weightKg);
     return { ...r, weight, reps: s.reps, rpe: s.rpe ?? "", load, planned: s.asPlanned ? { weight: String(weight), reps: String(s.reps) } : undefined };
   };
+  const slots = new Map(session.exercises.map((e) => [e.id, e]));
+  const swapped = new Set(entry.sets.filter((s) => s.programExerciseId && slots.has(s.programExerciseId) && slots.get(s.programExerciseId)!.exerciseId !== s.exerciseId).map((s) => s.programExerciseId!));
   const base = rowsOfSession(session);
   for (const [i, r] of base.entries()) {
+    if (swapped.has(r.programExerciseId)) {
+      // the whole slot as it was logged, where its first set stood
+      if (base[i - 1]?.programExerciseId !== r.programExerciseId) out.push(...entry.sets.filter((s) => s.programExerciseId === r.programExerciseId).map((s) => fill(rowAsLogged(r, s, entry.exerciseNames?.[s.exerciseId]), s)));
+      continue;
+    }
     const key = `${r.programExerciseId}:${r.setNumber}`;
     const s = saved.get(key);
     if (s) used.add(key);
@@ -223,7 +249,7 @@ const timedSlots = (session: PortalSession) =>
  */
 export function setsMissingKg(session: PortalSession, rows: readonly PortalRow[]): PortalRow[] {
   const timed = timedSlots(session);
-  return rows.filter(toLog).filter((r) => r.load !== "bw" && !timed.has(r.programExerciseId) && !r.timed && isBlank(r.weight));
+  return rows.filter(toLog).filter((r) => r.load !== "bw" && !(r.timed ?? timed.has(r.programExerciseId)) && isBlank(r.weight));
 }
 
 /** The save payload, or why there's nothing to save yet. */
@@ -442,7 +468,7 @@ function overlay(fresh: PortalRow, was: PortalRow): PortalRow {
 
 /**
  * The coach put another exercise in this row's slot. The portal has no swap of its own, so
- * a stored row's exercise is always its slot's: any difference is the coach's.
+ * any difference is the coach's (a saved log's sets keep their exercise on both sides).
  */
 const swappedIn = (fresh: PortalRow, was: PortalRow) => !!was.exerciseId && fresh.exerciseId !== was.exerciseId;
 
@@ -467,7 +493,7 @@ export function mergeDraftRows(stored: PortalRow[], opened: PortalRow[]): { rows
     const skip = skipOf.get(f.programExerciseId);
     return skip && !row.exerciseSkip ? { ...row, exerciseSkip: skip } : row;
   });
-  const peIds = new Set(fresh.map((r) => r.programExerciseId));
+  const peIds = new Set(opened.map((r) => r.programExerciseId));
   for (const x of stored.filter((r) => r.extra && peIds.has(r.programExerciseId) && !swapped.has(r.programExerciseId))) {
     rows = withExtraSet(rows, x.programExerciseId, (n) => ({ ...x, key: `${x.programExerciseId}:x${n}`, setNumber: n }));
   }

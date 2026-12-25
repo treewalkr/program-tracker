@@ -460,8 +460,10 @@ export function mockPrepDone(programId: string, programSessionId: string | null 
 }
 
 /** Same rep limit as the API: over 200 only on a slot prescribed in seconds. */
-export function mockRepsCheck(programId: string, sets: readonly { programExerciseId?: string | null; reps: number }[]): void {
-  const issues = repsLimitIssues(sets, timedSlotIds({ weeks: state.programs.find((p) => p.id === programId)?.weeks ?? [] }));
+export function mockRepsCheck(programId: string, programSessionId: string | null | undefined, sets: readonly { programExerciseId?: string | null; reps: number }[]): void {
+  // …or that was when the log being corrected was written
+  const asLogged = programSessionId ? state.logs.flatMap((l) => (l.programId === programId && l.programSessionId === programSessionId && l.prescription ? [{ week: 0, sessions: [l.prescription.session] }] : [])) : [];
+  const issues = repsLimitIssues(sets, timedSlotIds({ weeks: [...(state.programs.find((p) => p.id === programId)?.weeks ?? []), ...asLogged] }));
   if (issues) throw Object.assign(validationError("invalid log"), { issues });
 }
 
@@ -1341,7 +1343,7 @@ const rawMockApi: TrainerApi = {
       if (issues.length) throw validationError(issues[0]);
     }
     const prepDone = mockPrepDone(input.programId, input.programSessionId, input.sets, input.prepDone);
-    mockRepsCheck(input.programId, input.sets);
+    mockRepsCheck(input.programId, input.programSessionId, input.sets);
     // Same rule as the API: this exact program session again; ad-hoc logs never are.
     const dupes = input.programSessionId
       ? state.logs

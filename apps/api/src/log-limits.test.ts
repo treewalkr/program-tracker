@@ -134,6 +134,36 @@ describe.skipIf(!dbUp)("a log's limits, from both loggers", () => {
     expect([later.status, later.body.error]).toEqual([422, "only this week's and last week's sessions can be logged"]);
   });
 
+  test("the coach swaps the exercise after the member logged it: the log names what was done, and still saves", async () => {
+    await db.delete(sessionLogs).where(eq(sessionLogs.clientId, clientId));
+    const sets = [{ programExerciseId: holdSlot, exerciseId: plank, setNumber: 1, reps: 300 }, { programExerciseId: holdSlot, exerciseId: plank, setNumber: 2, reps: 240 }];
+    expect((await post("/v1/portal/logs", { programSessionId: session, date: today, sets }, token)).status).toBe(201);
+    const [before] = await db.select().from(programs).where(eq(programs.id, programId));
+    const sessions = structuredClone(before.sessions);
+    const slot = sessions[0].sessions[0].exercises.find((e) => e.id === holdSlot)!;
+    slot.exerciseId = hang;
+    slot.prescribedSets = [{ setNumber: 1, type: "working", reps: 8, amrap: false }];
+    await db.update(programs).set({ sessions }).where(eq(programs.id, programId));
+    try {
+      const read = async () => {
+        const res = await app.handle(new Request("http://local/v1/portal/week", { headers: { cookie: `${CLIENT_COOKIE}=${token}` } }));
+        return ((await res.json()) as any).weeks[0].sessions.find((s: any) => s.id === session).log.entry;
+      };
+      const entry = await read();
+      const asDone = [{ exerciseId: plank, reps: 300, timed: true }, { exerciseId: plank, reps: 240, timed: true, extra: true }];
+      expect(entry.sets).toMatchObject(asDone);
+      const [{ name }] = await db.select({ name: exercises.name }).from(exercises).where(eq(exercises.id, plank));
+      expect(entry.exerciseNames).toEqual({ [plank]: name });
+      // the hold was seconds when it was logged: correcting the log still takes it
+      expect((await post("/v1/portal/logs", { programSessionId: session, date: today, sets, onDuplicate: "replace" }, token)).status).toBe(201);
+      // and again: the corrected log still says they were seconds
+      expect((await read()).sets).toMatchObject(asDone);
+      expect((await post("/v1/portal/logs", { programSessionId: session, date: today, sets, onDuplicate: "replace" }, token)).status).toBe(201);
+    } finally {
+      await db.update(programs).set({ sessions: before.sessions }).where(eq(programs.id, programId));
+    }
+  });
+
   test("every other set stops at 200, and the refusal names the set and why", async () => {
     const sets = [
       { programExerciseId: liftSlot, exerciseId: plank, setNumber: 1, reps: 200 },

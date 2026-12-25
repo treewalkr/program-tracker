@@ -19,6 +19,7 @@ import {
   cardioWeekTotals,
   profileOn,
   sessionDateIn,
+  swappedSince,
   weekSessions,
   type CardioTarget,
   type Equipment,
@@ -113,7 +114,7 @@ export async function loadPortalWeek(clientId: string, now = Date.now(), opts: {
     })
     .from(sessionLogs)
     .where(and(eq(sessionLogs.clientId, clientId), eq(sessionLogs.programId, program.id)));
-  const done = await withEntries(latestLogBySession(logs));
+  const done = await withEntries(latestLogBySession(logs), program);
   const hrVersions = await db.select().from(clientHrProfiles).where(eq(clientHrProfiles.clientId, clientId));
   const loads = { ...(await loadContext(clientId, program, startDate)), hrZones: profileOn(hrVersions, localDateOf(now))?.zones ?? null };
 
@@ -238,19 +239,23 @@ async function cardioThisWeek(clientId: string, target: CardioTarget | null, now
  * Each log carries what was logged: the client's own logs what they entered (sets, cardio,
  * readiness, flags, notes); a coach's log a read-only summary (figures and feedback only).
  */
-async function withEntries(done: Map<string, PortalSessionLog>): Promise<Map<string, PortalSessionLog>> {
+async function withEntries(done: Map<string, PortalSessionLog>, program: ProgramRow): Promise<Map<string, PortalSessionLog>> {
   const ids = [...done.values()].map((l) => l.id);
   if (ids.length === 0) return done;
   const [rows, sets] = await Promise.all([
     db.select().from(sessionLogs).where(inArray(sessionLogs.id, ids)),
     db.select().from(setLogs).where(inArray(setLogs.sessionLogId, ids)),
   ]);
+  // names only for exercises the coach has swapped out since: usually none, so usually no query
+  const gone = swappedSince(program.sessions.flatMap((w) => w.sessions), sets);
+  const names = gone.length ? await db.select({ id: exercises.id, name: exercises.name }).from(exercises).where(inArray(exercises.id, gone)) : [];
+  const namesIn = (own: { exerciseId: string }[]) => Object.fromEntries(names.filter((n) => own.some((s) => s.exerciseId === n.id)).map((n) => [n.id, n.name]));
   const out = new Map(done);
   for (const [sessionId, log] of done) {
     const row = rows.find((r) => r.id === log.id);
     if (!row) continue;
     const own = sets.filter((s) => s.sessionLogId === log.id);
-    out.set(sessionId, { ...log, entry: row.loggedBy === "client" ? portalLogEntry(row, own) : portalCoachLogEntry(row, own) });
+    out.set(sessionId, { ...log, entry: row.loggedBy === "client" ? portalLogEntry(row, own, namesIn(own)) : portalCoachLogEntry(row, own) });
   }
   return out;
 }

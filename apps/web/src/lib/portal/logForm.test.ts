@@ -350,6 +350,40 @@ describe("edit log: the client's own entry reopens", () => {
     ]);
   });
 
+  test("the coach swapped the exercise since: the saved sets stay under the one they were done with", () => {
+    const swapped: PortalSession = structuredClone(exerciseSession);
+    swapped.exercises[0] = { ...swapped.exercises[0], exerciseId: "ex-legpress", exerciseName: "Leg Press", prescribedSets: [{ setNumber: 1, type: "working", reps: 12, amrap: false, targetWeightKg: 180 }] };
+    swapped.exercises[1] = { ...swapped.exercises[1], exerciseId: "ex-row", exerciseName: "Row", prescribedSets: [{ setNumber: 1, type: "working", reps: 10, amrap: false, targetWeightKg: 40 }] };
+    const e = entry([
+      { pe: "pe1", ex: "ex-squat", n: 1, kg: 102.5, reps: 7, rpe: 8 },
+      { pe: "pe1", ex: "ex-squat", n: 3, kg: 90, reps: 5 },
+      { pe: "pe2", ex: "ex-plank", n: 1, kg: null, reps: 300, planned: true },
+    ]);
+    Object.assign(e.sets[1], { extra: true });
+    Object.assign(e.sets[2], { timed: true });
+    const s: PortalSession = { ...swapped, log: { id: "l1", loggedBy: "client", date: "2026-11-15", entry: { ...e, exerciseNames: { "ex-squat": "Back Squat", "ex-plank": "Plank" } } } };
+    const f = formOfSession(s, "2026-11-16");
+    expect(f.rows.map((r) => [r.key, r.name, r.exerciseId, r.weight, r.reps, r.rx, r.timed, r.exerciseId !== r.slotExerciseId])).toEqual([
+      ["pe1:1", "Back Squat", "ex-squat", 102.5, 7, null, false, true],
+      ["pe1:x3", "Back Squat", "ex-squat", 90, 5, null, false, true],
+      ["pe2:1", "Plank", "ex-plank", "", 300, null, true, true],
+    ]);
+    const built = buildPortalLog(s, f, true);
+    if (!("input" in built)) throw new Error("expected input");
+    expect(built.input.sets.map((x) => [x.programExerciseId, x.exerciseId, x.setNumber, x.weightKg, x.reps, x.asPlanned ?? false])).toEqual([
+      ["pe1", "ex-squat", 1, 102.5, 7, false],
+      ["pe1", "ex-squat", 3, 90, 5, false],
+      ["pe2", "ex-plank", 1, undefined, 300, true],
+    ]);
+    // a draft of that edit, begun before the swap, keeps its entries once and under the same exercise
+    // (the added set follows the exercise's last one, as after any coach edit)
+    const before: PortalSession = { ...exerciseSession, log: s.log };
+    const draft = formOfSession(before, "2026-11-16");
+    draft.rows[0].reps = 8;
+    const back = parsePortalDraft(portalDraftJson(draft), f.rows)!;
+    expect(back.rows.map((r) => [r.exerciseId, r.setNumber, r.weight, r.reps])).toEqual([["ex-squat", 1, 102.5, 8], ["ex-squat", 2, 90, 5], ["ex-plank", 1, "", 300]]);
+  });
+
   test("a draft over a saved log with an added set opens as it was: no coach edit, no second copy", () => {
     const logged: PortalSession = { ...exerciseSession, log: { id: "l1", loggedBy: "client", date: "2026-11-16", entry: entry([{ pe: "pe1", ex: "ex-squat", n: 1, kg: 100, reps: 6 }, { pe: "pe1", ex: "ex-squat", n: 2, kg: 100, reps: 6 }, { pe: "pe1", ex: "ex-squat", n: 3, kg: 90, reps: 5 }, { pe: "pe2", ex: "ex-plank", n: 1, kg: null, reps: 45 }]) } };
     const f = formOfSession(logged, "2026-11-16");

@@ -39,6 +39,7 @@
     sameForm,
     saveSummary,
     setLoad,
+    swappedOut,
     touchedExercises,
     type CellIssue,
     type PortalLogForm,
@@ -161,6 +162,13 @@
     return n === 1 ? t("log.needRepsOne") : t("log.needReps", { n });
   });
   const exerciseOf = (peId: string) => session?.exercises.find((e) => e.id === peId) ?? null;
+  /** The exercise as this form logs it: a saved log's own, when the coach has swapped the slot since. */
+  const loggedRow = (peId: string) => rows.find((r) => r.programExerciseId === peId);
+  const nameOf = (peId: string) => loggedRow(peId)?.name ?? exerciseOf(peId)?.exerciseName ?? "";
+  const swappedAt = (peId: string) => {
+    const r = loggedRow(peId);
+    return !!r && swappedOut(r);
+  };
   /**
    * The card's sets as they're done on the floor. A superset or circuit runs round by
    * round under a "Set N" header (extras last, under their own); a single exercise as built.
@@ -187,7 +195,7 @@
     return `${kind} · ${n === 1 ? t("log.roundsOne") : t("log.rounds", { n })}`;
   });
   /** Every exercise on a card, as the Next button names it: "SkiErg + Wall Ball". */
-  const blockName = (b: { memberIds: string[] }) => b.memberIds.map((id) => exerciseOf(id)?.exerciseName ?? "").join(" + ");
+  const blockName = (b: { memberIds: string[] }) => b.memberIds.map((id) => nameOf(id)).join(" + ");
   /** Movement prep: a checklist above the main sets, never counted. */
   const prepItems = $derived(
     session && !cardioSession
@@ -708,11 +716,14 @@
     toLoad: t("log.toLoad", { name: r.name, n: r.setNumber }),
   });
 
+  /** A bodyweight move's kg is added weight. */
+  const onBodyweight = (r: PortalRow) => !swappedOut(r) && !!exerciseOf(r.programExerciseId)?.bodyweight;
+
   /** "Target 6–8 reps · 100 kg · RPE 8" — the plan beside the cells, always with its unit. */
   function targetOf(r: PortalRow): string {
     const ex = exerciseOf(r.programExerciseId);
     const ps = ex?.prescribedSets.find((s) => s.setNumber === r.setNumber);
-    if (!ps || r.extra) return "";
+    if (!ps || r.extra || swappedOut(r)) return "";
     const [, ...rest] = setParts([ps], t);
     return [`${t("log.target")} ${setTarget(ps, t)}`, ...rest.filter((p) => !p.startsWith(t("rx.rest", { t: "" }).trim()))].join(" · ");
   }
@@ -910,14 +921,14 @@
           {#if groupKicker}<p class="kicker">{groupKicker}</p>{/if}
           <h2 id="ex-title" tabindex="-1">
             {#each block.memberIds as peId, i (peId)}
-              {#if i > 0}<span class="plus">{" + "}</span>{/if}<span lang={latinLang(exerciseOf(peId)?.exerciseName)}>{exerciseOf(peId)?.exerciseName ?? ""}</span>
+              {#if i > 0}<span class="plus">{" + "}</span>{/if}<span lang={latinLang(nameOf(peId))}>{nameOf(peId)}</span>
             {/each}
           </h2>
           {#if cardIssues.length > 0}
             <!-- what's flagged stays in sight while the panel is shut; a tap opens it at that exercise -->
             <ul class="tags">
               {#each cardIssues as is (`${is.kind}-${is.peId}`)}
-                {@const label = `${is.kind === "skip" ? t("log.tagSkipped") : t("log.tagPain")}${block.memberIds.length > 1 ? ` · ${exerciseOf(is.peId)?.exerciseName ?? ""}` : ""}`}
+                {@const label = `${is.kind === "skip" ? t("log.tagSkipped") : t("log.tagPain")}${block.memberIds.length > 1 ? ` · ${nameOf(is.peId)}` : ""}`}
                 <li>
                   <button type="button" class="tag" aria-controls="issues-panel" onclick={() => openIssue(is.peId)}>
                     <Pill tone={is.kind === "pain" ? "bad" : "neutral"}>{label}</Pill>
@@ -928,10 +939,15 @@
           {/if}
           {#each block.memberIds as peId (peId)}
             {@const ex = exerciseOf(peId)}
+            {#if swappedAt(peId)}
+              <!-- the target, cue and last time are the new exercise's: none of them speak about these sets -->
+              <p class="cue">{t("log.swappedSince", { now: ex?.exerciseName ?? "" })}</p>
+            {:else}
             {#if ex?.notes}<p class="cue"><span>{t("session.coachNote")}</span> {ex.notes}</p>{/if}
             {#if ex?.last}
               <!-- a reference to beat or match, not a suggestion: the coach sets the load -->
               <p class="last"><span>{t("log.last", { date: fmtShortDate(ex.last.date) })}{#if block.memberIds.length > 1}{" · "}<span lang={latinLang(ex.exerciseName)}>{ex.exerciseName}</span>{/if}</span> <span class="tnum">{lastSetText(ex.last, t)}</span></p>
+            {/if}
             {/if}
           {/each}
 
@@ -963,7 +979,7 @@
             <div class="adds" role="group" aria-label={t("log.addSet")}>
               <span class="adds-k" aria-hidden="true"><Icon name="plus" />{t("log.addSet")}</span>
               {#each addable as peId (peId)}
-                {@const name = exerciseOf(peId)?.exerciseName ?? ""}
+                {@const name = nameOf(peId)}
                 <button type="button" class="add add-ex" aria-label={`${t("log.addSet")} · ${name}`} lang={latinLang(name)} onclick={() => addSet(peId)}>{name}</button>
               {/each}
             </div>
@@ -982,7 +998,7 @@
                 {@const hurt = hurtOn(peId)}
                 {@const named = block.memberIds.length > 1}
                 <div class="issues" id={`issue-${peId}`} role={named ? "group" : undefined} aria-labelledby={named ? `issue-${peId}-name` : undefined}>
-                  {#if named}<p class="issue-name" id={`issue-${peId}-name`} lang={latinLang(ex?.exerciseName)}>{ex?.exerciseName ?? ""}</p>{/if}
+                  {#if named}<p class="issue-name" id={`issue-${peId}-name`} lang={latinLang(nameOf(peId))}>{nameOf(peId)}</p>{/if}
                   <div class="issue-btns">
                     <button type="button" class="chip" aria-pressed={!!skip} onclick={() => toggleSkip(peId)}>{skip ? t("log.unskip") : t("log.skip")}</button>
                     <button type="button" class="chip" class:bad={hurt} aria-pressed={hurt} onclick={() => (flags = toggleFlag(flags, peId, "pain"))}>{t("log.hurt")}</button>
@@ -1074,12 +1090,12 @@
           bind:value={() => kgCells.get(r.key, rows[i].weight, r.rx?.targetWeightKg), (v) => (rows[i].weight = kgCells.set(r.key, v))}
           mode={r.load}
           onmode={(m) => (rows = setLoad(rows, r.key, m))}
-          added={!!exerciseOf(r.programExerciseId)?.bodyweight}
+          added={onBodyweight(r)}
           id={`kg-${r.key}`}
           error={errors.weight}
           errorId={`kg-${r.key}-err`}
           text={loadText(r)}
-          label={`${r.name} ${t("log.set", { n: r.setNumber })}, ${exerciseOf(r.programExerciseId)?.bodyweight ? t("log.addedUnit", { unit: wUnit }) : wUnit}`} step={weightStepIn()} min={0} max={units.weight === "lb" ? 1300 : 600} from={r.rx?.targetWeightKg != null ? showLoad(r.rx.targetWeightKg) : null} />
+          label={`${r.name} ${t("log.set", { n: r.setNumber })}, ${onBodyweight(r) ? t("log.addedUnit", { unit: wUnit }) : wUnit}`} step={weightStepIn()} min={0} max={units.weight === "lb" ? 1300 : 600} from={r.rx?.targetWeightKg != null ? showLoad(r.rx.targetWeightKg) : null} />
       {/if}
       <LogStepper
         id={`reps-${r.key}`}
