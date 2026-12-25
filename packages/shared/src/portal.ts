@@ -26,6 +26,7 @@ import { cardioDone, cardioLogSec, cardioWeekTotals, isoWeekStart, sessionLoad, 
 import { zoneBpm, type HrZones } from "./hr";
 import { Vo2Protocol } from "./vo2max";
 import { localDateOf } from "./metrics";
+import { isSkippedLog, type SkippableLog } from "./skips";
 
 // ---------------------------------------------------------------------------
 // Client portal — what a client may see of their program. An explicit
@@ -123,7 +124,7 @@ export const PortalSessionLog = z.object({
   id: z.string(),
   loggedBy: LoggedBy,
   date: z.string(),
-  /** A cardio log marked "didn't do it": the session is resolved but not done (optional: older API builds don't send it). */
+  /** Marked "didn't do it" (`isSkippedLog`): the session is answered but not done (optional: older API builds don't send it). */
   skipped: z.boolean().optional(),
   /**
    * What was logged. The client's own log: what they entered. A coach's log (`loggedBy: "trainer"`):
@@ -585,7 +586,7 @@ export function portalSessions(
   return sessionsInSeqOrder(sessions).map((s) => portalSession(s, maxes, logOf(s.id), loads));
 }
 
-/** The latest log per program session (by date, then creation). A skipped cardio log says so. */
+/** The latest log per program session (by date, then creation). A skipped one says so (`isSkippedLog`; a strength log needs its sets for that). */
 export function latestLogBySession<
   L extends {
     id: string;
@@ -593,15 +594,14 @@ export function latestLogBySession<
     date: string;
     loggedBy: LoggedBy;
     createdAt?: string | Date;
-    cardio?: { skipped?: unknown } | null;
-  }
+  } & SkippableLog
 >(logs: readonly L[]): Map<string, PortalSessionLog> {
   const out = new Map<string, PortalSessionLog & { at: string }>();
   for (const l of logs) {
     if (!l.programSessionId) continue;
     const at = `${l.date}|${l.createdAt instanceof Date ? l.createdAt.toISOString() : (l.createdAt ?? "")}`;
     const prev = out.get(l.programSessionId);
-    const skipped = l.cardio?.skipped != null ? { skipped: true } : {};
+    const skipped = isSkippedLog(l) ? { skipped: true } : {};
     if (!prev || at > prev.at) out.set(l.programSessionId, { id: l.id, loggedBy: l.loggedBy, date: l.date, ...skipped, at });
   }
   return new Map([...out].map(([k, { at: _at, ...v }]) => [k, v]));

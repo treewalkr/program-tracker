@@ -50,6 +50,11 @@ describe("sessionLogTag", () => {
       text: "Not done · No time · Tue 24 Nov",
     });
   });
+  test("a strength session with every exercise skipped names each reason once, or none", () => {
+    const whole = (...reasons: ("pain" | "equipment")[]) => ({ date: "2026-11-24", kind: "exercises", sets: [], flags: [{ kind: "skipped" as const }, ...reasons.map((reason) => ({ kind: "skipped" as const, reason }))] });
+    expect(sessionLogTag([whole("pain", "equipment", "pain")])).toEqual({ done: false, text: "Not done · Pain or injury · No equipment · Tue 24 Nov" });
+    expect(sessionLogTag([whole()])).toEqual({ done: false, text: "Not done · Tue 24 Nov" });
+  });
   test("a real log next to a skip counts only the real one as logged", () => {
     expect(
       sessionLogTag([

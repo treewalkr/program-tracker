@@ -1,6 +1,6 @@
 import type { WeightUnit } from "@pt/shared";
 import { showWeight, weightUnit } from "./units.svelte";
-import { estimate1rm, mainLiftIds, prepTag, sessionTag, timedExerciseIds, timedSlotIds } from "@pt/shared";
+import { estimate1rm, isSkippedLog, mainLiftIds, prepTag, sessionTag, timedExerciseIds, timedSlotIds } from "@pt/shared";
 import type { ProgramDto, SessionLogDto } from "./api/types";
 import { logDateLabel, loggedSetLabel } from "./programLogs";
 import { cardioLine } from "./cardioLine";
@@ -126,6 +126,8 @@ export interface SessionRow {
   programName: string;
   kind: SessionLogDto["kind"];
   setCount: number;
+  /** Noted as not done (`isSkippedLog`): the row says so instead of its sets. */
+  notDone: boolean;
   /** "Prep 3/4": movement prep ticked of the session's items; null when the session had none. */
   prep: string | null;
   /** Sets per exercise, in the order first logged. */
@@ -211,6 +213,7 @@ export function sessionsByWeek(
       programName: programById.get(l.programId)?.name ?? "Program",
       kind: l.kind,
       setCount: l.sets.length,
+      notDone: isSkippedLog(l),
       // the session as it was logged (the snapshot), else as it is now
       prep:
         l.kind === "cardio" || !l.programSessionId

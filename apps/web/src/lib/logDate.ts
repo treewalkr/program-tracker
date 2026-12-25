@@ -1,4 +1,4 @@
-import { blockAnchorDate, blockWeekOfLog, isSkippedCardio, logWeekIndex, sessionsByWeekday, type CardioLog, type SessionKind, type SignalProgram } from "@pt/shared";
+import { blockAnchorDate, blockWeekOfLog, isSkippedLog, logWeekIndex, sessionsByWeekday, type SessionKind, type SignalProgram, type SkippableLog } from "@pt/shared";
 
 /**
  * The log page's date ↔ session link. Week windows are the block's 7-day
@@ -24,12 +24,10 @@ export interface DateProgram {
   weeks: { week: number; sessions: DateSession[] }[];
 }
 
-export interface DateLog {
+export interface DateLog extends SkippableLog {
   programId: string;
   date: string;
   programSessionId?: string | null;
-  /** Read only for its "not done" mark. */
-  cardio?: Pick<CardioLog, "skipped"> | null;
 }
 
 /** Why a session was picked for a date — the page turns it into the reason line. */
@@ -42,7 +40,7 @@ export type PickWhy =
   | "any-day"
   /** Placed on that weekday, but already logged. */
   | "logged"
-  /** Placed on that weekday: a cardio noted as not done. */
+  /** Placed on that weekday: noted as not done. */
   | "not-done"
   /** Nothing fits: the week's first session. */
   | "first"
@@ -101,7 +99,7 @@ const isLogged = (logs: DateLog[], sessionId: string) => logs.some((l) => l.prog
  */
 export function sessionMark(logs: DateLog[], programId: string, sessionId: string): { date: string; done: boolean } | null {
   const mine = logs.filter((l) => l.programId === programId && l.programSessionId === sessionId);
-  const done = mine.filter((l) => !isSkippedCardio(l.cardio));
+  const done = mine.filter((l) => !isSkippedLog(l));
   const date = (done.length ? done : mine).map((l) => l.date.slice(0, 10)).sort().at(-1);
   return date ? { date, done: done.length > 0 } : null;
 }

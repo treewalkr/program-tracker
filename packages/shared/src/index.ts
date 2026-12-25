@@ -6,6 +6,7 @@ export * from "./draftEdit";
 export * from "./placement";
 export * from "./ai";
 export * from "./cardio";
+export * from "./skips";
 export * from "./metrics";
 export * from "./dayIntensity";
 export * from "./signals";

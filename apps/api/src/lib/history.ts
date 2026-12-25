@@ -1,5 +1,5 @@
 import type { SessionLogRow, SetLogRow } from "@pt/db";
-import { estimate1rm, isPainFlag, isSkippedCardio, type SessionFlag } from "@pt/shared";
+import { estimate1rm, isPainFlag, logSkip, type SessionFlag } from "@pt/shared";
 import type { ExerciseHistoryEntry } from "../ai/prompt";
 
 export interface HistoryInput {
@@ -114,7 +114,6 @@ function fmtSet(p: ParsedSet): string {
 }
 
 function cardioText(c: NonNullable<LogRow["cardio"]>): string {
-  if (isSkippedCardio(c)) return `${c.modality} ${notDoneText(c)}`;
   const details = [
     c.durationMin != null ? `${c.durationMin} min` : null,
     c.hrZone != null ? `zone ${c.hrZone}` : null,
@@ -127,10 +126,8 @@ function cardioText(c: NonNullable<LogRow["cardio"]>): string {
   return details ? `${c.modality} ${details}` : c.modality;
 }
 
-/** "not done (pain)" — a cardio session the member or coach noted as skipped, and why. */
-function notDoneText(c: NonNullable<LogRow["cardio"]>): string {
-  return `not done (${c.skipped!.reason})`;
-}
+/** "not done (pain)" — a session the member or coach noted as skipped, and why. */
+const notDoneText = (skip: NonNullable<ReturnType<typeof logSkip>>): string => `not done${skip.reasons.length ? ` (${skip.reasons.join(", ")})` : ""}`;
 
 /** Monday (UTC calendar math, so TZ never shifts it) of an ISO date. */
 function weekStart(date: string): string {
@@ -241,8 +238,19 @@ export function renderTrainingLog({
   const label = (l: LogRow) =>
     (l.programSessionId && sessionLabels?.get(l.programSessionId)) || (l.kind === "cardio" ? "Cardio" : "Freestyle");
 
+  // the rows as they came: a set of an exercise outside the catalog still means the session was done
+  const setsOf = Map.groupBy(sets, (s) => s.sessionLogId);
+  const skipOf = (l: LogRow) => logSkip({ ...l, sets: setsOf.get(l.id) ?? [] });
+  /** "Run not done (time)", "Session 2 (Upper) not done (pain)" — null for a session that was done. */
+  const skipLine = (l: LogRow): string | null => {
+    const skip = skipOf(l);
+    return skip && `${l.cardio?.modality ?? label(l)} ${notDoneText(skip)}`;
+  };
+
   const logLine = (l: LogRow): string | null => {
     const extras = [readinessText(l), flagsText(l, nameById)].filter(Boolean).map((x) => ` | ${x}`).join("");
+    const skip = skipOf(l);
+    if (skip) return `${l.date} ${label(l)}: ${l.cardio ? `${l.cardio.modality} ` : ""}${notDoneText(skip)}${extras}`;
     if (l.kind === "cardio") return l.cardio ? `${l.date} ${label(l)}: ${cardioText(l.cardio)}${extras}` : null;
     const parsed = setsByLog.get(l.id) ?? [];
     if (parsed.length === 0) return null;
@@ -261,7 +269,7 @@ export function renderTrainingLog({
   }
 
   const verbatim = weeks.map((w) => w.logs.map(logLine).filter((x): x is string => x !== null));
-  const summaries = weeks.map((w) => summaryLine(w.start, w.logs, setsByLog, nameById));
+  const summaries = weeks.map((w) => summaryLine(w.start, w.logs, setsByLog, nameById, skipLine));
 
   const flagged = flagSummary(logs, nameById);
   const head = flagged ? [flagged] : [];
@@ -294,19 +302,19 @@ function summaryLine(
   start: string,
   logs: LogRow[],
   setsByLog: Map<string, ParsedSet[]>,
-  nameById: Map<string, string>
+  nameById: Map<string, string>,
+  skipLine: (l: LogRow) => string | null
 ): string | null {
   const chronological = [...logs].reverse();
   const exerciseCount = chronological.filter((l) => l.kind !== "cardio" && (setsByLog.get(l.id)?.length ?? 0) > 0).length;
-  const cardioLogs = chronological.filter((l) => l.kind === "cardio" && l.cardio).map((l) => l.cardio!);
-  const cardio = cardioLogs.filter((c) => !isSkippedCardio(c));
-  const notDone = cardioLogs.filter((c) => isSkippedCardio(c));
-  if (exerciseCount === 0 && cardioLogs.length === 0) return null;
+  const notDone = chronological.map(skipLine).filter((x): x is string => x !== null);
+  const cardio = chronological.filter((l) => l.kind === "cardio" && l.cardio && !skipLine(l)).map((l) => l.cardio!);
+  if (exerciseCount === 0 && cardio.length === 0 && notDone.length === 0) return null;
 
   const counts = [
     exerciseCount ? plural(exerciseCount, "exercise session") : null,
     cardio.length ? `${cardio.length} cardio` : null,
-    ...notDone.map((c) => `${c.modality} ${notDoneText(c)}`),
+    ...notDone,
   ].filter(Boolean);
 
   const lifts = byExercise(chronological.flatMap((l) => (l.kind === "cardio" ? [] : setsByLog.get(l.id) ?? []))).map(

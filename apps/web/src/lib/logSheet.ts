@@ -1,4 +1,4 @@
-import { LOG_REPS_MAX, LOG_SECONDS_MAX, LOG_SETS_PER_SLOT, resolveLoadKg, type PrescribedSet, type SetType, type SkipReason } from "@pt/shared";
+import { isSkippedLog, LOG_REPS_MAX, LOG_SECONDS_MAX, LOG_SETS_PER_SLOT, resolveLoadKg, type PrescribedSet, type SetType, type SkippableLog, type SkipReason } from "@pt/shared";
 import { parseFlags, parseReadiness, readinessRated, type ExerciseFlags, type ReadinessForm } from "./logFlags";
 import { showWeight, weightUnit } from "./units.svelte";
 import type { LoadMode } from "./loadMode";
@@ -465,18 +465,20 @@ export interface LoggedMark {
   setCount: number;
   /** The client logged it themselves, in the portal. */
   byClient: boolean;
+  /** Noted as not done (`isSkippedLog`). */
+  notDone: boolean;
 }
 
 /** programSessionId → its logs in one program, newest first. Ad-hoc logs (no session) are left out. */
 export function loggedBySession(
-  logs: { id: string; programId: string; programSessionId?: string | null; date: string; sets: unknown[]; loggedBy?: string }[],
+  logs: (SkippableLog & { id: string; programId: string; programSessionId?: string | null; date: string; sets: unknown[]; loggedBy?: string })[],
   programId: string
 ): Map<string, LoggedMark[]> {
   const out = new Map<string, LoggedMark[]>();
   for (const l of logs) {
     if (l.programId !== programId || !l.programSessionId) continue;
     const list = out.get(l.programSessionId) ?? [];
-    list.push({ id: l.id, date: l.date.slice(0, 10), setCount: l.sets.length, byClient: l.loggedBy === "client" });
+    list.push({ id: l.id, date: l.date.slice(0, 10), setCount: l.sets.length, byClient: l.loggedBy === "client", notDone: isSkippedLog(l) });
     out.set(l.programSessionId, list);
   }
   for (const list of out.values()) list.sort((a, b) => b.date.localeCompare(a.date));

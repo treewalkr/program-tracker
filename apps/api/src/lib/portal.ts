@@ -18,6 +18,7 @@ import {
   portalCardioLog,
   cardioWeekTotals,
   profileOn,
+  isSkippedLog,
   sessionDateIn,
   swappedSince,
   weekSessions,
@@ -110,7 +111,6 @@ export async function loadPortalWeek(clientId: string, now = Date.now(), opts: {
       date: sessionLogs.date,
       loggedBy: sessionLogs.loggedBy,
       createdAt: sessionLogs.createdAt,
-      cardio: sessionLogs.cardio,
     })
     .from(sessionLogs)
     .where(and(eq(sessionLogs.clientId, clientId), eq(sessionLogs.programId, program.id)));
@@ -239,6 +239,7 @@ async function cardioThisWeek(clientId: string, target: CardioTarget | null, now
 /**
  * Each log carries what was logged: the client's own logs what they entered (sets, cardio,
  * readiness, flags, notes); a coach's log a read-only summary (figures and feedback only).
+ * A log that says the session wasn't done is marked so (`isSkippedLog`, which needs the sets).
  */
 async function withEntries(done: Map<string, PortalSessionLog>, program: ProgramRow): Promise<Map<string, PortalSessionLog>> {
   const ids = [...done.values()].map((l) => l.id);
@@ -256,7 +257,8 @@ async function withEntries(done: Map<string, PortalSessionLog>, program: Program
     const row = rows.find((r) => r.id === log.id);
     if (!row) continue;
     const own = sets.filter((s) => s.sessionLogId === log.id);
-    out.set(sessionId, { ...log, entry: row.loggedBy === "client" ? portalLogEntry(row, own, namesIn(own)) : portalCoachLogEntry(row, own) });
+    const skipped = isSkippedLog({ ...row, sets: own }) ? { skipped: true } : {};
+    out.set(sessionId, { ...log, ...skipped, entry: row.loggedBy === "client" ? portalLogEntry(row, own, namesIn(own)) : portalCoachLogEntry(row, own) });
   }
   return out;
 }

@@ -6,6 +6,7 @@
   import {
     deloadRulesText,
     formatPatternBalance,
+    isSkippedLog,
     MAX_AI_BLOCK_WEEKS,
     nextSeq,
     profileOn,
@@ -662,6 +663,8 @@
                   <span class="od">{logDateLabel(l.date)}</span>
                   {#if l.kind === "cardio"}
                     <span class="oc" class:skipped={!!l.cardio?.skipped}>{cardioLine(l.cardio)}{#if l.cardio?.skipped} · not done{/if}</span>
+                  {:else if isSkippedLog(l)}
+                    <span class="oc skipped">Not done</span>
                   {:else}
                     {#each l.sets as d, di (di)}<span class="oc">{nameOf(d.exerciseId)} {loggedSetLabel(d, false)}</span>{/each}
                   {/if}

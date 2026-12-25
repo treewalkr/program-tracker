@@ -11,6 +11,7 @@ import {
   logPrepCheck,
   profileOn,
   repsLimitIssues,
+  skipsWholeSession,
   swappedSince,
   timedSlotIds,
   upgradeCardioLog,
@@ -23,6 +24,7 @@ import {
   type LogPrescription,
   type ProgramWeek,
   type ReviewFieldsOf,
+  type SkippableLog,
 } from "@pt/shared";
 import { queueSignalsForOutbox } from "./signals-service";
 
@@ -85,16 +87,18 @@ export const SessionLogFields = z.object({
     .max(LOG_SETS_MAX),
 });
 
-/** Same four cardio rules as the shared SessionLog (domain.ts). */
+const NO_SETS = "exercise log requires at least 1 set";
+
+/** Same kind rules as the shared SessionLog (domain.ts). Which exercises a log with no sets must skip, createSessionLog checks. */
 export function refineLogKind(
-  val: { kind: SessionKind; cardio?: unknown; sets: unknown[] },
+  val: { kind: SessionKind; cardio?: unknown; sets: unknown[]; flags?: SkippableLog["flags"] },
   ctx: z.RefinementCtx
 ): void {
   if (val.kind === "exercises") {
-    if (val.sets.length < 1) {
+    if (val.sets.length < 1 && !val.flags?.some((f) => f.kind === "skipped")) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "exercise log requires at least 1 set",
+        message: NO_SETS,
         path: ["sets"],
       });
     }
@@ -317,8 +321,14 @@ export async function createSessionLog({
 
   // Movement prep is a checklist: a set on a prep slot is refused, so no logged-set metric ever sees prep.
   // Only the session's prep slot ids are kept as ticks.
-  const { prepSets, prepDone } = logPrepCheck(findProgramSession(program.sessions, input.programSessionId), input.sets, input.prepDone);
+  const session = findProgramSession(program.sessions, input.programSessionId);
+  const { prepSets, prepDone } = logPrepCheck(session, input.sets, input.prepDone);
   if (prepSets.length) return { outcome: "prep_sets", ids: prepSets };
+
+  // A strength log holds no sets only when the whole session was skipped, exercise by exercise.
+  if (input.kind === "exercises" && input.sets.length === 0 && !skipsWholeSession(session, input.flags)) {
+    return { outcome: "invalid", issues: z.treeifyError(new z.ZodError([{ code: "custom", path: ["sets"], message: NO_SETS, input: input.sets }])) };
+  }
 
   // Only a slot prescribed in seconds takes more than a set's worth of reps.
   let issues = repsLimitIssues(input.sets, timedSlotIds({ weeks: program.sessions }));

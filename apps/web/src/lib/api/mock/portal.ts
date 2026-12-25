@@ -35,7 +35,7 @@ import {
   type PortalPermission,
 } from "@pt/shared";
 import { uuid } from "$lib/uuid";
-import { mockExerciseName, mockLogPrescription, mockPrepDone, mockRepsCheck, mockState } from "./api";
+import { mockExerciseName, mockLogPrescription, mockPrepDone, mockRepsCheck, mockSkipCheck, mockState } from "./api";
 import { exercises } from "./data";
 import { nokClient, trainerClient } from "./data";
 import { withKindAlias } from "./kindAlias";
@@ -152,7 +152,7 @@ export function mockPortalWeek(now = Date.now(), scenario = mockScenario()): Por
   const maxes = mockState.clients.find((c) => c.id === CLIENT_ID)?.oneRepMaxes ?? null;
   const mine = mockState.logs.filter((l) => l.clientId === CLIENT_ID && l.programId === program.id);
   const done = latestLogBySession(
-    mine.map((l) => ({ id: l.sessionLogId, programSessionId: l.programSessionId ?? null, date: l.date, loggedBy: l.loggedBy ?? "trainer", cardio: l.cardio ?? null })),
+    mine.map((l) => ({ id: l.sessionLogId, programSessionId: l.programSessionId ?? null, date: l.date, loggedBy: l.loggedBy ?? "trainer", kind: l.kind, cardio: l.cardio ?? null, flags: l.flags ?? null, sets: l.sets })),
   );
   // like the API: the client's own log carries what they entered; a coach's log, a read-only summary
   const namesIn = (sets: Parameters<typeof swappedSince>[1]) => Object.fromEntries(swappedSince(program.weeks.flatMap((w) => w.sessions), sets).map((id) => [id, mockExerciseName(id)]));
@@ -333,6 +333,7 @@ const rawMockPortalApi: PortalApi = {
     if (input.date > today) throw fail(422, "date is in the future");
     const earliest = lastWeek ? ctx.lastWeekStart! : ctx.startDate;
     if (input.date < earliest) throw fail(422, lastWeek ? "date is before last week" : "date is before this week");
+    mockSkipCheck(ctx.program.id, input);
     const prepDone = mockPrepDone(ctx.program.id, input.programSessionId, input.sets, input.prepDone);
     const overPlan = mockRepsCheck(ctx.program.id, input.programSessionId, input.sets);
     const dupes = mockState.logs.filter(

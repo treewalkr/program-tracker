@@ -72,7 +72,7 @@
           const id = `${spec.id}-${i + 1}-${k}`;
           const skipped = spec.all ? spec.all === 'missed' : spec.skipped ? spec.skipped.includes(date) : r() < (spec.skip ?? 0.15);
           const notDone = CARDIO.test(name) && !!spec.notDone?.includes(date);
-          if (notDone) return { id, name, status: 'skipped', planned: true, kind: 'cardio', skipReason: 'time' };
+          if (notDone) return { id, name, status: 'skipped', planned: true, kind: 'cardio', skipReasons: ['time'] };
           const status: StripSession['status'] =
             date > today
               ? 'upcoming'

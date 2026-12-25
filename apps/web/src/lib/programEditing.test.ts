@@ -1,10 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import type { ProgramWeek } from "@pt/shared";
-import { addProgramWeek, removeProgramWeek, removeWeekRefusal } from "./programEditing";
+import { addProgramWeek, logChecks, removeProgramWeek, removeWeekRefusal } from "./programEditing";
 
 const wk = (week: number, name: string, rotation?: "A" | "B") =>
   ({ week, ...(rotation ? { rotation } : {}), sessions: [{ id: `s${week}`, name, seq: 1, order: 0, kind: "exercises", weekday: 1, exercises: [] }] }) as unknown as ProgramWeek;
 const plan = (dirs: string[]) => ({ plannedWeeks: dirs.length, phase: "accumulation", weeks: dirs.map((directive, i) => ({ week: i + 1, directive })) }) as never;
+
+test("a week whose session was noted as not done stays protected, but its tab counts nothing logged", () => {
+  const skipped = { id: "l1", kind: "exercises", sets: [], flags: [{ kind: "skipped" }] };
+  const done = { id: "l2", kind: "exercises", sets: [{}], flags: null };
+  const weeks = [wk(1, "A"), wk(2, "B")];
+  const checks = logChecks(() => ({ bySession: new Map([["s1", [skipped]], ["s2", [done, skipped]]]), otherByWeek: new Map(), total: 3 }) as never, () => weeks);
+  expect(weeks.map((w, i) => checks.weekLogCount(w, i))).toEqual([0, 1]);
+  expect(weeks.map((w) => checks.hasLogs(w.week))).toEqual([true, true]);
+});
 
 describe("program weeks: add and remove", () => {
   test("add copies the last week that isn't a deload, and its block-plan line", () => {

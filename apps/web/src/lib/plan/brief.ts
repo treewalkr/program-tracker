@@ -3,6 +3,7 @@ import {
   MAX_AI_BLOCK_WEEKS,
   MIN_BLOCK_WEEKS,
   fillLockedWeeks,
+  isSkippedLog,
   loggedWeeks,
   mentionsAlternating,
   weekRangeLabel,
@@ -417,7 +418,7 @@ export function briefEvidence(program: ProgramDto | null, logs: readonly Session
   }
   const week = weekOf(program as unknown as SignalProgram, logs as unknown as Parameters<typeof weekOf>[1], now);
   const planned = program.weeks.filter((w) => w.week <= week).reduce((n, w) => n + w.sessions.length, 0);
-  const done = logs.filter((l) => l.programId === program.id).length;
+  const done = logs.filter((l) => l.programId === program.id && !isSkippedLog(l)).length;
   if (planned > 0) out.push({ label: "Sessions", value: `${done} / ${planned}`, tone: "", src: `through week ${Math.min(week, program.weeks.length)}` });
   const rpes = pulse.map((w) => w.avgRpe).filter((r): r is number => r != null);
   if (rpes.length) out.push({ label: "Avg RPE", value: (rpes.reduce((x, y) => x + y, 0) / rpes.length).toFixed(1), tone: "", src: `${rpes.length} week${rpes.length === 1 ? "" : "s"} logged` });

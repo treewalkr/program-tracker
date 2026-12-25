@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { PortalSession } from "@pt/shared";
 import { EMPTY_READINESS, setFlagNote, toggleFlag } from "$lib/logFlags";
-import { setSkipReason, skipExercise, withExtraSet, withoutExtra } from "$lib/logSheet";
+import { setSkipReason, skipExercise, unskipExercise, withExtraSet, withoutExtra } from "$lib/logSheet";
 import { buildPortalLog, cachedLastWeekSession, cachedSession, cachedWeekDto, cardioFormOf, defaultLogDate, draftWrite, extraRow, formOfSession, parsePortalDraft, portalDraftKey, portalWeekCacheJson, portalWeekDtoCacheJson, portalDraftJson, readPortalDraft, rowsOfSession, sameForm, saveSummary, setLoad, setsMissingKg, touchedExercises, type PortalLogForm, type PortalRow } from "./logForm";
 import * as logForm from "./logForm";
 
@@ -475,6 +475,77 @@ describe("skip, something hurt, missed set", () => {
   });
 });
 
+describe("every exercise skipped: the session is noted as not done", () => {
+  const skipAll = (s: PortalSession, over: Partial<PortalLogForm> = {}) =>
+    form(s, { rows: s.exercises.reduce((rows, e) => skipExercise(rows, e.id), rowsOfSession(s)), ...over });
+
+  test("it saves with no sets, each skip and its reason, and the button knows", () => {
+    const f = skipAll(exerciseSession);
+    f.rows = setSkipReason(f.rows, "pe1", "pain");
+    expect(saveSummary(exerciseSession, f)).toMatchObject({ sets: 0, skipped: true });
+    expect(buildPortalLog(exerciseSession, f, false)).toEqual({
+      input: {
+        programSessionId: "ps1", date: "2026-11-16", kind: "exercises", sets: [], notes: undefined,
+        flags: [
+          { programExerciseId: "pe1", exerciseId: "ex-squat", kind: "skipped", reason: "pain" },
+          { programExerciseId: "pe2", exerciseId: "ex-plank", kind: "skipped" },
+        ],
+      },
+      sets: 0,
+      skipped: true,
+    });
+  });
+
+  test("sets missed one by one, or one exercise not skipped, still ask for a set", () => {
+    const missed = form(exerciseSession);
+    missed.rows = missed.rows.map((r) => ({ ...r, skipped: true }));
+    expect(saveSummary(exerciseSession, missed).skipped).toBe(false);
+    expect(buildPortalLog(exerciseSession, missed, false)).toEqual({ error: "nothing" });
+    const half = form(exerciseSession);
+    half.rows = skipExercise(half.rows, "pe1").map((r) => ({ ...r, skipped: true }));
+    expect(buildPortalLog(exerciseSession, half, false)).toEqual({ error: "nothing" });
+  });
+
+  test("a skipped exercise beside a logged one is a normal log", () => {
+    const f = form(exerciseSession);
+    f.rows = skipExercise(f.rows, "pe1");
+    expect(buildPortalLog(exerciseSession, f, false)).toMatchObject({ sets: 1, skipped: false });
+  });
+
+  test("a skipped cardio says so too", () => {
+    const f = form(cardio);
+    f.cardio = { ...f.cardio, skipped: { reason: "time" } } as typeof f.cardio;
+    expect(buildPortalLog(cardio, f, false)).toMatchObject({ sets: 0, skipped: true });
+  });
+
+  test("reopened, one skip undone and its sets logged, it saves as a session done", () => {
+    const saved: PortalSession = {
+      ...exerciseSession,
+      log: {
+        id: "l1", loggedBy: "client", date: "2026-11-15", skipped: true,
+        entry: {
+          sets: [], cardio: null, notes: null, perceivedEnergy: null, readiness: null,
+          flags: [
+            { programExerciseId: "pe1", exerciseId: "ex-squat", kind: "skipped", reason: "time" },
+            { programExerciseId: "pe2", exerciseId: "ex-plank", kind: "skipped" },
+          ],
+        },
+      },
+    };
+    const f = formOfSession(saved, "2026-11-16");
+    expect(buildPortalLog(saved, f, true)).toMatchObject({ sets: 0, skipped: true });
+    const undone = { ...f, rows: unskipExercise(f.rows, "pe1") };
+    expect(buildPortalLog(saved, undone, true)).toMatchObject({
+      skipped: false,
+      input: {
+        onDuplicate: "replace",
+        sets: [{ programExerciseId: "pe1", setNumber: 1, weightKg: 100 }, { programExerciseId: "pe1", setNumber: 2, weightKg: 100 }],
+        flags: [{ programExerciseId: "pe2", kind: "skipped" }],
+      },
+    });
+  });
+});
+
 describe("offline: the opened week is kept on this phone", () => {
   const week = { week: 2, startDate: "2026-11-16", endDate: "2026-11-22", loggable: true, sessions: [exerciseSession] };
   test("a cached week opens its session again while the week lasts", () => {
@@ -774,7 +845,7 @@ describe("movement prep on the portal log", () => {
     const built = buildPortalLog(withPrep, f, false);
     if (!("input" in built)) throw new Error("expected a payload");
     expect(built.input.prepDone).toEqual(["pp2"]);
-    expect(saveSummary(withPrep, f)).toEqual({ sets: 3, prep: { done: 1, total: 2 } });
+    expect(saveSummary(withPrep, f)).toEqual({ sets: 3, skipped: false, prep: { done: 1, total: 2 } });
     expect(saveSummary(exerciseSession, form(exerciseSession)).prep).toBeNull();
   });
 

@@ -521,6 +521,23 @@ describe.skipIf(!dbUp)("portal week and logs", () => {
     expect((await call("DELETE", `/v1/portal/logs/${trainerLog.id}`, { token })).status).toBe(404);
   });
 
+  test("a session with every exercise skipped saves as not done, tells the coach about pain, and can be done after all", async () => {
+    const [mine] = await db.select().from(sessionLogs).where(and(eq(sessionLogs.clientId, clientId), eq(sessionLogs.programSessionId, s1)));
+    const skip = { programExerciseId: slot1, exerciseId: squatId, kind: "skipped", reason: "pain" };
+    await db.delete(signalOutbox).where(like(signalOutbox.signalId, `pain-flag:${clientId}:%`));
+    const saved = await call("POST", "/v1/portal/logs", { token, body: logBody(s1, { sets: [], flags: [skip], onDuplicate: "replace", expectedLogId: mine.id }) });
+    expect(saved.status).toBe(201);
+    const logOf = async () => (await call("GET", "/v1/portal/week", { token })).body.weeks[0].sessions.find((s: any) => s.id === s1).log;
+    expect(await logOf()).toMatchObject({ id: saved.body.id, skipped: true, entry: { sets: [], flags: [skip] } });
+    expect(await db.select().from(signalOutbox).where(like(signalOutbox.signalId, `pain-flag:${clientId}:%`))).toHaveLength(1);
+    // no sets and no skip is still refused, and says so in words the app knows
+    const bare = await call("POST", "/v1/portal/logs", { token, body: logBody(s1, { sets: [], onDuplicate: "replace" }) });
+    expect([bare.status, bare.body.error]).toEqual([422, "invalid log"]);
+    const done = await call("POST", "/v1/portal/logs", { token, body: logBody(s1, { onDuplicate: "replace", expectedLogId: saved.body.id }) });
+    expect(done.status).toBe(201);
+    expect((await logOf()).skipped).toBeUndefined();
+  });
+
   test("a stale replace (it names a log that's since been replaced) is a 409 with the newer log", async () => {
     const ofS1 = () => db.select().from(sessionLogs).where(and(eq(sessionLogs.clientId, clientId), eq(sessionLogs.programSessionId, s1)));
     const [before] = await ofS1();

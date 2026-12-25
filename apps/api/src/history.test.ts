@@ -166,6 +166,17 @@ describe("renderTrainingLog", () => {
     );
   });
 
+  test("a strength session with every exercise skipped reads as not done, and isn't counted as an exercise session", () => {
+    const skip = (exerciseId: string, reason: "pain" | "time") => ({ programExerciseId: null, exerciseId, kind: "skipped" as const, reason });
+    const logs = [{ ...exerciseLog("b", "2026-11-05", "ps-1"), flags: [skip("ex-squat", "pain"), skip("ex-bench", "time")] }, exerciseLog("a", "2026-11-03", "ps-1")];
+    const sets = [s("a", "ex-bench", 1, "80", 5)];
+    const render = (l: typeof logs, budgetTokens?: number) => renderTrainingLog({ logs: l, sets, catalog: logCatalog, sessionLabels, budgetTokens });
+    const [flagged, ...lines] = render(logs).split("\n");
+    expect(lines).toEqual(["2026-11-05 Session 1 (Lower): not done (pain, time) | skipped (pain) Squat; skipped (time) Bench", "2026-11-03 Session 1 (Lower): Bench 80×5"]);
+    const old = [flagged, "Week of 2026-11-02 (summary): 1 exercise session, Session 1 (Lower) not done (pain, time); Bench best 80×5, 1 set, 400 kg"].join("\n");
+    expect(render(logs, estimateTokens(old))).toBe(old);
+  });
+
   test("a cardio noted not done reads as not done with its reason, and isn't counted as cardio done", () => {
     const logs = [
       cardioLog("b", "2026-11-05", { modality: "Run", skipped: { reason: "pain" } }, "pc-1"),

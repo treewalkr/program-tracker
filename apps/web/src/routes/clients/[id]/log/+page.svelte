@@ -27,7 +27,7 @@
     type SessionLogDto,
     type SessionLogInput,
   } from "$lib/api/types";
-  import { groupKind, logToInput, mainWork, type ProgramWeek, movementPrep, oneRepMaxKg, prepTag, sessionTag, sessionsByWeekday, timedExerciseIds, timedSlotIds, type Equipment, type ExerciseRole } from "@pt/shared";
+  import { groupKind, isSkippedLog, logToInput, mainWork, type ProgramWeek, movementPrep, oneRepMaxKg, prepTag, sessionTag, sessionsByWeekday, skipsWholeSession, timedExerciseIds, timedSlotIds, type Equipment, type ExerciseRole } from "@pt/shared";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { chipFor, coachSheet, historySets, suggestionNote, type Suggestion } from "$lib/logCoach";
   import { dateForSession, linkedPick, openingPick, sessionForDate, sessionMark, weekMismatch, type SessionPick } from "$lib/logDate";
@@ -242,16 +242,17 @@
     savedLogId && counts.logged + counts.skipped === 0 ? (logged.get(sessionId)?.find((l) => l.id === savedLogId) ?? null) : null
   );
   const tally = $derived(
-    justSaved
-      ? `Logged · ${justSaved.setCount} ${justSaved.setCount === 1 ? "set" : "sets"}`
-      : [`${counts.logged} logged`, counts.skipped ? `${counts.skipped} skipped` : "", counts.open ? `${counts.open} open` : ""]
-          .filter(Boolean)
-          .join(" · ")
+    justSaved?.notDone
+      ? "Noted as not done"
+      : justSaved
+        ? `Logged · ${justSaved.setCount} ${justSaved.setCount === 1 ? "set" : "sets"}`
+        : [`${counts.logged} logged`, counts.skipped ? `${counts.skipped} skipped` : "", counts.open ? `${counts.open} open` : ""]
+            .filter(Boolean)
+            .join(" · ")
   );
+  const wasNotDone = (logId: string) => pastLogs.some((l) => l.id === logId && isSkippedLog(l));
   /** Warn about an earlier log, never about the one just saved here. */
   const loggedNote = $derived(sessionLogged && sessionLogged.id !== savedLogId ? sessionLogged : null);
-  /** False when that log is a cardio noted as not done. */
-  const loggedNoteDone = $derived(pastLogs.find((l) => l.id === loggedNote?.id)?.cardio?.skipped == null);
   const prefillable = $derived(rows.some((r) => !r.skipped && isBlank(r.reps) && r.rx));
   const labels = $derived(rowLabels(rows, nameOf));
   const blocks = $derived(blocksOf(rows));
@@ -286,6 +287,8 @@
     sessionId ? weekSessionsList.find((ws) => ws.id === sessionId)?.session ?? null : null
   );
   const isCardioSession = $derived(selectedSession?.kind === "cardio");
+  /** Every exercise is skipped whole and nothing else is entered: the save notes the session as not done (`skipsWholeSession`). */
+  const wholeSkip = $derived(counts.logged === 0 && skipsWholeSession(selectedSession, sessionFlags(rows, {})));
   /** The date sits outside the session's week (#11): say which week the log counts for. Never blocks a save. */
   const mismatch = $derived(program && sessionId ? weekMismatch(program, pastLogs, selectedWeekNumber, sessionId, date, today) : null);
   /** The same slot in the date's week, for "Log Week 2's Session 3"; null when that week isn't written. */
@@ -903,6 +906,11 @@
       ? [{ tone: "muted", text: `Replaced the ${saved.replaced.map((l) => fmtDay(l.date)).join(", ")} log` }]
       : [];
     if (p.sent === null && p.input.cardio?.skipped) return { title: `${name} noted as not done`, counts: "doesn't count toward this week's cardio, and isn't missed", notes: replaced };
+    if (p.sent?.length === 0) {
+      // the title says every exercise was skipped: only what was flagged is left to name
+      const notes = recapNotes({ ...saveRecap(p.snapshot.rows, p.snapshot.flags), skipped: [] }, nameOf);
+      return { title: `${name} noted as not done`, counts: "doesn't count as done, and isn't missed", notes: [...notes, ...replaced] };
+    }
     if (p.sent === null) return { title: `${name} logged`, counts: "counts toward this week's cardio", notes: replaced };
     const r = saveRecap(p.snapshot.rows.map(asSent), p.snapshot.flags);
     const prep = prepTag(selectedSession?.exercises, p.snapshot.prepDone);
@@ -955,9 +963,9 @@
   async function save() {
     const filled = rowsToSave(rows.map(asSent));
     if (!program || !sessionId) return;
-    if (filled.length === 0) {
+    if (filled.length === 0 && !wholeSkip) {
       error = rows.length > 0 && rows.every((r) => r.skipped)
-        ? "Every set is marked skipped — there is nothing to log."
+        ? "Every set is marked skipped. Skip each exercise to note the session as not done, or enter a set."
         : `Enter at least one set — ${weightUnit()} or reps.`;
       return;
     }
@@ -1022,7 +1030,8 @@
     const preview = ask.preview;
     closeAsk();
     rows = preview;
-    await save();
+    // every exercise skipped: the sheet's own Save notes it as not done, never this button
+    if (!wholeSkip) await save();
   }
 
   /** A card's name by its slot, for the summary's links. */
@@ -1636,7 +1645,7 @@
           {/if}
           {#if loggedNote}
             <Note tone="warn" role="note">
-              {loggedNoteDone ? "Already logged" : "Noted as not done"} {fmtDay(loggedNote.date)}{isCardioSession ? "" : ` · ${loggedNote.setCount} sets`}{#if loggedNote.byClient}{" "}<span class="pill neutral by-client">by member</span>{/if}.
+              {loggedNote.notDone ? "Noted as not done" : "Already logged"} {fmtDay(loggedNote.date)}{isCardioSession || loggedNote.notDone ? "" : ` · ${loggedNote.setCount} sets`}{#if loggedNote.byClient}{" "}<span class="pill neutral by-client">by member</span>{/if}.
               Saving again asks whether to {canReplace(loggedNote.id) ? "replace it" : "keep both"}.
             </Note>
           {/if}
@@ -2008,7 +2017,7 @@
             </button>
           {/if}
           <Button variant={dirty ? "primary" : "default"} type="submit" id="log-save" disabled={saving} aria-keyshortcuts={isMac ? "Meta+Enter" : "Control+Enter"}>
-            {saving ? "Saving…" : "Save session"}
+            {saving ? "Saving…" : wholeSkip ? "Save as not done" : "Save session"}
           </Button>
         </div>
       </div>
@@ -2074,16 +2083,16 @@
       {/if}
       {#if !ask.pending && ask.summary && !ask.summary.openAmrap}
         <p class="ask-sub">
-          {ask.summary.sets === 0 ? "Nothing to log yet — every set is skipped." : "Some cells need fixing before this can be logged."}
+          {ask.summary.sets === 0 ? (wholeSkip ? "Every exercise is skipped, so nothing was done as prescribed. Save on the sheet notes the session as not done." : "Nothing to log yet — every set is skipped.") : "Some cells need fixing before this can be logged."}
         </p>
       {/if}
       {#if ask.pending && dupe}
-        <p class="ask-dupe">Already logged on {fmtDay(dupe.date)}{ask.pending.sent ? ` (${dupe.setCount} sets)` : ""}.{replaceable ? othersStay : ` ${NOT_YOURS}`}</p>
+        <p class="ask-dupe">{wasNotDone(dupe.id) ? "Already noted as not done" : "Already logged"} on {fmtDay(dupe.date)}{ask.pending.sent && !wasNotDone(dupe.id) ? ` (${dupe.setCount} sets)` : ""}.{replaceable ? othersStay : ` ${NOT_YOURS}`}</p>
       {/if}
     {:else}
       <h2 id="ask-title">Already logged</h2>
       <p class="ask-line">
-        {sessionName()} was already logged on {fmtDay(ask.existing.date)}{ask.pending.sent ? ` (${ask.existing.setCount} sets)` : ""}.
+        {sessionName()} was already {wasNotDone(ask.existing.id) ? "noted as not done" : "logged"} on {fmtDay(ask.existing.date)}{ask.pending.sent && !wasNotDone(ask.existing.id) ? ` (${ask.existing.setCount} sets)` : ""}.
         {replaceable ? `Replace it, or keep both?${othersStay}` : NOT_YOURS}
       </p>
     {/if}

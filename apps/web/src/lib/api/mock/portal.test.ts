@@ -165,6 +165,17 @@ describe("mock portal (the demo client over the trainer mock)", () => {
     await mockPortalApi.deleteLog(saved.id);
   });
 
+  test("a session with every exercise skipped saves as not done; one left out is a 422, like the API", async () => {
+    const session = mockPortalWeek().weeks[0].sessions.find((s) => s.kind === "exercises" && !s.log && s.exercises.filter((e) => e.block !== "prep").length > 1)!;
+    const flags = session.exercises.filter((e) => e.block !== "prep").map((e) => ({ programExerciseId: e.id, exerciseId: e.exerciseId, kind: "skipped" as const, reason: "pain" as const }));
+    const body = { programSessionId: session.id, date: localDateOf(Date.now()), kind: "exercises" as const, sets: [] };
+    await expect(mockPortalApi.log({ ...body, flags: flags.slice(1) })).rejects.toMatchObject({ status: 422 });
+    await expect(mockPortalApi.log(body)).rejects.toMatchObject({ status: 422 });
+    const saved = await mockPortalApi.log({ ...body, flags });
+    expect(mockPortalWeek().weeks[0].sessions.find((s) => s.id === session.id)!.log).toMatchObject({ id: saved.id, skipped: true });
+    await mockPortalApi.deleteLog(saved.id);
+  });
+
   test("next week's sessions can't be logged", async () => {
     const next = mockPortalWeek().weeks[1].sessions[0];
     await expect(

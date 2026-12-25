@@ -5,6 +5,7 @@ import { shortDate } from "./autoreg";
 import { cardioDone, cardioUnitLabel, cardioWeekTotals, isoWeekStart, type CardioCountLog } from "./cardio";
 import { blockPosition, blockPulse, blockWeekOfDate, daysIntoBlock, daysTracked, localDateOf, mainLiftIds, pulseSummary, timedSetTest, trackingStartDate } from "./metrics";
 import type { SignalLog, SignalLogSet, SignalProgram } from "./metrics";
+import { isSkippedLog, type SkippableLog } from "./skips";
 
 /**
  * Phase-change signals: deterministic rules over (program, logs, now).
@@ -374,7 +375,7 @@ export function computeSignals(
   const perWeek = plannedExerciseSessions > 0 ? plannedExerciseSessions : (clientSessionsPerWeek ?? 0);
   const expected = (perWeek * elapsedDays) / 7;
   const tracked = trackingStartDate(program, programLogs);
-  const logged = programLogs.filter((l) => l.kind !== "cardio" && l.date.slice(0, 10) >= tracked).length;
+  const logged = programLogs.filter((l) => l.kind !== "cardio" && !isSkippedLog(l) && l.date.slice(0, 10) >= tracked).length;
   if (pos.state === "running" && !phaseSignalExists && elapsedDays >= 7 && expected > 0 && logged / expected < 0.6) {
     signals.push({
       ...owner,
@@ -587,10 +588,11 @@ export function clientNoteSignals<L extends Pick<SignalLog, "date" | "notes" | "
 
 /** Sessions the client logged themselves, merged by each signal caller next to
  *  computeSignals: one info signal per client covering their own logs in the last
- *  7 days, newest first — each session's name and date, quoting its note. The id
+ *  7 days, newest first — each session's name and date, quoting its note. A session they
+ *  noted as not done says so and never reads as logged. The id
  *  carries the newest log (its id, else its date), so the next log re-raises it
  *  after "Seen". Coach-entered logs never raise it. */
-export function clientLogSignals<L extends Pick<SignalLog, "date" | "notes" | "loggedBy" | "kind" | "cardio" | "id" | "sessionName">>(
+export function clientLogSignals<L extends Pick<SignalLog, "date" | "notes" | "loggedBy" | "kind" | "cardio" | "id" | "sessionName"> & SkippableLog>(
   owner: { programId: string | null; clientId: string | null },
   logs: readonly L[],
   now: number = Date.now()
@@ -603,14 +605,15 @@ export function clientLogSignals<L extends Pick<SignalLog, "date" | "notes" | "l
     return t.length > NOTE_QUOTE_MAX ? `${t.slice(0, NOTE_QUOTE_MAX - 1)}…` : t;
   };
   const newest = own[0];
+  const done = own.filter((l) => !isSkippedLog(l));
   return [
     {
       id: `client-log:${owner.clientId}:${newest.id ?? newest.date.slice(0, 10)}`,
       kind: "client-log",
       severity: "info",
-      title: own.length > 1 ? `Logged ${own.length} sessions` : `Logged ${nameOf(newest)}`,
+      title: done.length > 1 ? `Logged ${done.length} sessions` : done.length ? `Logged ${nameOf(done[0])}` : own.length > 1 ? `${own.length} sessions not done` : `${nameOf(newest)} not done`,
       evidence: own
-        .map((l) => `${nameOf(l)} · ${shortDate(l.date.slice(0, 10))}${l.notes?.trim() ? ` “${quote(l.notes)}”` : ""}`)
+        .map((l) => `${nameOf(l)} · ${shortDate(l.date.slice(0, 10))}${isSkippedLog(l) ? " · not done" : ""}${l.notes?.trim() ? ` “${quote(l.notes)}”` : ""}`)
         .join("; "),
       programId: owner.programId,
       clientId: owner.clientId,
