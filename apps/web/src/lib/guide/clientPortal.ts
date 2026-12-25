@@ -96,7 +96,7 @@ const en: Guide = {
         },
         {
           h: portalEn["log.save"],
-          p: `One button at the bottom. The recap shows how many of the week's sessions are done, with **${portalEn["log.undo"]}** for a mistake.`,
+          p: `One button at the bottom. The recap shows how many of the week's sessions are done, with **${portalEn["log.undo"]}** for a mistake. If they skip every exercise, the button turns into **${portalEn["log.saveSkipped"]}**: the session is noted, never counted as done and never missed.`,
         },
       ],
       rulesLead: "Rules the portal enforces:",
@@ -206,7 +206,7 @@ const th: Guide = {
         },
         {
           h: portalTh["log.save"],
-          p: `ปุ่มเดียวที่ด้านล่าง หน้าสรุปบอกว่าเซสชันของสัปดาห์เสร็จไปแล้วกี่เซสชัน พร้อมปุ่ม **${portalTh["log.undo"]}** เผื่อกดผิด`,
+          p: `ปุ่มเดียวที่ด้านล่าง หน้าสรุปบอกว่าเซสชันของสัปดาห์เสร็จไปแล้วกี่เซสชัน พร้อมปุ่ม **${portalTh["log.undo"]}** เผื่อกดผิด ถ้าข้ามครบทุกท่า ปุ่มจะเปลี่ยนเป็น **${portalTh["log.saveSkipped"]}** เซสชันนั้นก็จะไม่นับว่าเล่นแล้ว และไม่นับเป็นขาดด้วย`,
         },
       ],
       rulesLead: "กติกาของพอร์ทัล:",

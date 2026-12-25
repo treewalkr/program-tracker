@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { PortalSession } from "@pt/shared";
 import { EMPTY_READINESS, setFlagNote, toggleFlag } from "$lib/logFlags";
-import { setSkipReason, skipExercise, withExtraSet, withoutExtra } from "$lib/logSheet";
+import { setSkipReason, skipExercise, unskipExercise, withExtraSet, withoutExtra } from "$lib/logSheet";
 import { buildPortalLog, cachedLastWeekSession, cachedSession, cachedWeekDto, cardioFormOf, defaultLogDate, draftWrite, extraRow, formOfSession, parsePortalDraft, portalDraftKey, portalWeekCacheJson, portalWeekDtoCacheJson, portalDraftJson, readPortalDraft, rowsOfSession, sameForm, saveSummary, setLoad, setsMissingKg, touchedExercises, type PortalLogForm, type PortalRow } from "./logForm";
 import * as logForm from "./logForm";
 
@@ -384,6 +384,69 @@ describe("edit log: the client's own entry reopens", () => {
     expect(back.rows.map((r) => [r.exerciseId, r.setNumber, r.weight, r.reps])).toEqual([["ex-squat", 1, 102.5, 8], ["ex-squat", 2, 90, 5], ["ex-plank", 1, "", 300]]);
   });
 
+  test("the coach took the exercise out since: its sets are kept, last, under its own name", () => {
+    const e = entry([
+      { pe: "pe1", ex: "ex-squat", n: 1, kg: 102.5, reps: 7, rpe: 8 },
+      { pe: "pe1", ex: "ex-squat", n: 3, kg: 90, reps: 5 },
+      { pe: "pe2", ex: "ex-plank", n: 1, kg: null, reps: 45 },
+    ]);
+    Object.assign(e.sets[1], { extra: true });
+    const plankOnly: PortalSession = { ...exerciseSession, exercises: [exerciseSession.exercises[1]], log: { id: "l1", loggedBy: "client", date: "2026-11-15", entry: { ...e, exerciseNames: { "ex-squat": "Back Squat" } } } };
+    const f = formOfSession(plankOnly, "2026-11-16");
+    expect(f.rows.map((r) => [r.key, r.name, r.weight, r.reps, r.rpe, r.rx, !!r.extra])).toEqual([
+      ["pe2:1", "Plank", "", 45, "", expect.anything(), false],
+      ["pe1:1", "Back Squat", 102.5, 7, 8, null, false],
+      ["pe1:x3", "Back Squat", 90, 5, "", null, true],
+    ]);
+    f.rows[1].reps = 8;
+    const built = buildPortalLog(plankOnly, f, true);
+    if (!("input" in built)) throw new Error("expected input");
+    expect(built.input.sets.map((x) => [x.programExerciseId, x.exerciseId, x.setNumber, x.weightKg, x.reps, x.rpe])).toEqual([
+      ["pe2", "ex-plank", 1, undefined, 45, undefined],
+      ["pe1", "ex-squat", 1, 102.5, 8, 8],
+      ["pe1", "ex-squat", 3, 90, 5, undefined],
+    ]);
+    // a draft of that edit, begun before the exercise went, keeps what was typed
+    // (the added set follows the exercise's last one, as after any coach edit)
+    const draft = formOfSession({ ...exerciseSession, log: plankOnly.log }, "2026-11-16");
+    draft.rows[0].reps = 9;
+    const back = parsePortalDraft(portalDraftJson(draft), formOfSession(plankOnly, "2026-11-16").rows)!;
+    expect(back.rows.map((r) => [r.name, r.setNumber, r.reps])).toEqual([["Plank", 1, 45], ["Back Squat", 1, 9], ["Back Squat", 2, 5]]);
+  });
+
+  test("a skip and a pain stay with the exercise they were given for, swapped or removed since", () => {
+    const flags = [
+      { programExerciseId: "pe1", exerciseId: "ex-squat", kind: "skipped" as const, reason: "pain" as const },
+      { programExerciseId: "pe2", exerciseId: "ex-plank", kind: "pain" as const, note: "low back" },
+      { programExerciseId: "pe9", exerciseId: "ex-lunge", kind: "skipped" as const },
+    ];
+    const swapped: PortalSession = structuredClone(exerciseSession);
+    swapped.exercises[0] = { ...swapped.exercises[0], exerciseId: "ex-legpress", exerciseName: "Leg Press" };
+    swapped.exercises[1] = { ...swapped.exercises[1], exerciseId: "ex-row", exerciseName: "Row", prescribedSets: [{ setNumber: 1, type: "working", reps: 10, amrap: false, targetWeightKg: 40 }] };
+    swapped.exercises.push({ id: "pe3", exerciseId: "ex-curl", exerciseName: "Curl", order: 2, prescribedSets: [{ setNumber: 1, type: "working", reps: 10, amrap: false, targetWeightKg: 10 }] });
+    const names = { "ex-squat": "Back Squat", "ex-plank": "Plank", "ex-lunge": "Lunge" };
+    const e = { ...entry([{ pe: "pe3", ex: "ex-curl", n: 1, kg: 10, reps: 10 }]), flags, exerciseNames: names };
+    const s: PortalSession = { ...swapped, log: { id: "l1", loggedBy: "client", date: "2026-11-15", entry: e } };
+    const f = formOfSession(s, "2026-11-16");
+    // nothing of the new exercises' plan shows on them
+    expect(f.rows.map((r) => [r.key, r.name, r.weight, r.reps, r.rx === null, !!r.skipped, r.exerciseSkip?.reason])).toEqual([
+      ["pe1:1", "Back Squat", "", "", true, true, "pain"],
+      ["pe1:2", "Back Squat", "", "", true, true, "pain"],
+      ["pe2:1", "Plank", "", "", true, true, undefined],
+      ["pe3:1", "Curl", 10, 10, false, false, undefined],
+      ["pe9:1", "Lunge", "", "", true, true, null],
+    ]);
+    const built = buildPortalLog(s, f, true);
+    if (!("input" in built)) throw new Error("expected input");
+    expect(built.input.flags).toEqual(flags);
+    expect(built.input.sets).toHaveLength(1);
+    // done after all: its sets are the old exercise's too
+    const undone = unskipExercise(f.rows, "pe1").map((r) => (r.key === "pe1:1" ? { ...r, weight: 90, reps: 5 } : r.key === "pe1:2" ? { ...r, skipped: true } : r));
+    const again = buildPortalLog(s, { ...f, rows: undone }, true);
+    if (!("input" in again)) throw new Error("expected input");
+    expect(again.input.sets[0]).toMatchObject({ programExerciseId: "pe1", exerciseId: "ex-squat", weightKg: 90, reps: 5 });
+  });
+
   test("a draft over a saved log with an added set opens as it was: no coach edit, no second copy", () => {
     const logged: PortalSession = { ...exerciseSession, log: { id: "l1", loggedBy: "client", date: "2026-11-16", entry: entry([{ pe: "pe1", ex: "ex-squat", n: 1, kg: 100, reps: 6 }, { pe: "pe1", ex: "ex-squat", n: 2, kg: 100, reps: 6 }, { pe: "pe1", ex: "ex-squat", n: 3, kg: 90, reps: 5 }, { pe: "pe2", ex: "ex-plank", n: 1, kg: null, reps: 45 }]) } };
     const f = formOfSession(logged, "2026-11-16");
@@ -472,6 +535,77 @@ describe("skip, something hurt, missed set", () => {
     const f = formOfSession(s, "2026-11-16");
     expect(f.flags).toEqual({ pe1: { kind: "pain", note: "knee" } });
     expect(f.rows.find((r) => r.programExerciseId === "pe2")?.exerciseSkip).toEqual({ reason: "equipment" });
+  });
+});
+
+describe("every exercise skipped: the session is noted as not done", () => {
+  const skipAll = (s: PortalSession, over: Partial<PortalLogForm> = {}) =>
+    form(s, { rows: s.exercises.reduce((rows, e) => skipExercise(rows, e.id), rowsOfSession(s)), ...over });
+
+  test("it saves with no sets, each skip and its reason, and the button knows", () => {
+    const f = skipAll(exerciseSession);
+    f.rows = setSkipReason(f.rows, "pe1", "pain");
+    expect(saveSummary(exerciseSession, f)).toMatchObject({ sets: 0, skipped: true });
+    expect(buildPortalLog(exerciseSession, f, false)).toEqual({
+      input: {
+        programSessionId: "ps1", date: "2026-11-16", kind: "exercises", sets: [], notes: undefined,
+        flags: [
+          { programExerciseId: "pe1", exerciseId: "ex-squat", kind: "skipped", reason: "pain" },
+          { programExerciseId: "pe2", exerciseId: "ex-plank", kind: "skipped" },
+        ],
+      },
+      sets: 0,
+      skipped: true,
+    });
+  });
+
+  test("sets missed one by one, or one exercise not skipped, still ask for a set", () => {
+    const missed = form(exerciseSession);
+    missed.rows = missed.rows.map((r) => ({ ...r, skipped: true }));
+    expect(saveSummary(exerciseSession, missed).skipped).toBe(false);
+    expect(buildPortalLog(exerciseSession, missed, false)).toEqual({ error: "nothing" });
+    const half = form(exerciseSession);
+    half.rows = skipExercise(half.rows, "pe1").map((r) => ({ ...r, skipped: true }));
+    expect(buildPortalLog(exerciseSession, half, false)).toEqual({ error: "nothing" });
+  });
+
+  test("a skipped exercise beside a logged one is a normal log", () => {
+    const f = form(exerciseSession);
+    f.rows = skipExercise(f.rows, "pe1");
+    expect(buildPortalLog(exerciseSession, f, false)).toMatchObject({ sets: 1, skipped: false });
+  });
+
+  test("a skipped cardio says so too", () => {
+    const f = form(cardio);
+    f.cardio = { ...f.cardio, skipped: { reason: "time" } } as typeof f.cardio;
+    expect(buildPortalLog(cardio, f, false)).toMatchObject({ sets: 0, skipped: true });
+  });
+
+  test("reopened, one skip undone and its sets logged, it saves as a session done", () => {
+    const saved: PortalSession = {
+      ...exerciseSession,
+      log: {
+        id: "l1", loggedBy: "client", date: "2026-11-15", skipped: true,
+        entry: {
+          sets: [], cardio: null, notes: null, perceivedEnergy: null, readiness: null,
+          flags: [
+            { programExerciseId: "pe1", exerciseId: "ex-squat", kind: "skipped", reason: "time" },
+            { programExerciseId: "pe2", exerciseId: "ex-plank", kind: "skipped" },
+          ],
+        },
+      },
+    };
+    const f = formOfSession(saved, "2026-11-16");
+    expect(buildPortalLog(saved, f, true)).toMatchObject({ sets: 0, skipped: true });
+    const undone = { ...f, rows: unskipExercise(f.rows, "pe1") };
+    expect(buildPortalLog(saved, undone, true)).toMatchObject({
+      skipped: false,
+      input: {
+        onDuplicate: "replace",
+        sets: [{ programExerciseId: "pe1", setNumber: 1, weightKg: 100 }, { programExerciseId: "pe1", setNumber: 2, weightKg: 100 }],
+        flags: [{ programExerciseId: "pe2", kind: "skipped" }],
+      },
+    });
   });
 });
 
@@ -774,7 +908,7 @@ describe("movement prep on the portal log", () => {
     const built = buildPortalLog(withPrep, f, false);
     if (!("input" in built)) throw new Error("expected a payload");
     expect(built.input.prepDone).toEqual(["pp2"]);
-    expect(saveSummary(withPrep, f)).toEqual({ sets: 3, prep: { done: 1, total: 2 } });
+    expect(saveSummary(withPrep, f)).toEqual({ sets: 3, skipped: false, prep: { done: 1, total: 2 } });
     expect(saveSummary(exerciseSession, form(exerciseSession)).prep).toBeNull();
   });
 

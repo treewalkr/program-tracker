@@ -1,4 +1,4 @@
-import { localDateOf, mainWork, movementPrep, PortalWeek, PortalWeekDto, sessionDateIn, type PortalExercise, type PortalLogEntry, type PortalSession, type PortalSet } from "@pt/shared";
+import { localDateOf, mainWork, movementPrep, PortalWeek, PortalWeekDto, sessionDateIn, skipsWholeSession, type PortalExercise, type PortalLogEntry, type PortalSession, type PortalSet } from "@pt/shared";
 import { cardioFormOf as planForm, cardioFormOfLog, cardioLogOf, readCardioForm, type CardioForm, type CardioFormError } from "$lib/cardioForm";
 import { EMPTY_READINESS, parseFlags, readinessInput, parseReadiness, sessionFlags, type ExerciseFlags, type ReadinessForm } from "$lib/logFlags";
 import { asPrescribed, cellNumber, isBlank, LOG_KG_MAX, repsMax, setSkipReason, skipExercise, toLoggedSet, withExtraSet, type Prescription, type SheetField, type SheetRow } from "$lib/logSheet";
@@ -110,6 +110,16 @@ const rowAsLogged = (r: PortalRow, s: PortalLogEntry["sets"][number], name: stri
   ...(s.extra ? { extra: true } : {}),
 });
 
+/** A row for a slot the session no longer has: nothing prescribed, the exercise's own name when the entry sent it. */
+const emptyRow = (programExerciseId: string, exerciseId: string): PortalRow => ({
+  key: `${programExerciseId}:1`, programExerciseId, exerciseId, slotExerciseId: exerciseId, setNumber: 1, type: "working", prescribedReps: null, weight: "", reps: "", rpe: "", name: "Exercise", rx: null, timed: false, load: "kg",
+});
+
+/** A set not logged of an exercise the slot no longer holds: blank, nothing of the new one's plan in it. */
+const notDone = (r: PortalRow, exerciseId: string, name: string | undefined): PortalRow => ({
+  ...r, exerciseId, name: name ?? r.name, prescribedReps: null, rx: null, weight: "", reps: "", timed: false, load: "kg", planned: undefined, skipped: true,
+});
+
 /** The set was done with an exercise the coach has swapped out since. The portal has no swap of its own. */
 export const swappedOut = (r: Pick<PortalRow, "exerciseId" | "slotExerciseId">): boolean => r.exerciseId !== r.slotExerciseId;
 
@@ -117,7 +127,9 @@ export const swappedOut = (r: Pick<PortalRow, "exerciseId" | "slotExerciseId">):
  * Rows for the client's own saved log: each prescribed set shows what was saved
  * (a set left out reopens as missed), sets added on the day come back as extras.
  * A set saved as planned stays planned until it's edited. When the coach has put another
- * exercise in a slot since, its sets stay under the one they were done with (`swappedSince`).
+ * exercise in a slot since, its sets stay under the one they were done with (`swappedSince`), and so do
+ * a skip or pain given for an exercise with no sets; when the coach has taken the exercise out, it
+ * comes last, under its own name.
  */
 export function rowsOfEntry(session: PortalSession, entry: PortalLogEntry): PortalRow[] {
   const saved = new Map(entry.sets.map((s) => [`${s.programExerciseId}:${s.setNumber}`, s]));
@@ -132,12 +144,19 @@ export function rowsOfEntry(session: PortalSession, entry: PortalLogEntry): Port
     return { ...r, timed, weight, reps: s.reps, rpe: s.rpe ?? "", load, planned: s.asPlanned ? { weight: String(weight), reps: String(s.reps) } : undefined };
   };
   const slots = new Map(session.exercises.map((e) => [e.id, e]));
-  const swapped = new Set(entry.sets.filter((s) => s.programExerciseId && slots.has(s.programExerciseId) && slots.get(s.programExerciseId)!.exerciseId !== s.exerciseId).map((s) => s.programExerciseId!));
+  /** slot → the exercise this log is about there: the one its sets were done with, else the one a skip or pain was given for */
+  const logged = new Map([...(entry.flags ?? []), ...entry.sets].flatMap((x) => (x.programExerciseId ? [[x.programExerciseId, x.exerciseId] as const] : [])));
+  const nameOf = (exerciseId: string) => entry.exerciseNames?.[exerciseId];
+  const setsOf = (pe: string) => entry.sets.filter((s) => s.programExerciseId === pe);
   const base = rowsOfSession(session);
   for (const [i, r] of base.entries()) {
-    if (swapped.has(r.programExerciseId)) {
+    const did = logged.get(r.programExerciseId) ?? r.exerciseId;
+    if (did !== r.exerciseId) {
+      const sets = setsOf(r.programExerciseId);
+      // no sets, only a skip or pain: the slot's rows stand for the exercise it was given for
+      if (sets.length === 0) out.push(notDone(r, did, nameOf(did)));
       // the whole slot as it was logged, where its first set stood
-      if (base[i - 1]?.programExerciseId !== r.programExerciseId) out.push(...entry.sets.filter((s) => s.programExerciseId === r.programExerciseId).map((s) => fill(rowAsLogged(r, s, entry.exerciseNames?.[s.exerciseId]), s)));
+      else if (base[i - 1]?.programExerciseId !== r.programExerciseId) out.push(...sets.map((s) => fill(rowAsLogged(r, s, nameOf(s.exerciseId)), s)));
       continue;
     }
     const key = `${r.programExerciseId}:${r.setNumber}`;
@@ -154,6 +173,12 @@ export function rowsOfEntry(session: PortalSession, entry: PortalLogEntry): Port
         out.push(fill(extraRow(r, x.setNumber, `${r.programExerciseId}:x${x.setNumber}`), x));
       }
     }
+  }
+  for (const [pe, did] of logged) {
+    if (slots.has(pe)) continue;
+    const row = emptyRow(pe, did);
+    const sets = setsOf(pe);
+    out.push(...(sets.length ? sets.map((s) => fill(rowAsLogged(row, s, nameOf(s.exerciseId)), s)) : [notDone(row, did, nameOf(did))]));
   }
   return out;
 }
@@ -178,11 +203,16 @@ export function prepTicked(session: Pick<PortalSession, "exercises">, done: read
   return movementPrep(session.exercises).map((e) => e.id).filter((id) => on.has(id));
 }
 
-/** "Save · 12 sets · prep 3/4" parts: main sets the save writes, prep ticked of all. Null prep = the session has none. */
-export function saveSummary(session: PortalSession, f: Pick<PortalLogForm, "rows" | "prepDone">): { sets: number; prep: { done: number; total: number } | null } {
+/**
+ * "Save · 12 sets · prep 3/4" parts: main sets the save writes, prep ticked of all. Null prep = the session has none.
+ * `skipped`: every exercise is skipped whole, so the save notes the session as not done.
+ */
+export function saveSummary(session: PortalSession, f: Pick<PortalLogForm, "rows" | "prepDone">): { sets: number; skipped: boolean; prep: { done: number; total: number } | null } {
   const total = movementPrep(session.exercises).length;
+  const sets = session.kind === "cardio" ? 0 : f.rows.map(asSent).filter(toLog).length;
   return {
-    sets: session.kind === "cardio" ? 0 : f.rows.map(asSent).filter(toLog).length,
+    sets,
+    skipped: sets === 0 && skipsWholeSession(session, sessionFlags(f.rows, {})),
     prep: total > 0 && session.kind !== "cardio" ? { done: prepTicked(session, f.prepDone).length, total } : null,
   };
 }
@@ -199,7 +229,8 @@ export function durationOf(f: Pick<PortalLogForm, "startedAt" | "date">, now: nu
 }
 
 export type BuildResult =
-  | { input: PortalLogInput; sets: number }
+  /** `skipped`: the log says the session wasn't done (a skipped cardio, or every exercise skipped). */
+  | { input: PortalLogInput; sets: number; skipped: boolean }
   | { error: "nothing" | "activity" | Exclude<CardioFormError, "modality"> }
   /** Sets with a cell still to fill, or a number out of range: which, how many, and the first one's slot (to page to it). */
   | { error: "kg" | "reps" | "range"; sets: number; programExerciseId: string };
@@ -278,21 +309,24 @@ export function buildPortalLog(session: PortalSession, f: PortalLogForm, replace
         sets: [],
       },
       sets: 0,
+      skipped: built.cardio.skipped != null,
     };
   }
   const saved = f.rows.map(asSent).filter(toLog);
-  if (saved.length === 0) return { error: "nothing" };
+  // pain and whole-exercise skips: the same flags the trainer's sheet sends, so the pain signal fires
+  const flags = sessionFlags(f.rows, f.flags ?? {});
+  const skipped = saved.length === 0 && skipsWholeSession(session, flags);
+  if (saved.length === 0 && !skipped) return { error: "nothing" };
   const [first, ...more] = cellIssues(session, f.rows);
   if (first) {
     const error = first.kind !== "missing" ? "range" : first.field === "weight" ? "kg" : "reps";
     return { error, sets: 1 + more.filter((i) => i.field === first.field && i.kind === first.kind).length, programExerciseId: first.programExerciseId };
   }
-  // pain and whole-exercise skips: the same flags the trainer's sheet sends, so the pain signal fires
-  const flags = sessionFlags(f.rows, f.flags ?? {});
   const prepDone = prepTicked(session, f.prepDone);
   return {
     input: { ...base, kind: "exercises", sets: saved.map(portalSet), ...(flags.length ? { flags } : {}), ...(prepDone.length ? { prepDone } : {}) },
     sets: saved.length,
+    skipped,
   };
 }
 

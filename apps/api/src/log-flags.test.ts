@@ -149,6 +149,21 @@ describe.skipIf(!dbUp)("session log flags and readiness", () => {
     expect(mine[0].flags).toEqual(flags);
   });
 
+  test("a strength log may hold no sets only when each main-work exercise carries a skip", async () => {
+    const skip = { programExerciseId: slotId, exerciseId: squatId, kind: "skipped", reason: "time" };
+    const post = (extra: Record<string, unknown>) => call("POST", "/v1/logs/sessions", { ...base(), sets: [], programSessionId, onDuplicate: "add", ...extra });
+    for (const extra of [{}, { flags: [] }, { flags: [{ ...skip, kind: "pain", reason: undefined }] }, { flags: [{ ...skip, programExerciseId: null }] }, { flags: [skip], programSessionId: null }]) {
+      const res = await post(extra);
+      expect(res.status).toBe(422);
+      expect(res.body.error).toBe("invalid log");
+      expect(JSON.stringify(res.body.issues)).toContain("exercise log requires at least 1 set");
+    }
+    const res = await post({ flags: [skip] });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ sets: [], flags: [skip], kind: "exercises" });
+    expect((await call("DELETE", `/v1/logs/sessions/${res.body.id}`)).status).toBe(204);
+  });
+
   test("a pain flag raises a pain-flag signal and queues it for the outbox", async () => {
     const feed = await call("GET", "/v1/notifications");
     const pain = feed.body.signals.find((s: any) => s.kind === "pain-flag" && s.clientId === clientId);

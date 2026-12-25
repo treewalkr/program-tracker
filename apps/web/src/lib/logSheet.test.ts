@@ -407,10 +407,15 @@ describe("loggedBySession", () => {
       "pg1"
     );
     expect(m.get("s1")).toEqual([
-      { id: "b", date: "2026-11-07", setCount: 12, byClient: true },
-      { id: "a", date: "2026-11-02", setCount: 14, byClient: false },
+      { id: "b", date: "2026-11-07", setCount: 12, byClient: true, notDone: false },
+      { id: "a", date: "2026-11-02", setCount: 14, byClient: false, notDone: false },
     ]);
     expect(m.get("s2")?.map((l) => l.id)).toEqual(["c"]);
+  });
+
+  test("a session with every exercise skipped is noted as not done", () => {
+    const skipped = { ...log("a", "s1", "2026-11-02", 0), kind: "exercises", flags: [{ kind: "skipped" as const }] };
+    expect(loggedBySession([skipped], "pg1").get("s1")![0]).toMatchObject({ setCount: 0, notDone: true });
   });
 
   test("ad-hoc logs and other programs are left out", () => {

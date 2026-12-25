@@ -509,6 +509,8 @@ export interface ClientPortalDto {
 
 /** The part of a log the week strips read; the overview sends no notes, flags, readiness, snapshot or review. */
 export type OverviewLogDto = Pick<SessionLogDto, "programId" | "programSessionId" | "date" | "kind" | "cardio"> & {
+  /** Tells a session skipped whole (`isSkippedLog`); an older API doesn't send them. */
+  flags?: SessionLogDto["flags"];
   sets: Pick<SessionLogDto["sets"][number], "programExerciseId" | "exerciseId" | "type" | "weightKg" | "reps">[];
 };
 

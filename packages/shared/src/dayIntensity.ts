@@ -1,5 +1,6 @@
 import type { CardioLog, SetType } from "./domain";
-import { cardioLogSec, isSkippedCardio } from "./cardio";
+import { cardioLogSec } from "./cardio";
+import { isSkippedLog, type SkippableLog } from "./skips";
 
 /**
  * Day intensity for the overview's contributions strip: how much a client
@@ -24,12 +25,14 @@ export interface DayVolume {
 export interface DayVolumeLog {
   kind?: string;
   cardio?: Pick<CardioLog, "durationMin" | "durationSec" | "skipped"> | null;
+  flags?: SkippableLog["flags"];
   sets: { exerciseId: string; programExerciseId?: string | null; type?: SetType; weightKg?: number | null; reps: number }[];
 }
 
-/** One day's logged volume; null when nothing was logged. `timed` says which sets
+/** One day's logged volume; null when nothing was logged (a skipped session did nothing). `timed` says which sets
  *  are timed holds (their reps are seconds): `timedSetTest(program)`. */
-export function dayVolume(logs: DayVolumeLog[], timed: (s: DayVolumeLog["sets"][number]) => boolean = () => false): DayVolume | null {
+export function dayVolume(all: DayVolumeLog[], timed: (s: DayVolumeLog["sets"][number]) => boolean = () => false): DayVolume | null {
+  const logs = all.filter((l) => !isSkippedLog(l));
   if (logs.length === 0) return null;
   let tonnage = 0;
   let sets = 0;
@@ -37,7 +40,6 @@ export function dayVolume(logs: DayVolumeLog[], timed: (s: DayVolumeLog["sets"][
   let cardioLogs = 0;
   for (const log of logs) {
     if (log.kind === "cardio") {
-      if (isSkippedCardio(log.cardio)) continue;
       cardioLogs += 1;
       minutes += (cardioLogSec(log.cardio) ?? 0) / 60;
       continue;

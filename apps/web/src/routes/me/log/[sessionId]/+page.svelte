@@ -3,7 +3,7 @@
   import { page } from "$app/state";
   import { beforeNavigate, invalidateAll } from "$app/navigation";
   import { refusalKey } from "$lib/portal/permissions";
-  import { addDays, groupKind, localDateOf, modalityMetric, movementPrep, type PortalSession, type PortalWeek } from "@pt/shared";
+  import { addDays, groupKind, isPainFlag, localDateOf, modalityMetric, movementPrep, type PortalSession, type PortalWeek } from "@pt/shared";
   import { portalApi, PortalDuplicateError, type PortalLogInput, type PortalSavedLog } from "$lib/api/portal";
   import { blocksOf, LOG_KG_MAX, repsMax, roundBreaks, roundOrder, setSkipReason, skipExercise, unskipExercise, withExtraSet, withoutExtra, MAX_SETS, SKIP_REASONS, type RoundBreak, type SkipReason } from "$lib/logSheet";
   import { EMPTY_READINESS, FLAG_NOTE_MAX, setFlagNote, toggleFlag, type ExerciseFlags, type ReadinessForm } from "$lib/logFlags";
@@ -202,14 +202,16 @@
       ? movementPrep(session.exercises).map((e) => ({ id: e.id, name: e.exerciseName, rx: setParts(e.prescribedSets, t)[0], lang: latinLang(e.exerciseName) }))
       : [],
   );
-  /** "Save · 12 sets · prep 3/4" on a session with prep; the plain label otherwise. */
+  /** "Save · 12 sets · prep 3/4" on a session with prep, "Save as not done" once every exercise is skipped; the plain label otherwise. */
   const summary = $derived(session ? saveSummary(session, { rows, prepDone }) : null);
   const saveLabel = $derived(
-    summary?.prep
-      ? summary.sets === 0
-        ? t("log.needMain")
-        : t("log.saveWithPrep", { n: summary.sets, done: summary.prep.done, total: summary.prep.total })
-      : t("log.save"),
+    summary?.skipped
+      ? t("log.saveSkipped")
+      : summary?.prep
+        ? summary.sets === 0
+          ? t("log.needMain")
+          : t("log.saveWithPrep", { n: summary.sets, done: summary.prep.done, total: summary.prep.total })
+        : t("log.save"),
   );
   /** The rest this exercise prescribes (a superset: its first member's), for the timer. */
   const blockRest = $derived(block ? restOf(block.memberIds.flatMap((id) => exerciseOf(id)?.prescribedSets ?? [])) : null);
@@ -571,7 +573,7 @@
   }
 
   /** The save landed: the draft goes, the recap shows. */
-  function done(log: PortalSavedLog, built: { sets: number; input: PortalLogInput }, replaced: boolean) {
+  function done(log: PortalSavedLog, built: { sets: number; input: PortalLogInput; skipped: boolean }, replaced: boolean) {
     if (!session) return;
     try {
       if (draftKey) localStorage.removeItem(draftKey);
@@ -580,7 +582,10 @@
       // private mode: nothing was kept
     }
     lastSaveLost = false;
-    saved = { log, sets: built.sets, prep: summary?.prep ?? null, replaced, skipped: !!built.input.cardio?.skipped, pain: !!built.input.cardio?.pain?.reported || built.input.cardio?.skipped?.reason === "pain" };
+    const { cardio: done, flags: noted } = built.input;
+    // a session not done because of pain says the same as a cardio one
+    const pain = !!done?.pain?.reported || done?.skipped?.reason === "pain" || (built.skipped && !!noted?.some(isPainFlag));
+    saved = { log, sets: built.sets, prep: built.skipped ? null : (summary?.prep ?? null), replaced, skipped: built.skipped, pain };
     undone = false;
     window.scrollTo({ top: 0 });
     void focusRecap();
@@ -939,9 +944,11 @@
           {/if}
           {#each block.memberIds as peId (peId)}
             {@const ex = exerciseOf(peId)}
-            {#if swappedAt(peId)}
+            {#if !ex}
+              <p class="cue">{t("log.removedSince", { name: nameOf(peId) })}</p>
+            {:else if swappedAt(peId)}
               <!-- the target, cue and last time are the new exercise's: none of them speak about these sets -->
-              <p class="cue">{t("log.swappedSince", { was: nameOf(peId), now: ex?.exerciseName ?? "" })}</p>
+              <p class="cue">{t("log.swappedSince", { was: nameOf(peId), now: ex.exerciseName })}</p>
             {:else}
             {#if ex?.notes}<p class="cue"><span>{t("session.coachNote")}</span> {ex.notes}</p>{/if}
             {#if ex?.last}
@@ -1053,7 +1060,7 @@
             <button type="button" class="err err-btn" onclick={() => (flushDraft(), load(sessionId))}>{error}<Icon name="chevron" /></button>
           {:else if error}<p class="err">{error}</p>{/if}
         </div>
-        <button type="submit" class="btn primary save" disabled={saving || (!!summary?.prep && summary.sets === 0)}>{saving ? t("log.saving") : saveLabel}</button>
+        <button type="submit" class="btn primary save" disabled={saving || (!!summary?.prep && summary.sets === 0 && !summary.skipped)}>{saving ? t("log.saving") : saveLabel}</button>
       </div>
     {/if}
   </form>

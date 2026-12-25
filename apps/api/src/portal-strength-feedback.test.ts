@@ -128,4 +128,14 @@ describe.skipIf(!dbUp)("trainer feedback on a strength log reaches the member", 
     const [row] = await db.select().from(sessionLogs).where(eq(sessionLogs.id, logged.body.id));
     expect(row.kind).toBe("exercises");
   });
+
+  test("a coach's log names the exercise it was done with, not the one the slot holds, and one added on the day", async () => {
+    const trainerId = await getDefaultTrainerId();
+    const [swap, added] = await db.insert(exercises).values(["Swapped In", "Added On The Day"].map((name) => ({ name, trainerId, primaryMuscleGroup: "quads" as const, equipment: "machine" as const }))).returning();
+    await call("DELETE", `/v1/logs/sessions/${(await memberSees()).id}`);
+    const sets = [{ ...set(), exerciseId: swap.id }, { ...set(), programExerciseId: null, exerciseId: added.id }];
+    const logged = await call("POST", "/v1/logs/sessions", { body: { clientId, programId, programSessionId: sessionId, date: today, kind: "exercises", sets } });
+    expect(logged.status).toBe(201);
+    expect((await memberSees()).entry.exerciseNames).toEqual({ [swap.id]: swap.name, [added.id]: added.name });
+  });
 });

@@ -311,6 +311,18 @@ describe("the brief's block setup (no API field: told to the AI in the instructi
     const figs = briefEvidence(p, logs, Date.parse("2026-11-12T12:00:00Z"));
     expect(figs.find((f) => f.label === "Sessions")).toMatchObject({ value: "2 / 4", src: "through week 2" });
   });
+
+  test("evidence counts each planned session once in its week, and none noted as not done", () => {
+    const p = program({ status: "active", startsOn: "2026-11-02", activatedAt: "2026-11-01T00:00:00Z", weeks: [1, 2, 3].map((n) => ({ week: n, sessions: [1, 2].map((seq) => ({ id: `w${n}s${seq}`, kind: "exercises", seq, exercises: [] })) })) } as never);
+    const log = (id: string, date: string, programSessionId: string, over = {}) => ({ id, programId: "p1", date, programSessionId, kind: "exercises", sets: [{ exerciseId: "sq", reps: 5, type: "working" }], ...over });
+    const logs = [
+      log("l1", "2026-11-02", "w1s1"),
+      log("l2", "2026-11-04", "w1s1"),
+      log("l3", "2026-11-09", "w2s1"),
+      log("l4", "2026-11-10", "w2s2", { sets: [], flags: [{ kind: "skipped" }] }),
+    ] as never;
+    expect(briefEvidence(p, logs, Date.parse("2026-11-12T12:00:00Z")).find((f) => f.label === "Sessions")?.value).toBe("2 / 4");
+  });
 });
 
 describe("periodContextLine", () => {

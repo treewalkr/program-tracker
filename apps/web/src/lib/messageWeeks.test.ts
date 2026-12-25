@@ -74,5 +74,7 @@ test("a late log is offered under its session's week, like the week summary coun
 test("a week whose only log is a cardio noted not done isn't offered: there's nothing to write about", () => {
   const skip = { ...log("2026-10-20"), kind: "cardio", cardio: { modality: "Running", skipped: { reason: "pain" } } } as SignalLog;
   expect(loggedBlockWeeks(program, [log("2026-10-13"), skip])).toEqual([1]);
+  const whole = { ...log("2026-10-20"), kind: "exercises", sets: [], flags: [{ programExerciseId: "pe", exerciseId: "sq", kind: "skipped" }] } as SignalLog;
+  expect(loggedBlockWeeks(program, [log("2026-10-13"), whole])).toEqual([1]);
   expect(loggedBlockWeeks(program, [log("2026-10-13"), skip, log("2026-10-21")])).toEqual([1, 2]);
 });

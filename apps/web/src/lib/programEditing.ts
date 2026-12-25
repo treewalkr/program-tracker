@@ -5,6 +5,7 @@ import {
   copyWeekTo,
   deloadBasisWeek,
   forwardWeeks,
+  isSkippedLog,
   matchAlternatingWeeks,
   placeSession,
   placeSessions,
@@ -42,12 +43,13 @@ export function nowWeekOf(dates: readonly WeekTabDate[] | null): number | null {
 /** Which weeks, sessions and exercises hold logs, read from the program's log view. */
 export function logChecks(view: () => ProgramLogView | null, weeks: () => readonly ProgramWeek[]) {
   const logsOf = (sid: string): SessionLogDto[] => view()?.bySession.get(sid) ?? [];
-  const weekLogCount = (w: Pick<ProgramWeek, "sessions">, wi: number) =>
-    w.sessions.reduce((n, s) => n + logsOf(s.id).length, 0) + (view()?.otherByWeek.get(wi)?.length ?? 0);
+  const weekLogs = (w: Pick<ProgramWeek, "sessions">, wi: number) => [...w.sessions.flatMap((s) => logsOf(s.id)), ...(view()?.otherByWeek.get(wi) ?? [])];
+  /** What the week tab counts as logged: a session noted as not done isn't, though its log still protects the week. */
+  const weekLogCount = (w: Pick<ProgramWeek, "sessions">, wi: number) => weekLogs(w, wi).filter((l) => !isSkippedLog(l)).length;
   const hasLogs = (week: number) => {
     const ws = weeks();
     const wi = ws.findIndex((w) => w.week === week);
-    return wi >= 0 && weekLogCount(ws[wi], wi) > 0;
+    return wi >= 0 && weekLogs(ws[wi], wi).length > 0;
   };
   const sessionHasLogs = (_week: number, sid: string) => logsOf(sid).length > 0;
   const exerciseHasLogs = (_week: number, sid: string, e: Pick<ProgramExercise, "id" | "exerciseId">) =>

@@ -13,6 +13,7 @@ import {
   type CardioTarget,
   type DeloadSettings,
   type OneRepMaxes as OneRepMaxesType,
+  type SessionFlag,
 } from "@pt/shared";
 import { createInsertSchema, createSelectSchema, createUpdateSchema, spread } from "../utility";
 import { ProgramModel } from "./programs";
@@ -67,14 +68,14 @@ const ClientSelectRow = createSelectSchema(clients, clientRow);
 /** Portal columns stay out of the client row; `/v1/clients/:id/portal` reports them. */
 const ClientSelect = t.Omit(ClientSelectRow, ["portalEnabledAt", "portalGoogleSub", "portalToken", "portalLastSeenAt", "portalPermissions"]);
 
-// The home overview reads only what the week strips use — a log without its notes, flags,
-// readiness, prescription snapshot or review, a set with only the slot that tells a timed hold.
-const OverviewLogRow = createSelectSchema(sessionLogs, { cardio: as(t.Unsafe<CardioLog>(t.Any())) });
+// The home overview reads only what the week strips use — a log (with its flags: a session skipped
+// whole is told by them) without its notes, readiness, prescription snapshot or review, a set with only the slot that tells a timed hold.
+const OverviewLogRow = createSelectSchema(sessionLogs, { cardio: as(t.Unsafe<CardioLog>(t.Any())), flags: as(t.Unsafe<SessionFlag[]>(t.Any())) });
 /** `serializeSets` turns the numeric weight into a number. */
 const OverviewSetRow = createSelectSchema(setLogs, { weightKg: as(t.Number()) });
 const OverviewSet = t.Pick(OverviewSetRow, ["programExerciseId", "exerciseId", "type", "weightKg", "reps"]);
 const OverviewLog = t.Object({
-  ...spread(t.Pick(OverviewLogRow, ["programId", "programSessionId", "date", "kind", "cardio"])),
+  ...spread(t.Pick(OverviewLogRow, ["programId", "programSessionId", "date", "kind", "cardio", "flags"])),
   sets: t.Array(OverviewSet),
 });
 

@@ -18,8 +18,9 @@ import {
   portalCardioLog,
   cardioWeekTotals,
   profileOn,
+  isSkippedLog,
   sessionDateIn,
-  swappedSince,
+  exercisesToName,
   weekSessions,
   type CardioTarget,
   type Equipment,
@@ -30,6 +31,7 @@ import {
   type PortalWeekDto,
 } from "@pt/shared";
 import { withExerciseNames } from "./exercise-names";
+import { findProgramSession } from "./log-service";
 import { toSignalProgram } from "./signals-service";
 
 /**
@@ -110,7 +112,6 @@ export async function loadPortalWeek(clientId: string, now = Date.now(), opts: {
       date: sessionLogs.date,
       loggedBy: sessionLogs.loggedBy,
       createdAt: sessionLogs.createdAt,
-      cardio: sessionLogs.cardio,
     })
     .from(sessionLogs)
     .where(and(eq(sessionLogs.clientId, clientId), eq(sessionLogs.programId, program.id)));
@@ -239,6 +240,7 @@ async function cardioThisWeek(clientId: string, target: CardioTarget | null, now
 /**
  * Each log carries what was logged: the client's own logs what they entered (sets, cardio,
  * readiness, flags, notes); a coach's log a read-only summary (figures and feedback only).
+ * A log that says the session wasn't done is marked so (`isSkippedLog`, which needs the sets).
  */
 async function withEntries(done: Map<string, PortalSessionLog>, program: ProgramRow): Promise<Map<string, PortalSessionLog>> {
   const ids = [...done.values()].map((l) => l.id);
@@ -247,16 +249,19 @@ async function withEntries(done: Map<string, PortalSessionLog>, program: Program
     db.select().from(sessionLogs).where(inArray(sessionLogs.id, ids)),
     db.select().from(setLogs).where(inArray(setLogs.sessionLogId, ids)),
   ]);
-  // names only for exercises the coach has swapped out since: usually none, so usually no query
-  const gone = swappedSince(program.sessions.flatMap((w) => w.sessions), sets);
-  const names = gone.length ? await db.select({ id: exercises.id, name: exercises.name }).from(exercises).where(inArray(exercises.id, gone)) : [];
-  const namesIn = (own: { exerciseId: string }[]) => Object.fromEntries(names.filter((n) => own.some((s) => s.exerciseId === n.id)).map((n) => [n.id, n.name]));
+  // names only for exercises the session doesn't name itself: usually none, so usually no query
+  const unnamed = (sessionId: string, logId: string) =>
+    exercisesToName(findProgramSession(program.sessions, sessionId), [...sets.filter((s) => s.sessionLogId === logId), ...(rows.find((r) => r.id === logId)?.flags ?? [])]);
+  const exerciseIds = [...new Set([...done].flatMap(([sessionId, log]) => unnamed(sessionId, log.id)))];
+  const names = new Map(exerciseIds.length ? (await db.select({ id: exercises.id, name: exercises.name }).from(exercises).where(inArray(exercises.id, exerciseIds))).map((e) => [e.id, e.name]) : []);
+  const namesIn = (sessionId: string, logId: string) => Object.fromEntries(unnamed(sessionId, logId).flatMap((id) => (names.has(id) ? [[id, names.get(id)!]] : [])));
   const out = new Map(done);
   for (const [sessionId, log] of done) {
     const row = rows.find((r) => r.id === log.id);
     if (!row) continue;
     const own = sets.filter((s) => s.sessionLogId === log.id);
-    out.set(sessionId, { ...log, entry: row.loggedBy === "client" ? portalLogEntry(row, own, namesIn(own)) : portalCoachLogEntry(row, own) });
+    const skipped = isSkippedLog({ ...row, sets: own }) ? { skipped: true } : {};
+    out.set(sessionId, { ...log, ...skipped, entry: (row.loggedBy === "client" ? portalLogEntry : portalCoachLogEntry)(row, own, namesIn(sessionId, row.id)) });
   }
   return out;
 }

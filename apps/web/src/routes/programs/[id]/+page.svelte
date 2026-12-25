@@ -84,7 +84,7 @@
   import BlockHead from "$lib/components/BlockHead.svelte";
   import SessionHeadEditor from "$lib/components/SessionHeadEditor.svelte";
   import type { CardioTemplateInput, CardioTemplatesDto, HrProfileDto, ModalityDto } from "$lib/api/types";
-  import { profileOn, sessionDateIn, type HrZones } from "@pt/shared";
+  import { isSkippedLog, profileOn, sessionDateIn, type HrZones } from "@pt/shared";
   import WeekCalendar from "$lib/components/WeekCalendar.svelte";
   import PhasingEditor from "$lib/components/PhasingEditor.svelte";
   import RoleChip from "$lib/components/RoleChip.svelte";
@@ -991,6 +991,8 @@
               <span class="log-date">{logDateLabel(l.date)}</span>
               {#if l.kind === "cardio"}
                 <span class="log-chip" class:skipped={!!l.cardio?.skipped}>{cardioLine(l.cardio)}{#if l.cardio?.skipped} · not done{/if}</span>
+              {:else if isSkippedLog(l)}
+                <span class="log-chip skipped">Not done</span>
               {:else}
                 {#each l.sets as d, di (di)}<span class="log-chip">{nameOf(d.exerciseId)} {loggedSetLabel(d, false)}</span>{/each}
               {/if}

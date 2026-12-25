@@ -1,5 +1,5 @@
 import { mockTeamApi } from "./team";
-import { carriedReview, DeloadSettings as DeloadSettingsSchema, normalizeKind, orderPatterns, primaryPattern, schemePreset, DEFAULT_PAGE_LIMIT, PAGE_LIMITS, isPageLimit, pageOf, weekOf, PENDING_GENERATIONS_LIMIT, STALE_PENDING_MS, startsOnIssue, localDateOf, planBlockPosition } from "@pt/shared";
+import { carriedReview, DeloadSettings as DeloadSettingsSchema, normalizeKind, orderPatterns, primaryPattern, schemePreset, DEFAULT_PAGE_LIMIT, PAGE_LIMITS, isPageLimit, pageOf, weekOf, PENDING_GENERATIONS_LIMIT, STALE_PENDING_MS, startsOnIssue, localDateOf, planBlockPosition, skipsWholeSession } from "@pt/shared";
 import { asRelease1, withKindAlias } from "./kindAlias";
 import { mockPortalPermissions, setMockPortalPermissions } from "./portalPermissions";
 import {
@@ -184,7 +184,7 @@ import {
 } from "./data";
 import { bigRoster } from "./bigRoster";
 import { mockFeatureOn, mockInTeam, mockScenarioName, mockTeamCan } from "./scenario";
-import { DuplicateLogError, type OverviewLogDto, type SessionLogDto } from "../types";
+import { DuplicateLogError, type OverviewLogDto, type SessionFlagDto, type SessionLogDto } from "../types";
 
 import { uuid } from "$lib/uuid";
 function mockUnits(): DisplayUnits {
@@ -242,13 +242,14 @@ const removedLogs = new Map<string, StoredLog>();
 
 /** A log as the overview sends it: what the week strips read, from the full log. */
 const overviewLog = (l: StoredLog): OverviewLogDto => {
-  const { programId, programSessionId, date, kind, cardio, sets } = logDto(l);
+  const { programId, programSessionId, date, kind, cardio, flags, sets } = logDto(l);
   return {
     programId,
     programSessionId,
     date,
     kind,
     cardio,
+    flags,
     sets: sets.map(({ programExerciseId, exerciseId, type, weightKg, reps }) => ({ programExerciseId: programExerciseId ?? null, exerciseId, type, weightKg, reps })),
   };
 };
@@ -466,6 +467,13 @@ export function mockPrepDone(programId: string, programSessionId: string | null 
   const { prepSets, prepDone } = logPrepCheck(session, sets, ticked);
   if (prepSets.length) throw validationError("movement prep is a checklist: log sets on main work only");
   return prepDone;
+}
+
+/** Same rule as the API: a strength log holds no sets only when every main-work exercise carries a skip. */
+export function mockSkipCheck(programId: string, input: { kind?: string | null; programSessionId?: string | null; sets: readonly unknown[]; flags?: readonly SessionFlagDto[] | null }): void {
+  if (normalizeKind(input.kind ?? "exercises") !== "exercises" || input.sets.length > 0) return;
+  const session = state.programs.find((p) => p.id === programId)?.weeks.flatMap((w) => w.sessions).find((x) => x.id === input.programSessionId);
+  if (!skipsWholeSession(session, input.flags)) throw validationError("invalid log");
 }
 
 /** Same rep limit as the API: over 200 only on a slot prescribed in seconds. True when only the log being corrected lets them through. */
@@ -1377,6 +1385,7 @@ const rawMockApi: TrainerApi = {
       const issues = cardioLogIssues(upgradeCardioLog(input.cardio));
       if (issues.length) throw validationError(issues[0]);
     }
+    mockSkipCheck(input.programId, input);
     const prepDone = mockPrepDone(input.programId, input.programSessionId, input.sets, input.prepDone);
     mockRepsCheck(input.programId, input.programSessionId, input.sets);
     // Same rule as the API: this exact program session again; ad-hoc logs never are.

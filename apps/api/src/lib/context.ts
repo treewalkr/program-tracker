@@ -39,7 +39,7 @@ import { periodizationContext, type ExampleProgramSummary } from "../ai/prompt";
 import { buildHistory, renderTrainingLog, sessionLabelsFor } from "./history";
 import { ensureSeededChains } from "./chains";
 import { ensureSessionTypes } from "./session-types";
-import { loadLogPrograms, timedIdsOf, timedSlotIdsOf, toSignalLog, toSignalProgram } from "./signals-service";
+import { loadLogPrograms, sessionKeysOf, timedIdsOf, timedSlotIdsOf, toSignalLog, toSignalProgram } from "./signals-service";
 import { loadActiveRules } from "./coaching-rules";
 import { loadRoleLabels } from "./role-labels";
 import { trainerDeloadSettings } from "./deload";
@@ -246,6 +246,7 @@ export async function loadContext(
       timedExerciseIds,
       timedSlotIds,
       sessionLabels: sessionLabelsFor(logPrograms),
+      sessionKeys: sessionKeysOf(logPrograms, logs),
     }),
     // Archived types stay on old sessions but are never offered to the AI.
     sessionTypes: (await ensureSessionTypes(trainerId))

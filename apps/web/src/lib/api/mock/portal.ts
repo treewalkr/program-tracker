@@ -18,6 +18,7 @@ import {
   profileOn,
   sessionDateIn,
   swappedSince,
+  exercisesToName,
   DisplayUnits,
   displayUnitsOf,
   cardioWeekTotals,
@@ -35,7 +36,7 @@ import {
   type PortalPermission,
 } from "@pt/shared";
 import { uuid } from "$lib/uuid";
-import { mockExerciseName, mockLogPrescription, mockPrepDone, mockRepsCheck, mockState } from "./api";
+import { mockExerciseName, mockLogPrescription, mockPrepDone, mockRepsCheck, mockSkipCheck, mockState } from "./api";
 import { exercises } from "./data";
 import { nokClient, trainerClient } from "./data";
 import { withKindAlias } from "./kindAlias";
@@ -136,6 +137,8 @@ function context(now = Date.now(), scenario = mockScenario()) {
   };
 }
 
+const sessionOf = (program: { weeks: { sessions: ProgramSession[] }[] }, id: string) => program.weeks.flatMap((w) => w.sessions).find((s) => s.id === id);
+
 const named = (sessions: ProgramSession[]): ProgramSession[] =>
   sessions.map((s) => ({
     ...s,
@@ -152,13 +155,13 @@ export function mockPortalWeek(now = Date.now(), scenario = mockScenario()): Por
   const maxes = mockState.clients.find((c) => c.id === CLIENT_ID)?.oneRepMaxes ?? null;
   const mine = mockState.logs.filter((l) => l.clientId === CLIENT_ID && l.programId === program.id);
   const done = latestLogBySession(
-    mine.map((l) => ({ id: l.sessionLogId, programSessionId: l.programSessionId ?? null, date: l.date, loggedBy: l.loggedBy ?? "trainer", cardio: l.cardio ?? null })),
+    mine.map((l) => ({ id: l.sessionLogId, programSessionId: l.programSessionId ?? null, date: l.date, loggedBy: l.loggedBy ?? "trainer", kind: l.kind, cardio: l.cardio ?? null, flags: l.flags ?? null, sets: l.sets })),
   );
   // like the API: the client's own log carries what they entered; a coach's log, a read-only summary
-  const namesIn = (sets: Parameters<typeof swappedSince>[1]) => Object.fromEntries(swappedSince(program.weeks.flatMap((w) => w.sessions), sets).map((id) => [id, mockExerciseName(id)]));
+  const namesIn = (sid: string, logged: Parameters<typeof exercisesToName>[1]) => Object.fromEntries(exercisesToName(sessionOf(program, sid), logged).map((id) => [id, mockExerciseName(id)]));
   for (const [sid, log] of done) {
     const row = mine.find((l) => l.sessionLogId === log.id);
-    if (row) done.set(sid, { ...log, entry: log.loggedBy === "client" ? portalLogEntry(row, row.sets, namesIn(row.sets)) : portalCoachLogEntry(row, row.sets) });
+    if (row) done.set(sid, { ...log, entry: (log.loggedBy === "client" ? portalLogEntry : portalCoachLogEntry)(row, row.sets, namesIn(sid, [...row.sets, ...(row.flags ?? [])])) });
   }
   const loads = {
     isBodyweight: (id: string) => loadStep(exercises.find((e) => e.id === id)?.equipment as Equipment | undefined) === null,
@@ -333,6 +336,7 @@ const rawMockPortalApi: PortalApi = {
     if (input.date > today) throw fail(422, "date is in the future");
     const earliest = lastWeek ? ctx.lastWeekStart! : ctx.startDate;
     if (input.date < earliest) throw fail(422, lastWeek ? "date is before last week" : "date is before this week");
+    mockSkipCheck(ctx.program.id, input);
     const prepDone = mockPrepDone(ctx.program.id, input.programSessionId, input.sets, input.prepDone);
     const overPlan = mockRepsCheck(ctx.program.id, input.programSessionId, input.sets);
     const dupes = mockState.logs.filter(
@@ -358,8 +362,8 @@ const rawMockPortalApi: PortalApi = {
       programId: ctx.program.id,
       programSessionId: input.programSessionId,
       // the session as prescribed, kept with the log like the API
-      // (sets kept under an exercise swapped out since, or in a changed slot's seconds, keep the one they were measured against)
-      prescription: ((overPlan || swappedSince(ctx.program.weeks.flatMap((w) => w.sessions), input.sets).length > 0) && removed[0]?.prescription) || mockLogPrescription(ctx.program.id, input.programSessionId, CLIENT_ID, input.date),
+      // (sets kept under an exercise swapped out or removed since, or in a changed slot's seconds, keep the one they were measured against)
+      prescription: ((overPlan || swappedSince(sessionOf(ctx.program, input.programSessionId), input.sets).length > 0) && removed[0]?.prescription) || mockLogPrescription(ctx.program.id, input.programSessionId, CLIENT_ID, input.date),
       date: input.date,
       kind: normalizeKind(input.kind ?? "exercises"),
       cardio: input.cardio ?? null,

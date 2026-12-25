@@ -1697,7 +1697,7 @@ export const CardioLog = z
     maxHr: z.number().int().min(L.hr.min).max(L.hr.max).optional(),
     calories: z.number().int().min(L.calories.min).max(L.calories.max).optional(),
     pain: z.object({ reported: z.boolean(), note: z.string().trim().max(280).optional() }).optional(),
-    /** Set when the member didn't do the session: it resolves the session (never "missed") but isn't done. */
+    /** Set when the member didn't do the session: it answers the session but isn't done (`logSkip`). */
     skipped: z.object({ reason: SkipReason }).optional(),
     intervals: z.array(CardioIntervalResult).max(200).optional(),
   })
@@ -1760,7 +1760,8 @@ export const SessionLog = z
   })
   .superRefine((val, ctx) => {
     if (val.kind === "exercises") {
-      if (val.sets.length < 1) {
+      // no sets only when the session was skipped, exercise by exercise (`isSkippedLog`, skips.ts)
+      if (val.sets.length < 1 && !val.flags?.some((f) => f.kind === "skipped")) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: "exercise log requires at least 1 set",

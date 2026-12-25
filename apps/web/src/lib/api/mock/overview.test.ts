@@ -23,6 +23,7 @@ describe("mockApi clientsOverview", () => {
           date: l.date,
           kind: l.kind,
           cardio: l.cardio,
+          flags: l.flags,
           sets: l.sets.map((s) => ({ programExerciseId: s.programExerciseId ?? null, exerciseId: s.exerciseId, type: s.type, weightKg: s.weightKg, reps: s.reps })),
         }))
       );

@@ -483,8 +483,8 @@ describe.skipIf(!dbUp)("clients overview", () => {
     const ada = rowOf(rows, ids.Ada).logs as any[];
     expect(ada).toHaveLength(200);
     expect(ada.map((l) => l.date)).toEqual(Array.from({ length: 200 }, (_, i) => day(i + 1)));
-    // only what the week strips read: no notes, flags, readiness, prescription snapshot or review
-    expect(Object.keys(ada[0]).sort()).toEqual(["cardio", "date", "kind", "programId", "programSessionId", "sets"]);
+    // only what the week strips read: no notes, readiness, prescription snapshot or review
+    expect(Object.keys(ada[0]).sort()).toEqual(["cardio", "date", "flags", "kind", "programId", "programSessionId", "sets"]);
     expect(ada[0].sets).toHaveLength(2);
     expect(ada[0].sets[0]).toEqual({ programExerciseId: null, exerciseId: expect.any(String), type: "working", weightKg: 100.5, reps: 5 });
     expect(ada[1].sets).toEqual([]);
@@ -501,6 +501,7 @@ describe.skipIf(!dbUp)("clients overview", () => {
       date: l.date,
       kind: l.kind,
       cardio: l.cardio ?? null,
+      flags: l.flags ?? null,
       sets: l.sets.map((s: any) => ({ programExerciseId: s.programExerciseId, exerciseId: s.exerciseId, type: s.type, weightKg: s.weightKg, reps: s.reps })),
     });
     for (const name of ["Ada", "Bea"]) {

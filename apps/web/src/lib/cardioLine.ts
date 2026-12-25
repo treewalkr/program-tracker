@@ -1,5 +1,5 @@
 import { fmtDistance } from "./units.svelte";
-import { cardioTotals, type CardioInterval, type CardioIntervalResult, type CardioLog, type CardioPrescription } from "@pt/shared";
+import { cardioTotals, logSkip, type SkippableLog, type CardioInterval, type CardioIntervalResult, type CardioLog, type CardioPrescription } from "@pt/shared";
 import { formatDuration } from "$lib/ui/input/duration";
 import { SKIP_REASON_LABEL } from "./cardioForm";
 import { logDateLabel } from "./programLogs";
@@ -72,15 +72,15 @@ export function cardioLine(c: CardioLineSource | null | undefined): string {
 }
 
 /**
- * The program editor's line over a session's logs: "Logged Tue 24 Nov", or for a cardio
- * session the client only skipped, "Not done · No time · Tue 24 Nov" — a skip is never done.
+ * The program editor's line over a session's logs: "Logged Tue 24 Nov", or for a session
+ * that was only skipped, "Not done · No time · Tue 24 Nov" — a skip is never done.
  */
-export function sessionLogTag(logs: readonly { date: string; cardio?: Pick<CardioLog, "skipped"> | null }[]): {
+export function sessionLogTag(logs: readonly (SkippableLog & { date: string })[]): {
   done: boolean;
   text: string;
 } {
-  const done = logs.filter((l) => !l.cardio?.skipped);
+  const done = logs.filter((l) => !logSkip(l));
   if (done.length || !logs.length) return { done: true, text: `Logged ${done.map((l) => logDateLabel(l.date)).join(", ")}` };
-  const reasons = [...new Set(logs.map((l) => SKIP_REASON_LABEL[l.cardio!.skipped!.reason]))];
+  const reasons = [...new Set(logs.flatMap((l) => logSkip(l)!.reasons.map((r) => SKIP_REASON_LABEL[r])))];
   return { done: false, text: ["Not done", ...reasons, logs.map((l) => logDateLabel(l.date)).join(", ")].join(" · ") };
 }

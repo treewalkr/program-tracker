@@ -164,6 +164,39 @@ describe.skipIf(!dbUp)("a log's limits, from both loggers", () => {
     }
   });
 
+  test("the coach takes the exercise out after the member logged it: the log names it, and keeps its seconds through every correction", async () => {
+    await db.delete(sessionLogs).where(eq(sessionLogs.clientId, clientId));
+    const sets = [{ programExerciseId: holdSlot, exerciseId: hang, setNumber: 1, reps: 45 }, { programExerciseId: liftSlot, exerciseId: plank, setNumber: 1, reps: 5 }];
+    expect((await post("/v1/portal/logs", { programSessionId: session, date: today, sets }, token)).status).toBe(201);
+    const [before] = await db.select().from(programs).where(eq(programs.id, programId));
+    const sessions = structuredClone(before.sessions);
+    sessions[0].sessions[0].exercises = sessions[0].sessions[0].exercises.filter((e) => e.id !== holdSlot);
+    await db.update(programs).set({ sessions }).where(eq(programs.id, programId));
+    try {
+      const [{ name }] = await db.select({ name: exercises.name }).from(exercises).where(eq(exercises.id, hang));
+      for (let i = 0; i < 2; i++) {
+        const res = await app.handle(new Request("http://local/v1/portal/week", { headers: { cookie: `${CLIENT_COOKIE}=${token}` } }));
+        const entry = ((await res.json()) as any).weeks[0].sessions.find((s: any) => s.id === session).log.entry;
+        expect(entry.exerciseNames).toEqual({ [hang]: name });
+        expect(entry.sets.find((s: any) => s.programExerciseId === holdSlot)).toMatchObject({ exerciseId: hang, reps: 45, timed: true });
+        expect((await post("/v1/portal/logs", { programSessionId: session, date: today, sets, onDuplicate: "replace" }, token)).status).toBe(201);
+      }
+    } finally {
+      await db.update(programs).set({ sessions: before.sessions }).where(eq(programs.id, programId));
+    }
+  });
+
+  test("the coach swaps an exercise the member had skipped: the log still names the one it was", async () => {
+    await db.delete(sessionLogs).where(eq(sessionLogs.clientId, clientId));
+    const body = { programSessionId: session, date: today, sets: [{ programExerciseId: liftSlot, exerciseId: plank, setNumber: 1, reps: 5 }], flags: [{ programExerciseId: holdSlot, exerciseId: hang, kind: "skipped", reason: "pain" }] };
+    // the slot holds the plank: the skip was given for what stood there before
+    expect((await post("/v1/portal/logs", body, token)).status).toBe(201);
+    const res = await app.handle(new Request("http://local/v1/portal/week", { headers: { cookie: `${CLIENT_COOKIE}=${token}` } }));
+    const entry = ((await res.json()) as any).weeks[0].sessions.find((s: any) => s.id === session).log.entry;
+    const [{ name }] = await db.select({ name: exercises.name }).from(exercises).where(eq(exercises.id, hang));
+    expect(entry).toMatchObject({ flags: body.flags, exerciseNames: { [hang]: name } });
+  });
+
   test("the coach turns the hold into reps after the member logged it: the member can correct the log, and again", async () => {
     await db.delete(sessionLogs).where(eq(sessionLogs.clientId, clientId));
     const sets = [{ programExerciseId: holdSlot, exerciseId: plank, setNumber: 1, reps: 300 }];

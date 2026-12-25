@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionLogRow, SetLogRow } from "@pt/db";
 import { buildHistory, estimateTokens, HISTORY_TOKEN_BUDGET, renderTrainingLog, sessionLabelsFor } from "./lib/history";
+import { sessionKeysOf } from "./lib/signals-service";
 
 const logs = [{ id: "log-1" }] as SessionLogRow[];
 const set = (exerciseId: string, type: string, weightKg: string | null, reps: number, rpe: string | null = null) =>
@@ -164,6 +165,34 @@ describe("renderTrainingLog", () => {
         "2026-11-01 Session 1 (Lower): Squat 100×5@8 | energy 6/10, sleep 2/5, soreness 4/5 | pain Squat “knee twinge”",
       ].join("\n")
     );
+  });
+
+  test("a strength session with every exercise skipped reads as not done, and isn't counted as an exercise session", () => {
+    const skip = (exerciseId: string, reason: "pain" | "time") => ({ programExerciseId: null, exerciseId, kind: "skipped" as const, reason });
+    const logs = [{ ...exerciseLog("b", "2026-11-05", "ps-1"), flags: [skip("ex-squat", "pain"), skip("ex-bench", "time")] }, exerciseLog("a", "2026-11-03", "ps-2")];
+    const sets = [s("a", "ex-bench", 1, "80", 5)];
+    const render = (l: typeof logs, budgetTokens?: number) => renderTrainingLog({ logs: l, sets, catalog: logCatalog, sessionLabels, budgetTokens });
+    const [flagged, ...lines] = render(logs).split("\n");
+    expect(lines).toEqual(["2026-11-05 Session 1 (Lower): not done (pain, time) | skipped (pain) Squat; skipped (time) Bench", "2026-11-03 Session 2 (Upper): Bench 80×5"]);
+    const old = [flagged, "Week of 2026-11-02 (summary): 1 exercise session, Session 1 (Lower) not done (pain, time); Bench best 80×5, 1 set, 400 kg"].join("\n");
+    expect(render(logs, estimateTokens(old))).toBe(old);
+  });
+
+  test("an older week's line counts each planned session once, by the block week it was done in", () => {
+    // Block weeks start on Thursday, so the calendar week of Mon 2 Nov holds two "Session 1"s; the first was logged twice,
+    // the second time picked from the week after
+    const session = (id: string) => ({ id, name: "Lower", seq: 1, order: 0, kind: "exercises", exercises: [] });
+    const program = { id: "p", clientId: "c", name: "Block", status: "active", startsOn: "2026-10-29", activatedAt: null, createdAt: new Date("2026-10-01"), sessions: [{ week: 1, sessions: [session("w1")] }, { week: 2, sessions: [session("w2")] }] } as never;
+    const row = (id: string, date: string, sid: string) => ({ ...exerciseLog(id, date, sid), programId: "p" });
+    const logs = [row("d", "2026-11-05", "w2"), row("b", "2026-11-03", "w2"), row("a", "2026-11-02", "w1")];
+    const sets = logs.map((l) => s(l.id, "ex-bench", 1, "80", 5));
+    const old = "Week of 2026-11-02 (summary): 2 exercise sessions; Bench best 80×5, 3 sets, 1200 kg";
+    const render = (sessionKeys?: Map<string, unknown>) => renderTrainingLog({ logs, sets, catalog: logCatalog, sessionKeys, budgetTokens: estimateTokens(old) });
+    expect(render(sessionKeysOf([program], logs as never))).toBe(old);
+    // done after all: the day it was skipped isn't listed as not done
+    const skipped = { ...row("a", "2026-11-02", "w1"), flags: [{ programExerciseId: null, exerciseId: "ex-bench", kind: "skipped" as const }] };
+    const later = renderTrainingLog({ logs: [row("b", "2026-11-03", "w1"), skipped], sets: [s("b", "ex-bench", 1, "80", 5)], catalog: logCatalog, sessionLabels, budgetTokens: 0 });
+    expect(later).not.toContain("not done");
   });
 
   test("a cardio noted not done reads as not done with its reason, and isn't counted as cardio done", () => {
