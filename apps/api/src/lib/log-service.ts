@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { and, count, desc, eq, gte, inArray, lte, ne, sql, type SQL } from "drizzle-orm";
-import { db, sessionLogs, setLogs, exercises, programs, clientHrProfiles } from "@pt/db";
+import { db, clients, sessionLogs, setLogs, exercises, programs, clientHrProfiles } from "@pt/db";
 import {
   CardioLog,
   cardioLogIssues,
@@ -252,6 +252,10 @@ export async function logPrescription(
   return snapshot;
 }
 
+/** Postgres' foreign-key error, as Drizzle wraps it. */
+const isForeignKeyViolation = (err: unknown): boolean =>
+  [err, (err as { cause?: unknown } | null)?.cause].some((e) => (e as { code?: unknown } | null)?.code === "23503");
+
 type ReviewFields = ReviewFieldsOf<Date>;
 
 /**
@@ -465,10 +469,31 @@ export async function createSessionLog({
 /**
  * Write back a log a Replace removed, from the server's own signed copy (`openSealedLog`): same id,
  * same author, same everything. It sits beside whatever is logged now. Undoing twice (a dropped
- * answer) finds it already there and changes nothing.
+ * answer) finds it already there and changes nothing. The signature says what the log was, not that
+ * it still fits: null when its member, program or an exercise is gone, or the member has logged the
+ * session again since. Under `restore` (no clients.write) its review comes back only while a log of
+ * the session still carries it, like any other Undo.
  */
-export async function restoreSessionLog(trainerId: string, { sets, ...log }: ReplacedLog): Promise<{ log: typeof sessionLogs.$inferSelect; sets: SerializedSet[] }> {
+export async function restoreSessionLog(
+  trainerId: string,
+  { sets, ...log }: ReplacedLog,
+  reviewPolicy: ReviewPolicy
+): Promise<{ log: typeof sessionLogs.$inferSelect; sets: SerializedSet[] } | null> {
   const saved = await db.transaction(async (tx) => {
+    const [owned] = await tx
+      .select({ id: programs.id })
+      .from(programs)
+      .innerJoin(clients, eq(clients.id, programs.clientId))
+      .where(and(eq(programs.id, log.programId), eq(clients.id, log.clientId), eq(clients.trainerId, trainerId)));
+    if (!owned) return null;
+    const now = log.programSessionId
+      ? await tx.select().from(sessionLogs).where(and(eq(sessionLogs.programId, log.programId), eq(sessionLogs.programSessionId, log.programSessionId)))
+      : [];
+    if (log.loggedBy === "client" && now.some((l) => l.loggedBy === "client" && l.id !== log.id)) return null;
+    if (reviewPolicy === "restore" && (log.reviewedAt || log.trainerFeedback != null)) {
+      const kept = restoredReview({ reviewedAt: log.reviewedAt?.toISOString() ?? null, trainerFeedback: log.trainerFeedback }, now);
+      log = { ...log, ...(kept ?? { reviewedAt: null, reviewedBy: null, trainerFeedback: null }) };
+    }
     const [row] = await tx.insert(sessionLogs).values(log).onConflictDoNothing({ target: sessionLogs.id }).returning();
     if (row && sets.length > 0) {
       await tx.insert(setLogs).values(
@@ -477,7 +502,12 @@ export async function restoreSessionLog(trainerId: string, { sets, ...log }: Rep
     }
     const [stored] = row ? [row] : await tx.select().from(sessionLogs).where(eq(sessionLogs.id, log.id));
     return { log: stored, sets: serializeSets(await tx.select().from(setLogs).where(eq(setLogs.sessionLogId, log.id))) };
+  }).catch((err) => {
+    // a row it points at (an exercise, a person) was deleted since
+    if (isForeignKeyViolation(err)) return null;
+    throw err;
   });
+  if (!saved) return null;
   await queueSignalsForOutbox(trainerId, log.clientId).catch((err) => console.error("signal outbox queue failed:", err));
   return saved;
 }

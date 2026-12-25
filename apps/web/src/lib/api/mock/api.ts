@@ -1361,10 +1361,12 @@ const rawMockApi: TrainerApi = {
 
   async logSession(input: SessionLogInput) {
     await delay(500);
-    // Undo after Replace, like the API: the removed log as it was, whatever else the input says.
-    if (input.restore) {
-      const old = removedLogs.get(input.restore);
-      if (!old) throw validationError("the replaced log can't be put back any more");
+    // Undo after Replace, like the API: the removed log as it was, whatever else the input says —
+    // unless the member has logged the session again since. A copy it doesn't know counts for nothing.
+    const old = input.restore ? removedLogs.get(input.restore) : undefined;
+    if (old) {
+      const again = state.logs.some((l) => l.sessionLogId !== old.sessionLogId && l.programId === old.programId && !!l.programSessionId && l.programSessionId === old.programSessionId && l.loggedBy === "client");
+      if (old.loggedBy === "client" && again) throw validationError("the replaced log can't be put back any more");
       if (!state.logs.some((l) => l.sessionLogId === old.sessionLogId)) state.logs.push(old);
       return { ...logDto(old), replaced: [] };
     }

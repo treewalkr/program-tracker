@@ -199,10 +199,11 @@ describe("mockApi Undo after replacing the member's own log", () => {
     expect(await mine(input)).toEqual([before]);
   });
 
-  test("a made-up restore is a 422", async () => {
-    const input = await base();
-    expect(await mockApi.logSession({ ...input, restore: "made-up" }).catch((e) => e)).toMatchObject({ status: 422 });
-    expect(await mine(input)).toHaveLength(0);
+  test("a made-up restore counts for nothing: an ordinary save, the trainer's own", async () => {
+    const input = { ...logToInput((await mockApi.sessionLogs("cl-maya"))[0]), onDuplicate: "add" as const };
+    const saved = await mockApi.logSession({ ...input, restore: "made-up" });
+    expect(saved.loggedBy).toBe("trainer");
+    await mockApi.deleteSessionLog(saved.id);
   });
 });
 

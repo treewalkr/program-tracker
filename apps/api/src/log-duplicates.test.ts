@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { db, trainers } from "@pt/db";
+import { eq } from "drizzle-orm";
+import { db, exercises, sessionLogs, trainers } from "@pt/db";
 import { logToInput } from "@pt/shared";
 import { assertTestDatabaseUrl } from "./testing/test-db";
 import { app } from "./app";
@@ -265,11 +266,36 @@ describe.skipIf(!dbUp)("session log duplicates", () => {
       const [payload, mac] = replacing.body.replaced[0].restore.split(".");
       const forged = JSON.parse(Buffer.from(payload, "base64url").toString());
       forged.log = { ...forged.log, id: crypto.randomUUID(), loggedBy: "client" };
-      const before = (await mineRow()).length;
+      const byMemberNow = async () => (await mineRow()).filter((l) => l.loggedBy === "client").length;
+      const before = await byMemberNow();
       for (const restore of [`${Buffer.from(JSON.stringify(forged)).toString("base64url")}.${mac}`, payload, "", "a.b"]) {
-        expect((await call("POST", "/v1/logs/sessions", { ...body({ onDuplicate: "add" }), restore })).status).toBe(422);
+        // it counts for nothing: what's left is an ordinary save, and that is the trainer's
+        const res = await call("POST", "/v1/logs/sessions", { ...body({ onDuplicate: "add" }), restore });
+        expect(res).toMatchObject({ status: 201, body: { loggedBy: "trainer" } });
+        expect(res.body.id).not.toBe(forged.log.id);
+        await call("DELETE", `/v1/logs/sessions/${res.body.id}`);
       }
-      expect(await mineRow()).toHaveLength(before);
+      expect(await byMemberNow()).toBe(before);
+    });
+
+    test("a copy whose exercise is gone, or whose session the member has logged again, isn't put back", async () => {
+      await db.delete(sessionLogs).where(eq(sessionLogs.programId, blockId));
+      expect((await byMember()).outcome).toBe("created");
+      const [mine] = await mineRow();
+      const replacing = await call("POST", "/v1/logs/sessions", body({ onDuplicate: "replace", expectedLogId: mine.id }));
+      const undo = logToInput(replacing.body.replaced[0]);
+      expect((await call("POST", "/v1/logs/sessions", undo)).status).toBe(201);
+      expect((await call("DELETE", `/v1/logs/sessions/${replacing.body.id}`)).status).toBe(204);
+      expect((await byMember({ onDuplicate: "replace", notes: "newer" })).outcome).toBe("created");
+      expect((await call("POST", "/v1/logs/sessions", undo)).status).toBe(422);
+      expect(await mineRow()).toMatchObject([{ notes: "newer" }]);
+
+      const [gone] = await db.insert(exercises).values({ trainerId: await getDefaultTrainerId(), name: `ZZ Gone ${crypto.randomUUID()}`, primaryMuscleGroup: "quads", equipment: "barbell" } as never).returning();
+      const made = await call("POST", "/v1/logs/sessions", body({ onDuplicate: "add", sets: [{ programExerciseId: null, exerciseId: gone.id, setNumber: 1, type: "working", reps: 5 }] }));
+      expect(made.status).toBe(201);
+      const over = await call("POST", "/v1/logs/sessions", body({ onDuplicate: "replace", expectedLogId: made.body.id }));
+      await db.delete(exercises).where(eq(exercises.id, gone.id));
+      expect((await call("POST", "/v1/logs/sessions", logToInput(over.body.replaced[0]))).status).toBe(422);
     });
   });
 

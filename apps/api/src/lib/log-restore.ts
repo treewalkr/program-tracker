@@ -9,8 +9,8 @@ import type { ReplacedLog } from "./log-service";
  * of the request body is not read.
  */
 
-/** Undo is offered for 10 seconds; an hour covers a phone that slept in between. */
-const RESTORE_MS = 60 * 60_000;
+/** Undo is offered for 10 seconds; the rest is slack for a slow phone. */
+const RESTORE_MS = 5 * 60_000;
 
 /** A key of its own, derived from a secret the server already has, so an Undo survives a restart
  *  or a deploy. Without one (local, tests) it lasts as long as the process. */

@@ -25,13 +25,18 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
   .post(
     "/sessions",
     async ({ body, status, trainerId, personId, can }) => {
+      // the review is the coach's word to the member (clients.write): without it (an assistant) an
+      // Undo may only put back the review a log of this session carries now, never write a new one
+      const reviewPolicy = can("clients.write") ? "write" : "restore";
       // Undo after Replace: the log this server removed, from its own signed copy. Nothing else in the
       // body is read, so a save can't claim who logged it, and today's limits don't refuse an old log.
+      // A copy that doesn't open (too old, changed, signed with a key since replaced) counts for nothing:
+      // the body is then an ordinary save, so the Undo still gives the sets back, as the trainer's log.
       const undo = LogRestoreBody.safeParse(body);
-      if (undo.success) {
-        const old = openSealedLog(trainerId, undo.data.restore);
-        if (!old) return status(422, { error: "the replaced log can't be put back any more" });
-        const back = await restoreSessionLog(trainerId, old);
+      const old = undo.success ? openSealedLog(trainerId, undo.data.restore) : null;
+      if (old) {
+        const back = await restoreSessionLog(trainerId, old, reviewPolicy);
+        if (!back) return status(422, { error: "the replaced log can't be put back any more" });
         return status(201, { ...back.log, sets: back.sets, replaced: [] });
       }
       const parsed = SessionLogInput.safeParse(body);
@@ -41,9 +46,6 @@ export const logRoutes = new Elysia({ prefix: "/v1/logs", tags: ["logs"] })
       // never in the future: the portal's rule too. A trainer's phone can be a day ahead of the
       // server (Thai time), so — like the portal for an app that sends no date — a day of slack.
       if (parsed.data.date > addDays(localDateOf(Date.now()), 1)) return status(422, { error: "date is in the future" });
-      // the review is the coach's word to the member (clients.write): without it (an assistant) an
-      // Undo may only put back the review a log of this session carries now, never write a new one
-      const reviewPolicy = can("clients.write") ? "write" : "restore";
       // the same for Replace: it deletes a log, and an assistant deletes only what they entered
       const replacePolicy = can("clients.write") ? "any" : "entered";
       const result = await createSessionLog({ trainerId, personId, input: parsed.data, reviewPolicy, replacePolicy });
