@@ -989,9 +989,10 @@
     {#if historyWeeks.length > 0}
       <Panel title="Sessions" count={historySessions} class={historyLoading ? "stale" : undefined}>
         {#each historyWeeks as w (w.start)}
+          {@const done = w.sessions.filter((s) => !s.notDone).length}
           <div class="wk-h">
             <span class="wk-name">{w.label}</span>
-            <span class="subtle">{w.sessions.length} {w.sessions.length === 1 ? "session" : "sessions"}</span>
+            <span class="subtle">{done} {done === 1 ? "session" : "sessions"}</span>
           </div>
           <ul class="sess-list">
             {#each w.sessions as s (s.id)}

@@ -227,6 +227,12 @@ test("recentLogCount counts only the last 56 days", () => {
   expect(recentLogCount(logs, new Date("2026-11-06T12:00:00Z"))).toBe(2);
 });
 
+test("recentLogCount leaves out a session noted as not done", () => {
+  const skipped = { ...mkLog("b", "2026-11-04"), kind: "exercises" as const, sets: [], flags: [{ programExerciseId: null, exerciseId: "x", kind: "skipped" as const }] };
+  const done = { ...mkLog("a", "2026-11-05"), sets: [{ exerciseId: "x" }] } as never;
+  expect(recentLogCount([done, skipped], new Date("2026-11-06T12:00:00Z"))).toBe(1);
+});
+
 test("recentLogCount window edge is the local calendar day, not UTC", () => {
   const logs = [mkLog("b", "2026-09-11"), mkLog("c", "2026-09-10")];
   // bun test runs in UTC; pin a zone east of Greenwich, where 00:30 local is still yesterday in UTC
