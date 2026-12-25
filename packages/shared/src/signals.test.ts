@@ -662,6 +662,17 @@ describe("painFlagSignals", () => {
     expect(signals[0].id).toBe("pain-flag:cl-1:cardio:Running:2026-10-28");
   });
 
+  test("a session skipped whole for pain raises one signal, not one per exercise", () => {
+    const skip = (exerciseId: string, reason: "pain" | "time", note?: string) => ({ programExerciseId: null, exerciseId, kind: "skipped" as const, reason, note });
+    const whole = { date: "2026-10-28", kind: "exercises", sets: [], programSessionId: "s1", flags: [skip(SQUAT, "pain", "knee"), skip(ROW, "pain")] };
+    const signals = painFlagSignals(owner, [whole], nameOf, THU);
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toMatchObject({ kind: "pain-flag", title: "Pain flagged — whole session skipped", id: "pain-flag:cl-1:session:s1:2026-10-28" });
+    expect(signals[0].evidence).toContain("Hack Squat “knee”, Cable Row");
+    // one painful exercise among other reasons still names that exercise
+    expect(painFlagSignals(owner, [{ ...whole, flags: [skip(SQUAT, "pain"), skip(ROW, "time")] }], nameOf, THU)[0].title).toBe("Pain flagged — Hack Squat");
+  });
+
   test("one signal per exercise, citing dates and notes, newest first", () => {
     const logs = [
       flagLog("2026-10-20", [pain(SQUAT, "knee twinge")]),

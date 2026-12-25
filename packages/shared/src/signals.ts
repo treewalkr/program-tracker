@@ -451,22 +451,39 @@ export const PAIN_FLAG_DAYS = 14;
 /** Pain check, merged by each signal caller next to computeSignals: one signal
  *  per client + exercise with a pain flag (or a skip for pain) in the last
  *  14 days, citing each date and note. Cardio pain (reported on the log, or a
- *  session skipped for pain) raises the same signal, per modality. The id
+ *  session skipped for pain) raises the same signal, per modality. A strength session
+ *  skipped whole raises one for the session, naming its exercises, not one each. The id
  *  carries the newest flag's date, so a fresh flag after a snooze shows again. */
 export function painFlagSignals(
   owner: { programId: string | null; clientId: string | null },
-  logs: (Pick<SignalLog, "date" | "flags"> & { cardio?: SignalLog["cardio"] })[],
+  logs: (Pick<SignalLog, "date" | "flags"> & Partial<Pick<SignalLog, "cardio" | "kind" | "sets" | "programSessionId">>)[],
   nameOf: (id: string) => string,
   now: number = Date.now()
 ): Signal[] {
   const today = localDateOf(now);
   const since = localDateOf(Date.parse(`${today}T12:00:00Z`) - PAIN_FLAG_DAYS * 86_400_000);
+  const signals: Signal[] = [];
   const byExercise = new Map<string, { date: string; note?: string; skipped: boolean }[]>();
   for (const log of logs) {
     const date = log.date.slice(0, 10);
     if (date <= since || date > today) continue;
-    for (const f of log.flags ?? []) {
-      if (!isPainFlag(f)) continue;
+    const painful = (log.flags ?? []).filter(isPainFlag);
+    if (painful.length > 1 && log.kind !== "cardio" && isSkippedLog(log)) {
+      const cites = painful.map((f) => `${nameOf(f.exerciseId)}${f.note?.trim() ? ` “${f.note.trim()}”` : ""}`).join(", ");
+      signals.push({
+        id: `pain-flag:${owner.clientId}:session:${log.programSessionId ?? "freestyle"}:${date}`,
+        kind: "pain-flag",
+        severity: "attention",
+        title: "Pain flagged — whole session skipped",
+        evidence: `Skipped the session on ${shortDate(date)} because of pain: ${cites}. Check in before loading it again.`,
+        programId: owner.programId,
+        clientId: owner.clientId,
+        altHref: `/clients/${owner.clientId}`,
+        altLabel: "Review member",
+      });
+      continue;
+    }
+    for (const f of painful) {
       const list = byExercise.get(f.exerciseId) ?? [];
       list.push({ date, note: f.note?.trim() || undefined, skipped: f.kind === "skipped" });
       byExercise.set(f.exerciseId, list);
@@ -479,7 +496,6 @@ export function painFlagSignals(
       byExercise.set(key, list);
     }
   }
-  const signals: Signal[] = [];
   for (const [exId, hits] of byExercise) {
     hits.sort((a, b) => b.date.localeCompare(a.date));
     const name = exId.startsWith(CARDIO_PAIN) ? exId.slice(CARDIO_PAIN.length) : nameOf(exId);
