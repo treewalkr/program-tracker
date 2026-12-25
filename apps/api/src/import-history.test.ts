@@ -132,6 +132,8 @@ describe.skipIf(!dbUp)("/v1/ai/imports/:id/history", () => {
     const rows = await db.select().from(programs).where(inArray(programs.id, ids));
     expect(rows.every((p) => p.status === "archived" && p.clientId === clientId && p.trainerId === trainerId)).toBe(true);
     expect(rows.every((p) => p.description === `Imported from notes on ${today}`)).toBe(true);
+    // notes never say what a block was for
+    expect(rows.map((p) => [p.goalId, p.goalName])).toEqual(rows.map(() => [null, null]));
     const w11 = rows.find((p) => p.id === ids[0])!;
     expect(w11.activatedAt?.toISOString().slice(0, 10)).toBe(WEEK_STARTS[0]);
     expect(ProgramWeeksDocument.safeParse(w11.sessions).success).toBe(true);

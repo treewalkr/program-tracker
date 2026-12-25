@@ -66,6 +66,7 @@ export async function savePhasingEdit(parentId: string, rawPhasing: unknown): Pr
       kind: parent.kind,
       targetWeek: parent.targetWeek,
       direction: parent.direction,
+      goalId: parent.goalId,
       providerId: parent.providerId,
       model: parent.model,
       effort: parent.effort,

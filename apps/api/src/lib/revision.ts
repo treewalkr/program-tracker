@@ -103,6 +103,7 @@ export async function runRevision(
       kind: parent.kind,
       targetWeek: parent.targetWeek,
       direction: parent.direction,
+      goalId: parent.goalId,
       providerId,
       model: rtSel.model,
       effort,

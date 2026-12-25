@@ -5,6 +5,7 @@ import { ProgramWeeksDocument, weekDraftRefusal, type ProgramWeek } from "@pt/sh
 import { applyFill, createExercises, programLoggedWeeks } from "./fill";
 import { bindPendingExercises, draftToWeeks, replaceWeek } from "./draftToProgram";
 import { ensureSessionTypes } from "./session-types";
+import { draftGoal } from "./training-goals";
 import { loadRoleLabels } from "./role-labels";
 import { currentBlockWeek } from "./signals-service";
 
@@ -120,6 +121,7 @@ async function approveIn(tx: Tx, trainerId: string, id: string, approvedBy: stri
       sessions: finalWeeks,
       phasing: draft.phasing ?? null,
       direction: gen.direction ?? null,
+      ...(await draftGoal(tx, gen.goalId)),
       aiAssisted: true,
       createdFromProgramId: gen.basedOnProgramId,
       status: "draft",

@@ -67,3 +67,13 @@ export async function resolveGoal(
   if (row.archivedAt) return { ok: false, status: 422, error: ARCHIVED_GOAL };
   return { ok: true, goal: { goalId: row.id, goalName: row.name } };
 }
+
+/**
+ * A block draft's goal as its program takes it, under the goal's name now (it may
+ * have been renamed since the draft). Archived or not: it was picked while live.
+ */
+export async function draftGoal(q: typeof db | Tx, goalId: string | null): Promise<ProgramGoal> {
+  if (!goalId) return NO_GOAL;
+  const [row] = await q.select().from(trainingGoals).where(eq(trainingGoals.id, goalId)).for("share");
+  return row ? { goalId: row.id, goalName: row.name } : NO_GOAL;
+}
