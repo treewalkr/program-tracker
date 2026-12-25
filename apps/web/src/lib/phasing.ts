@@ -56,17 +56,16 @@ export function phasingToRows(p: ProgramPhasingDto | null): PhasingRow[] {
   return weekPlansToRows(p.weeks);
 }
 
+/** The plan as saved. A blank phase name reads "block", as a hand-built draft's does; it never drops the plan. */
 export function rowsToPhasing(
   rows: PhasingRow[],
   phase: string,
   nextPhase: string,
   weeksCount: number
-): ProgramPhasingDto | null {
-  const trimmedPhase = phase.trim();
-  if (!trimmedPhase) return null;
+): ProgramPhasingDto {
   return {
     plannedWeeks: Math.max(rows.length, weeksCount),
-    phase: trimmedPhase,
+    phase: phase.trim() || "block",
     nextPhase: nextPhase.trim() || null,
     weeks: rowsToWeekPlans(rows),
   };

@@ -47,10 +47,6 @@ describe("phasing", () => {
     );
     expect(longRowsPhasing?.plannedWeeks).toBe(7);
 
-    // empty rows + empty phase -> null
-    expect(rowsToPhasing([], "", "", 4)).toBeNull();
-    expect(rowsToPhasing([], "   ", "", 4)).toBeNull();
-
     // phasingToRows(null) -> []
     expect(phasingToRows(null)).toEqual([]);
   });
@@ -58,6 +54,21 @@ describe("phasing", () => {
 
 import { progressionPreview } from "./phasing";
 import type { ProgramWeekDto } from "./api/types";
+
+test("clearing the phase name keeps the plan, under the hand-built draft's default name", () => {
+  const rows: PhasingRow[] = [
+    { directive: "base", metric: "", deltaPercent: null, note: "Learn the lifts" },
+    { directive: "deload", metric: "", deltaPercent: null },
+  ];
+  for (const blank of ["", "   "]) {
+    expect(rowsToPhasing(rows, blank, "", 2)).toEqual({
+      plannedWeeks: 2,
+      phase: "block",
+      nextPhase: null,
+      weeks: [{ week: 1, directive: "base", note: "Learn the lifts" }, { week: 2, directive: "deload" }],
+    });
+  }
+});
 
 describe("progression rules (F23)", () => {
   test("rows carry a week's progression rule and round-trip it; incomplete rules drop", () => {
