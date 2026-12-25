@@ -534,22 +534,22 @@ describe("ProgramPanel: direction", () => {
 describe("ProgramPanel: training goal", () => {
   test("a pick is saved on its own: no new version, unsaved edits stay; clearing it too", async () => {
     const panel = await open();
-    expect(panel.goals?.map((g) => g.id)).toEqual(["g-power", "g-old"]);
+    expect(panel.goals.list?.map((g) => g.id)).toEqual(["g-power", "g-old"]);
     removeRdl(panel, 2);
-    expect(await panel.saveGoal("g-power")).toBe(true);
+    expect(await panel.goal.pick("g-power")).toBe(true);
     expect(stored).toMatchObject({ goalId: "g-power", goalName: "Power", version: 3 });
     expect(panel.program).toMatchObject({ goalId: "g-power", goalName: "Power" });
     expect(panel.dirty).toBe(true);
     expect(names(panel, 3)).not.toContain("Romanian Deadlift");
-    expect(await panel.saveGoal(null)).toBe(true);
+    expect(await panel.goal.pick(null)).toBe(true);
     expect(panel.program).toMatchObject({ goalId: null, goalName: null });
   });
 
   test("a goal added from the picker joins the list", async () => {
     const panel = await open();
-    const made = await panel.addGoal("Marathon");
-    await panel.saveGoal(made.id);
-    expect(panel.goals?.at(-1)?.name).toBe("Marathon");
+    const made = await panel.goals.add("Marathon");
+    await panel.goal.pick(made.id);
+    expect(panel.goals.list?.at(-1)?.name).toBe("Marathon");
     expect(panel.program?.goalName).toBe("Marathon");
   });
 
@@ -558,10 +558,10 @@ describe("ProgramPanel: training goal", () => {
     const panel = await open();
     goalDown = true;
     try {
-      expect(await panel.saveGoal("g-old")).toBe(false);
+      expect(await panel.goal.pick("g-old")).toBe(false);
       expect(panel.program).toMatchObject({ goalId: "g-power", goalName: "Power" });
-      expect(panel.goalError).toBe("That training goal is archived. Restore it or pick another.");
-      expect(panel.goalSaving).toBe(false);
+      expect(panel.goal.error).toBe("That training goal is archived. Restore it or pick another.");
+      expect(panel.goal.saving).toBe(false);
     } finally {
       goalDown = false;
     }

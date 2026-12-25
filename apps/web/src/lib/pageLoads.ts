@@ -1,4 +1,5 @@
-import type { CardioTemplatesDto, CoachingRuleDto, GenerationDto, HrProfileDto, ModalityDto, PeriodizationSchemeDto, ProgramExampleDto, ProviderDto, SignalDto, TrainerApi, TrainingGoalDto } from "$lib/api/types";
+import type { CardioTemplatesDto, CoachingRuleDto, GenerationDto, HrProfileDto, ModalityDto, PeriodizationSchemeDto, ProgramExampleDto, ProviderDto, SignalDto, TrainerApi } from "$lib/api/types";
+import type { GoalList } from "$lib/goalList.svelte";
 import { buildClientStrip, stripWeeks } from "$lib/overview";
 import { nextToLog } from "$lib/logRecap";
 
@@ -86,17 +87,14 @@ export async function loadPlanChat(api: TrainerApi, id: string) {
   return { messages, generations, providers, detail, notifications, rules };
 }
 
-/** Every training goal, once; null when they couldn't be read (a picker then holds what it has). */
-const readGoals = (api: TrainerApi) => api.trainingGoals().catch(() => null as TrainingGoalDto[] | null);
-
 /**
  * A brief card's inputs, read when the first brief opens (not with the conversation): the member's
  * logs (the ledger, a fill's kept weeks and the evidence figures), the rules, learned preferences,
- * example programs, the trainer's last Weeks choice, the progression schemes and the training goals.
- * Side reads fall back to empty; goals to null, so "couldn't read them" never reads as "deleted".
+ * example programs, the trainer's last Weeks choice, the progression schemes and the training goals
+ * (into the page's `goals`). Side reads fall back to empty.
  */
-export async function loadPlanBrief(api: TrainerApi, id: string) {
-  const [logs, templates, preferences, examples, weeksChoice, schemes, hiddenPresets, goals] = await Promise.all([
+export async function loadPlanBrief(api: TrainerApi, id: string, goals: GoalList) {
+  const [logs, templates, preferences, examples, weeksChoice, schemes, hiddenPresets] = await Promise.all([
     api.sessionLogs(id),
     api.instructionTemplates().catch(() => []),
     api.preferences().catch(() => []),
@@ -105,9 +103,9 @@ export async function loadPlanBrief(api: TrainerApi, id: string) {
     // A block brief's Progression scheme: the presets the trainer hasn't hidden, then their own.
     api.schemes().catch(() => [] as PeriodizationSchemeDto[]),
     api.hiddenSchemePresets().catch(() => [] as string[]),
-    readGoals(api),
+    goals.ensure(),
   ]);
-  return { logs, templates, preferences, examples, weeksChoice, schemes, hiddenPresets, goals };
+  return { logs, templates, preferences, examples, weeksChoice, schemes, hiddenPresets };
 }
 
 /** The catalogue the canvas loaded, kept for its first Edit (taken once, so a later Edit reads it fresh). */
@@ -140,11 +138,11 @@ export async function loadDraftEditing(api: TrainerApi) {
 /**
  * The plan chat's hand-built draft (blank, or from pasted notes): the member (days, 1RMs, intake),
  * the catalogue and session types for its sessions, the schemes and hidden presets for its plan,
- * the cardio pickers, the HR zones and the training goals — one call each. The side reads fall back
- * to empty, the goals to null.
+ * the cardio pickers, the HR zones and the training goals (into `goals`) — one call each. The side
+ * reads fall back to empty.
  */
-export async function loadPlanHand(api: TrainerApi, clientId: string) {
-  const [detail, exercises, sessionTypes, schemes, hiddenPresets, modalities, cardioTemplates, hrProfiles, goals] = await Promise.all([
+export async function loadPlanHand(api: TrainerApi, clientId: string, goals: GoalList) {
+  const [detail, exercises, sessionTypes, schemes, hiddenPresets, modalities, cardioTemplates, hrProfiles] = await Promise.all([
     api.client(clientId),
     api.exercises(),
     api.sessionTypes(),
@@ -153,9 +151,9 @@ export async function loadPlanHand(api: TrainerApi, clientId: string) {
     api.modalities().catch(() => [] as ModalityDto[]),
     api.cardioTemplates().catch(() => null as CardioTemplatesDto | null),
     api.hrProfiles(clientId).catch(() => [] as HrProfileDto[]),
-    readGoals(api),
+    goals.ensure(),
   ]);
-  return { detail, exercises, sessionTypes, schemes, hiddenPresets, modalities, cardioTemplates, hrProfiles, goals };
+  return { detail, exercises, sessionTypes, schemes, hiddenPresets, modalities, cardioTemplates, hrProfiles };
 }
 
 /**
@@ -174,11 +172,11 @@ export async function loadPlanStarts(api: TrainerApi) {
 /**
  * The plan chat's program panel (`/plan/[clientId]?program=<id>`): the program, the member (days,
  * 1RMs, deload rule), the program's logs in one call, the catalogue and session types for edits,
- * the cardio pickers, the HR zones, the training goals and its place in the example library. The side reads fall back to empty, so one failing never
+ * the cardio pickers, the HR zones, the training goals (into `goals`) and its place in the example library. The side reads fall back to empty, so one failing never
  * blanks the program; the logs come back null, so the panel can say they're missing.
  */
-export async function loadPlanProgram(api: TrainerApi, clientId: string, programId: string) {
-  const [program, detail, logs, exercises, sessionTypes, modalities, cardioTemplates, hrProfiles, examples, goals] = await Promise.all([
+export async function loadPlanProgram(api: TrainerApi, clientId: string, programId: string, goals: GoalList) {
+  const [program, detail, logs, exercises, sessionTypes, modalities, cardioTemplates, hrProfiles, examples] = await Promise.all([
     api.program(programId),
     api.client(clientId),
     // null, not []: without them no week may be taken for unlogged.
@@ -189,9 +187,34 @@ export async function loadPlanProgram(api: TrainerApi, clientId: string, program
     api.cardioTemplates().catch(() => null as CardioTemplatesDto | null),
     api.hrProfiles(clientId).catch(() => [] as HrProfileDto[]),
     api.examples(programId).catch(() => [] as ProgramExampleDto[]),
-    readGoals(api),
+    goals.ensure(),
   ]);
-  return { program, detail, logs, exercises, sessionTypes, modalities, cardioTemplates, hrProfiles, goals, example: examples[0] ?? null };
+  return { program, detail, logs, exercises, sessionTypes, modalities, cardioTemplates, hrProfiles, example: examples[0] ?? null };
+}
+
+/** The new-program form (`/clients/[id]/programs/new`): the catalogue, schemes, session types and training goals, one call each. */
+export async function loadNewProgram(api: TrainerApi, goals: GoalList) {
+  const [exercises, schemes, sessionTypes, hiddenPresets] = await Promise.all([api.exercises(), api.schemes(), api.sessionTypes(), api.hiddenSchemePresets(), goals.ensure()]);
+  return { exercises, schemes, sessionTypes, hiddenPresets };
+}
+
+/** The Generate form (`/clients/[id]/generate`): what its brief and the review read besides the member and their logs, one call each. */
+export async function loadGenerateForm(api: TrainerApi, goals: GoalList) {
+  const [exercises, preferences, templates, weeksChoice, examples] = await Promise.all([
+    api.exercises(),
+    api.preferences(),
+    api.instructionTemplates(),
+    api.weeksChoice().catch(() => "same" as const),
+    api.examples(),
+    goals.ensure(),
+  ]);
+  return { exercises, preferences, templates, weeksChoice, examples };
+}
+
+/** The program page (`/programs/[id]`): the catalogue and session types; the training goals only where the goal can be picked. */
+export async function loadProgramEditing(api: TrainerApi, goals: GoalList | null) {
+  const [exercises, sessionTypes] = await Promise.all([api.exercises(), api.sessionTypes(), goals?.ensure()]);
+  return { exercises, sessionTypes };
 }
 
 /** Settings → Team (the owner): the team, its people and its history come back in one call, however many are in it. */

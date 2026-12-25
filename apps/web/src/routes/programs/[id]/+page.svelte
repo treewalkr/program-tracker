@@ -53,7 +53,7 @@
     type SignalProgram,
   } from "@pt/shared";
   import { EXAMPLE_LEVELS, MAX_AI_BLOCK_WEEKS, primaryPattern } from "@pt/shared";
-  import type { ExerciseDto, ExerciseInput, ProgramDto, ProgramExampleDto, ProgramSessionDto, SessionLogDto, SessionTypeDto, SessionTypeInput, TrainingGoalDto } from "$lib/api/types";
+  import type { ExerciseDto, ExerciseInput, ProgramDto, ProgramExampleDto, ProgramSessionDto, SessionLogDto, SessionTypeDto, SessionTypeInput } from "$lib/api/types";
   import { cardioLine, sessionLogTag } from "$lib/cardioLine";
   import { extraSets, logDateLabel, loggedSetLabel, programLogView, setsForExercise, timedIdsOfWeek } from "$lib/programLogs";
   import { exerciseIssue, sessionLabel, validateProgramDoc } from "$lib/programDoc";
@@ -87,6 +87,9 @@
   import { isSkippedLog, profileOn, sessionDateIn, type HrZones } from "@pt/shared";
   import WeekCalendar from "$lib/components/WeekCalendar.svelte";
   import PhasingEditor from "$lib/components/PhasingEditor.svelte";
+  import { GoalList } from "$lib/goalList.svelte";
+  import { GoalSave } from "$lib/goalSave.svelte";
+  import { loadProgramEditing } from "$lib/pageLoads";
   import TrainingGoalPicker from "$lib/components/TrainingGoalPicker.svelte";
   import RoleChip from "$lib/components/RoleChip.svelte";
   import SetChips from "$lib/components/SetChips.svelte";
@@ -166,34 +169,8 @@
     types.push(created);
     return created;
   }
-  /** The trainer's goals, for the picker; null = not read (yet), so the goal shows but can't change. */
-  let goals = $state<TrainingGoalDto[] | null>(null);
-  let savingGoal = $state(false);
-  let goalError = $state<string | null>(null);
-  async function addGoal(name: string) {
-    const created = await api.createTrainingGoal(name);
-    goals = [...(goals ?? []), created];
-    return created;
-  }
-  /** Save the goal on its own (no new version): unsaved edits to the weeks stay as they are. */
-  async function saveGoal(goalId: string | null) {
-    const p = program;
-    if (!p || savingGoal) return;
-    const before = { goalId: p.goalId, goalName: p.goalName };
-    savingGoal = true;
-    goalError = null;
-    Object.assign(p, { goalId, goalName: goals?.find((g) => g.id === goalId)?.name ?? null });
-    try {
-      const saved = await api.saveProgramGoal(p.id, goalId);
-      // onto the program on screen: a save of the weeks may have replaced it meanwhile
-      if (program?.id === p.id) Object.assign(program, { goalId: saved.goalId, goalName: saved.goalName });
-    } catch (e) {
-      if (program?.id === p.id) Object.assign(program, before);
-      goalError = (e as Error).message || "Couldn't save the goal. Try again.";
-    } finally {
-      savingGoal = false;
-    }
-  }
+  const goals = new GoalList(api);
+  const goalSave = new GoalSave({ api, goals, program: () => program });
   /** A type labels the session for the whole block: copy it to the same session (kind + seq) in every
    *  week — every same-letter week in an A/B block, since A and B sessions differ. */
   function labelAllWeeks(key: string, t: SessionTypeDto) {
@@ -437,10 +414,9 @@
     // null = couldn't be read (a member's program): the page says so and holds edits to other weeks.
     let pLogs: SessionLogDto[] | null = p.clientId ? null : [];
     try {
-      [catalog, types] = await Promise.all([api.exercises(), api.sessionTypes()]);
+      ({ exercises: catalog, sessionTypes: types } = await loadProgramEditing(api, roles.programs && p.status !== "archived" ? goals : null));
       // cardio editor: the modality list and templates (a failed read leaves the free-text path)
       api.modalities().then((m) => (modalities = m), () => {});
-      if (roles.programs && p.status !== "archived") api.trainingGoals().then((g) => (goals = g), () => {});
       api.cardioTemplates().then((t) => (cardioTemplates = t), () => {});
       const mine = await api.examples(id);
       existingExample = mine[0] ?? null;
@@ -727,7 +703,7 @@
 
   {#if editable}
     <div class="goal-row">
-      <TrainingGoalPicker {goals} value={program.goalId ?? null} currentName={program.goalName} onchange={saveGoal} oncreate={roles.library ? addGoal : undefined} hint="Saved as soon as you pick it." disabled={savingGoal} error={goalError} />
+      <TrainingGoalPicker {goals} value={program.goalId ?? null} currentName={program.goalName} onchange={(v) => void goalSave.pick(v)} canAdd={roles.library} hint="Saved as soon as you pick it." disabled={goalSave.saving} error={goalSave.error} />
     </div>
   {:else if program.goalName}
     <p class="goal-read">Training goal <Pill>{program.goalName}</Pill></p>

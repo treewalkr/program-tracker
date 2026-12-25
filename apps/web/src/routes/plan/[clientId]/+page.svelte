@@ -9,6 +9,7 @@
   import { page } from "$app/state";
   import { featureOn } from "$lib/access";
   import { planChatModeOf } from "$lib/api/auth";
+  import { GoalList } from "$lib/goalList.svelte";
   import { roleEntries } from "$lib/roleGates";
   import { BRIEF_PARAMS, programHref, readBriefLink, type BriefLink } from "$lib/planRoutes";
   import { api } from "$lib/api";
@@ -28,7 +29,6 @@
     ProviderDto,
     SessionLogDto,
     SignalDto,
-    TrainingGoalDto,
   } from "$lib/api/types";
   import {
     FEED_ONLY_KINDS,
@@ -207,14 +207,9 @@
   let examples = $state<ProgramExampleDto[]>([]);
   let lastChoice = $state<WeeksChoice>("same");
   let schemeList = $state<BriefScheme[]>([]);
-  /** The trainer's training goals (the account's, not the member's); null = not read. */
-  let goals = $state<TrainingGoalDto[] | null>(null);
+  /** The trainer's training goals (the account's, not the member's). */
+  const goals = new GoalList(api);
   const roles = $derived(roleEntries(page.data.session));
-  async function addGoal(name: string) {
-    const created = await api.createTrainingGoal(name);
-    goals = [...(goals ?? []), created];
-    return created;
-  }
   const templates = $derived(briefTemplates(own));
   /** The member's sessions a week and training days (read-only on a block brief), and today (its start date starts from it). */
   const profile = $derived({ sessionsPerWeek: client?.sessionsPerWeek ?? null, trainingDays: [...(client?.trainingDays ?? [])].sort((a, b) => a - b), today: localDateOf(Date.now()) });
@@ -224,7 +219,7 @@
     if (briefFor === clientId || briefLoadingFor === clientId) return;
     briefLoadingFor = clientId;
     try {
-      const res = await loadPlanBrief(api, clientId);
+      const res = await loadPlanBrief(api, clientId, goals);
       if (clientId !== id) return;
       logs = res.logs;
       own = res.templates;
@@ -232,7 +227,6 @@
       examples = res.examples;
       lastChoice = res.weeksChoice;
       schemeList = briefSchemes(res.schemes, res.hiddenPresets);
-      goals = res.goals ?? goals;
       briefFor = clientId;
     } catch (err) {
       if (clientId === id) sendError = (err as Error).message || "Couldn't load the brief's inputs";
@@ -848,7 +842,7 @@
       templates: checkOf(t).rules,
       learned,
       matchedExamples: matched,
-      goal: briefGoalName(t.brief, current, goals),
+      goal: briefGoalName(t.brief, current, goals.list),
       // plan chat only: the program opens here, never on the old program page
       programLink: (p) => programHref(planChatModeOf(page.data.session), p),
     });
@@ -1319,19 +1313,16 @@
     if (made) return made.goalName ?? null;
     if (g.kind !== "block") return basis?.goalName ?? null;
     if (!g.goalId) return null;
-    return goals?.find((x) => x.id === g.goalId)?.name ?? programs.find((p) => p.goalId === g.goalId)?.goalName ?? null;
+    return goals.nameOf(g.goalId) ?? programs.find((p) => p.goalId === g.goalId)?.goalName ?? null;
   }
   // A review opened before any brief (a reload): a goal no program of the member's names needs the list, once.
-  let goalsAsked = false;
   $effect(() => {
-    if (goals || goalsAsked) return;
+    if (goals.list) return;
     const unnamed = turns.some((t) => {
       const g = t.type === "review" ? chainTip(gens, t.rootId) : null;
       return g?.kind === "block" && !!g.goalId && !programs.some((p) => p.goalId === g.goalId);
     });
-    if (!unnamed) return;
-    goalsAsked = true;
-    api.trainingGoals().then((list) => (goals ??= list), () => {});
+    if (unnamed) void goals.ensure();
   });
   const programOf = (g: GenerationDto | null) => (g?.approvedProgramId ? (programs.find((p) => p.id === g.approvedProgramId) ?? null) : null);
 
@@ -1951,7 +1942,7 @@
         {check}
         {templates}
         ledger={ledgerOf(t)}
-        preview={briefPreview(t.brief, check, current, learned, briefGoalName(t.brief, current, goals))}
+        preview={briefPreview(t.brief, check, current, learned, briefGoalName(t.brief, current, goals.list))}
         {firstName}
         lead={leadOf(t)}
         source={sourceOf(t)}
@@ -1971,10 +1962,9 @@
         ontemplatedelete={deleteTemplate}
         deload={client ? deloadCard : undefined}
         schemes={schemeList}
-        goals={briefFor === id ? goals : null}
-        goalpick={roles.programs}
-        goalName={briefGoalName(t.brief, current, goals)}
-        ongoalcreate={roles.library ? addGoal : undefined}
+        goals={roles.programs ? goals : null}
+        goalName={briefGoalName(t.brief, current, goals.list)}
+        goaladd={roles.library}
         evidence={briefFor === id ? briefEvidence(t.brief.mode === "block" ? current : liveProgram, logs, Date.now(), (kg) => fmtWeightRound(kg)) : []}
         schedule={profile}
         profileHref={`/clients/${id}#settings`}

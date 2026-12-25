@@ -1,7 +1,8 @@
 <script lang="ts">
   import { MAX_AI_BLOCK_WEEKS, MIN_BLOCK_WEEKS, NOTE_MAX, weekRangeLabel } from "@pt/shared";
   import { tick, type Snippet } from "svelte";
-  import type { CoachingRuleDto, InstructionTemplateDto, TrainingGoalDto } from "$lib/api/types";
+  import type { CoachingRuleDto, InstructionTemplateDto } from "$lib/api/types";
+  import type { GoalList } from "$lib/goalList.svelte";
   import type { LedgerRow } from "$lib/generateForm";
   import type { ActiveRulesView } from "$lib/plan/rules";
   import { FOCUS_TAGS, briefHeading, ledgerFold, weekNotice, type BriefCheck, type BriefFigure, type BriefProfile, type BriefScheme, type PlanBrief } from "$lib/plan/brief";
@@ -71,14 +72,12 @@
     deload?: Snippet;
     /** Block mode: the progression schemes to pick from (presets, then the trainer's own). */
     schemes?: BriefScheme[];
-    /** Block mode: the trainer's training goals to pick from; null while loading. */
-    goals?: TrainingGoalDto[] | null;
-    /** Whether this role may pick the goal (programs.write); without it the goal only reads. */
-    goalpick?: boolean;
+    /** Block mode: the page's training goals to pick from; absent = this role can't pick one (programs.write), so the goal only reads. */
+    goals?: GoalList | null;
+    /** The picker offers to add a goal (library.write). */
+    goaladd?: boolean;
     /** The goal this draft plans under, by name: the block's pick, or (week, fill) the live program's. */
     goalName?: string | null;
-    /** Adds a goal of the trainer's own from the picker. */
-    ongoalcreate?: (name: string) => Promise<TrainingGoalDto>;
     /** Evidence figures from the logs (e1RM change, sessions, RPE), shown under the lead. */
     evidence?: BriefFigure[];
     /** Block mode: the member's sessions a week and training days, shown read-only (the server holds a draft to them). */
@@ -117,9 +116,8 @@
     deload,
     schemes = [],
     goals = null,
-    goalpick = false,
+    goaladd = false,
     goalName = null,
-    ongoalcreate,
     evidence = [],
     starters = [],
     schedule = null,
@@ -305,9 +303,9 @@
 
     <div class="sec">
       <h4>Focus and direction</h4>
-      {#if brief.mode === "block" && goalpick}
+      {#if brief.mode === "block" && goals}
         <div class="goal">
-          <TrainingGoalPicker {goals} value={brief.goalId} currentName={goalName} onchange={(v) => (brief.goalId = v)} oncreate={ongoalcreate} disabled={busy} />
+          <TrainingGoalPicker {goals} value={brief.goalId} currentName={goalName} onchange={(v) => (brief.goalId = v)} canAdd={goaladd} disabled={busy} />
         </div>
       {:else if goalName}
         <p class="standing"><strong>Training goal</strong> · {goalName}</p>

@@ -15,7 +15,6 @@
     PrescribedSetDto,
     SessionTypeDto,
     SessionTypeInput,
-    TrainingGoalDto,
   } from "$lib/api/types";
   import {
     defaultCardio,
@@ -46,6 +45,8 @@
   import ExerciseGroup from "$lib/components/ExerciseGroup.svelte";
   import SessionTypePicker from "$lib/components/SessionTypePicker.svelte";
   import TrainingGoalPicker from "$lib/components/TrainingGoalPicker.svelte";
+  import { GoalList } from "$lib/goalList.svelte";
+  import { loadNewProgram } from "$lib/pageLoads";
   import { keptGoal, nextBlockGoal } from "$lib/trainingGoals";
   import { roleEntries } from "$lib/roleGates";
   import DirChip from "$lib/components/DirChip.svelte";
@@ -97,16 +98,10 @@
     return created;
   }
 
-  /** The trainer's goals; null = they couldn't be read (the picker holds what it has). */
-  let goals = $state<TrainingGoalDto[] | null>(null);
+  const goals = new GoalList(api);
   let goalId = $state<string | null>(null);
   /** A kept draft's goal is gone or archived since: said once, until the next pick. */
   let goalNotice = $state<string | null>(null);
-  async function addGoal(goalName: string) {
-    const created = await api.createTrainingGoal(goalName);
-    goals = [...(goals ?? []), created];
-    return created;
-  }
   const roles = $derived(roleEntries(page.data.session));
 
   let name = $state("");
@@ -240,7 +235,7 @@
     nextPhase = f.nextPhase;
     usePhasing = f.usePhasing;
     schemeName = f.schemeName;
-    ({ goalId, notice: goalNotice } = keptGoal(f.goalId, goals));
+    ({ goalId, notice: goalNotice } = keptGoal(f.goalId, goals.list));
     customWeeks = f.customWeeks;
     sessions = f.sessions.length > 0 ? f.sessions : [newRow()];
     weekB = f.weekB && f.weekB.length > 0 ? f.weekB : null;
@@ -549,15 +544,9 @@
     api.modalities().then((m) => (modalities = m), () => {});
     api.cardioTemplates().then((t) => (cardioTemplates = t), () => {});
     api.hrProfiles(id).then((v) => (hrZones = profileOn(v, localDateOf(Date.now()))?.zones ?? null), () => {});
-    [catalog, schemes, types, hiddenPresets, goals] = await Promise.all([
-      api.exercises(),
-      api.schemes(),
-      api.sessionTypes(),
-      api.hiddenSchemePresets(),
-      api.trainingGoals().catch(() => null),
-    ]);
+    ({ exercises: catalog, schemes, sessionTypes: types, hiddenPresets } = await loadNewProgram(api, goals));
     // the next block starts on the current one's goal; the trainer changes it here
-    goalId = nextBlockGoal(goals, detail.currentProgram);
+    goalId = nextBlockGoal(goals.list, detail.currentProgram);
     pick(defaultPick());
     await tick(); // let derived fields (scheme weeks → plannedWeeks) settle first
     defaults = formSnapshot();
@@ -727,7 +716,7 @@
           <InputField label="Name" placeholder="e.g. Strength Base B" bind:value={name} maxlength={120} />
           <InputField label="Description" optional placeholder="Focus, notes to self…" bind:value={description} maxlength={300} />
           <div class="goal-pick">
-            <TrainingGoalPicker {goals} value={goalId} onchange={(v) => ((goalId = v), (goalNotice = null))} oncreate={roles.library ? addGoal : undefined} />
+            <TrainingGoalPicker {goals} value={goalId} onchange={(v) => ((goalId = v), (goalNotice = null))} canAdd={roles.library} />
             {#if goalNotice}<Note tone="warn" role="status">{goalNotice}</Note>{/if}
           </div>
         </div>

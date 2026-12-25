@@ -500,11 +500,11 @@
               goals={panel.goals}
               value={program.goalId ?? null}
               currentName={program.goalName}
-              onchange={(v) => panel.saveGoal(v)}
-              oncreate={roles.library ? (name) => panel.addGoal(name) : undefined}
+              onchange={(v) => void panel.goal.pick(v)}
+              canAdd={roles.library}
               hint="Saved as soon as you pick it."
-              disabled={panel.goalSaving}
-              error={panel.goalError}
+              disabled={panel.goal.saving}
+              error={panel.goal.error}
             />
           </div>
         {:else if program.goalName}

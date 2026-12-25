@@ -23,7 +23,6 @@ import {
   type SignalProgram,
 } from "@pt/shared";
 import type {
-  TrainingGoalDto,
   CardioTemplateDto,
   ClientDto,
   CardioTemplateInput,
@@ -43,6 +42,8 @@ import type {
 import type { Answer, AskOptions } from "$lib/leaveGuard.svelte";
 import { isDeloaded, type DeloadUndo } from "$lib/deloadUndo";
 import { clientDeload } from "$lib/draftReview";
+import { GoalList } from "$lib/goalList.svelte";
+import { GoalSave } from "$lib/goalSave.svelte";
 import { loadPlanProgram } from "$lib/pageLoads";
 import { validateProgramDoc } from "$lib/programDoc";
 import { currentWeekIndex as openingWeekIndex, endedNote, snapshot, weekSpan, weekTabDates } from "$lib/programEdit";
@@ -146,10 +147,9 @@ export class ProgramPanel {
   directionError = $state<string | null>(null);
   /** The direction just saved: "Saved" shows until it is typed in again. */
   directionSaved = $state(false);
-  /** The trainer's goals, for the picker; null = they couldn't be read. */
-  goals = $state<TrainingGoalDto[] | null>(null);
-  goalSaving = $state(false);
-  goalError = $state<string | null>(null);
+  /** The training goals its picker offers, and the program's own, saved as it is picked. */
+  readonly goals: GoalList;
+  readonly goal: GoalSave;
   /** Its entry in the example library, if it is in it. */
   example = $state<ProgramExampleDto | null>(null);
   markingExample = $state(false);
@@ -199,6 +199,8 @@ export class ProgramPanel {
 
   constructor(deps: ProgramPanelDeps) {
     this.#deps = deps;
+    this.goals = new GoalList(deps.api);
+    this.goal = new GoalSave({ api: deps.api, goals: this.goals, program: () => this.program, onsaved: (p) => deps.onchange?.(p) });
     if (deps.today) this.today = deps.today;
   }
 
@@ -234,7 +236,7 @@ export class ProgramPanel {
     this.loadError = null;
     this.foreignOwner = null;
     try {
-      const r = await loadPlanProgram(this.#deps.api, clientId, programId);
+      const r = await loadPlanProgram(this.#deps.api, clientId, programId, this.goals);
       // Another member's program: its logs were read for the wrong member, so no logged week would be safe.
       if (r.program.clientId && r.program.clientId !== clientId) {
         this.program = null;
@@ -255,7 +257,6 @@ export class ProgramPanel {
       this.cardioTemplates = r.cardioTemplates;
       this.hrVersions = r.hrProfiles;
       this.example = r.example;
-      this.goals = r.goals;
       this.#open(r.program, r.logs);
     } catch (e) {
       this.loadError = (e as Error).message || "Couldn't load this program";
@@ -273,7 +274,7 @@ export class ProgramPanel {
     this.direction = program.direction ?? "";
     this.directionSaved = false;
     this.directionError = null;
-    this.goalError = null;
+    this.goal.error = null;
     this.baseline = snapshot(program);
     this.#committed = this.baseline;
     this.history = [];
@@ -668,39 +669,6 @@ export class ProgramPanel {
       return false;
     } finally {
       this.directionSaving = false;
-    }
-  }
-
-  // —— training goal ——————————————————————————————————————————————————————
-  /** A goal typed in the picker: the trainer's own from now on. */
-  async addGoal(name: string): Promise<TrainingGoalDto> {
-    const created = await this.#deps.api.createTrainingGoal(name);
-    this.goals = [...(this.goals ?? []), created];
-    return created;
-  }
-
-  /** Save the goal on its own (no new version), as the direction is: unsaved edits stay. A refused save puts the old goal back. */
-  async saveGoal(goalId: string | null): Promise<boolean> {
-    const p = this.program;
-    if (!p || this.goalSaving) return false;
-    const show = (g: Pick<ProgramDto, "goalId" | "goalName">) => {
-      if (this.program?.id === p.id) Object.assign(this.program, { goalId: g.goalId, goalName: g.goalName });
-    };
-    const before = { goalId: p.goalId, goalName: p.goalName };
-    this.goalSaving = true;
-    this.goalError = null;
-    show({ goalId, goalName: this.goals?.find((g) => g.id === goalId)?.name ?? null });
-    try {
-      const saved = await this.#deps.api.saveProgramGoal(p.id, goalId);
-      show(saved);
-      this.#deps.onchange?.(saved);
-      return true;
-    } catch (e) {
-      show(before);
-      this.goalError = (e as Error).message || "Couldn't save the goal. Try again.";
-      return false;
-    } finally {
-      this.goalSaving = false;
     }
   }
 

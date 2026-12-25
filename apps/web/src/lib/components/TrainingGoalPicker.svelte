@@ -1,26 +1,27 @@
 <script lang="ts">
-  import type { TrainingGoalDto } from "$lib/api/types";
-  import { NO_GOAL, goalNameRefusal, goalOptions } from "$lib/trainingGoals";
+  import type { GoalList } from "$lib/goalList.svelte";
+  import { GoalPicker } from "$lib/goalPicker.svelte";
+  import { NO_GOAL, goalOptions } from "$lib/trainingGoals";
   import SelectCombobox from "$lib/ui/SelectCombobox.svelte";
 
   /**
    * What a training block is for: one goal, a preset or the trainer's own, or none (optional
    * everywhere). A search combobox (Select 06) over "No goal", the presets and the trainer's
    * goals. Typing a new name adds it as their own goal and picks it. An archived goal is offered
-   * only while it is the one picked. Callers show it with `programs.write`, and pass `oncreate`
+   * only while it is the one picked. Callers show it with `programs.write`, and pass `canAdd`
    * with `library.write` (roleGates.ts). `value` is the caller's: a pick calls `onchange` and shows
    * once the caller takes it, so a save that fails puts the old goal back.
    */
   interface Props {
-    /** Every goal, archived included; null while loading or when the list couldn't be read. */
-    goals: TrainingGoalDto[] | null;
+    /** The page's goals; until they're read the picker shows what it has and can't change it. */
+    goals: GoalList;
     /** The goal picked; null = no goal. */
     value: string | null;
     /** The picked goal's name as its program keeps it, for when the list hasn't got it. */
     currentName?: string | null;
     onchange: (goalId: string | null) => void;
-    /** Saves a new goal and returns it. Omit to hide "Add". */
-    oncreate?: (name: string) => Promise<TrainingGoalDto>;
+    /** Offer "Add" for a typed name, and Manage goals. */
+    canAdd?: boolean;
     label?: string;
     hint?: string;
     disabled?: boolean;
@@ -28,50 +29,29 @@
     error?: string | null;
   }
 
-  let { goals, value, currentName = null, onchange, oncreate, label = "Training goal", hint, disabled = false, error = null }: Props = $props();
+  let { goals, value, currentName = null, onchange, canAdd = false, label = "Training goal", hint, disabled = false, error = null }: Props = $props();
 
-  let adding = $state(false);
-  let refusal = $state<string | null>(null);
-
-  const options = $derived(goalOptions(goals ?? [], value, currentName));
-
-  function pick(id: string | null) {
-    refusal = null;
-    if (id !== (value ?? null)) onchange(id);
-  }
-
-  async function add(name: string) {
-    if (!oncreate || !goals || adding) return;
-    refusal = goalNameRefusal(goals, name);
-    if (refusal) return;
-    adding = true;
-    try {
-      pick((await oncreate(name)).id);
-    } catch (err) {
-      refusal = (err as Error).message || "Couldn't add the goal.";
-    } finally {
-      adding = false;
-    }
-  }
+  const picker = new GoalPicker({ goals: () => goals, value: () => value ?? null, onchange: (id) => onchange(id) });
+  const options = $derived(goalOptions(goals.list ?? [], value, currentName));
 </script>
 
 <div class="goal">
   <div class="row">
     <!-- visible twin of the combobox's aria-label -->
     <span class="lbl" aria-hidden="true">{label}</span>
-    {#if oncreate}<a class="manage" href="/training-goals" target="_blank" rel="noopener">Manage goals</a>{/if}
+    {#if canAdd}<a class="manage" href="/training-goals" target="_blank" rel="noopener">Manage goals</a>{/if}
   </div>
   <SelectCombobox
     {label}
     {options}
-    bind:value={() => value ?? NO_GOAL, (v) => pick(v === NO_GOAL ? null : v)}
-    oncreate={oncreate && goals ? add : undefined}
+    bind:value={() => value ?? NO_GOAL, (v) => picker.pick(v === NO_GOAL ? null : v)}
+    oncreate={canAdd && goals.list ? (name) => void picker.add(name) : undefined}
     createLabel={(q) => `Add “${q}” as a goal`}
-    placeholder={oncreate ? "Search or add a goal…" : "Search goals…"}
+    placeholder={canAdd ? "Search or add a goal…" : "Search goals…"}
     emptyText="No goals match"
-    disabled={disabled || adding || !goals}
+    disabled={disabled || picker.adding !== null || !goals.list}
   />
-  {#if refusal || error}<p class="err" role="alert">{refusal ?? error}</p>{:else if hint}<p class="hint">{hint}</p>{/if}
+  {#if picker.refusal || error}<p class="err" role="alert">{picker.refusal ?? error}</p>{:else if hint}<p class="hint">{hint}</p>{/if}
 </div>
 
 <style>

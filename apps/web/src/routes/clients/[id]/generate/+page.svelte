@@ -7,7 +7,7 @@
   import { api } from "$lib/api";
   import { periodContextLine } from "$lib/plan/brief";
   import { blockLength, DEFAULT_PROVIDER_ID, INSTRUCTION_PRESETS, MAX_AI_BLOCK_WEEKS, MIN_BLOCK_WEEKS, NOTE_MAX, fillLockedWeeks, localDateOf, loggedWeeks, mentionsAlternating, profileOn, selectExamples, weekRangeLabel, type HrZone, type SignalProgram, type WeeksChoice } from "@pt/shared";
-  import type { ClientDto, DraftEditResultDto, ExerciseDto, GenerationDto, InstructionTemplateDto, ProgramDto, ProgramExampleDto, ProgramPhasingDto, ProviderDto, SessionLogDto, TrainingGoalDto } from "$lib/api/types";
+  import type { ClientDto, DraftEditResultDto, ExerciseDto, GenerationDto, InstructionTemplateDto, ProgramDto, ProgramExampleDto, ProgramPhasingDto, ProviderDto, SessionLogDto } from "$lib/api/types";
   import { generationPhase, isLivePending } from "$lib/generation";
   import { effectivePreferences } from "$lib/preferences";
   import {
@@ -41,6 +41,8 @@
   import Panel from "$lib/ui/Panel.svelte";
   import ModelSettings from "$lib/components/ModelSettings.svelte";
   import InputLedger from "$lib/components/InputLedger.svelte";
+  import { GoalList } from "$lib/goalList.svelte";
+  import { loadGenerateForm } from "$lib/pageLoads";
   import TrainingGoalPicker from "$lib/components/TrainingGoalPicker.svelte";
   import { roleEntries } from "$lib/roleGates";
   import SkeletonHead from "$lib/ui/SkeletonHead.svelte";
@@ -78,16 +80,11 @@
   let model = $state("");
   let effort = $state("");
   const provider = $derived(providers.find((p) => p.id === providerId) ?? null);
-  /** The trainer's goals; null = they couldn't be read (the block then keeps the current program's goal). */
-  let goals = $state<TrainingGoalDto[] | null>(null);
+  /** Until they're read (or if they can't be) the block keeps the current program's goal. */
+  const goals = new GoalList(api);
   /** The new block's goal: the current program's until the trainer picks another. */
   let goalId = $state<string | null>(null);
   const roles = $derived(roleEntries(page.data.session));
-  async function addGoal(name: string) {
-    const created = await api.createTrainingGoal(name);
-    goals = [...(goals ?? []), created];
-    return created;
-  }
   let instructions = $state("");
   let keep = $state(false);
   let peek = $state(false);
@@ -258,7 +255,7 @@
       ? fillTarget.goalName
       : weekMode || goalId === (current?.goalId ?? null)
         ? (current?.goalName ?? null)
-        : (goals?.find((g) => g.id === goalId)?.name ?? null)
+        : goals.nameOf(goalId)
   );
   const noteAsDirection = $derived(keep && !fillTarget && !weekMode);
   const meter = $derived(briefMeter({ instructions: request.instructions, note: instructions, keep: noteAsDirection, templates: selectedTemplates }));
@@ -565,22 +562,13 @@
   }
 
   async function loadRest(params: URLSearchParams) {
-    const [exList, prefs, ownList, savedChoice, exampleList, goalList] = await Promise.all([
-      api.exercises(),
-      api.preferences(),
-      api.instructionTemplates(),
-      api.weeksChoice().catch(() => "same" as const),
-      api.examples(),
-      api.trainingGoals().catch(() => null),
-      loadProgramContext(),
-    ]);
-    goals = goalList;
-    learned = effectivePreferences(prefs, id);
-    catalogById = new Map(exList.map((e) => [e.id, e]));
-    own = ownList;
-    examples = exampleList;
+    const [res] = await Promise.all([loadGenerateForm(api, goals), loadProgramContext()]);
+    learned = effectivePreferences(res.preferences, id);
+    catalogById = new Map(res.exercises.map((e) => [e.id, e]));
+    own = res.templates;
+    examples = res.examples;
     blockWeeks = defaultBlockWeeks(current);
-    weeksChoice = defaultWeeksChoice(current, savedChoice);
+    weeksChoice = defaultWeeksChoice(current, res.weeksChoice);
 
     // Phase-signal handoff (?tpl=<templateId>&note=<prefill>), or the brief kept from before a detour.
     const brief = initialBrief(
@@ -774,7 +762,7 @@
           {#if !weekMode && !fillTarget}
             {#if roles.programs}
               <div class="goal-pick">
-                <TrainingGoalPicker {goals} value={goalId} currentName={current?.goalName} onchange={(v) => (goalId = v)} oncreate={roles.library ? addGoal : undefined} />
+                <TrainingGoalPicker {goals} value={goalId} currentName={current?.goalName} onchange={(v) => (goalId = v)} canAdd={roles.library} />
               </div>
             {/if}
             <div class="block-shape">

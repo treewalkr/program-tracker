@@ -30,7 +30,6 @@
     PeriodizationSchemeDto,
     ProgramDto,
     SessionTypeDto,
-    TrainingGoalDto,
   } from "$lib/api/types";
   import { clearDraft, readDraft, writeDraft } from "$lib/localDraft";
   import type { DraftForm } from "$lib/programForm";
@@ -82,6 +81,7 @@
   import WeekPlanRows from "$lib/components/WeekPlanRows.svelte";
   import PasteImport from "$lib/components/PasteImport.svelte";
   import TrainingGoalPicker from "$lib/components/TrainingGoalPicker.svelte";
+  import { GoalList } from "$lib/goalList.svelte";
   import { keptGoal, nextBlockGoal } from "$lib/trainingGoals";
   import { roleEntries } from "$lib/roleGates";
   import ProgramSessionCard from "./ProgramSessionCard.svelte";
@@ -134,17 +134,11 @@
   let types = $state<SessionTypeDto[]>([]);
   let schemes = $state<PeriodizationSchemeDto[]>([]);
   let hidden = $state<string[]>([]);
-  /** The trainer's goals; null = they couldn't be read (the picker holds what the draft has). */
-  let goals = $state<TrainingGoalDto[] | null>(null);
+  const goals = new GoalList(api);
   /** The goal a new draft opens with: the member's current block's. */
   let startGoal: string | null = null;
   const roles = $derived(roleEntries(page.data.session));
-  async function addGoal(name: string) {
-    const created = await api.createTrainingGoal(name);
-    goals = [...(goals ?? []), created];
-    return created;
-  }
-  const goalName = $derived(goals?.find((g) => g.id === h?.goalId)?.name ?? null);
+  const goalName = $derived.by(() => goals.nameOf(h?.goalId));
   let modalities = $state<ModalityDto[]>([]);
   let cardioTemplates = $state<CardioTemplatesDto | null>(null);
   let zones = $state<HrZones | null>(null);
@@ -174,14 +168,13 @@
   async function load() {
     loadError = null;
     try {
-      const res = await loadPlanHand(api, clientId);
+      const res = await loadPlanHand(api, clientId, goals);
       client = res.detail.client;
       catalog = res.exercises;
       types = res.sessionTypes;
       schemes = res.schemes;
       hidden = res.hiddenPresets;
-      goals = res.goals;
-      startGoal = nextBlockGoal(goals, res.detail.currentProgram);
+      startGoal = nextBlockGoal(goals.list, res.detail.currentProgram);
       modalities = res.modalities;
       cardioTemplates = res.cardioTemplates;
       zones = profileOn(res.hrProfiles, localDateOf(Date.now()))?.zones ?? null;
@@ -193,7 +186,7 @@
         restoredAt = kept!.savedAt;
         reschemed = scheme ? handSchemeName(h, schemes) : null;
         // its goal may have been deleted or archived since it was kept: cleared, and said
-        const kg = keptGoal(h.goalId, goals);
+        const kg = keptGoal(h.goalId, goals.list);
         h.goalId = kg.goalId;
         if (kg.notice) notice = kg.notice;
       } else {
@@ -621,7 +614,7 @@
                 onchange={(v) => {
                   if (h) h.goalId = v;
                 }}
-                oncreate={roles.library ? addGoal : undefined}
+                canAdd={roles.library}
               />
             </section>
           {/if}
