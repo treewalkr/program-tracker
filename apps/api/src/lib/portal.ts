@@ -118,14 +118,14 @@ export async function loadPortalWeek(clientId: string, now = Date.now(), opts: {
   const hrVersions = await db.select().from(clientHrProfiles).where(eq(clientHrProfiles.clientId, clientId));
   const loads = { ...(await loadContext(clientId, program, startDate)), hrZones: profileOn(hrVersions, localDateOf(now))?.zones ?? null };
 
-  /** Last week's sessions without a log yet, for the "not logged" catch-up; null when none. */
+  /** Last week's sessions still in the client's hands: no log yet, or their own (to correct); null when none. */
   async function lastWeekCatchUp(): Promise<PortalWeek | null> {
     if (!started || !lastWeekStart) return null;
     const week = currentWeek - 1;
     const doc = program.sessions.find((w) => w.week === week);
     if (!doc) return null;
-    const open = (await withExerciseNames(doc)).sessions.filter((s) => !done.has(s.id));
-    if (open.length === 0) return null;
+    const mine = (await withExerciseNames(doc)).sessions.filter((s) => (done.get(s.id)?.loggedBy ?? "client") === "client");
+    if (mine.length === 0) return null;
     const start = lastWeekStart;
     return {
       week,
@@ -133,8 +133,9 @@ export async function loadPortalWeek(clientId: string, now = Date.now(), opts: {
       endDate: addDays(start, 6),
       loggable: true,
       weekLabel: portalWeekLabel(program.phasing, week),
-      sessions: portalSessions(open, client?.oneRepMaxes ?? null, () => null, {
+      sessions: portalSessions(mine, client?.oneRepMaxes ?? null, (id) => done.get(id) ?? null, {
         ...loads,
+        lastSets: loads.lastSetsBefore(start),
         hrZonesFor: (weekday) => profileOn(hrVersions, sessionDateIn(start, weekday))?.zones ?? null,
       }),
     };
@@ -292,6 +293,7 @@ async function loadContext(clientId: string, program: ProgramRow, weekStart: str
     equipmentOf: (id: string) => equipment.find((e) => e.id === id)?.equipment as Equipment | undefined,
     lastWeights: lastWeightsOf(logs),
     lastSets: lastSetsOf(logs, weekStart),
+    lastSetsBefore: (start: string) => lastSetsOf(logs, start),
   };
 }
 

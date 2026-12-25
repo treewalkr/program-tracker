@@ -57,7 +57,7 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Demo states for browser checks, picked with `?mock=` on any portal URL and
  * kept for the tab: `empty` (no program yet), `midweek` (the block week
  * started 3 days ago, so earlier days are open), `lastweek` (Week 2 began yesterday: Week 1's
- * unlogged sessions sit in "Last week — not logged"), `cardio` (Nok, the cardio
+ * sessions sit in "Last week"), `cardio` (Nok, the cardio
  * member: intervals with bpm targets, coach feedback, VO₂max tests), `ended` (the
  * block's last written week ended two days ago: "finished", last week's leftovers
  * still loggable), `off` clears it. Link token `expired` (`/me/link/expired`) is always the dead-link page;
@@ -168,22 +168,23 @@ export function mockPortalWeek(now = Date.now(), scenario = mockScenario()): Por
     // the zones in effect today, so a zone target shows as bpm like the API
     hrZones: profileOn(mockState.hrProfiles.filter((p) => p.clientId === CLIENT_ID), localDateOf(now))?.zones ?? null,
   };
-  /** Last week's sessions without a log: the "not logged" catch-up (null when none). */
+  /** Last week's sessions without a log, or with the client's own, like the API (null when none). */
   const lastWeek = ((): PortalWeek | null => {
     if (!started || !ctx.lastWeekStart) return null;
     const week = currentWeek - 1;
     const doc = program.weeks.find((w) => w.week === week);
     const start = ctx.lastWeekStart;
-    const open = doc ? named(doc.sessions).filter((s) => !done.has(s.id)) : [];
-    if (open.length === 0) return null;
+    const own = doc ? named(doc.sessions).filter((s) => (done.get(s.id)?.loggedBy ?? "client") === "client") : [];
+    if (own.length === 0) return null;
     return {
       week,
       startDate: start,
       endDate: addDays(start, 6),
       loggable: true,
       weekLabel: portalWeekLabel(program.phasing, week),
-      sessions: portalSessions(open, maxes, () => null, {
+      sessions: portalSessions(own, maxes, (id) => done.get(id) ?? null, {
         ...loads,
+        lastSets: lastSetsOf(mockState.logs.filter((l) => l.clientId === CLIENT_ID), start),
         hrZonesFor: (weekday) => profileOn(mockState.hrProfiles.filter((p) => p.clientId === CLIENT_ID), sessionDateIn(start, weekday))?.zones ?? null,
       }).map((s, i) => ({ ...s, id: aliasOf(s.id, i + 1, "last", CLIENT_ID) })),
     };

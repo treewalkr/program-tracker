@@ -8,7 +8,7 @@
   import PortalBar from "$lib/portal/PortalBar.svelte";
   import PortalSessionCard from "$lib/portal/PortalSessionCard.svelte";
   import PortalProgress from "$lib/portal/PortalProgress.svelte";
-  import { calendarDays, dayGroups, doneCount, earlierOpen, focusSession, lastWeekOpen, skippedCount, type DayGroup } from "$lib/portal/week";
+  import { calendarDays, dayGroups, doneCount, earlierOpen, focusSession, lastWeekLogged, lastWeekOpen, skippedCount, type DayGroup } from "$lib/portal/week";
   import { cardioSummary } from "$lib/portal/progress";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -141,6 +141,9 @@
   const earlierN = $derived(earlier.reduce((n, g) => n + g.sessions.length, 0));
   /** Last week's sessions that never got a log: a Sunday remembered on Monday can still be logged. */
   const lastWeek = $derived(startsOn || !perms.log ? [] : lastWeekOpen(dto?.lastWeek, today));
+  /** …and the ones they logged themselves, to correct while this week lasts. */
+  const lastWeekDone = $derived(startsOn || !perms.log ? [] : lastWeekLogged(dto?.lastWeek, today));
+  const lastWeekDoneN = $derived(lastWeekDone.reduce((n, g) => n + g.sessions.length, 0));
   const lastWeekN = $derived(lastWeek.reduce((n, g) => n + g.sessions.length, 0));
   /** This week's calendar leaves out what "Next up" and "Earlier this week" already show. */
   const groups = $derived(
@@ -277,17 +280,18 @@
     <p class="all-done"><Icon name="check" />{skippedN ? t("week.allResolved", { done: doneCount(current), skipped: skippedN }) : t("week.allDone", { total: current.sessions.length })}</p>
   {/if}
 
-  {#snippet catchUp(title: string, n: number, days: DayGroup[], id: string)}
+  {#snippet catchUp(title: string, n: number, days: DayGroup[], id: string, logged: DayGroup[] = [], loggedN = 0)}
     <details class="earlier">
       <summary>
         <span>{title}</span>
-        <span class="pill warn">{t("week.earlierCount", { n })}</span>
+        {#if n > 0}<span class="pill warn">{t("week.earlierCount", { n })}</span>
+        {:else}<span class="pill neutral">{t("week.lastWeekLogged", { n: loggedN })}</span>{/if}
         <Icon name="chevron" />
       </summary>
       <div class="earlier-days">
-        {#each days as g (g.weekday)}
-          <section class="day" aria-labelledby={`${id}-${g.weekday}`}>
-            <h3 id={`${id}-${g.weekday}`}>
+        {#each [...days.map((g) => ({ ...g, h: `${id}-${g.weekday}` })), ...logged.map((g) => ({ ...g, h: `${id}-logged-${g.weekday}` }))] as g (g.h)}
+          <section class="day" aria-labelledby={g.h}>
+            <h3 id={g.h}>
               {#if g.weekday === 0}
                 <span>{t("week.anyDay")}</span>
               {:else}
@@ -297,7 +301,7 @@
             </h3>
             <div class="cards">
               {#each g.sessions as s (s.id)}
-                <PortalSessionCard session={s} draft={drafts.has(s.id)} notLogged logHref={logHrefOf(s.id, true, perms)} />
+                <PortalSessionCard session={s} draft={drafts.has(s.id)} notLogged logHref={logHrefOf(s.id, true, perms)} onremove={removeLog} />
               {/each}
             </div>
           </section>
@@ -307,7 +311,7 @@
   {/snippet}
 
   {#if earlier.length > 0}{@render catchUp(t("week.earlier"), earlierN, earlier, "e")}{/if}
-  {#if lastWeek.length > 0}{@render catchUp(t("week.lastWeek"), lastWeekN, lastWeek, "lw")}{/if}
+  {#if lastWeekN + lastWeekDoneN > 0}{@render catchUp(t("week.lastWeek"), lastWeekN, lastWeek, "lw", lastWeekDone, lastWeekDoneN)}{/if}
 
   <div class="tabs wk" role="tablist" aria-label={t("app.title")}>
     <button type="button" role="tab" id="wk-this" aria-selected={tab === "this"} aria-controls="wk-panel" tabindex={tab === "this" ? 0 : -1} class:on={tab === "this"} onclick={() => (picked = "this")} onkeydown={onTabKey}>

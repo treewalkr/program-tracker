@@ -208,6 +208,24 @@ describe("mock portal (the demo client over the trainer mock)", () => {
     expect(mockPortalWeek(now).lastWeek ?? null).toBeNull();
   });
 
+  test("last-week demo: a session the member logs stays in the list with its log; the coach's leaves it", () => {
+    const now = Date.now();
+    const open = mockPortalWeek(now, "lastweek").lastWeek!.sessions;
+    const program = mockState.programs.find((p) => p.id === mockPortalWeek(now, "lastweek").program!.id)!;
+    const [a, b] = open.map((s) => program.weeks[0].sessions.find((x) => x.name === s.name)!);
+    const log = (id: string, programSessionId: string, loggedBy: "client" | "trainer") =>
+      ({ sessionLogId: id, clientId: program.clientId, programId: program.id, programSessionId, date: addDays(localDateOf(now), -3), kind: "exercises", loggedBy, sets: [] }) as unknown as (typeof mockState.logs)[number];
+    const before = mockState.logs;
+    mockState.logs = [...before, log("own", a.id, "client"), log("coach", b.id, "trainer")];
+    try {
+      const after = mockPortalWeek(now, "lastweek").lastWeek!.sessions;
+      expect(after).toHaveLength(open.length - 1);
+      expect(after.filter((s) => s.log).map((s) => [s.name, s.log!.id, s.log!.loggedBy])).toEqual([[a.name, "own", "client"]]);
+    } finally {
+      mockState.logs = before;
+    }
+  });
+
   test("the ended scenario sends endedOn, an empty current week and last week's leftovers", () => {
     const today = localDateOf(Date.now());
     const dto = mockPortalWeek(Date.now(), "ended");

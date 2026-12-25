@@ -653,7 +653,7 @@ describe.skipIf(!dbUp)("portal week and logs", () => {
       }
     };
 
-    test("/week lists last week's unlogged sessions apart from the weeks, and drops one once logged", () =>
+    test("/week lists last week's sessions apart from the weeks: the open ones, and the member's own logs to correct", () =>
       inWeekTwo(async () => {
         const w = await call("GET", "/v1/portal/week", { token });
         expect(w.body.currentWeek).toBe(2);
@@ -666,7 +666,19 @@ describe.skipIf(!dbUp)("portal week and logs", () => {
         expect(r.status).toBe(201);
         expect(r.body).toMatchObject({ programSessionId: s1, date: addDays(today, -6), loggedBy: "client" });
         const after = await call("GET", "/v1/portal/week", { token });
-        expect(after.body.lastWeek.sessions.map((s: any) => s.id)).not.toContain(s1);
+        // logged by the member: still there with its log, so it can be reopened and saved again
+        const own = after.body.lastWeek.sessions.find((s: any) => s.id === s1);
+        expect(own.log).toMatchObject({ id: r.body.id, loggedBy: "client", date: addDays(today, -6) });
+        expect(own.log.entry.sets.length).toBeGreaterThan(0);
+        expect((await call("POST", "/v1/portal/logs", { token, body: logBody(s1, { date: addDays(today, -5), onDuplicate: "replace", expectedLogId: r.body.id }) })).status).toBe(201);
+        // the coach's log is the coach's to change: it leaves the list. This week's own list doesn't move.
+        await db.insert(sessionLogs).values({ clientId, programId, programSessionId: s2, date: addDays(today, -6), kind: "exercises", loggedBy: "trainer" });
+        const later = await call("GET", "/v1/portal/week", { token });
+        expect(later.body.lastWeek.sessions.map((s: any) => [s.id, s.log?.date ?? null]).sort()).toEqual([[s1, addDays(today, -5)], [cardio1, null]].sort());
+        const states = (b: any) => b.weeks.map((x: any) => [x.week, x.sessions.map((s: any) => [s.id, s.log])]);
+        expect(states(later.body)).toEqual(states(w.body));
+        // "Last time" on a reopened log is the time before it, never the log itself
+        expect(own.exercises[0].last).toBeNull();
       }));
 
     test("last week's session can be logged on the last day, or today (a Sunday remembered on Monday)", () =>
@@ -728,7 +740,7 @@ describe.skipIf(!dbUp)("portal week and logs", () => {
           const r = await call("POST", "/v1/portal/logs", { token, body: logBody(next1, { date: today }) });
           expect(r.status).toBe(201);
           const w = await call("GET", "/v1/portal/week", { token });
-          expect(w.body.lastWeek ?? null).toBeNull();
+          expect(w.body.lastWeek.sessions.map((s: any) => [s.id, s.log?.id])).toEqual([[next1, r.body.id]]);
           expect(w.body.endedOn).toBe(addDays(today, -1));
         },
         addDays(today, -14),

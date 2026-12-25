@@ -195,7 +195,7 @@ export const PortalWeek = z.object({
   /** First and last calendar day of this block week (YYYY-MM-DD). */
   startDate: z.string(),
   endDate: z.string(),
-  /** The current week, and last week's unlogged sessions (`lastWeek`), can be logged from the portal. */
+  /** The current week, and last week's open or own-logged sessions (`lastWeek`), can be logged from the portal. */
   loggable: z.boolean(),
   /** Why this week looks different, in words the client can have — never the directive itself. */
   weekLabel: z.enum(["deload", "test"]).nullable().optional(),
@@ -226,8 +226,9 @@ export const PortalWeekDto = z.object({
   currentWeek: z.number().int().nullable(),
   weeks: z.array(PortalWeek),
   /**
-   * Last week's sessions that still have no log: a grace window so a Sunday session
-   * remembered on Monday isn't lost. Absent when there is nothing to catch up on.
+   * Last week's sessions the client can still log or correct: a grace window so a Sunday session
+   * remembered on Monday isn't lost. The ones without a log, and the ones they logged themselves with
+   * that log (an older web build hides these); a coach's log is left out. Absent when there are none.
    */
   lastWeek: PortalWeek.nullable().optional(),
   /** Null when the coach set no cardio target. */
