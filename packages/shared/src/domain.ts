@@ -1193,6 +1193,37 @@ export function cloneProgramWeeks(weeks: ProgramWeek[]): ProgramWeek[] {
   }));
 }
 
+const isUuid = (id: string) => z.string().uuid().safeParse(id).success;
+
+/**
+ * The weeks as saved: a session or exercise id the log API can't take (`valid`: a UUID), or one
+ * already used earlier in the document, gets a fresh UUID. The first occurrence keeps its id, so
+ * logs stay linked to it. A repeated session id in `logged` stays everywhere: its logs count for
+ * the week of their date (`sessionWeeks`), and a fresh id would move them all to the first week.
+ */
+export function withSoundIds<W extends ProgramWeek>(
+  weeks: readonly W[],
+  valid: (id: string) => boolean = isUuid,
+  logged: ReadonlySet<string> = new Set()
+): W[] {
+  const taken = { session: new Set<string>(), exercise: new Set<string>() };
+  const sound = (id: string, of: "session" | "exercise") => {
+    const next = valid(id) && (!taken[of].has(id) || (of === "session" && logged.has(id))) ? id : crypto.randomUUID();
+    taken[of].add(next);
+    return next;
+  };
+  return weeks.map((w) => ({
+    ...w,
+    sessions: w.sessions.map((s) => ({ ...s, id: sound(s.id, "session"), exercises: s.exercises.map((e) => ({ ...e, id: sound(e.id, "exercise") })) })),
+  }));
+}
+
+/** UUID session ids written more than once in the document (a copy that kept its ids). */
+export function repeatedSessionIds(weeks: readonly ProgramWeek[]): string[] {
+  const ids = weeks.flatMap((w) => w.sessions.map((s) => s.id));
+  return [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i && isUuid(id)))];
+}
+
 /** All sessions of one week in programming order (empty when the week has no doc). */
 export function weekSessions(weeks: ProgramWeek[], week: number): ProgramSession[] {
   const found = weeks.find((w) => w.week === week);
@@ -1349,7 +1380,7 @@ export function addSession(w: ProgramWeek, kind: SessionKind = "exercises", week
 }
 
 /** Rewrite within-day order to 0..n-1 for every weekday. */
-function compactOrder(sessions: ProgramSession[]): ProgramSession[] {
+export function compactOrder(sessions: ProgramSession[]): ProgramSession[] {
   const next = new Map<number, number>();
   const ranked = [...sessions].sort((a, b) => (a.weekday ?? 0) - (b.weekday ?? 0) || a.order - b.order);
   const orderOf = new Map<string, number>();

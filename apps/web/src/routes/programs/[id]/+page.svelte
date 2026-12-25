@@ -67,6 +67,8 @@
     isDeloadWeek as isDeloadWeek_,
     labelAllWeeks as labelSessionInWeeks,
     logChecks,
+    LOGS_HELD,
+    LOGS_MISSING,
     markExample,
     nowWeekOf,
     placeInWeeks,
@@ -120,6 +122,22 @@
   let replacing = $state<string | null>(null);
   /** This program's logs — shown under each session next to what was planned. */
   let logs = $state<SessionLogDto[]>([]);
+  /** The logs couldn't be read: changes stay on the open week until they are. */
+  let logsMissing = $state(false);
+  async function retryLogs() {
+    const p = program;
+    if (!p?.clientId) return;
+    const read = await api.sessionLogs(p.clientId, p.id).catch(() => null);
+    if (!read || program?.id !== p.id) return;
+    logs = read;
+    logsMissing = false;
+    copyToast = null;
+  }
+  /** Without the logs a tool that writes several weeks does nothing, and says why. */
+  function held(): boolean {
+    if (logsMissing) showToast(LOGS_HELD, null);
+    return logsMissing;
+  }
   let trainingDays = $state<number[]>([]);
   /** The client's run days and long-run day, for Auto-place (placement.ts). */
   let cardioDays = $state<number[] | null>(null);
@@ -149,7 +167,7 @@
   /** A type labels the session for the whole block: copy it to the same session (kind + seq) in every
    *  week — every same-letter week in an A/B block, since A and B sessions differ. */
   function labelAllWeeks(key: string, t: SessionTypeDto) {
-    if (program) labelSessionInWeeks(program.weeks, key, currentWeek?.rotation, t);
+    if (program && currentWeek) labelSessionInWeeks(logsMissing ? [currentWeek] : program.weeks, key, currentWeek.rotation, t);
   }
   /** Saved state of the program; edits are live on `program` and compared against this. */
   let baseline = $state("");
@@ -192,7 +210,7 @@
   let existingExample = $state<ProgramExampleDto | null>(null);
   /** Delete is offered on a draft or an archived program nobody logged (and not one in the example library);
    *  the API refuses the rest. */
-  const deletable = $derived(program != null && program.status !== "active" && logs.length === 0 && !existingExample && roles.programs);
+  const deletable = $derived(program != null && program.status !== "active" && !logsMissing && logs.length === 0 && !existingExample && roles.programs);
   let deleteError = $state<string | null>(null);
   async function deleteProgram() {
     if (!program) return;
@@ -252,7 +270,7 @@
     pending = null;
     if (!p || !program || !changesLater) return;
     const before = $state.snapshot(program.weeks) as ProgramWeek[];
-    const r = forwardEdits(before, p.week, p.before, { nowWeek, sessionHasLogs, exerciseHasLogs, phasing: $state.snapshot(program.phasing) ?? null });
+    const r = forwardEdits(before, p.week, p.before, { nowWeek, sessionHasLogs, exerciseHasLogs, phasing: $state.snapshot(program.phasing) ?? null, logsMissing });
     if (r.weeks) program.weeks = r.weeks;
     if (r.text) showToast(r.text, r.weeks ? before : null);
   }
@@ -286,7 +304,7 @@
   /** Tag weeks odd A / even B. Turning them off makes every week match: when the A and B
    *  routines differ, the trainer picks Week A, Week B, or keeping each week as it is. */
   async function setRotation(on: boolean) {
-    if (!program) return;
+    if (!program || held()) return;
     const before = $state.snapshot(program.weeks) as ProgramWeek[];
     if (on || !alternatingWeeksDiffer(before)) {
       program.weeks = setAlternating(before, on);
@@ -310,10 +328,12 @@
     }));
   });
   /** After a copy: what changed (logged weeks are skipped), with Undo. */
-  let copyToast = $state<{ text: string; before: ProgramWeek[] | null } | null>(null);
+  let copyToast = $state<{ text: string; before: ProgramWeek[] | null; /** The program as the copy left it. */ after: string } | null>(null);
+  /** Undo puts the weeks back as they were, so it goes away once anything else has changed. */
+  const toastUndo = $derived(copyToast?.before != null && program != null && snapshot(program) === copyToast.after);
   let copyToastTimer: ReturnType<typeof setTimeout> | undefined;
   function copyTo(targets: number[]) {
-    if (!program || !currentWeek) return;
+    if (!program || !currentWeek || held()) return;
     const before = $state.snapshot(program.weeks) as ProgramWeek[];
     const r = copyWeekOnto(before, currentWeek.week, targets, hasLogs);
     if (r.weeks) program.weeks = r.weeks;
@@ -321,11 +341,11 @@
   }
   function showToast(text: string, before: ProgramWeek[] | null) {
     clearTimeout(copyToastTimer);
-    copyToast = { text, before };
+    copyToast = { text, before, after: program ? snapshot(program) : "" };
     copyToastTimer = setTimeout(() => (copyToast = null), 10000);
   }
   function undoCopy() {
-    if (program && copyToast?.before) program.weeks = copyToast.before;
+    if (program && toastUndo && copyToast?.before) program.weeks = copyToast.before;
     copyToast = null;
   }
 
@@ -336,11 +356,11 @@
 
   function place(sid: string, weekday: number | null, index: number) {
     if (!program || !currentWeek) return;
-    program.weeks = placeInWeeks($state.snapshot(program.weeks) as ProgramWeek[], weekIndex, sid, weekday, index, changesLater, nowWeek);
+    program.weeks = placeInWeeks($state.snapshot(program.weeks) as ProgramWeek[], weekIndex, sid, weekday, index, changesLater && !logsMissing, nowWeek);
   }
 
   function autoPlace() {
-    if (!program) return;
+    if (!program || held()) return;
     program.weeks = autoPlaceWeeks($state.snapshot(program.weeks) as ProgramWeek[], { trainingDays, cardioDays, longRunDay }, patternOf);
   }
 
@@ -384,7 +404,8 @@
     const pre = reused ? null : data;
     reused = true;
     const p = pre?.program ?? (await api.program(id));
-    let pLogs: SessionLogDto[] = [];
+    // null = couldn't be read (a member's program): the page says so and holds edits to other weeks.
+    let pLogs: SessionLogDto[] | null = p.clientId ? null : [];
     try {
       [catalog, types] = await Promise.all([api.exercises(), api.sessionTypes()]);
       // cardio editor: the modality list and templates (a failed read leaves the free-text path)
@@ -402,17 +423,18 @@
         longRunDay = detail.client.longRunDay ?? null;
         oneRepMaxes = detail.client.oneRepMaxes ?? null;
         deload = clientDeload(detail.client);
-        pLogs = await api.sessionLogs(p.clientId, p.id).catch(() => []);
+        pLogs = await api.sessionLogs(p.clientId, p.id).catch(() => null);
         api.hrProfiles(p.clientId).then((v) => (hrVersions = v), () => {});
       }
     } finally {
       // a failed side read still shows the program (as before), never a skeleton for good
-      logs = pLogs;
+      logs = pLogs ?? [];
+      logsMissing = pLogs === null;
       program = p;
       baseline = snapshot(p);
       deloadUndo = new Map();
       // Open on the client's current week (FB-017: edits on a finished week never reached them).
-      currentWeekIndex = openingWeekIndex(weekTabDates(p, pLogs, today));
+      currentWeekIndex = openingWeekIndex(weekTabDates(p, logs, today));
     }
   }
 
@@ -447,6 +469,8 @@
   async function save() {
     closeEditors();
     if (!program || !validation.ok) return;
+    // What the toast says stays; its Undo would take the program back past the saved version.
+    if (copyToast) copyToast = { ...copyToast, before: null };
     saving = true;
     saveError = null;
     try {
@@ -500,9 +524,12 @@
     },
   });
 
+  /** Beside Activate and Change while edits are unsaved: both answer with the saved program, which would replace them. */
+  const EDITS_FIRST = "Save or discard your edits first";
   /** "Week 1 starts on": picked when activating, changeable on an active program. */
   let startDialog = $state<"activate" | "change" | null>(null);
   async function setStart(startsOn: string) {
+    closeEditors();
     if (!program) return;
     if (startDialog === "activate") {
       activating = true;
@@ -514,8 +541,8 @@
     } else {
       program = await api.setProgramStartsOn(program.id, startsOn);
     }
+    baseline = snapshot(program);
     startDialog = null;
-    closeEditors();
     currentWeekIndex = openingWeekIndex(weekTabDates(program, logs, today));
   }
 
@@ -598,7 +625,7 @@
         <!-- Phones and the installed app swap the crumb trail for Back: say whose program this is. -->
         {#if clientName}<span class="for-member">For <strong>{clientName}</strong> · </span>{/if}
         {programSubline(program, savedAt, weekLine(weekDates))}
-        {#if program.status === "active" && roles.programs}<button type="button" class="edit-link sub-link" onclick={() => (startDialog = "change")}>Change</button>{/if}
+        {#if program.status === "active" && roles.programs}<button type="button" class="edit-link sub-link" disabled={dirty} onclick={() => (startDialog = "change")}>Change</button>{#if dirty}{" · "}{EDITS_FIRST}{/if}{/if}
         {#if approvedBy}<span class="approved-by"> · {approvedBy}</span>{/if}
       </p>
     </div>
@@ -621,7 +648,8 @@
           <button class="btn ghost" onclick={() => { marking = true; markError = null; }}>Mark as example</button>
         {/if}
         {#if program.status === "draft"}
-          <button class="btn primary" onclick={() => (startDialog = "activate")} disabled={activating}>
+          {#if dirty}<span class="subtle readonly-note">{EDITS_FIRST}</span>{/if}
+          <button class="btn primary" onclick={() => (startDialog = "activate")} disabled={activating || dirty}>
             {activating ? "Activating…" : "Activate program"}
           </button>
         {/if}
@@ -707,6 +735,9 @@
   {/if}
 
   {#if currentWeek}
+    {#if logsMissing}
+      <Note tone="warn" role="alert" class="program-ended-note">{LOGS_MISSING} <button type="button" class="edit-link" onclick={retryLogs}>Try again</button></Note>
+    {/if}
     {#if ended}<Note tone="warn" role="note" class="program-ended-note">{ended}</Note>{/if}
     <div class="week-bar">
       <p class="balance">Week {currentWeek.week} balance — {formatPatternBalance(sessionsPatternBalance(currentWeek.sessions, patternOf))}</p>
@@ -736,7 +767,8 @@
           weeksCount={program.weeks.length}
           weeks={program.weeks}
           {oneRepMaxes}
-          onapply={(next) => { if (program) program.weeks = $state.snapshot(next) as ProgramWeek[]; }}
+          {hasLogs}
+          onapply={logsMissing ? undefined : (next) => { if (program) program.weeks = $state.snapshot(next) as ProgramWeek[]; }}
         />
       {/key}
     {/if}
@@ -747,7 +779,8 @@
           <Segmented
             label="Changes apply to"
             lead="Changes apply to"
-            value={changesLater ? "later" : "one"}
+            value={changesLater && !logsMissing ? "later" : "one"}
+            disabled={logsMissing}
             onchange={(v) => { closeEditors(); changesLater = v === "later"; }}
             items={[
               {
@@ -974,7 +1007,7 @@
         <div class="copy-toast" role="status">
           <Icon name="layers" />
           <span class="msg">{copyToast.text}</span>
-          {#if copyToast.before}
+          {#if toastUndo}
             <button type="button" class="btn small" onclick={undoCopy}><Icon name="undo" />Undo</button>
           {/if}
           <button type="button" class="btn ghost small icon" aria-label="Dismiss" onclick={() => (copyToast = null)}><Icon name="x" /></button>
@@ -1175,6 +1208,7 @@
     cursor: pointer;
   }
   .edit-link:hover, .add-link:hover { text-decoration: underline; }
+  .edit-link:disabled { color: var(--faint); cursor: not-allowed; text-decoration: none; }
   .sub-link { margin-left: 6px; font-size: inherit; }
   .add-link { align-self: flex-start; }
   .add-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: baseline; }

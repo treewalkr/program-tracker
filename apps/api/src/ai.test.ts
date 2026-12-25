@@ -16,7 +16,7 @@ import {
   periodizationContext,
 } from "./ai/prompt";
 import { bindPendingExercises, draftToWeeks, replaceWeek } from "./lib/draftToProgram";
-import { AiProgramDraft, DEFAULT_GLOSSARY, applyDraftEdit, draftEditNote, DELOAD_RULES, mergeRoleLabels, ImportChunk, ProgramWeeksDocument, WEEK11_12_EXTRACTION, importLines, numberedLines } from "@pt/shared";
+import { AiProgramDraft, DEFAULT_GLOSSARY, applyDraftEdit, blockOf, draftEditNote, DELOAD_RULES, mergeRoleLabels, ImportChunk, ProgramWeeksDocument, WEEK11_12_EXTRACTION, importLines, numberedLines } from "@pt/shared";
 import { readFileSync } from "node:fs";
 import { mockImportContent } from "./ai/mock";
 
@@ -949,6 +949,30 @@ describe("draftToWeeks", () => {
     const kept = draftToWeeks(stretch(d4, 4), catalog, undefined, [], undefined, true).weeks[0].sessions[0].exercises;
     expect(kept.map((e) => e.exerciseName)).toEqual(["Cable Crunch", "Lateral Raise", "Bench Press", "Back Squat"]);
     expect(kept.map((e) => e.order)).toEqual([0, 1, 2, 3]);
+  });
+
+  test("movement prep stays movement prep in the program, ahead of the main work", () => {
+    const sets = [{ setNumber: 1, reps: 5, type: "working" as const, amrap: false }];
+    const prepped = (exercises: AiProgramDraft["weeks"][number]["sessions"][number]["exercises"]): AiProgramDraft => ({
+      ...draft,
+      weeks: [{ week: 1, sessions: [{ name: "Day A", kind: "exercises", exercises }] }],
+    });
+    const { weeks } = draftToWeeks(
+      prepped([
+        { exerciseId: "11111111-1111-1111-1111-111111111111", role: "primary", prescribedSets: sets },
+        { exerciseName: "Cat Cow", role: "mobility", block: "prep", prescribedSets: sets },
+      ]),
+      catalog
+    );
+    const doc = ProgramWeeksDocument.parse(weeks);
+    expect(doc[0].sessions[0].exercises.map((e) => [e.exerciseName, blockOf(e), e.order])).toEqual([
+      ["Cat Cow", "prep", 0],
+      ["Back Squat", "main", 1],
+    ]);
+
+    // A stored draft with nothing but prep still approves: a session needs main work.
+    const allPrep = draftToWeeks(prepped([{ exerciseName: "Cat Cow", block: "prep", prescribedSets: sets }]), catalog).weeks;
+    expect(ProgramWeeksDocument.parse(allPrep)[0].sessions[0].exercises.map(blockOf)).toEqual(["main"]);
   });
 
   test("a superset survives the role sort and is tidied", () => {

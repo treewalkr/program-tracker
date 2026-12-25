@@ -43,6 +43,17 @@ export function fillLockedWeeks(weeks: readonly Pick<ProgramWeek, "week" | "rota
 }
 
 /**
+ * Why a draft of week `week` can't be written into its program, or null: the week
+ * holds a log, or the program was saved after the draft was made (`basedOn` = the
+ * version it was written from; null on older drafts, which get the log check only).
+ */
+export function weekDraftRefusal(week: number, logged: readonly number[], basedOn: number | null | undefined, version: number): string | null {
+  if (logged.includes(week)) return `Week ${week} has logged sessions, so a draft can't replace it.`;
+  if (basedOn != null && basedOn !== version) return `This program changed after week ${week} was drafted. Draft the week again.`;
+  return null;
+}
+
+/**
  * Why a new block of `plannedWeeks` can't be saved and filled with AI (null =
  * it can): longer than the AI writes, or no week left after the trainer's own
  * (fillLockedWeeks — W1, or W1 + W2 with A/B weeks).

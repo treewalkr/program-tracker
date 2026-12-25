@@ -1,8 +1,8 @@
 import { Elysia, t } from "elysia";
-import { and, count, desc, eq, ne, notExists, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, ne, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, programExamples, programs, sessionLogs, trainers } from "@pt/db";
-import { localDateOf, Phasing, ProgramWeeksWrite, startsOnIssue } from "@pt/shared";
+import { localDateOf, Phasing, ProgramWeeksWrite, repeatedSessionIds, startsOnIssue, withSoundIds } from "@pt/shared";
 import { trainerContext } from "../lib/trainer-context";
 import { recordProgramEdit } from "../lib/llm-feedback";
 import { ProgramModel } from "../models/programs";
@@ -84,7 +84,7 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
           clientId: body.clientId ?? null,
           name: body.name,
           description: body.description ?? null,
-          sessions: parsed.data,
+          sessions: withSoundIds(parsed.data),
           phasing: phasing.value,
           direction: body.direction ?? null,
           aiAssisted: body.aiAssisted ?? false,
@@ -115,7 +115,15 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
         return status(409, { error: STALE_SAVE });
       }
 
-      const update: Record<string, unknown> = { sessions: parsed.data, version: current.version + 1 };
+      const repeated = repeatedSessionIds(parsed.data);
+      const logged = repeated.length
+        ? await db
+            .selectDistinct({ id: sessionLogs.programSessionId })
+            .from(sessionLogs)
+            .where(and(eq(sessionLogs.programId, params.id), inArray(sessionLogs.programSessionId, repeated)))
+        : [];
+      const sessions = withSoundIds(parsed.data, undefined, new Set(logged.map((l) => l.id!)));
+      const update: Record<string, unknown> = { sessions, version: current.version + 1 };
       if (body.phasing !== undefined) {
         const phasing = parsePhasing(body.phasing);
         if (!phasing.ok) {
@@ -184,27 +192,27 @@ export const programRoutes = new Elysia({ prefix: "/v1/programs", tags: ["progra
         if (issue) return status(422, { error: issue });
       }
 
-      if (body.status === "active" && current.clientId) {
-        const clientPrograms = await db
-          .select()
-          .from(programs)
-          .where(eq(programs.clientId, current.clientId));
-        for (const p of clientPrograms) {
-          if (p.id !== current.id && p.status === "active") {
-            await db.update(programs).set({ status: "archived" }).where(eq(programs.id, p.id));
-          }
-        }
-      }
       const stamp = body.status === "active" && !current.activatedAt ? { activatedAt: new Date() } : {};
       // activating is the approval gate: who put this content live (teams: the person, not the account);
       // during a view as the trainer nothing is stamped — what was there stays
       const approved = body.status === "active" && !impersonating ? { approvedBy: personId } : {};
       const start = body.startsOn !== undefined ? { startsOn: body.startsOn } : {};
-      const [updated] = await db
-        .update(programs)
-        .set({ status: body.status, ...stamp, ...start, ...approved })
-        .where(eq(programs.id, params.id))
-        .returning();
+      const updated = await db.transaction(async (tx) => {
+        if (body.status === "active" && current.clientId) {
+          // Activations for one member queue on this lock, so the later one archives the earlier.
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${current.clientId} || ':active-program'))`);
+          await tx
+            .update(programs)
+            .set({ status: "archived" })
+            .where(and(eq(programs.clientId, current.clientId), eq(programs.status, "active"), ne(programs.id, current.id)));
+        }
+        const [row] = await tx
+          .update(programs)
+          .set({ status: body.status, ...stamp, ...start, ...approved })
+          .where(eq(programs.id, params.id))
+          .returning();
+        return row;
+      });
       return toProgramDetail(updated);
     },
     {

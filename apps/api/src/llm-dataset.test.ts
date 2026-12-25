@@ -91,6 +91,8 @@ describe.skipIf(!dbUp)("llm datasets", () => {
     // Every mock draft shares a name, so mark this case's week to find its own target
     const marker = `mark-${crypto.randomUUID().slice(0, 8)}`;
     weeks[0].sessions[0].name = marker;
+    const prepped = weeks[0].sessions.findIndex((s: any) => s.exercises.length > 1);
+    weeks[0].sessions[prepped].exercises[0].block = "prep";
     await call("PUT", `/v1/programs/${approved.body.id}`, { weeks });
 
     const [ex] = await db.select().from(llmExamples).where(eq(llmExamples.callId, genCall.id));
@@ -101,6 +103,7 @@ describe.skipIf(!dbUp)("llm datasets", () => {
       .find((d) => d.weeks?.[0]?.sessions?.[0]?.name === marker);
     expect(target).toBeDefined();
     expect(target.weeks[0].sessions[0].exercises).toHaveLength(dropped - 1);
+    expect(target.weeks[0].sessions[prepped].exercises[0].block).toBe("prep");
     expect(target.name).toBe(gen.draft.name);
     // A block target carries every approved week, as the prompt asked.
     expect(target.weeks.map((w: any) => w.week)).toEqual(approved.body.weeks.map((w: any) => w.week));

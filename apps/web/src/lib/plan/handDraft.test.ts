@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_AI_BLOCK_WEEKS, ProgramWeeksWrite, type ProgramExercise } from "@pt/shared";
+import { MAX_AI_BLOCK_WEEKS, ProgramWeeksWrite, sessionsByWeekday, type ProgramExercise } from "@pt/shared";
 import type { PeriodizationSchemeDto, ProgramExampleDto } from "$lib/api/types";
 import {
   blankHandDraft,
   copyBlockInput,
+  emptySession,
   defaultSchemePick,
   examplesFor,
   fromDraftForm,
@@ -15,6 +16,7 @@ import {
   handPhasing,
   handProgramInput,
   handSchemeName,
+  handWeeks,
   lastBlock,
   nextBlockName,
   pickHandScheme,
@@ -176,6 +178,21 @@ describe("stamping", () => {
   test("no periodization plan: no phasing", () => {
     expect(handPhasing({ ...filled(), usePhasing: false }, [])).toBeNull();
     expect(handPhasing({ ...filled(), schemeMode: "none", phase: " " }, [])).toEqual({ plannedWeeks: 4, phase: "block", nextPhase: "accumulation" });
+  });
+});
+
+describe("two sessions on one day", () => {
+  test("they save in the order shown, not the order they were added", () => {
+    const first = { ...emptySession([], "exercises", 1, newId), name: "First" };
+    const second = { ...emptySession([first], "exercises", 3, newId), name: "Second" };
+    // The canvas moves First to Wednesday: it lands after Second.
+    const sessions = [{ ...first, weekday: 3, order: 1 }, second];
+    const shown = sessionsByWeekday(sessions).get(3)!.map((s) => s.name);
+    expect(shown).toEqual(["Second", "First"]);
+    for (const week of handWeeks({ ...filled(), sessions }, catalog, types, newId)) {
+      expect(sessionsByWeekday(week.sessions).get(3)!.map((s) => [s.name, s.order])).toEqual([["Second", 0], ["First", 1]]);
+      expect(week.sessions.map((s) => s.name)).toEqual(["First", "Second"]);
+    }
   });
 });
 

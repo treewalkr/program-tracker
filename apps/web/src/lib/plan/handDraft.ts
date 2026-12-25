@@ -10,6 +10,7 @@ import {
   schemePreset,
   selectExamples,
   sessionTag,
+  sessionsByWeekday,
   stampAlternating,
   stampWeeks,
   typeFitsKind,
@@ -243,13 +244,11 @@ export function cardioForSave(rx: CardioPrescription): CardioPrescription {
 type Catalog = readonly Pick<ExerciseDto, "id" | "name">[];
 type Types = readonly Pick<SessionTypeDto, "id" | "name" | "format">[];
 
-/** One template week as saved: names filled in, groups tidied, the type checked, within-day order recounted. */
+/** One template week as saved: names filled in, groups tidied, the type checked, within-day order recounted as shown. */
 export function templateSessions(list: readonly ProgramSession[], catalog: Catalog, types: Types, newId: () => string): ProgramSession[] {
-  const used = new Map<number, number>();
+  const orderOf = new Map([...sessionsByWeekday(list).values()].flatMap((day) => day.map((s, i) => [s, i] as const)));
   return list.map((s) => {
-    const day = s.weekday ?? 0;
-    const order = used.get(day) ?? 0;
-    used.set(day, order + 1);
+    const order = orderOf.get(s) ?? 0;
     const type = s.typeId ? types.find((t) => t.id === s.typeId && typeFitsKind(t.format, s.kind)) : undefined;
     const { typeId: _t, typeName: _n, ...rest } = s;
     const base: ProgramSession = {

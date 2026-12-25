@@ -7,6 +7,7 @@ import { callLlm, contextSnapshot, type LlmOutcome } from "../ai/llm";
 import { providerRuntime, resolveEffort, ContextError } from "../ai/runtime";
 import { buildRevisionMessages, buildWeekRevisionMessages } from "../ai/prompt";
 import { loadContext } from "./context";
+import { deadWeekDraft } from "./fill";
 
 export const ProposalTurnOutput = z.object({
   reply: z.string().min(1).max(4000),
@@ -48,6 +49,10 @@ export async function runProposalTurn(
   if (parent.status !== "validated") {
     return { ok: false, status: 409, error: `generation is ${parent.status}, not validated` };
   }
+
+  // A week draft that can't be applied any more isn't talked over: the answer would be paid for nothing.
+  const refusal = await deadWeekDraft(parent);
+  if (refusal) return { ok: false, status: 409, error: refusal };
 
   const providerId = opts.providerId ?? parent.providerId;
   let rt: ReturnType<typeof providerRuntime>;

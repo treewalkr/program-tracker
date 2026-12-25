@@ -167,6 +167,7 @@ async function targetFor(
         exerciseName: names.get(e.exerciseId) ?? e.exerciseName ?? e.exerciseId,
         ...(e.role ? { role: e.role } : {}),
         ...(e.group ? { group: e.group } : {}),
+        ...(e.block ? { block: e.block } : {}),
         prescribedSets: e.prescribedSets,
       })),
     }));

@@ -55,7 +55,14 @@ export function logChecks(view: () => ProgramLogView | null, weeks: () => readon
   return { logsOf, weekLogCount, hasLogs, sessionHasLogs, exerciseHasLogs };
 }
 
+/** Shown while a program's logs couldn't be read: no week can be told from a logged one. */
+export const LOGS_MISSING = "This program's logs didn't load, so logged weeks can't be told from the rest. Changes stay on the open week until they do.";
+/** Said when a tool that writes several weeks is pressed meanwhile. */
+export const LOGS_HELD = "Nothing changed: this writes other weeks, and the program's logs didn't load. Load them first.";
+
 export interface ForwardContext {
+  /** The logs couldn't be read: nothing goes forward, and the toast says the edit stayed on its week. */
+  logsMissing?: boolean;
   nowWeek: number | null;
   sessionHasLogs: (week: number, sessionId: string) => boolean;
   exerciseHasLogs: (week: number, sessionId: string, exercise: ProgramExercise) => boolean;
@@ -73,6 +80,7 @@ export function forwardEdits(weeks: ProgramWeek[], from: number, before: Program
   if (!after) return { weeks: null, text: null };
   const edits = weekStructureDiff(before, after);
   if (edits.length === 0) return { weeks: null, text: null };
+  if (ctx.logsMissing) return { weeks: null, text: `Changed W${from} only: the program's logs didn't load.` };
   const r = applyForward(weeks, from, edits, {
     targets: forwardWeeks(weeks, from, ctx.nowWeek),
     sessionHasLogs: ctx.sessionHasLogs,
