@@ -110,6 +110,19 @@ describe("mock portal (the demo client over the trainer mock)", () => {
     mockState.logs = mockState.logs.filter((l) => l.sessionLogId !== saved.id);
   });
 
+  test("a coach's log names the exercise swapped in and the one added on the day, like the API", async () => {
+    const session = mockPortalWeek().weeks[0].sessions.find((s) => s.kind === "exercises" && !s.log)!;
+    const slot = session.exercises.find((e) => e.block !== "prep")!;
+    const program = mockState.programs.find((p) => p.clientId === "cl-nat" && p.status === "active")!;
+    const real = program.weeks.flatMap((w) => w.sessions).find((x) => x.exercises.some((e) => e.id === slot.id))!;
+    const sets = [{ programExerciseId: slot.id, exerciseId: "ex-rdl", setNumber: 1, type: "working" as const, reps: 8 }, { programExerciseId: null, exerciseId: "ex-plank", setNumber: 1, type: "working" as const, reps: 30 }];
+    const saved = await mockApi.logSession({ clientId: "cl-nat", programId: program.id, programSessionId: real.id, date: localDateOf(Date.now()), sets });
+    const entry = mockPortalWeek().weeks[0].sessions.find((s) => s.id === session.id)!.log!.entry!;
+    expect(Object.keys(entry.exerciseNames!).sort()).toEqual(["ex-plank", "ex-rdl"]);
+    expect(Object.values(entry.exerciseNames!).every((n) => !n.startsWith("ex-"))).toBe(true);
+    await mockApi.deleteSessionLog(saved.id);
+  });
+
   test("a stale replace (it names a log that's since been replaced) is a 409 with the newer log, like the API", async () => {
     const session = mockPortalWeek().weeks[0].sessions.find((s) => s.kind === "exercises" && !s.log)!;
     const ex = session.exercises[0];

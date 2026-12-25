@@ -28,9 +28,10 @@
 
   /** "6 kg × 12 · RPE 8", "BW × 12" on a bodyweight move, else "12 reps"; a timed set says its seconds ("40 s", "16 kg · 40 s"). */
   function setText(s: PortalLoggedSet, line: CoachLogLine): string {
+    const timed = s.timed ?? line.timed;
     const loaded = s.weightKg != null && s.weightKg > 0;
-    if (!line.timed && (loaded || line.bodyweight)) return lastSetText(s, t);
-    const parts = [loaded ? doneWeightText(s.weightKg!, t) : null, line.timed ? t("rx.seconds", { n: s.reps }) : t("rx.reps", { n: s.reps }), s.rpe != null ? t("rx.rpe", { n: s.rpe }) : null];
+    if (!timed && (loaded || line.bodyweight)) return lastSetText(s, t);
+    const parts = [loaded ? doneWeightText(s.weightKg!, t) : null, timed ? t("rx.seconds", { n: s.reps }) : t("rx.reps", { n: s.reps }), s.rpe != null ? t("rx.rpe", { n: s.rpe }) : null];
     return parts.filter(Boolean).join(" · ");
   }
 </script>

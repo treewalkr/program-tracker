@@ -18,6 +18,7 @@ import {
   profileOn,
   sessionDateIn,
   swappedSince,
+  exercisesToName,
   DisplayUnits,
   displayUnitsOf,
   cardioWeekTotals,
@@ -157,10 +158,10 @@ export function mockPortalWeek(now = Date.now(), scenario = mockScenario()): Por
     mine.map((l) => ({ id: l.sessionLogId, programSessionId: l.programSessionId ?? null, date: l.date, loggedBy: l.loggedBy ?? "trainer", kind: l.kind, cardio: l.cardio ?? null, flags: l.flags ?? null, sets: l.sets })),
   );
   // like the API: the client's own log carries what they entered; a coach's log, a read-only summary
-  const namesIn = (sid: string, logged: Parameters<typeof swappedSince>[1]) => Object.fromEntries(swappedSince(sessionOf(program, sid), logged).map((id) => [id, mockExerciseName(id)]));
+  const namesIn = (sid: string, logged: Parameters<typeof exercisesToName>[1]) => Object.fromEntries(exercisesToName(sessionOf(program, sid), logged).map((id) => [id, mockExerciseName(id)]));
   for (const [sid, log] of done) {
     const row = mine.find((l) => l.sessionLogId === log.id);
-    if (row) done.set(sid, { ...log, entry: log.loggedBy === "client" ? portalLogEntry(row, row.sets, namesIn(sid, [...row.sets, ...(row.flags ?? [])])) : portalCoachLogEntry(row, row.sets) });
+    if (row) done.set(sid, { ...log, entry: (log.loggedBy === "client" ? portalLogEntry : portalCoachLogEntry)(row, row.sets, namesIn(sid, [...row.sets, ...(row.flags ?? [])])) });
   }
   const loads = {
     isBodyweight: (id: string) => loadStep(exercises.find((e) => e.id === id)?.equipment as Equipment | undefined) === null,

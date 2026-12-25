@@ -111,7 +111,7 @@ export const PortalLogEntry = z.object({
   flags: z.array(SessionFlag).nullable(),
   /** Movement-prep items ticked (program-exercise ids; optional: older API builds don't send it). */
   prepDone: z.array(z.string()).optional(),
-  /** Names of exercises logged here that the slot no longer holds: the coach has swapped or removed it since (exercise id → name). */
+  /** Names of exercises logged here that the session doesn't name where they stand: swapped, removed since, or added on the day (exercise id → name). */
   exerciseNames: z.record(z.string(), z.string()).optional(),
   /** The coach's note on this log and when they reviewed it (optional: older API builds don't send them). */
   trainerFeedback: z.string().nullable().optional(),
@@ -348,24 +348,30 @@ export function portalLogEntry(
   };
 }
 
+type LoggedOn = { programExerciseId?: string | null; exerciseId: string };
+
 /**
- * Exercises logged on a slot that doesn't hold them any more: the coach has swapped the slot's
- * exercise since, or taken it out of the session. The log keeps them, so the page needs their names
- * (the session only names its own). `logged`: the log's sets, and its flags (a skip or pain is given
- * for an exercise too).
+ * Exercises in a log that its session doesn't name where they stand: the coach swapped the slot's
+ * exercise (in the log itself, or in the program since), took it out, or added one on the day. The
+ * page needs their names. `logged`: the log's sets, and its flags (a skip or pain is given for an
+ * exercise too).
  */
-export function swappedSince(session: Pick<ProgramSession, "exercises"> | null | undefined, logged: readonly { programExerciseId?: string | null; exerciseId: string }[]): string[] {
+export function exercisesToName(session: Pick<ProgramSession, "exercises"> | null | undefined, logged: readonly LoggedOn[]): string[] {
   const now = new Map((session?.exercises ?? []).map((e) => [e.id, e.exerciseId] as const));
-  return [...new Set(logged.filter((s) => s.programExerciseId && now.get(s.programExerciseId) !== s.exerciseId).map((s) => s.exerciseId))];
+  return [...new Set(logged.filter((s) => !s.programExerciseId || now.get(s.programExerciseId) !== s.exerciseId).map((s) => s.exerciseId))];
 }
+
+/** Exercises logged on a slot that doesn't hold them any more: the coach has swapped it since, or taken it out of the session. */
+export const swappedSince = (session: Pick<ProgramSession, "exercises"> | null | undefined, sets: readonly LoggedOn[]): string[] =>
+  exercisesToName(session, sets.filter((s) => s.programExerciseId));
 
 /**
  * A coach's log as the client may read it: the sets, the cardio figures, any skip and the
  * coach's feedback. The coach's session notes, the readiness they noted and every free-text
  * aside (flag and pain notes) stay with the coach.
  */
-export function portalCoachLogEntry(log: Parameters<typeof portalLogEntry>[0], sets: Parameters<typeof portalLogEntry>[1]): PortalLogEntry {
-  const entry = portalLogEntry(log, sets);
+export function portalCoachLogEntry(...log: Parameters<typeof portalLogEntry>): PortalLogEntry {
+  const entry = portalLogEntry(...log);
   const cardio = entry.cardio?.pain ? { ...entry.cardio, pain: { reported: entry.cardio.pain.reported } } : entry.cardio;
   return {
     ...entry,
