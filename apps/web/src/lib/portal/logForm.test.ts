@@ -384,6 +384,36 @@ describe("edit log: the client's own entry reopens", () => {
     expect(back.rows.map((r) => [r.exerciseId, r.setNumber, r.weight, r.reps])).toEqual([["ex-squat", 1, 102.5, 8], ["ex-squat", 2, 90, 5], ["ex-plank", 1, "", 300]]);
   });
 
+  test("the coach took the exercise out since: its sets are kept, last, under its own name", () => {
+    const e = entry([
+      { pe: "pe1", ex: "ex-squat", n: 1, kg: 102.5, reps: 7, rpe: 8 },
+      { pe: "pe1", ex: "ex-squat", n: 3, kg: 90, reps: 5 },
+      { pe: "pe2", ex: "ex-plank", n: 1, kg: null, reps: 45 },
+    ]);
+    Object.assign(e.sets[1], { extra: true });
+    const plankOnly: PortalSession = { ...exerciseSession, exercises: [exerciseSession.exercises[1]], log: { id: "l1", loggedBy: "client", date: "2026-11-15", entry: { ...e, exerciseNames: { "ex-squat": "Back Squat" } } } };
+    const f = formOfSession(plankOnly, "2026-11-16");
+    expect(f.rows.map((r) => [r.key, r.name, r.weight, r.reps, r.rpe, r.rx, !!r.extra])).toEqual([
+      ["pe2:1", "Plank", "", 45, "", expect.anything(), false],
+      ["pe1:1", "Back Squat", 102.5, 7, 8, null, false],
+      ["pe1:x3", "Back Squat", 90, 5, "", null, true],
+    ]);
+    f.rows[1].reps = 8;
+    const built = buildPortalLog(plankOnly, f, true);
+    if (!("input" in built)) throw new Error("expected input");
+    expect(built.input.sets.map((x) => [x.programExerciseId, x.exerciseId, x.setNumber, x.weightKg, x.reps, x.rpe])).toEqual([
+      ["pe2", "ex-plank", 1, undefined, 45, undefined],
+      ["pe1", "ex-squat", 1, 102.5, 8, 8],
+      ["pe1", "ex-squat", 3, 90, 5, undefined],
+    ]);
+    // a draft of that edit, begun before the exercise went, keeps what was typed
+    // (the added set follows the exercise's last one, as after any coach edit)
+    const draft = formOfSession({ ...exerciseSession, log: plankOnly.log }, "2026-11-16");
+    draft.rows[0].reps = 9;
+    const back = parsePortalDraft(portalDraftJson(draft), formOfSession(plankOnly, "2026-11-16").rows)!;
+    expect(back.rows.map((r) => [r.name, r.setNumber, r.reps])).toEqual([["Plank", 1, 45], ["Back Squat", 1, 9], ["Back Squat", 2, 5]]);
+  });
+
   test("a draft over a saved log with an added set opens as it was: no coach edit, no second copy", () => {
     const logged: PortalSession = { ...exerciseSession, log: { id: "l1", loggedBy: "client", date: "2026-11-16", entry: entry([{ pe: "pe1", ex: "ex-squat", n: 1, kg: 100, reps: 6 }, { pe: "pe1", ex: "ex-squat", n: 2, kg: 100, reps: 6 }, { pe: "pe1", ex: "ex-squat", n: 3, kg: 90, reps: 5 }, { pe: "pe2", ex: "ex-plank", n: 1, kg: null, reps: 45 }]) } };
     const f = formOfSession(logged, "2026-11-16");

@@ -111,7 +111,7 @@ export const PortalLogEntry = z.object({
   flags: z.array(SessionFlag).nullable(),
   /** Movement-prep items ticked (program-exercise ids; optional: older API builds don't send it). */
   prepDone: z.array(z.string()).optional(),
-  /** Names of exercises logged here that the slot no longer holds: the coach has swapped it since (exercise id → name). */
+  /** Names of exercises logged here that the slot no longer holds: the coach has swapped or removed it since (exercise id → name). */
   exerciseNames: z.record(z.string(), z.string()).optional(),
   /** The coach's note on this log and when they reviewed it (optional: older API builds don't send them). */
   trainerFeedback: z.string().nullable().optional(),
@@ -349,12 +349,13 @@ export function portalLogEntry(
 }
 
 /**
- * Exercises the client logged on a slot the coach has since given another one: the log keeps
- * them, so the page needs their names (the session only names its own).
+ * Exercises logged on a slot that doesn't hold them any more: the coach has swapped the slot's
+ * exercise since, or taken it out of the session. The log keeps them, so the page needs their names
+ * (the session only names its own).
  */
-export function swappedSince(sessions: readonly Pick<ProgramSession, "exercises">[], sets: readonly { programExerciseId?: string | null; exerciseId: string }[]): string[] {
-  const now = new Map(sessions.flatMap((s) => (s.exercises ?? []).map((e) => [e.id, e.exerciseId] as const)));
-  return [...new Set(sets.filter((s) => s.programExerciseId && now.has(s.programExerciseId) && now.get(s.programExerciseId) !== s.exerciseId).map((s) => s.exerciseId))];
+export function swappedSince(session: Pick<ProgramSession, "exercises"> | null | undefined, sets: readonly { programExerciseId?: string | null; exerciseId: string }[]): string[] {
+  const now = new Map((session?.exercises ?? []).map((e) => [e.id, e.exerciseId] as const));
+  return [...new Set(sets.filter((s) => s.programExerciseId && now.get(s.programExerciseId) !== s.exerciseId).map((s) => s.exerciseId))];
 }
 
 /**

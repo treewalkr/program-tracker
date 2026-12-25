@@ -31,6 +31,7 @@ import {
   type PortalWeekDto,
 } from "@pt/shared";
 import { withExerciseNames } from "./exercise-names";
+import { findProgramSession } from "./log-service";
 import { toSignalProgram } from "./signals-service";
 
 /**
@@ -248,8 +249,8 @@ async function withEntries(done: Map<string, PortalSessionLog>, program: Program
     db.select().from(sessionLogs).where(inArray(sessionLogs.id, ids)),
     db.select().from(setLogs).where(inArray(setLogs.sessionLogId, ids)),
   ]);
-  // names only for exercises the coach has swapped out since: usually none, so usually no query
-  const gone = swappedSince(program.sessions.flatMap((w) => w.sessions), sets);
+  // names only for exercises the coach has swapped out or removed since: usually none, so usually no query
+  const gone = [...done].flatMap(([sessionId, log]) => swappedSince(findProgramSession(program.sessions, sessionId), sets.filter((s) => s.sessionLogId === log.id)));
   const names = gone.length ? await db.select({ id: exercises.id, name: exercises.name }).from(exercises).where(inArray(exercises.id, gone)) : [];
   const namesIn = (own: { exerciseId: string }[]) => Object.fromEntries(names.filter((n) => own.some((s) => s.exerciseId === n.id)).map((n) => [n.id, n.name]));
   const out = new Map(done);

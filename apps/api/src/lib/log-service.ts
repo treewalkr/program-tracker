@@ -427,10 +427,10 @@ export async function createSessionLog({
         // The member correcting their log later sends no time (they weren't training): the session took what it took.
         durationMin: input.durationMin ?? (loggedBy === "client" ? (replaced.find((l) => l.durationMin != null)?.durationMin ?? null) : null),
         prepDone,
-        // Sets kept under an exercise the coach has since swapped out, or in the seconds of a slot that
+        // Sets kept under an exercise the coach has since swapped out or removed, or in the seconds of a slot that
         // now counts reps, keep what they were measured against.
         prescription:
-          (loggedBy === "client" && (overPlan || swappedSince(program.sessions.flatMap((w) => w.sessions), input.sets).length > 0) && replaced[0]?.prescription) || prescription,
+          (loggedBy === "client" && (overPlan || swappedSince(session, input.sets).length > 0) && replaced[0]?.prescription) || prescription,
         loggedBy,
         enteredBy: personId,
         ...review,

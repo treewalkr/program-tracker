@@ -110,6 +110,11 @@ const rowAsLogged = (r: PortalRow, s: PortalLogEntry["sets"][number], name: stri
   ...(s.extra ? { extra: true } : {}),
 });
 
+/** A row for a slot the session no longer has: nothing prescribed, the exercise's own name when the entry sent it. */
+const emptyRow = (programExerciseId: string, exerciseId: string): PortalRow => ({
+  key: "", programExerciseId, exerciseId, slotExerciseId: exerciseId, setNumber: 0, type: "working", prescribedReps: null, weight: "", reps: "", rpe: "", name: "Exercise", rx: null, timed: false, load: "kg",
+});
+
 /** The set was done with an exercise the coach has swapped out since. The portal has no swap of its own. */
 export const swappedOut = (r: Pick<PortalRow, "exerciseId" | "slotExerciseId">): boolean => r.exerciseId !== r.slotExerciseId;
 
@@ -117,7 +122,8 @@ export const swappedOut = (r: Pick<PortalRow, "exerciseId" | "slotExerciseId">):
  * Rows for the client's own saved log: each prescribed set shows what was saved
  * (a set left out reopens as missed), sets added on the day come back as extras.
  * A set saved as planned stays planned until it's edited. When the coach has put another
- * exercise in a slot since, its sets stay under the one they were done with (`swappedSince`).
+ * exercise in a slot since, its sets stay under the one they were done with (`swappedSince`); when the
+ * coach has taken the exercise out, its sets come last, under its own name.
  */
 export function rowsOfEntry(session: PortalSession, entry: PortalLogEntry): PortalRow[] {
   const saved = new Map(entry.sets.map((s) => [`${s.programExerciseId}:${s.setNumber}`, s]));
@@ -155,6 +161,8 @@ export function rowsOfEntry(session: PortalSession, entry: PortalLogEntry): Port
       }
     }
   }
+  const removed = Map.groupBy(entry.sets.filter((s) => s.programExerciseId && !slots.has(s.programExerciseId)), (s) => s.programExerciseId!);
+  for (const [pe, sets] of removed) out.push(...sets.map((s) => fill(rowAsLogged(emptyRow(pe, s.exerciseId), s, entry.exerciseNames?.[s.exerciseId]), s)));
   return out;
 }
 
