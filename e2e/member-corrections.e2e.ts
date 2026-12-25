@@ -8,13 +8,12 @@ const setsOf = (log: SavedLog) =>
     .sort((a, b) => a.programExerciseId.localeCompare(b.programExerciseId) || a.setNumber - b.setNumber);
 
 test("editing only the note keeps every set and the session's duration", async ({ member }) => {
-  // the page times a session on the phone's clock: 42 minutes go in on the way to the server instead of waiting them out
-  await member.page.route("**/v1/portal/logs", (route) => route.continue({ postData: { ...route.request().postDataJSON(), durationMin: 42 } }), { times: 1 });
   await member.open("Lower day");
   await member.cell("Back Squat Set 1, kg").fill("57.5");
   await member.button("Log RPE too").tap();
   await member.cell("Back Squat Set 1, RPE").fill("8.5");
   await member.button("Set 2 missed").tap();
+  await member.startedAgo("Lower day", 42);
   await member.save();
   const before = await member.log("Lower day");
   expect(before.durationMin).toBe(42);
@@ -23,12 +22,13 @@ test("editing only the note keeps every set and the session's duration", async (
   await member.open("Lower day");
   await expect(member.page.getByText(/^You logged this on /)).toBeVisible();
   await member.note.fill("Left knee felt stiff");
+  // long enough to count as a session, were this one
+  await member.startedAgo("Lower day", 12);
   await member.save();
   const after = await member.log("Lower day");
   expect(after.notes).toBe("Left knee felt stiff");
   expect(setsOf(after)).toEqual(setsOf(before));
   expect(after.durationMin).toBe(42);
-  expect(after.date).toBe(before.date);
 });
 
 test("a session with every exercise skipped saves as not done and isn't counted", async ({ member }) => {
@@ -50,9 +50,14 @@ test("a session with every exercise skipped saves as not done and isn't counted"
 
 test("last week's session saves, reopens and takes a correction", async ({ member }) => {
   await member.open("Lower day", { when: "last week" });
+  const date = member.page.getByLabel("Date", { exact: true });
+  await expect(date, "starts on the last day of last week").toHaveValue(addDays(member.startsOn, 6));
+  // another day, so a correction that went back to the first one would show
+  const picked = addDays(member.startsOn, 4);
+  await date.fill(picked);
   await member.save();
   const before = await member.log("Lower day", "last week");
-  expect(before.date, "the last day of last week").toBe(addDays(member.startsOn, 6));
+  expect(before.date).toBe(picked);
 
   await member.open("Lower day", { when: "last week" });
   await member.note.fill("Did this one on Sunday");
@@ -60,7 +65,7 @@ test("last week's session saves, reopens and takes a correction", async ({ membe
   const after = await member.log("Lower day", "last week");
   expect(after.notes).toBe("Did this one on Sunday");
   expect(setsOf(after)).toEqual(setsOf(before));
-  expect(after.date).toBe(before.date);
+  expect(after.date).toBe(picked);
 });
 
 test("a weight typed in pounds reads the same after a reload and saves in kg", async ({ member }) => {
