@@ -553,6 +553,25 @@ describe("session duration: first entry to Save", () => {
   });
 });
 
+describe("a form left open overnight", () => {
+  const week = { startDate: "2026-11-16", endDate: "2026-11-22" };
+  const anyDay: PortalSession = { ...exerciseSession, weekday: null };
+
+  test("untouched, it moves to the new day; with an entry it keeps its date", () => {
+    const f = logForm.openedForm(anyDay, week, "2026-11-17");
+    expect(f.date).toBe("2026-11-17");
+    expect(logForm.dateOnNewDay(anyDay, week, f, "2026-11-17", "2026-11-18")).toBe("2026-11-18");
+    f.rows[0].reps = 7;
+    expect(logForm.dateOnNewDay(anyDay, week, f, "2026-11-17", "2026-11-18")).toBe("2026-11-17");
+  });
+
+  test("a date the member picked stays, and the new day never opens past the week's end", () => {
+    const f = logForm.openedForm(anyDay, week, "2026-11-22");
+    expect(logForm.dateOnNewDay(anyDay, week, f, "2026-11-22", "2026-11-23")).toBe("2026-11-22");
+    expect(logForm.dateOnNewDay(anyDay, week, { ...f, date: "2026-11-20" }, "2026-11-22", "2026-11-23")).toBe("2026-11-20");
+  });
+});
+
 test("clearing the date keeps the last one; a picked day replaces it", () => {
   expect(logForm.pickedDate("", "2026-11-16")).toBe("2026-11-16");
   expect(logForm.pickedDate("2026-11-15", "2026-11-16")).toBe("2026-11-15");

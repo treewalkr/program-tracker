@@ -24,9 +24,9 @@
     cachedLastWeekSession,
     cachedSession,
     cellIssues,
-    defaultLogDate,
+    dateOnNewDay,
     extraRow,
-    formOfSession,
+    openedForm,
     parsePortalDraft,
     pickedDate,
     draftWrite,
@@ -68,7 +68,8 @@
   const me = $derived(data.portal.kind === "signedIn" ? data.portal.me : null);
 
   const sessionId = $derived(page.params.sessionId ?? "");
-  const today = localDateOf(Date.now());
+  /** The phone's day: read again when a session loads and when the page is looked at again. */
+  let today = $state(localDateOf(Date.now()));
 
   let week = $state<PortalWeek | null>(null);
   /** The session is one of last week's still-unlogged ones (the grace window), not this week's. */
@@ -89,7 +90,7 @@
   let startedAt = $state<string | null>(null);
   /** A skipped exercise's rows as they were, so Undo skip brings back what was typed. */
   let beforeSkip = $state<Record<string, PortalRow[]>>({});
-  let date = $state(today);
+  let date = $state(localDateOf(Date.now()));
   let current = $state(0);
   let restored = $state(false);
   /** The coach changed the session since the draft: what still matched was kept. */
@@ -132,7 +133,7 @@
   const block = $derived(blocks[Math.min(current, blocks.length - 1)] ?? null);
   /** The form as the page opened it — nothing touched yet, so nothing worth a draft. */
   /** The form as the page opened it — the client's own saved log, else the plan. */
-  const freshForm = (s: PortalSession): PortalLogForm => formOfSession(s, defaultLogDate(s, week?.startDate ?? null, today, week?.endDate ?? null));
+  const freshForm = (s: PortalSession): PortalLogForm => openedForm(s, week, today);
   const pristine = $derived(session ? freshForm(session).rows : []);
   const touched = $derived(touchedExercises(pristine, rows));
   const issues = $derived(cellsChecked && session && !cardioSession ? cellIssues(session, rows) : []);
@@ -225,6 +226,7 @@
 
   async function load(id: string) {
     loadState = "loading";
+    today = localDateOf(Date.now());
     // the recap links straight to the next session: same page, fresh state
     saved = null;
     undone = false;
@@ -384,6 +386,17 @@
   // The last edit before leaving, locking the phone or a 401 redirect is written at once, not 400 ms later.
   const flushDraft = () => writeDraft(draftNow);
   beforeNavigate(flushDraft);
+
+  /** Back on a page left open: the last edit is written on leaving; on return, the day may have turned. */
+  function onVisibility() {
+    if (document.visibilityState === "hidden") return flushDraft();
+    const now = localDateOf(Date.now());
+    if (now === today) return;
+    if (loadState === "ready" && session && !saved && !byCoach) {
+      date = dateOnNewDay(session, week, { rows, cardio, readiness, notes, date, flags, startedAt, prepDone }, today, now);
+    }
+    today = now;
+  }
 
   /** Another tab wrote or cleared this session's draft: stop overwriting it, offer a reload. */
   function onStorage(e: StorageEvent) {
@@ -739,7 +752,7 @@
 <svelte:head><title>{session?.name ?? t("app.title")} · Program Tracker</title></svelte:head>
 
 <svelte:window ononline={() => (offline = false)} onstorage={onStorage} onpagehide={flushDraft} />
-<svelte:document onvisibilitychange={() => document.visibilityState === "hidden" && flushDraft()} />
+<svelte:document onvisibilitychange={onVisibility} />
 
 <PortalBar coach={me?.trainer.name ?? null} />
 

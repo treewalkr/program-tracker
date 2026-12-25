@@ -59,11 +59,13 @@
   $effect(() => {
     if (tab === "progress" && !progress) void loadProgress();
   });
-  const today = localDateOf(Date.now());
+  /** The phone's day: read again with the week, and when the page is looked at again. */
+  let today = $state(localDateOf(Date.now()));
 
   async function load() {
     failed = false;
     slow = false;
+    today = localDateOf(Date.now());
     const timer = setTimeout(() => (slow = true), 4000);
     try {
       dto = await portalApi.week();
@@ -85,6 +87,11 @@
   $effect(() => {
     void load();
   });
+
+  /** Back on a page left open overnight: a new day may be a new week, so read it again. */
+  function onVisibility() {
+    if (document.visibilityState === "visible" && localDateOf(Date.now()) !== today) void load();
+  }
 
   function readStored(key: string): string | null {
     try {
@@ -182,6 +189,8 @@
 </script>
 
 <svelte:head><title>{t("app.title")} · Program Tracker</title></svelte:head>
+
+<svelte:document onvisibilitychange={onVisibility} />
 
 <PortalBar coach={me?.trainer.name ?? null} />
 

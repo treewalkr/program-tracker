@@ -289,6 +289,14 @@ export function defaultLogDate(session: Pick<PortalSession, "weekday">, weekStar
   return planned < latest ? planned : latest;
 }
 
+/** The form a session opens with on `today`, in its week. */
+export const openedForm = (session: PortalSession, week: Pick<PortalWeek, "startDate" | "endDate"> | null, today: string): PortalLogForm =>
+  formOfSession(session, defaultLogDate(session, week?.startDate ?? null, today, week?.endDate ?? null));
+
+/** The day turned while the form was open: an untouched one moves to the new day's date, one with entries keeps its own. */
+export const dateOnNewDay = (session: PortalSession, week: Pick<PortalWeek, "startDate" | "endDate"> | null, form: PortalLogForm, was: string, today: string): string =>
+  sameForm(form, openedForm(session, week, was)) ? openedForm(session, week, today).date : form.date;
+
 /** The date field's new value: an emptied field (the picker's Clear) keeps the last date, on screen and in the save. */
 export const pickedDate = (picked: string, last: string): string => picked || last;
 
