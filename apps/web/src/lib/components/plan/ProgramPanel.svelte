@@ -502,7 +502,7 @@
               currentName={program.goalName}
               onchange={(v) => panel.saveGoal(v)}
               oncreate={roles.library ? (name) => panel.addGoal(name) : undefined}
-              hint="saves when you pick"
+              hint="Saved as soon as you pick it."
               disabled={panel.goalSaving}
               error={panel.goalError}
             />

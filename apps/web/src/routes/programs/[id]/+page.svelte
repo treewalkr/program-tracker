@@ -727,7 +727,7 @@
 
   {#if editable}
     <div class="goal-row">
-      <TrainingGoalPicker {goals} value={program.goalId ?? null} currentName={program.goalName} onchange={saveGoal} oncreate={roles.library ? addGoal : undefined} hint="saves when you pick" disabled={savingGoal} error={goalError} />
+      <TrainingGoalPicker {goals} value={program.goalId ?? null} currentName={program.goalName} onchange={saveGoal} oncreate={roles.library ? addGoal : undefined} hint="Saved as soon as you pick it." disabled={savingGoal} error={goalError} />
     </div>
   {:else if program.goalName}
     <p class="goal-read">Training goal <Pill>{program.goalName}</Pill></p>

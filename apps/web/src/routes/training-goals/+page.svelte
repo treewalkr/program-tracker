@@ -97,7 +97,7 @@
 {#if error}<div class="err"><Note tone="bad" role="alert">{error}</Note></div>{/if}
 
 <Panel title="Presets" count={presets.length} class="goals-panel">
-  <p class="lock-note"><Icon name="lock" /> Fixed names. Archive the ones you don't use: they leave the picker, and programs that have them keep them.</p>
+  <p class="lock-note"><Icon name="lock" /> Fixed names.{#if canEdit}{" "}Archive the ones you don't use: they leave the picker, and programs that have them keep them.{/if}</p>
   {#if !loaded}
     <SkeletonRows rows={6} dense />
   {:else if presets.length === 0}
@@ -201,7 +201,7 @@
 
   .lock-note {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     gap: 6px;
     margin: 0;
     padding: 8px 16px;
@@ -209,7 +209,7 @@
     font-size: 13px;
     color: var(--muted);
   }
-  .lock-note :global(svg) { width: 13px; height: 13px; flex: none; }
+  .lock-note :global(svg) { width: 13px; height: 13px; flex: none; translate: 0 2px; }
 
   .add { display: flex; gap: 8px 12px; align-items: flex-end; flex-wrap: wrap; border-bottom: 1px solid var(--line-soft); }
   .new-name { flex: 1; min-width: 200px; max-width: 420px; }

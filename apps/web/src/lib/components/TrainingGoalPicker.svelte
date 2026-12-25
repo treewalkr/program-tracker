@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { TrainingGoalDto } from "$lib/api/types";
   import { NO_GOAL, goalNameRefusal, goalOptions } from "$lib/trainingGoals";
-  import Field from "$lib/ui/Field.svelte";
   import SelectCombobox from "$lib/ui/SelectCombobox.svelte";
 
   /**
@@ -57,25 +56,33 @@
 </script>
 
 <div class="goal">
-  <Field {label} {hint} error={refusal ?? error ?? undefined}>
-    <SelectCombobox
-      {label}
-      {options}
-      bind:value={() => value ?? NO_GOAL, (v) => pick(v === NO_GOAL ? null : v)}
-      oncreate={oncreate && goals ? add : undefined}
-      createLabel={(q) => `Add “${q}” as your own goal`}
-      placeholder={oncreate ? "Search or add a goal…" : "Search goals…"}
-      emptyText="No goals match"
-      disabled={disabled || adding || !goals}
-    />
-  </Field>
-  {#if oncreate}<a class="manage" href="/training-goals" target="_blank" rel="noopener">Manage goals</a>{/if}
+  <div class="row">
+    <!-- visible twin of the combobox's aria-label -->
+    <span class="lbl" aria-hidden="true">{label}</span>
+    {#if oncreate}<a class="manage" href="/training-goals" target="_blank" rel="noopener">Manage goals</a>{/if}
+  </div>
+  <SelectCombobox
+    {label}
+    {options}
+    bind:value={() => value ?? NO_GOAL, (v) => pick(v === NO_GOAL ? null : v)}
+    oncreate={oncreate && goals ? add : undefined}
+    createLabel={(q) => `Add “${q}” as a goal`}
+    placeholder={oncreate ? "Search or add a goal…" : "Search goals…"}
+    emptyText="No goals match"
+    disabled={disabled || adding || !goals}
+  />
+  {#if refusal || error}<p class="err" role="alert">{refusal ?? error}</p>{:else if hint}<p class="hint">{hint}</p>{/if}
 </div>
 
 <style>
-  .goal { display: grid; gap: 4px; min-width: 0; }
-  .manage { justify-self: start; font-size: 12px; }
+  /* as wide as the combobox grows, so "Manage goals" ends where the field does */
+  .goal { display: grid; gap: 4px; min-width: 0; max-width: 340px; }
+  .row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .lbl { font: 500 12px var(--font-ui); color: var(--ink); }
+  .manage { font-size: 12px; }
+  .hint { margin: 0; font: 400 12px/1.4 var(--font-ui); color: var(--muted); }
+  /* A finger-sized link that doesn't push the field down. */
   @media (max-width: 720px), (pointer: coarse) {
-    .manage { display: inline-flex; align-items: center; min-height: 40px; }
+    .manage { display: inline-flex; align-items: center; min-height: 40px; margin-block: -12px; }
   }
 </style>
