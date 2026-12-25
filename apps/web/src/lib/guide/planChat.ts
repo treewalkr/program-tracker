@@ -425,6 +425,10 @@ const en: ProgramsGuide = {
                 "A brief lives in this browser tab until you send it. Switching members keeps it; leaving the chat with changes asks first. A cancelled draft keeps its brief too.",
               ],
               ["“I can't edit the draft.”", "Only the newest version can be edited, and not while a reply or a version is on its way. Approved and rejected drafts are read-only: *Draft again*."],
+              [
+                "“It won't apply my week draft.”",
+                "The message says why. A week with a logged session stays as it is, so a draft can't replace it. If the program was saved after the draft was written, draft the week again.",
+              ],
               ["“Where's my half-built blank draft?”", "It's kept on this device until you save it. Open the member's chat: *A draft you started by hand* offers *Open it*."],
               ["“I cleared the chat. Are the drafts gone?”", "No. *Clear chat* removes the messages only. Drafts, programs and rules stay."],
             ],
@@ -831,6 +835,10 @@ const th: ProgramsGuide = {
                 "บรีฟอยู่ในแท็บเบราว์เซอร์นี้จนกว่าคุณจะส่ง สลับไปดูเมมเบอร์คนอื่นก็ยังอยู่ ถ้าแก้ไว้แล้วจะออกจากแชท ระบบจะถามก่อน ร่างที่ยกเลิกไปก็ยังเก็บบรีฟไว้ด้วย",
               ],
               ["“แก้ร่างไม่ได้”", "แก้ได้เฉพาะเวอร์ชันล่าสุด และแก้ไม่ได้ระหว่างที่คำตอบหรือเวอร์ชันใหม่กำลังมา ร่างที่อนุมัติหรือปฏิเสธแล้วอ่านได้อย่างเดียว ให้กด *Draft again*"],
+              [
+                "“กด Apply ร่างรายสัปดาห์แล้วไม่ผ่าน”",
+                "ข้อความที่ขึ้นมาจะบอกสาเหตุ ถ้าสัปดาห์นั้นมีเซสชันที่บันทึกแล้ว ก็จะคงของเดิมไว้ ร่างเขียนทับไม่ได้ แต่ถ้ามีการแก้โปรแกรมหลังจากได้ร่างมาแล้ว ให้ร่างสัปดาห์นั้นใหม่อีกครั้ง",
+              ],
               ["“ร่างเปล่าที่ทำค้างไว้อยู่ไหน”", "อยู่บนเครื่องนี้จนกว่าคุณจะบันทึก เปิดแชทของเมมเบอร์คนนั้น จะเห็น *A draft you started by hand* พร้อมปุ่ม *Open it*"],
               ["“ล้างแชทไปแล้ว ร่างหายด้วยไหม”", "ไม่หาย *Clear chat* ลบแค่ข้อความ ร่าง โปรแกรม และกฎยังอยู่ครบ"],
             ],
