@@ -27,6 +27,7 @@
     dateOnNewDay,
     extraRow,
     openedForm,
+    openSwappedSlot,
     parsePortalDraft,
     pickedDate,
     draftWrite,
@@ -436,7 +437,7 @@
 
   function toggleSkip(peId: string) {
     if (rows.some((r) => r.programExerciseId === peId && r.exerciseSkip)) {
-      rows = unskipExercise(rows, peId, beforeSkip[peId]);
+      rows = openSwappedSlot(session!, unskipExercise(rows, peId, beforeSkip[peId]), peId, flags);
       const { [peId]: _gone, ...rest } = beforeSkip;
       beforeSkip = rest;
     } else {
@@ -540,7 +541,7 @@
             resent = true;
             continue;
           }
-          saveFailed(e);
+          saveFailed(e, built.skipped);
           return;
         }
       }
@@ -549,7 +550,7 @@
     }
   }
 
-  function saveFailed(e: unknown) {
+  function saveFailed(e: unknown, skipped: boolean) {
     // only a save that could have reached the server counts as maybe landed; offline it never left
     if (mayHaveLanded(e, navigator.onLine !== false)) lastSaveLost = true;
     const refused = refusalKey(e);
@@ -566,7 +567,7 @@
       error = t("log.timeout");
     } else {
       // the server refused the save itself: say what it refused, never "check your connection"
-      const refusal = (e as { status?: unknown }).status === 422 ? saveRefusal((e as Error).message) : null;
+      const refusal = (e as { status?: unknown }).status === 422 ? saveRefusal((e as Error).message, skipped) : null;
       error = t(refusal?.key ?? "log.error");
       behind = !!refusal?.changed;
     }

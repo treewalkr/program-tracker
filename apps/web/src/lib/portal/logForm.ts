@@ -124,6 +124,19 @@ const notDone = (r: PortalRow, exerciseId: string, name: string | undefined): Po
 export const swappedOut = (r: Pick<PortalRow, "exerciseId" | "slotExerciseId">): boolean => r.exerciseId !== r.slotExerciseId;
 
 /**
+ * Undo skip on a slot that only held a skip for an exercise the coach has swapped out since: doing it
+ * now means the new one, so the slot opens as the plan has it. With sets logged or a pain kept under the
+ * old exercise, or the slot gone from the session, the rows stay.
+ */
+export function openSwappedSlot(session: PortalSession, rows: PortalRow[], programExerciseId: string, flags: ExerciseFlags): PortalRow[] {
+  const slot = rows.filter((r) => r.programExerciseId === programExerciseId);
+  if (flags[programExerciseId] || !slot.every((r) => swappedOut(r) && !r.exerciseSkip && isBlank(r.weight) && isBlank(r.reps))) return rows;
+  const plan = rowsOfSession(session).filter((r) => r.programExerciseId === programExerciseId);
+  if (slot.length === 0 || plan.length === 0) return rows;
+  return rows.flatMap((r) => (r.programExerciseId !== programExerciseId ? [r] : r === slot[0] ? plan : []));
+}
+
+/**
  * Rows for the client's own saved log: each prescribed set shows what was saved
  * (a set left out reopens as missed), sets added on the day come back as extras.
  * A set saved as planned stays planned until it's edited. When the coach has put another

@@ -21,4 +21,8 @@ describe("a refused save says what the server refused", () => {
     expect(en[key as keyof typeof en]).toBeTruthy();
     expect(th[key as keyof typeof th]).toBeTruthy();
   });
+
+  test("a session saved as not done has no numbers to be wrong: the coach has changed it", () => {
+    expect(saveRefusal("invalid log", true)).toEqual({ key: "log.sessionChanged", changed: true });
+  });
 });

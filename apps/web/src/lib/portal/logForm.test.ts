@@ -447,6 +447,27 @@ describe("edit log: the client's own entry reopens", () => {
     expect(again.input.sets[0]).toMatchObject({ programExerciseId: "pe1", exerciseId: "ex-squat", weightKg: 90, reps: 5 });
   });
 
+  test("undoing a skip on a slot the coach has swapped since opens the new exercise's plan", () => {
+    const swapped: PortalSession = structuredClone(exerciseSession);
+    swapped.exercises[0] = { ...swapped.exercises[0], exerciseId: "ex-legpress", exerciseName: "Leg Press" };
+    const flags = [{ programExerciseId: "pe1", exerciseId: "ex-squat", kind: "skipped" as const, reason: "pain" as const }];
+    const e = { ...entry([{ pe: "pe2", ex: "ex-plank", n: 1, kg: null, reps: 45 }]), flags, exerciseNames: { "ex-squat": "Back Squat" } };
+    const s: PortalSession = { ...swapped, log: { id: "l1", loggedBy: "client", date: "2026-11-15", entry: e } };
+    const f = formOfSession(s, "2026-11-16");
+    const undone = unskipExercise(f.rows, "pe1");
+    const rows = logForm.openSwappedSlot(s, undone, "pe1", {});
+    expect(rows.filter((r) => r.programExerciseId === "pe1")).toEqual(rowsOfSession(s).filter((r) => r.programExerciseId === "pe1"));
+    expect(rows.filter((r) => r.programExerciseId === "pe2")).toEqual(f.rows.filter((r) => r.programExerciseId === "pe2"));
+    const built = buildPortalLog(s, { ...f, rows }, true);
+    if (!("input" in built)) throw new Error("expected input");
+    expect(built.input.sets[0]).toMatchObject({ programExerciseId: "pe1", exerciseId: "ex-legpress" });
+    expect(built.input.flags ?? []).toEqual([]);
+    // sets typed under the old exercise, or a pain kept there, stay with it
+    const typed = undone.map((r) => (r.key === "pe1:1" ? { ...r, weight: 90, reps: 5 } : r));
+    expect(logForm.openSwappedSlot(s, typed, "pe1", {})).toEqual(typed);
+    expect(logForm.openSwappedSlot(s, undone, "pe1", { pe1: { kind: "pain", note: "" } })).toEqual(undone);
+  });
+
   test("a draft over a saved log with an added set opens as it was: no coach edit, no second copy", () => {
     const logged: PortalSession = { ...exerciseSession, log: { id: "l1", loggedBy: "client", date: "2026-11-16", entry: entry([{ pe: "pe1", ex: "ex-squat", n: 1, kg: 100, reps: 6 }, { pe: "pe1", ex: "ex-squat", n: 2, kg: 100, reps: 6 }, { pe: "pe1", ex: "ex-squat", n: 3, kg: 90, reps: 5 }, { pe: "pe2", ex: "ex-plank", n: 1, kg: null, reps: 45 }]) } };
     const f = formOfSession(logged, "2026-11-16");
