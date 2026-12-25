@@ -740,12 +740,19 @@ describe.skipIf(!dbUp)("teams", () => {
         `/v1/ai/chat?clientId=${client.kai}`,
         "/v1/ai/prompt-templates",
         `/v1/client-messages?clientId=${client.kai}`,
+        "/v1/plan/threads",
+        `/v1/plan/threads?clientId=${client.kai}`,
       ];
-      for (const path of reads) {
-        const res = await get(path, sol);
-        expect([path, res.status]).toEqual([path, 403]);
-        expect(await res.json()).toEqual(ROLE_REFUSED);
-        expect([path, (await get(path, kai)).status]).toEqual([path, 200]);
+      await setFlag("plan_chat", true, null);
+      try {
+        for (const path of reads) {
+          const res = await get(path, sol);
+          expect([path, res.status]).toEqual([path, 403]);
+          expect(await res.json()).toEqual(ROLE_REFUSED);
+          expect([path, (await get(path, kai)).status]).toEqual([path, 200]);
+        }
+      } finally {
+        await db.delete(appSettings).where(eq(appSettings.key, "flag:plan_chat"));
       }
       // and a draft of the account's, by id: the owner reads it, the assistant is refused
       const draft = await json(call("POST", "/v1/ai/generate", kai, { clientId: client.kai, providerId: "mock" }));

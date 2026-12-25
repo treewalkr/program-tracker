@@ -128,12 +128,14 @@ export const planRoutes = new Elysia({ prefix: "/v1/plan", tags: ["plan"] })
     ({ query, trainerId }) => planThreads(trainerId, query.clientId),
     {
       feature: "plan_chat",
+      // it describes the drafts, so it needs what reading them does (the web keeps an assistant off /plan)
+      requires: "ai.use",
       query: PlanModel.threadsQuery,
       response: { 200: PlanThreads, 404: ErrorBody },
       detail: {
         summary: "The plan chat's thread list",
         description:
-          "Each member who isn't archived, with their program (active, else newest draft, else newest archived), newest AI draft and its version, and last message time. 404 while plan chat is off for this account (the plan_chat flag, or the trainer's override).",
+          "Each member who isn't archived, with their program (active, else newest draft, else newest archived), newest AI draft and its version, and last message time. 404 while plan chat is off for this account (the plan_chat flag, or the trainer's override); 403 without ai.use, like the drafts.",
       },
     },
   );

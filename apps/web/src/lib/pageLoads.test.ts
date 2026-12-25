@@ -158,7 +158,7 @@ describe("Plan chat, hand-built draft", () => {
 
 describe("a role without AI (a team assistant)", () => {
   /** Every TrainerApi read the API closes to a role without ai.use (team-permissions.test.ts READS). */
-  const AI_READS = ["providers", "generations", "pendingGenerations", "generation", "imports", "importRow", "llmVerdicts", "llmNotes", "coachingRules", "preferences", "chatMessages", "instructionTemplates", "clientMessages", "clientMessage"];
+  const AI_READS = ["providers", "generations", "pendingGenerations", "generation", "imports", "importRow", "llmVerdicts", "llmNotes", "coachingRules", "preferences", "chatMessages", "instructionTemplates", "clientMessages", "clientMessage", "planThreads"];
 
   test("the pages an assistant opens read nothing from the AI workspace", async () => {
     const { api, counts } = counting();
