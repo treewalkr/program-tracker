@@ -1,4 +1,5 @@
 import { isPrep } from "./blocks";
+import { isSkippedCardio } from "./cardio";
 import { estimate1rm } from "./domain";
 import type { CardioLog, LoggedBy, Phasing, Readiness, SessionFlag, ProgramWeek, SetType, WeekDirective, WeekTarget } from "./domain";
 
@@ -535,6 +536,7 @@ export interface WeekSummaryStats {
   week: number;
   /** ISO date (YYYY-MM-DD) the week window starts — anchor + (week-1)*7 days. */
   weekStart: string;
+  /** Sessions done: each planned one once however often it was logged, never a cardio noted "not done". */
   sessionsLogged: number;
   /** Sessions in the program doc's week w; null if week not in doc. */
   sessionsPlanned: number | null;
@@ -563,6 +565,14 @@ export interface WeekSummaryInput {
   catalog: { id: string; name: string }[];
 }
 
+/** How many sessions these logs did: a session logged twice counts once (by its number in the
+ *  week, like Overview, so a repeat picked in another week is the same one); each freestyle log is one. */
+function sessionsDone(program: Pick<SignalProgram, "weeks">, logs: SignalLog[]): number {
+  const slotOf = new Map(program.weeks.flatMap((w) => w.sessions.map((s) => [s.id, `${s.kind}:${s.seq}`] as const)));
+  const planned = logs.flatMap((l) => (l.programSessionId ? [slotOf.get(l.programSessionId) ?? l.programSessionId] : []));
+  return new Set(planned).size + (logs.length - planned.length);
+}
+
 function addDaysIso(isoDate: string, days: number): string {
   const d = new Date(`${isoDate}T00:00:00.000Z`);
   d.setUTCDate(d.getUTCDate() + days);
@@ -570,7 +580,7 @@ function addDaysIso(isoDate: string, days: number): string {
 }
 
 /** Weekly result summary from logged data; null when the week window has no
- *  session logs for this program (callers 422 on that). */
+ *  session done in this program (callers 422 on that). */
 export function weekSummary(input: WeekSummaryInput): WeekSummaryStats | null {
   const { program, logs, week, catalog } = input;
   const anchor = blockAnchorDate(program, logs).slice(0, 10);
@@ -579,7 +589,7 @@ export function weekSummary(input: WeekSummaryInput): WeekSummaryStats | null {
   const programLogs = logs.filter((l) => l.programId === program.id);
   const index = logWeekIndex(program, programLogs);
   const weekOfLog = (l: SignalLog) => blockWeekOfLog(program, programLogs, l, index);
-  const inWindow = programLogs.filter((l) => weekOfLog(l) === week);
+  const inWindow = programLogs.filter((l) => weekOfLog(l) === week && !isSkippedCardio(l.cardio));
   if (inWindow.length === 0) return null;
   const timed = timedSetTest(program);
 
@@ -649,9 +659,10 @@ export function weekSummary(input: WeekSummaryInput): WeekSummaryStats | null {
   const sessionsPlanned = docWeek
     ? docWeek.sessions.length
     : null;
+  const sessionsLogged = sessionsDone(program, inWindow);
   const adherencePct =
     sessionsPlanned && sessionsPlanned > 0
-      ? Math.round((inWindow.length / sessionsPlanned) * 100)
+      ? Math.round((sessionsLogged / sessionsPlanned) * 100)
       : null;
 
   const nextPlan = program.phasing?.weeks?.find((w) => w.week === week + 1);
@@ -659,7 +670,7 @@ export function weekSummary(input: WeekSummaryInput): WeekSummaryStats | null {
   return {
     week,
     weekStart,
-    sessionsLogged: inWindow.length,
+    sessionsLogged,
     sessionsPlanned,
     adherencePct,
     overallVolume,

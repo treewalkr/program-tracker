@@ -447,6 +447,28 @@ describe("weekSummary", () => {
     expect(w3.prs).toEqual([]); // regress, and other program's logs ignored
   });
 
+  test("weekSummary counts each planned session once, and a cardio noted not done never", () => {
+    const run = { ...session(1), id: "s-run", kind: "cardio" as const };
+    const lift = { ...session(1), id: "s-w2" };
+    const p = { ...summaryProgram, weeks: [{ week: 1, sessions: [session(1), session(2), run] }, { week: 2, sessions: [lift] }] } as SignalProgram;
+    const squat = (date: string, programSessionId: string | null) => ({ ...L(date, [{ exerciseId: "ex-squat", type: "working", weightKg: 100, reps: 5 }]), programSessionId });
+    const skipped = (date: string): SignalLog => ({ ...L(date, []), kind: "cardio", programSessionId: "s-run", cardio: { modality: "Running", skipped: { reason: "time" } } as never });
+    const stats = (logs: SignalLog[], week = 1) => {
+      const s = weekSummary({ program: p, logs, week, catalog });
+      return s && [s.sessionsLogged, s.adherencePct];
+    };
+    // Session 1 twice and the run noted not done: 1 of 3
+    expect(stats([squat("2026-10-01", "s-1"), squat("2026-10-02", "s-1"), skipped("2026-10-03")])).toEqual([1, 33]);
+    // the repeat was picked from Week 2: still Session 1
+    expect(stats([squat("2026-10-01", "s-1"), squat("2026-10-02", "s-w2")])).toEqual([1, 33]);
+    // the sets of a repeat still count
+    expect(weekSummary({ program: p, logs: [squat("2026-10-01", "s-1"), squat("2026-10-02", "s-1")], week: 1, catalog })!.overallVolume).toBe(1000);
+    // freestyle logs name no session: each is one
+    expect(stats([squat("2026-10-01", null), squat("2026-10-02", null)])).toEqual([2, 67]);
+    // nothing but a run that didn't happen: nothing to summarise
+    expect(stats([skipped("2026-10-03")])).toBeNull();
+  });
+
   test("weekSummary computes adherence and nextWeek; null when no logs in window", () => {
     const logs: SignalLog[] = [
       // Week 1: 1 of 2 planned sessions → 50%
