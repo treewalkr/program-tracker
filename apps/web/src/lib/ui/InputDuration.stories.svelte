@@ -9,7 +9,7 @@
       docs: {
         description: {
           component:
-            'A time typed as mm:ss or h:mm:ss — a cardio log’s duration, an interval’s time, a 1.5-mile finish. Phone keypads have no ":", so three or more digits get the colon from the right ("3510" → 35:10, "10530" → 1:05:30); one or two digits are minutes ("40" → 40:00). Pass `junkText` and `rangeWords` to show the messages in the page’s language. The value is whole seconds and shows back in the clock format on blur; ↑/↓ step by `step` seconds (Shift ×10). `cell` gives the Input 04 quiet-cell look for interval tables. Focus selects the time, so typing replaces a prefilled plan rather than appending to it; Enter moves to the next field (a cell just closes) and never submits the form. A number with a unit stays Input 02.',
+            'A time typed as mm:ss or h:mm:ss — a cardio log’s duration, an interval’s time, a 1.5-mile finish. Phone keypads have no ":", so three or more digits get the colon from the right ("3510" → 35:10, "10530" → 1:05:30); one or two digits are minutes ("40" → 40:00). Pass `junkText` and `rangeWords` to show the messages in the page’s language. The value is whole seconds and shows back in the clock format on blur; ↑/↓ step by `step` seconds (Shift ×10). `cell` gives the Input 04 quiet-cell look for interval tables. Focus selects the time, so typing replaces a prefilled plan rather than appending to it; Enter moves to the next field (a cell just closes) and never submits the form. Text that isn’t a time keeps the last value: bind `unreadable` in a form with a Save and refuse while it’s true; set `revert` where the value applies as it’s typed, so the field goes back to it on blur. A number with a unit stays Input 02.',
         },
       },
     },
@@ -25,6 +25,8 @@
   let planned = $state<number | null>(1980);
   let warmup = $state<number | null>(600);
   let submits = $state(0);
+  let typed = $state<number | null>(1980);
+  let unreadable = $state(false);
 </script>
 
 <Story name="Cardio log" asChild>
@@ -38,6 +40,15 @@
     <InputDuration label="Warm-up" bind:value={warmup} min={0} max={3600} />
     <p style="font: 12px var(--font-ui); color: var(--muted); margin: 0">Form submitted {submits} times</p>
   </form>
+</Story>
+
+<Story name="Text that isn't a time" asChild>
+  <!-- Type "abc": Save turns off and the message shows on blur; "Start over" puts the time back. -->
+  <div style="max-width: 320px; display: grid; gap: 12px">
+    <InputDuration label="Time taken" bind:value={typed} bind:unreadable />
+    <p style="font: 12px var(--font-ui); color: var(--muted); margin: 0">{unreadable ? "Can’t save yet" : `Saves ${typed ?? "no"} seconds`} <button type="button" onclick={() => (unreadable = false)}>Start over</button></p>
+    <InputDuration label="Interval time (reverts)" bind:value={rep} revert />
+  </div>
 </Story>
 
 <Story name="Blank (required)" asChild>

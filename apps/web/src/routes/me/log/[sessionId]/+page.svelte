@@ -620,6 +620,8 @@
     modality: "log.cardioNeedsActivity",
     duration: "log.cardioNeedsDuration",
     durationRange: "log.cardioDurationRange",
+    durationUnreadable: "log.cardioDurationUnreadable",
+    intervalUnreadable: "log.cardioIntervalUnreadable",
     rpe: "log.cardioNeedsRpe",
     maxHr: "log.cardioMaxHr",
     avgHrRange: "log.cardioAvgHrRange",

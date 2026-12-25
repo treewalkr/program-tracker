@@ -55,10 +55,13 @@
   const savedNote = $derived(saved && assessments?.some((a) => a.id === saved!.id) ? saved.text : null);
 
   const options: SelectOption<Vo2Protocol>[] = VO2_PROTOCOLS.map((p) => ({ value: p, label: PROTOCOL_LABEL[p], description: PROTOCOL_HINT[p] }));
-  const estimate = $derived(liveEstimate(form, member));
+  /** The time field shows text that isn't a time: no estimate, so nothing to save. */
+  let timeUnreadable = $state(false);
+  const estimate = $derived(timeUnreadable ? null : liveEstimate(form, member));
 
   function setProtocol(p: Vo2Protocol) {
     form = { ...emptyAssessmentForm(form.testedOn, member.weightKg, p), notes: form.notes };
+    timeUnreadable = false;
     saved = null;
   }
 
@@ -98,9 +101,9 @@
         {#if form.protocol === "cooper_12min"}
           <InputUnit label="Distance covered" unit="m" step={10} min={VO2_LIMITS.cooperDistanceM.min} max={VO2_LIMITS.cooperDistanceM.max} bind:value={form.distanceM} />
         {:else if form.protocol === "run_1_5mile"}
-          <InputDuration label="Finishing time" bind:value={form.timeSec} min={VO2_LIMITS.run15TimeSec.min} max={VO2_LIMITS.run15TimeSec.max} hint="mm:ss" />
+          <InputDuration label="Finishing time" bind:value={form.timeSec} bind:unreadable={timeUnreadable} min={VO2_LIMITS.run15TimeSec.min} max={VO2_LIMITS.run15TimeSec.max} hint="mm:ss" />
         {:else}
-          <InputDuration label="Walk time" bind:value={form.timeSec} min={VO2_LIMITS.rockportTimeSec.min} max={VO2_LIMITS.rockportTimeSec.max} hint="mm:ss" />
+          <InputDuration label="Walk time" bind:value={form.timeSec} bind:unreadable={timeUnreadable} min={VO2_LIMITS.rockportTimeSec.min} max={VO2_LIMITS.rockportTimeSec.max} hint="mm:ss" />
           <InputUnit label="Finishing HR" unit="bpm" min={VO2_LIMITS.rockportHr.min} max={VO2_LIMITS.rockportHr.max} bind:value={form.heartRate} hint="From a monitor, or a 15-second count × 4 straight away" />
           <InputUnit label="Weight" unit={weightUnit()} step={0.5} min={Math.floor(showWeight(20))} max={Math.ceil(showWeight(300))} bind:value={() => (form.weightKg == null ? null : showWeight(form.weightKg)), (v) => (form.weightKg = v == null ? null : storeWeight(v))} hint={member.weightKg != null ? "From the profile" : null} />
         {/if}

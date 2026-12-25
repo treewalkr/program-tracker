@@ -20,6 +20,9 @@ export function parseDuration(text: string): number | null {
 	return clock(parts);
 }
 
+/** Something is typed, and it isn't a time: the field still holds its last value, so the form mustn't save. */
+export const unreadableTime = (text: string): boolean => text.trim() !== '' && parseDuration(text) === null;
+
 function clock(parts: string[]): number | null {
 	const nums = parts.map(Number);
 	const [h, m, s] = nums.length === 3 ? nums : [0, nums[0], nums[1]];

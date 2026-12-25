@@ -50,6 +50,20 @@ export interface CardioForm {
   /** Set = the member didn't do it; everything else is ignored. */
   skipped: SkipReason | null;
   intervals: IntervalResultRow[];
+  /**
+   * Time fields showing text that isn't a time: "duration", or an interval row's key. They still hold
+   * their last value, so the form can't be saved until they're fixed. On screen only: never in a draft.
+   */
+  unreadable?: string[];
+}
+
+/** Mark a time field unreadable, or readable again (none left: the form is as if there never was one). */
+export function markUnreadable(form: CardioForm, field: string, on: boolean): void {
+  if (on === !!form.unreadable?.includes(field)) return;
+  const next = (form.unreadable ?? []).filter((f) => f !== field);
+  if (on) next.push(field);
+  if (next.length) form.unreadable = next;
+  else delete form.unreadable;
 }
 
 export const INTERVAL_TYPE_LABEL: Record<CardioIntervalType, string> = {
@@ -156,6 +170,8 @@ export type CardioFormError =
   | "modality"
   | "duration"
   | "durationRange"
+  | "durationUnreadable"
+  | "intervalUnreadable"
   | "rpe"
   | "maxHr"
   | "avgHrRange"
@@ -169,6 +185,8 @@ export const CARDIO_FORM_ERROR: Record<CardioFormError, string> = {
   modality: "Enter the modality — what did they do?",
   duration: "Enter how long it took (mm:ss).",
   durationRange: "Duration must be under 5 hours.",
+  durationUnreadable: "Can't read the duration. Type a time like 35:10.",
+  intervalUnreadable: "Can't read one of the interval times. Type a time like 2:30.",
   rpe: "Pick the session RPE — how hard the whole session felt.",
   maxHr: "Max HR can't be below the average.",
   avgHrRange: `Average HR must be ${LIM.hr.min}–${LIM.hr.max} bpm.`,
@@ -212,6 +230,7 @@ export function cardioLogOf(form: CardioForm): { cardio: CardioLog } | { error: 
     const note = form.skipped === "pain" ? form.painNote.trim() : "";
     return { cardio: { modality, skipped: { reason: form.skipped }, ...(note ? { pain: { reported: true, note } } : {}) } };
   }
+  if (form.unreadable?.length) return { error: form.unreadable.includes("duration") ? "durationUnreadable" : "intervalUnreadable" };
   if (form.durationSec == null || form.durationSec <= 0) return { error: "duration" };
   if (form.rpe == null) return { error: "rpe" };
   const range = cardioRangeError(form);
