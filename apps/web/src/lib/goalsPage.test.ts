@@ -46,4 +46,17 @@ describe("the Training goals page", () => {
     await page.patch(page.own[0], { archived: true });
     expect(page.error).toBeNull();
   });
+
+  test("a refusal goes as soon as the name is edited or cleared, not only on the next save", async () => {
+    const page = await open();
+    for (const edit of ["power b", ""]) {
+      page.type("power");
+      await page.add();
+      expect(page.error).toBe(TAKEN);
+      page.type("power"); // the field reporting the same text is no edit
+      expect(page.error).toBe(TAKEN);
+      page.type(edit);
+      expect(page.error).toBeNull();
+    }
+  });
 });

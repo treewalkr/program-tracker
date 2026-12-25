@@ -35,8 +35,9 @@ export class GoalsPage {
     this.loaded = true;
   }
 
-  /** The new goal's name as typed. */
+  /** The new goal's name as typed. An edit answers the last refusal, so it goes. */
   type(name: string): void {
+    if (name !== this.newName) this.error = null;
     this.newName = name;
     if (name) this.added = null;
   }
