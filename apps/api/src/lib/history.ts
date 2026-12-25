@@ -91,6 +91,8 @@ export interface TrainingLogInput {
   timedSlotIds?: Set<string>;
   /** programSessionId → "Session 2 (Upper)"; unknown/null ids read as Freestyle/Cardio. */
   sessionLabels?: Map<string, string>;
+  /** Log id → the session it did (`sessionKeysOf`), so a week's line counts one logged twice once; without it, by its session id. */
+  sessionKeys?: Map<string, unknown>;
   budgetTokens?: number;
 }
 
@@ -211,6 +213,7 @@ export function renderTrainingLog({
   timedExerciseIds,
   timedSlotIds,
   sessionLabels,
+  sessionKeys,
   budgetTokens = HISTORY_TOKEN_BUDGET,
 }: TrainingLogInput): string {
   const nameById = new Map(catalog.map((e) => [e.id, e.name]));
@@ -234,6 +237,8 @@ export function renderTrainingLog({
     .map((l, i) => ({ l, i }))
     .sort((a, b) => b.l.date.localeCompare(a.l.date) || a.i - b.i)
     .map(({ l }) => l);
+
+  const keyOf = (l: LogRow) => sessionKeys?.get(l.id) ?? l.programSessionId ?? l.id;
 
   const label = (l: LogRow) =>
     (l.programSessionId && sessionLabels?.get(l.programSessionId)) || (l.kind === "cardio" ? "Cardio" : "Freestyle");
@@ -269,7 +274,7 @@ export function renderTrainingLog({
   }
 
   const verbatim = weeks.map((w) => w.logs.map(logLine).filter((x): x is string => x !== null));
-  const summaries = weeks.map((w) => summaryLine(w.start, w.logs, setsByLog, nameById, skipLine));
+  const summaries = weeks.map((w) => summaryLine(w.start, w.logs, setsByLog, nameById, skipLine, keyOf));
 
   const flagged = flagSummary(logs, nameById);
   const head = flagged ? [flagged] : [];
@@ -303,17 +308,22 @@ function summaryLine(
   logs: LogRow[],
   setsByLog: Map<string, ParsedSet[]>,
   nameById: Map<string, string>,
-  skipLine: (l: LogRow) => string | null
+  skipLine: (l: LogRow) => string | null,
+  keyOf: (l: LogRow) => unknown
 ): string | null {
   const chronological = [...logs].reverse();
-  const exerciseCount = chronological.filter((l) => l.kind !== "cardio" && (setsByLog.get(l.id)?.length ?? 0) > 0).length;
-  const notDone = chronological.map(skipLine).filter((x): x is string => x !== null);
-  const cardio = chronological.filter((l) => l.kind === "cardio" && l.cardio && !skipLine(l)).map((l) => l.cardio!);
+  // each session once, however often it was logged; one done after all isn't "not done"
+  const lifted = new Set(chronological.filter((l) => l.kind !== "cardio" && (setsByLog.get(l.id)?.length ?? 0) > 0).map(keyOf));
+  const cardioLogs = chronological.filter((l) => l.kind === "cardio" && l.cardio && !skipLine(l));
+  const cardioDone = new Set(cardioLogs.map(keyOf));
+  const notDone = [...new Map(chronological.map((l) => [keyOf(l), skipLine(l)] as const).filter(([k, line]) => line && !lifted.has(k) && !cardioDone.has(k))).values()];
+  const exerciseCount = lifted.size;
+  const cardio = cardioLogs.map((l) => l.cardio!);
   if (exerciseCount === 0 && cardio.length === 0 && notDone.length === 0) return null;
 
   const counts = [
     exerciseCount ? plural(exerciseCount, "exercise session") : null,
-    cardio.length ? `${cardio.length} cardio` : null,
+    cardioDone.size ? `${cardioDone.size} cardio` : null,
     ...notDone,
   ].filter(Boolean);
 
@@ -330,7 +340,7 @@ function summaryLine(
   const minutes = cardio.reduce((sum, c) => sum + (c.durationMin ?? 0), 0);
   const km = cardio.reduce((sum, c) => sum + (c.distanceKm ?? 0), 0);
   const cardioPart = cardio.length
-    ? [`cardio ${[minutes ? `${minutes} min` : null, km ? `${Math.round(km * 10) / 10} km` : null].filter(Boolean).join(", ") || plural(cardio.length, "session")}`]
+    ? [`cardio ${[minutes ? `${minutes} min` : null, km ? `${Math.round(km * 10) / 10} km` : null].filter(Boolean).join(", ") || plural(cardioDone.size, "session")}`]
     : [];
 
   return `Week of ${start} (summary): ${[counts.join(", "), ...lifts, ...cardioPart].join("; ")}`;

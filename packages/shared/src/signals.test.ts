@@ -207,6 +207,19 @@ describe("adherence counts exercise logs only", () => {
     expect(onlyExercises.find((s) => s.kind === "adherence")).toBeDefined();
   });
 
+  test("a session logged twice counts once; the same session of another week, and each freestyle log, count too", () => {
+    const now = new Date(2026, 9, 16, 12).getTime(); // 14 days in: week 3
+    const lift = (week: number, seq: number) => ({ id: `w${week}s${seq}`, name: `S${seq}`, seq, order: 0, kind: "exercises" as const, exercises: [] });
+    const program: SignalProgram = { ...liftProgram("2026-10-02"), weeks: [1, 2, 3, 4, 5].map((week) => ({ week, sessions: [lift(week, 1), lift(week, 2), lift(week, 3)] })) };
+    const done = (date: string, programSessionId: string | null): SignalLog => ({ programId: "pg-1", date, programSessionId, sets: [{ exerciseId: "ex-squat", type: "working", reps: 5 }] });
+    const evidence = (logs: SignalLog[]) => computeSignals(program, logs, () => "Squat", null, now).find((s) => s.kind === "adherence")?.evidence;
+    // Week 1's Session 1 three times (once picked from Week 2), then Week 2's own: 2 of 6, which is low
+    const repeats = [done("2026-10-02", "w1s1"), done("2026-10-03", "w1s1"), done("2026-10-04", "w2s1"), done("2026-10-09", "w2s1")];
+    expect(evidence(repeats)).toContain("2 of ~6");
+    expect(evidence([...repeats, done("2026-10-10", null)])).toContain("3 of ~6");
+    expect(evidence([...repeats, done("2026-10-10", null), done("2026-10-11", null)])).toBeUndefined();
+  });
+
   test("planned count is the program week's exercise sessions, not cardio or the client's setting", () => {
     // F07: the rule waits a full week, so judge on day 7 (week 2, same 4 + cardio doc).
     const now = new Date(2026, 9, 23, 12).getTime();

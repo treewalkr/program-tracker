@@ -12,7 +12,7 @@ import {
   type SessionLogRow,
   type SetLogRow,
 } from "@pt/db";
-import { bySeverity, cardioBehindSignal, cardioTargetEnded, cardioWeekStart, localDateOf, clientLogSignals, clientNoteSignals, FEED_ONLY_KINDS, computeSignals, lowReadinessSignals, painFlagSignals, deloadRulesText, effectiveDeload, timedExerciseIds, timedSlotIds, weekOf } from "@pt/shared";
+import { bySeverity, cardioBehindSignal, cardioTargetEnded, cardioWeekStart, localDateOf, clientLogSignals, clientNoteSignals, FEED_ONLY_KINDS, computeSignals, lowReadinessSignals, painFlagSignals, sessionKeyOf, deloadRulesText, effectiveDeload, timedExerciseIds, timedSlotIds, weekOf } from "@pt/shared";
 import { trainerDeloadSettings } from "./deload";
 import type { Signal, SignalLog, SignalProgram } from "@pt/shared";
 
@@ -66,6 +66,17 @@ export function timedIdsOf(rows: ProgramRow[]): Set<string> {
 /** Timed program-exercise slots across these programs (see timedSlotIds). */
 export function timedSlotIdsOf(rows: ProgramRow[]): Set<string> {
   return new Set(rows.flatMap((p) => [...timedSlotIds(toSignalProgram(p))]));
+}
+
+/** Log id → the session it did (`sessionKeyOf`), for these logs of these programs: a repeat shares its key. */
+export function sessionKeysOf(rows: ProgramRow[], logs: SessionLogRow[]): Map<string, unknown> {
+  return new Map(
+    rows.flatMap((p) => {
+      const mine = logs.filter((l) => l.programId === p.id).map((l) => toSignalLog(l, []));
+      const keyOf = sessionKeyOf(toSignalProgram(p), mine);
+      return mine.map((l) => [l.id!, keyOf(l)] as const);
+    })
+  );
 }
 
 /** numeric columns come back as strings — convert at this boundary. */

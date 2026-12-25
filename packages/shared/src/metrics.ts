@@ -565,12 +565,21 @@ export interface WeekSummaryInput {
   catalog: { id: string; name: string }[];
 }
 
-/** How many sessions these logs did: a session logged twice counts once (by its number in the
- *  week, like Overview, so a repeat picked in another week is the same one); each freestyle log is one. */
-function sessionsDone(program: Pick<SignalProgram, "weeks">, logs: SignalLog[]): number {
+/**
+ * Which session a log did, as a key to count by, so a session logged twice counts once: a planned one
+ * by its number in the block week the log counts for (like Overview, so a repeat picked from another
+ * week is the same one), a freestyle log its own. `logs`: the program's, the list `l` comes from.
+ */
+export function sessionKeyOf(program: SignalProgram, logs: SignalLog[]): (l: SignalLog) => unknown {
   const slotOf = new Map(program.weeks.flatMap((w) => w.sessions.map((s) => [s.id, `${s.kind}:${s.seq}`] as const)));
-  const planned = logs.flatMap((l) => (l.programSessionId ? [slotOf.get(l.programSessionId) ?? l.programSessionId] : []));
-  return new Set(planned).size + (logs.length - planned.length);
+  const index = logWeekIndex(program, logs);
+  return (l) => (l.programSessionId ? `${program.id}:${blockWeekOfLog(program, logs, l, index)}:${slotOf.get(l.programSessionId) ?? l.programSessionId}` : l);
+}
+
+/** Sessions done in this program: each planned one once in its week, never one noted as not done. */
+export function sessionsDone(program: SignalProgram, logs: SignalLog[]): number {
+  const mine = logs.filter((l) => l.programId === program.id);
+  return new Set(mine.filter((l) => !isSkippedLog(l)).map(sessionKeyOf(program, mine))).size;
 }
 
 function addDaysIso(isoDate: string, days: number): string {
@@ -659,7 +668,7 @@ export function weekSummary(input: WeekSummaryInput): WeekSummaryStats | null {
   const sessionsPlanned = docWeek
     ? docWeek.sessions.length
     : null;
-  const sessionsLogged = sessionsDone(program, inWindow);
+  const sessionsLogged = new Set(inWindow.map(sessionKeyOf(program, programLogs))).size;
   const adherencePct =
     sessionsPlanned && sessionsPlanned > 0
       ? Math.round((sessionsLogged / sessionsPlanned) * 100)

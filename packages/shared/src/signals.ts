@@ -3,7 +3,7 @@ import type { CardioTarget } from "./domain";
 import { DELOAD_RULES } from "./deload";
 import { shortDate } from "./autoreg";
 import { cardioDone, cardioUnitLabel, cardioWeekTotals, isoWeekStart, type CardioCountLog } from "./cardio";
-import { blockPosition, blockPulse, blockWeekOfDate, daysIntoBlock, daysTracked, localDateOf, mainLiftIds, pulseSummary, timedSetTest, trackingStartDate } from "./metrics";
+import { blockPosition, blockPulse, blockWeekOfDate, daysIntoBlock, daysTracked, localDateOf, mainLiftIds, pulseSummary, sessionKeyOf, timedSetTest, trackingStartDate } from "./metrics";
 import type { SignalLog, SignalLogSet, SignalProgram } from "./metrics";
 import { isSkippedLog, type SkippableLog } from "./skips";
 
@@ -362,8 +362,8 @@ export function computeSignals(
     }
   }
 
-  // Adherence: exercise sessions logged vs sessions DUE SO FAR. Logs count exercise logs only
-  // (cardio never inflates), so the weekly rate is the program week's EXERCISE session
+  // Adherence: exercise sessions done vs sessions DUE SO FAR. Each planned session counts once
+  // however often it was logged (`sessionKeyOf`), exercise logs only (cardio never inflates), so the weekly rate is the program week's EXERCISE session
   // count, falling back to the client's sessionsPerWeek when the week has no exercise session doc.
   // Due = rate × elapsed days ÷ 7 from tracking start (trackingStartDate: the anchor, or the
   // activation day when Week 1 was set to start earlier) — weeks before it are never missed —
@@ -375,7 +375,8 @@ export function computeSignals(
   const perWeek = plannedExerciseSessions > 0 ? plannedExerciseSessions : (clientSessionsPerWeek ?? 0);
   const expected = (perWeek * elapsedDays) / 7;
   const tracked = trackingStartDate(program, programLogs);
-  const logged = programLogs.filter((l) => l.kind !== "cardio" && !isSkippedLog(l) && l.date.slice(0, 10) >= tracked).length;
+  const counted = programLogs.filter((l) => l.kind !== "cardio" && !isSkippedLog(l) && l.date.slice(0, 10) >= tracked);
+  const logged = new Set(counted.map(sessionKeyOf(program, programLogs))).size;
   if (pos.state === "running" && !phaseSignalExists && elapsedDays >= 7 && expected > 0 && logged / expected < 0.6) {
     signals.push({
       ...owner,
