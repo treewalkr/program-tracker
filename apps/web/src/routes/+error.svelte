@@ -18,6 +18,7 @@
 		{ href: '/clients', label: 'Members', icon: 'users', hint: 'Every member, their program and log' },
 		{ href: '/exercises', label: 'Exercise library', icon: 'dumbbell', hint: 'Catalog and custom exercises' },
 		{ href: '/session-types', label: 'Session types', icon: 'layers', hint: 'Session templates by type' },
+		{ href: '/training-goals', label: 'Training goals', icon: 'flag', hint: 'What each block is for' },
 		{ href: '/vocabulary', label: 'Vocabulary', icon: 'pencil', hint: 'Your shorthand and terms' },
 		{ href: '/chains', label: 'Kinetic chains', icon: 'link', hint: 'Chain map and balance' },
 		{ href: '/templates', label: 'Templates', icon: 'file', hint: 'Instruction templates' },
