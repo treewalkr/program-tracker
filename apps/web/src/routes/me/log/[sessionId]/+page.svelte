@@ -941,7 +941,7 @@
             {@const ex = exerciseOf(peId)}
             {#if swappedAt(peId)}
               <!-- the target, cue and last time are the new exercise's: none of them speak about these sets -->
-              <p class="cue">{t("log.swappedSince", { now: ex?.exerciseName ?? "" })}</p>
+              <p class="cue">{t("log.swappedSince", { was: nameOf(peId), now: ex?.exerciseName ?? "" })}</p>
             {:else}
             {#if ex?.notes}<p class="cue"><span>{t("session.coachNote")}</span> {ex.notes}</p>{/if}
             {#if ex?.last}
