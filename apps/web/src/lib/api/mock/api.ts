@@ -53,6 +53,9 @@ import {
   KineticChainInput,
   KNOWN_PROVIDERS,
   normalizeTypeName,
+  normalizeGoalName,
+  TRAINING_GOAL_NAME_MAX,
+  TRAINING_GOAL_PRESETS,
   SESSION_TYPE_PRESETS,
   mockApplyProposal,
   scopeToProposal,
@@ -157,6 +160,7 @@ import type {
   AiDraftWeekDto,
   SessionLogInput,
   SessionTypeDto,
+  TrainingGoalDto,
   RoleLabelDto,
   RosterPageDto,
   RosterQuery,
@@ -181,6 +185,7 @@ import {
   hrProfiles as seedHrProfiles,
   planScenarioClient,
   type StoredLog,
+  goalPresetId,
 } from "./data";
 import { bigRoster } from "./bigRoster";
 import { mockFeatureOn, mockInTeam, mockScenarioName, mockTeamCan } from "./scenario";
@@ -409,6 +414,11 @@ const state = {
     ...SESSION_TYPE_PRESETS.map((p) => ({ id: `st-${p.key}`, name: p.name, format: p.format, presetKey: p.key, archivedAt: null })),
     { id: "st-hypertrophy", name: "Hypertrophy", format: "exercises", presetKey: null, archivedAt: null },
   ].map((t) => (t.format === "exercises" ? asRelease1(t) : t)) as Omit<SessionTypeDto, "usedIn">[], // stored release-1 style (kindAlias.ts)
+  /** The nine presets every account gets, ids `tg-<key>`, plus one of the trainer's own. */
+  trainingGoals: [
+    ...TRAINING_GOAL_PRESETS.map((p) => ({ id: goalPresetId(p.key), name: p.name, presetKey: p.key as string | null, archivedAt: null as string | null })),
+    { id: "tg-return-to-running", name: "Return to running", presetKey: null, archivedAt: null },
+  ] as Omit<TrainingGoalDto, "usedIn">[],
   hrProfiles: structuredClone(seedHrProfiles),
   assessments: structuredClone(seedAssessments),
   /** Presets seeded as the API does on first read, ids `md-<key>`. */
@@ -552,6 +562,7 @@ function reviseDraftInState(s: typeof state, id: string, message: string): Gener
     kind: gen.kind ?? "block",
     targetWeek: gen.targetWeek ?? null,
     direction: gen.direction ?? null,
+    goalId: gen.goalId ?? null,
     providerId: gen.providerId,
     model: gen.model,
     status: "validated",
@@ -593,6 +604,37 @@ const mockUsage = (exerciseId: string) =>
 const typeUsage = (typeId: string) =>
   state.programs.filter((p) => JSON.stringify(p).includes(`"typeId":"${typeId}"`)).length;
 const typeDto = (t: Omit<SessionTypeDto, "usedIn">): SessionTypeDto => ({ ...t, usedIn: typeUsage(t.id) });
+
+// —— training goals: mirrors /v1/training-goals and lib/training-goals.ts ————————————
+const goalUsage = (goalId: string) => state.programs.filter((p) => p.goalId === goalId).length;
+const goalDto = (g: Omit<TrainingGoalDto, "usedIn">): TrainingGoalDto => ({ ...g, usedIn: goalUsage(g.id) });
+const goalNotFound = () => Object.assign(new Error("training goal not found"), { status: 404 });
+function assertGoalNameFree(name: string, exceptId?: string) {
+  if (state.trainingGoals.some((g) => g.id !== exceptId && g.name.toLowerCase() === name.toLowerCase())) throw conflict(`"${name}" is already a training goal`);
+}
+/** The name as stored, or a 422 like the API's body check. */
+function goalName(raw: string): string {
+  const name = normalizeGoalName(raw);
+  if (!name) throw validationError("name is required");
+  if (raw.length > TRAINING_GOAL_NAME_MAX) throw validationError(`name must be at most ${TRAINING_GOAL_NAME_MAX} characters`);
+  return name;
+}
+type ProgramGoal = { goalId: string | null; goalName: string | null };
+const goalOfProgram = (p: ProgramDto | null | undefined): ProgramGoal => ({ goalId: p?.goalId ?? null, goalName: p?.goalName ?? null });
+function goalOfDraft(gen: GenerationDto): ProgramGoal {
+  const g = gen.goalId ? state.trainingGoals.find((x) => x.id === gen.goalId) : null;
+  return { goalId: g?.id ?? null, goalName: g?.name ?? null };
+}
+/** Same rules as resolveGoal: absent = inherit, null = none, an archived goal only when it's the one already there. */
+function resolveMockGoal(picked: string | null | undefined, from: ProgramDto | null | undefined): ProgramGoal {
+  if (picked === undefined || (picked && picked === from?.goalId)) return goalOfProgram(from);
+  if (!picked) return goalOfProgram(null);
+  const g = state.trainingGoals.find((x) => x.id === picked);
+  if (!g) throw goalNotFound();
+  if (g.archivedAt) throw validationError("That training goal is archived. Restore it or pick another.");
+  return { goalId: g.id, goalName: g.name };
+}
+
 function assertTypeNameFree(name: string, exceptId?: string) {
   if (state.sessionTypes.some((t) => t.id !== exceptId && t.name.toLowerCase() === name.toLowerCase())) {
     throw new Error(`"${name}" is already a session type`);
@@ -960,6 +1002,50 @@ const rawMockApi: TrainerApi = {
     state.sessionTypes = state.sessionTypes.filter((t) => t.id !== id);
   },
 
+  async trainingGoals() {
+    await delay(120);
+    return state.trainingGoals.map(goalDto);
+  },
+
+  async createTrainingGoal(raw) {
+    await delay(200);
+    const name = goalName(raw);
+    assertGoalNameFree(name);
+    const created = { id: `tg-${uuid().slice(0, 8)}`, name, presetKey: null, archivedAt: null };
+    state.trainingGoals = [...state.trainingGoals, created];
+    return goalDto(created);
+  },
+
+  async patchTrainingGoal(id, patch) {
+    await delay(150);
+    const cur = state.trainingGoals.find((g) => g.id === id);
+    if (!cur) throw goalNotFound();
+    if (cur.presetKey && patch.name !== undefined) throw conflict("preset goals can't be renamed");
+    const next = { ...cur };
+    if (patch.name !== undefined) {
+      next.name = goalName(patch.name);
+      assertGoalNameFree(next.name, id);
+      // like the API: a rename reaches every program that carries the goal
+      state.programs = state.programs.map((p) => (p.goalId === id ? { ...p, goalName: next.name } : p));
+    }
+    if (patch.archived !== undefined) next.archivedAt = patch.archived ? (cur.archivedAt ?? new Date().toISOString()) : null;
+    state.trainingGoals = state.trainingGoals.map((g) => (g.id === id ? next : g));
+    return goalDto(next);
+  },
+
+  async deleteTrainingGoal(id) {
+    await delay(150);
+    const cur = state.trainingGoals.find((g) => g.id === id);
+    if (!cur) throw goalNotFound();
+    if (cur.presetKey) throw conflict("preset goals can only be archived");
+    const n = goalUsage(id);
+    if (n) throw conflict(`used in ${n} program${n === 1 ? "" : "s"} — archive it instead`);
+    const drafts = state.generations.filter((g) => g.goalId === id && (g.status === "pending" || g.status === "validated")).length;
+    if (drafts) throw conflict(`used in ${drafts} AI draft${drafts === 1 ? "" : "s"} not approved yet — archive it instead`);
+    state.trainingGoals = state.trainingGoals.filter((g) => g.id !== id);
+    state.generations = state.generations.map((g) => (g.goalId === id ? { ...g, goalId: null } : g));
+  },
+
   async examples(programId) {
     await delay(150);
     return state.examples
@@ -1242,11 +1328,21 @@ const rawMockApi: TrainerApi = {
     return withNames(state.programs[i]);
   },
 
+  async saveProgramGoal(id, goalId) {
+    await delay(200);
+    const i = state.programs.findIndex((p) => p.id === id);
+    if (i < 0) throw Object.assign(new Error("program not found"), { status: 404 });
+    state.programs[i] = { ...state.programs[i], ...resolveMockGoal(goalId, state.programs[i]) };
+    return withNames(state.programs[i]);
+  },
+
   async createProgram(input) {
     await delay(450);
     const parsed = ProgramWeeksWrite.safeParse(input.weeks);
     if (!parsed.success) throw Object.assign(new Error("invalid weeks document"), { status: 422, issues: parsed.error.issues });
+    const goal = resolveMockGoal(input.goalId, state.programs.find((p) => p.id === input.createdFromProgramId));
     const program: ProgramDto = {
+      ...goal,
       id: `pg-${uuid().slice(0, 8)}`,
       trainerId: "me",
       clientId: input.clientId,
@@ -1709,9 +1805,12 @@ const rawMockApi: TrainerApi = {
       const refusal = weekDraftRefusal(input.targetWeek!, loggedWeeks(basedOn as unknown as SignalProgram, state.logs), null, basedOn.version);
       if (refusal) throw validationError(refusal);
     }
+    // A week draft keeps none of its own: its program has the goal.
+    const goalId = isWeek ? null : resolveMockGoal(input.goalId, basedOn).goalId;
     const gen: GenerationDto = {
       id: uuid(),
       clientId: input.clientId,
+      goalId,
       basedOnProgramId: input.basedOnProgramId ?? null,
       basedOnProgramVersion: isWeek ? (basedOn?.version ?? null) : null,
       kind: isWeek ? "week" : "block",
@@ -1818,6 +1917,7 @@ const rawMockApi: TrainerApi = {
       kind: "fill",
       targetWeek: null,
       direction: program.direction ?? null,
+      goalId: null,
       providerId: input.providerId ?? DEFAULT_PROVIDER_ID,
       model: "mock-draft-v1",
       effort: input.effort ?? null,
@@ -2011,6 +2111,7 @@ const rawMockApi: TrainerApi = {
       kind: parent.kind ?? "block",
       targetWeek: parent.targetWeek ?? null,
       direction: parent.direction ?? null,
+      goalId: parent.goalId ?? null,
       providerId: parent.providerId,
       model: parent.model,
       status: "pending",
@@ -2141,6 +2242,8 @@ const rawMockApi: TrainerApi = {
         approvedBy: null,
         createdFromProgramId: null,
         direction: null,
+        goalId: null,
+        goalName: null,
         weeks: p.weeks,
         createdAt: new Date().toISOString(),
         activatedAt: `${p.activatedAt}T00:00:00.000Z`,
@@ -2459,6 +2562,8 @@ const rawMockApi: TrainerApi = {
       approvedBy: "me",
       createdFromProgramId: gen.basedOnProgramId,
       direction: null,
+      // picked while it was live, so an archived goal still lands; its name is the one it has now
+      ...goalOfDraft(gen),
       createdAt: new Date().toISOString(),
       activatedAt: null,
       startsOn: null,
@@ -3201,7 +3306,7 @@ function mockRoster(query: RosterQuery): RosterPageDto {
       createdAt: c.createdAt ?? "",
       lastSessionAt: lastOf.get(c.id) ?? null,
       program: p
-        ? { id: p.id, name: p.name, week: weekOf(p, logs), weeks: p.weeks.length }
+        ? { id: p.id, name: p.name, goalName: p.goalName ?? null, week: weekOf(p, logs), weeks: p.weeks.length }
         : null,
       attention: attention.get(c.id) ?? 0,
     };

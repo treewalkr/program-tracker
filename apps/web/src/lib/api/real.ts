@@ -33,6 +33,7 @@ import type {
   SessionLogDto,
   SessionLogInput,
   SessionTypeDto,
+  TrainingGoalDto,
   SignalDto,
   TrainerApi,
   ExistingLogDto,
@@ -144,6 +145,7 @@ export const realApi: TrainerApi = {
   deleteProgram: (id) => unwrap<void>(client.v1.programs({ id }).delete()),
   saveProgramDirection: (id, direction) =>
     unwrap<ProgramDto>(client.v1.programs({ id }).direction.patch({ direction })),
+  saveProgramGoal: (id, goalId) => unwrap<ProgramDto>(client.v1.programs({ id }).goal.patch({ goalId })),
 
   examples: async (programId) =>
     (
@@ -164,6 +166,10 @@ export const realApi: TrainerApi = {
   createSessionType: (input) => unwrap<SessionTypeDto>(client.v1["session-types"].post(input)),
   patchSessionType: (id, input) => unwrap<SessionTypeDto>(client.v1["session-types"]({ id }).patch(input)),
   deleteSessionType: (id) => unwrap<void>(client.v1["session-types"]({ id }).delete()),
+  trainingGoals: () => unwrap<TrainingGoalDto[]>(client.v1["training-goals"].get()),
+  createTrainingGoal: (name) => unwrap<TrainingGoalDto>(client.v1["training-goals"].post({ name })),
+  patchTrainingGoal: (id, patch) => unwrap<TrainingGoalDto>(client.v1["training-goals"]({ id }).patch(patch)),
+  deleteTrainingGoal: (id) => unwrap<void>(client.v1["training-goals"]({ id }).delete()),
 
   history: async (clientId) =>
     (await unwrap<{ history: HistoryEntryDto[] }>(client.v1.logs.history.get({ query: { clientId } }))).history,

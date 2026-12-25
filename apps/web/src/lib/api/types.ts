@@ -237,6 +237,8 @@ export interface GenerationDto {
   kind: "block" | "week" | "fill";
   targetWeek: number | null;
   direction?: string | null;
+  /** Block drafts: the training goal the approved program takes; null on week and fill drafts (their program has it). */
+  goalId?: string | null;
   providerId: string;
   model: string;
   effort?: string | null;
@@ -584,6 +586,18 @@ export interface SessionTypeInput {
 
 export type SessionTypePatch = Partial<SessionTypeInput> & { archived?: boolean };
 
+/**
+ * GET /v1/training-goals row, inferred from the Elysia route via Eden Treaty: a locked preset
+ * (`presetKey` set, archive/restore only) or the trainer's own goal. `archivedAt` set = out of the
+ * picker, still shown on the programs that carry it; `usedIn` = those programs.
+ */
+export type TrainingGoalDto = Wire<Treaty.Data<typeof client.v1["training-goals"]["get"]>>[number];
+
+export interface TrainingGoalPatch {
+  name?: string;
+  archived?: boolean;
+}
+
 export interface KineticChainDto {
   id: string;
   name: string;
@@ -805,6 +819,13 @@ export interface TrainerApi {
   patchSessionType(id: string, input: SessionTypePatch): Promise<SessionTypeDto>;
   /** Unused custom types only; presets and used types archive via patchSessionType. */
   deleteSessionType(id: string): Promise<void>;
+  /** What a block can be for. Seeds the 9 presets on an account's first read. */
+  trainingGoals(): Promise<TrainingGoalDto[]>;
+  createTrainingGoal(name: string): Promise<TrainingGoalDto>;
+  /** Rename (own goals only; it reaches every program that carries the goal), archive or restore. */
+  patchTrainingGoal(id: string, patch: TrainingGoalPatch): Promise<TrainingGoalDto>;
+  /** Own goals no program or waiting draft uses; anything else archives via patchTrainingGoal. */
+  deleteTrainingGoal(id: string): Promise<void>;
   clients(): Promise<ClientDto[]>;
   /** Every member who isn't archived with their current program, newest logs and portal link — the home dashboard in one call. */
   clientsOverview(): Promise<ClientOverviewDto[]>;
@@ -850,6 +871,8 @@ export interface TrainerApi {
     weeks: ProgramWeekDto[];
     phasing?: ProgramPhasingDto | null;
     createdFromProgramId?: string | null;
+    /** Absent = the goal of the program it is copied from; null = no goal. */
+    goalId?: string | null;
   }): Promise<ProgramDto>;
   /** `startsOn` (YYYY-MM-DD): the day Week 1 starts, on activation only. */
   setProgramStatus(id: string, status: ProgramDto["status"], startsOn?: string): Promise<ProgramDto>;
@@ -858,6 +881,8 @@ export interface TrainerApi {
   /** Delete a draft or never-logged program. Refused (409) when it is active, has logs, or sits in the example library. */
   deleteProgram(id: string): Promise<void>;
   saveProgramDirection(id: string, direction: string | null): Promise<ProgramDto>;
+  /** Set or clear (null) the program's training goal; the weeks and the version stay as they are. */
+  saveProgramGoal(id: string, goalId: string | null): Promise<ProgramDto>;
 
   examples(programId?: string): Promise<ProgramExampleDto[]>;
   createExample(input: {
@@ -944,6 +969,8 @@ export interface TrainerApi {
     /** Block drafts: odd weeks A, even weeks B. */
     alternate?: boolean;
     direction?: string;
+    /** Block drafts: the goal the approved program takes. Absent = the based-on program's; null = no goal. */
+    goalId?: string | null;
     providerId?: string;
     model?: string;
     effort?: string;
