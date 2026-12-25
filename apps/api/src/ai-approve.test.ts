@@ -231,6 +231,39 @@ describe.skipIf(!dbUp)("POST /v1/ai/generations/:id/approve — at most once", (
     expect((await call("POST", `/v1/ai/generations/${g.body.id}/approve`, {})).status).toBe(201);
   });
 
+  test("a new exercise spelled in two letter cases makes one library row, on every kind of draft", async () => {
+    const trainerId = await getDefaultTrainerId();
+    const x = await liveProgram();
+    for (const kind of ["block", "week", "fill"] as const) {
+      const lift = `ZZ Two Cases ${kind} ${crypto.randomUUID().slice(0, 8)}`;
+      const [week] = blockDraft(lift).weeks;
+      const [session] = week.sessions;
+      // Twice in one session, and once more in a later week (block drafts have one).
+      session.exercises.push({ ...session.exercises[0], exerciseName: lift.toUpperCase() });
+      const later = { week: 2, sessions: [{ ...session, exercises: [{ ...session.exercises[0], exerciseName: lift.toLowerCase() }] }] };
+      const weeks = kind === "block" ? [week, later] : [{ ...week, week: 2 }];
+      const [gen] = await db
+        .insert(aiGenerations)
+        .values({
+          trainerId,
+          clientId: x.client.id,
+          kind,
+          ...(kind === "block" ? {} : { basedOnProgramId: x.programId, targetWeek: kind === "week" ? 2 : null }),
+          providerId: "mock",
+          model: "mock-draft-v1",
+          status: "validated",
+          draft: { ...blockDraft(lift), weeks },
+        })
+        .returning();
+      const res = await call("POST", `/v1/ai/generations/${gen.id}/approve`, {});
+      expect(res.status).toBe(201);
+      const rows = await db.select().from(exercises).where(sql`lower(${exercises.name}) = ${lift.toLowerCase()}`);
+      expect(rows.map((r) => r.name)).toEqual([lift]);
+      const used = (kind === "block" ? res.body.weeks : [res.body.weeks[1]]).flatMap((w: any) => w.sessions.flatMap((s: any) => s.exercises.map((e: any) => e.exerciseId)));
+      expect(new Set(used)).toEqual(new Set([rows[0].id]));
+    }
+  });
+
   test("approving twice in a row: the second is a 409 and writes nothing", async () => {
     const trainerId = await getDefaultTrainerId();
     const client = await newClient(trainerId);

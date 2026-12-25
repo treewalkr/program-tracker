@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, aiGenerations, clients, exercises, programs, type AiGenerationRow, type ProgramRow } from "@pt/db";
 import { ProgramWeeksDocument, weekDraftRefusal, type ProgramWeek } from "@pt/shared";
-import { applyFill, programLoggedWeeks } from "./fill";
+import { applyFill, createExercises, programLoggedWeeks } from "./fill";
 import { bindPendingExercises, draftToWeeks, replaceWeek } from "./draftToProgram";
 import { ensureSessionTypes } from "./session-types";
 import { loadRoleLabels } from "./role-labels";
@@ -128,14 +128,4 @@ async function approveIn(tx: Tx, trainerId: string, id: string, approvedBy: stri
     .returning();
   await tx.update(aiGenerations).set({ status: "approved", approvedProgramId: program.id }).where(eq(aiGenerations.id, gen.id));
   return { ok: true, gen, program, week: finalWeeks[0] };
-}
-
-/** Custom exercise rows for genuinely new movements; the trainer renames/recategorizes later. */
-async function createExercises(tx: Tx, trainerId: string, names: Iterable<string>): Promise<Map<string, string>> {
-  const nameToId = new Map<string, string>();
-  for (const name of names) {
-    const [row] = await tx.insert(exercises).values({ trainerId, name, primaryMuscleGroup: "full_body", equipment: "other" }).returning();
-    nameToId.set(name.toLowerCase(), row.id);
-  }
-  return nameToId;
 }
