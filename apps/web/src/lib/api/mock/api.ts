@@ -1321,7 +1321,8 @@ const rawMockApi: TrainerApi = {
           (!programId || l.programId === programId) &&
           (!opts?.from || l.date.slice(0, 10) >= opts.from),
       )
-      // Newest first, like the API — the limit keeps the newest.
+      // Newest first (on one day, the last saved), like the API — the limit keeps the newest.
+      .reverse()
       .sort((a, b) => b.date.localeCompare(a.date))
       .slice(0, opts?.limit ?? 200)
       .map(logDto);
@@ -1353,6 +1354,7 @@ const rawMockApi: TrainerApi = {
               l.programId === input.programId &&
               l.programSessionId === input.programSessionId,
           )
+          .reverse() // on one day, the last saved first
           .sort((a, b) => b.date.localeCompare(a.date))
       : [];
     const mode = input.onDuplicate ?? "reject";

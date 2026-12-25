@@ -165,7 +165,7 @@ export interface LogQuery {
 }
 
 /**
- * Session logs, newest first, each with its sets — two queries whatever the
+ * Session logs, newest first (on one day, the last saved), each with its sets — two queries whatever the
  * number of clients. Shared by GET /v1/logs/sessions and the home overview.
  */
 export async function loadLogsWithSets(q: LogQuery) {
@@ -189,9 +189,9 @@ export async function loadLogsWithSets(q: LogQuery) {
       .where(where)
       .as("ranked");
     const newest = db.select({ id: ranked.id }).from(ranked).where(lte(ranked.rank, q.limit));
-    logs = await db.select().from(sessionLogs).where(inArray(sessionLogs.id, newest)).orderBy(desc(sessionLogs.date));
+    logs = await db.select().from(sessionLogs).where(inArray(sessionLogs.id, newest)).orderBy(desc(sessionLogs.date), desc(sessionLogs.createdAt));
   } else {
-    logs = await db.select().from(sessionLogs).where(where).orderBy(desc(sessionLogs.date)).limit(q.limit);
+    logs = await db.select().from(sessionLogs).where(where).orderBy(desc(sessionLogs.date), desc(sessionLogs.createdAt)).limit(q.limit);
   }
   const sets = logs.length
     ? await db.select().from(setLogs).where(inArray(setLogs.sessionLogId, logs.map((l) => l.id)))
@@ -340,7 +340,8 @@ export async function createSessionLog({
               eq(sessionLogs.programSessionId, programSessionId)
             )
           )
-          .orderBy(desc(sessionLogs.date))
+          // two on one day: the one saved last is the newest, so it's the one the dialog names
+          .orderBy(desc(sessionLogs.date), desc(sessionLogs.createdAt))
       : [];
     // Under "own", a log someone else entered is never replaced (nor added beside): it's a 409.
     const locked = replacePolicy === "own" ? duplicates.find((d) => d.loggedBy !== loggedBy) : undefined;

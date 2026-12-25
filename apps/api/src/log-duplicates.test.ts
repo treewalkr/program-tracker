@@ -162,6 +162,18 @@ describe.skipIf(!dbUp)("session log duplicates", () => {
     expect((await mine(sid)).map((l: any) => l.id)).toEqual([old.body.id]);
   });
 
+  test("two logs on one day: the dialog names the one saved last, and the list has it first", async () => {
+    const sid = crypto.randomUUID();
+    const body = (extra = {}) => ({
+      clientId, programId, programSessionId: sid, date: "2026-12-17", ...extra,
+      sets: [{ programExerciseId: null, exerciseId: squatId, setNumber: 1, type: "working", weightKg: 80, reps: 5 }],
+    });
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) ids.push((await call("POST", "/v1/logs/sessions", body({ onDuplicate: "add" }))).body.id);
+    expect((await call("POST", "/v1/logs/sessions", body())).body.existing).toMatchObject({ id: ids[3], others: 3 });
+    expect((await mine(sid)).map((l: any) => l.id)).toEqual([...ids].reverse());
+  });
+
   test("a trainer replace keeps the coach's note and mark; Undo restores them on the original, once", async () => {
     const strip = (l: any) => {
       const { id, createdAt, sets, restore, ...rest } = l;

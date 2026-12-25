@@ -85,6 +85,14 @@ describe("mockApi session log duplicates", () => {
     expect(await mine(input)).toHaveLength(2);
   });
 
+  test("two logs on one day: the one saved last is the newest", async () => {
+    const input = await base();
+    const first = await mockApi.logSession(input);
+    const second = await mockApi.logSession({ ...input, onDuplicate: "add" });
+    expect((await mockApi.logSession(input).catch((e) => e)).existing.id).toBe(second.id);
+    expect((await mine(input)).map((l) => l.id)).toEqual([second.id, first.id]);
+  });
+
   test("deleteSessionLog removes the log; a second delete throws", async () => {
     const input = await base();
     const saved = await mockApi.logSession(input);
