@@ -84,9 +84,10 @@ export function rowsOfSession(session: PortalSession): PortalRow[] {
 /**
  * An extra set after the exercise's last one: empty, nothing prescribed. Its key is its own
  * for good: removing an extra renumbers the ones after it, so a key made from the set number repeats.
+ * A set it follows may be marked missed; the added one never is.
  */
 export function extraRow(like: PortalRow, setNumber: number, key = `${like.programExerciseId}:x${uuid()}`): PortalRow {
-  return { ...like, key, setNumber, type: "working", prescribedReps: null, weight: "", reps: "", rpe: "", rx: null, extra: true, copied: undefined, loadPicked: undefined, planned: undefined };
+  return { ...like, key, setNumber, type: "working", prescribedReps: null, weight: "", reps: "", rpe: "", rx: null, extra: true, copied: undefined, loadPicked: undefined, planned: undefined, skipped: undefined, exerciseSkip: undefined };
 }
 
 /** The cardio form for a session: the plan's modality, time and distance (never the RPE). */

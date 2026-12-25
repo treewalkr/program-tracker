@@ -806,6 +806,12 @@ describe("added sets keep their own key", () => {
     expect(new Set(keys(rows)).size).toBe(rows.length);
   });
 
+  test("a set added after one marked missed isn't missed itself", () => {
+    const rows = rowsOfSession(exerciseSession).map((r) => (r.key === "pe1:2" ? { ...r, skipped: true } : r));
+    const added = add(rows, "pe1").find((r) => r.extra)!;
+    expect(added.skipped).toBeFalsy();
+  });
+
   test("a stored draft with a repeated key opens with every set the member entered", () => {
     const f = form(exerciseSession);
     const x = extraRow(f.rows[1], 4);
