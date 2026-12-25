@@ -9,7 +9,8 @@
    * everywhere). A search combobox (Select 06) over "No goal", the presets and the trainer's
    * goals. Typing a new name adds it as their own goal and picks it. An archived goal is offered
    * only while it is the one picked. Callers show it with `programs.write`, and pass `oncreate`
-   * with `library.write` (roleGates.ts).
+   * with `library.write` (roleGates.ts). `value` is the caller's: a pick calls `onchange` and shows
+   * once the caller takes it, so a save that fails puts the old goal back.
    */
   interface Props {
     /** Every goal, archived included; null while loading or when the list couldn't be read. */
@@ -18,7 +19,7 @@
     value: string | null;
     /** The picked goal's name as its program keeps it, for when the list hasn't got it. */
     currentName?: string | null;
-    onchange?: (goalId: string | null) => void;
+    onchange: (goalId: string | null) => void;
     /** Saves a new goal and returns it. Omit to hide "Add". */
     oncreate?: (name: string) => Promise<TrainingGoalDto>;
     label?: string;
@@ -28,7 +29,7 @@
     error?: string | null;
   }
 
-  let { goals, value = $bindable(), currentName = null, onchange, oncreate, label = "Training goal", hint, disabled = false, error = null }: Props = $props();
+  let { goals, value, currentName = null, onchange, oncreate, label = "Training goal", hint, disabled = false, error = null }: Props = $props();
 
   let adding = $state(false);
   let refusal = $state<string | null>(null);
@@ -37,9 +38,7 @@
 
   function pick(id: string | null) {
     refusal = null;
-    if (id === (value ?? null)) return;
-    value = id;
-    onchange?.(id);
+    if (id !== (value ?? null)) onchange(id);
   }
 
   async function add(name: string) {
@@ -62,8 +61,7 @@
     <SelectCombobox
       {label}
       {options}
-      value={value ?? NO_GOAL}
-      onchange={(v) => pick(v === NO_GOAL ? null : v)}
+      bind:value={() => value ?? NO_GOAL, (v) => pick(v === NO_GOAL ? null : v)}
       oncreate={oncreate && goals ? add : undefined}
       createLabel={(q) => `Add “${q}” as your own goal`}
       placeholder={oncreate ? "Search or add a goal…" : "Search goals…"}

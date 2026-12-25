@@ -53,7 +53,7 @@
     type SignalProgram,
   } from "@pt/shared";
   import { EXAMPLE_LEVELS, MAX_AI_BLOCK_WEEKS, primaryPattern } from "@pt/shared";
-  import type { ExerciseDto, ExerciseInput, ProgramDto, ProgramExampleDto, ProgramSessionDto, SessionLogDto, SessionTypeDto, SessionTypeInput } from "$lib/api/types";
+  import type { ExerciseDto, ExerciseInput, ProgramDto, ProgramExampleDto, ProgramSessionDto, SessionLogDto, SessionTypeDto, SessionTypeInput, TrainingGoalDto } from "$lib/api/types";
   import { cardioLine, sessionLogTag } from "$lib/cardioLine";
   import { extraSets, logDateLabel, loggedSetLabel, programLogView, setsForExercise, timedIdsOfWeek } from "$lib/programLogs";
   import { exerciseIssue, sessionLabel, validateProgramDoc } from "$lib/programDoc";
@@ -87,9 +87,11 @@
   import { isSkippedLog, profileOn, sessionDateIn, type HrZones } from "@pt/shared";
   import WeekCalendar from "$lib/components/WeekCalendar.svelte";
   import PhasingEditor from "$lib/components/PhasingEditor.svelte";
+  import TrainingGoalPicker from "$lib/components/TrainingGoalPicker.svelte";
   import RoleChip from "$lib/components/RoleChip.svelte";
   import SetChips from "$lib/components/SetChips.svelte";
   import StatusPill from "$lib/components/StatusPill.svelte";
+  import Pill from "$lib/ui/Pill.svelte";
   import Crumbs from "$lib/ui/Crumbs.svelte";
   import InputField from "$lib/ui/InputField.svelte";
   import InputNote from "$lib/ui/InputNote.svelte";
@@ -163,6 +165,34 @@
     const created = await api.createSessionType(input);
     types.push(created);
     return created;
+  }
+  /** The trainer's goals, for the picker; null = not read (yet), so the goal shows but can't change. */
+  let goals = $state<TrainingGoalDto[] | null>(null);
+  let savingGoal = $state(false);
+  let goalError = $state<string | null>(null);
+  async function addGoal(name: string) {
+    const created = await api.createTrainingGoal(name);
+    goals = [...(goals ?? []), created];
+    return created;
+  }
+  /** Save the goal on its own (no new version): unsaved edits to the weeks stay as they are. */
+  async function saveGoal(goalId: string | null) {
+    const p = program;
+    if (!p || savingGoal) return;
+    const before = { goalId: p.goalId, goalName: p.goalName };
+    savingGoal = true;
+    goalError = null;
+    Object.assign(p, { goalId, goalName: goals?.find((g) => g.id === goalId)?.name ?? null });
+    try {
+      const saved = await api.saveProgramGoal(p.id, goalId);
+      // onto the program on screen: a save of the weeks may have replaced it meanwhile
+      if (program?.id === p.id) Object.assign(program, { goalId: saved.goalId, goalName: saved.goalName });
+    } catch (e) {
+      if (program?.id === p.id) Object.assign(program, before);
+      goalError = (e as Error).message || "Couldn't save the goal. Try again.";
+    } finally {
+      savingGoal = false;
+    }
   }
   /** A type labels the session for the whole block: copy it to the same session (kind + seq) in every
    *  week — every same-letter week in an A/B block, since A and B sessions differ. */
@@ -410,6 +440,7 @@
       [catalog, types] = await Promise.all([api.exercises(), api.sessionTypes()]);
       // cardio editor: the modality list and templates (a failed read leaves the free-text path)
       api.modalities().then((m) => (modalities = m), () => {});
+      if (roles.programs && p.status !== "archived") api.trainingGoals().then((g) => (goals = g), () => {});
       api.cardioTemplates().then((t) => (cardioTemplates = t), () => {});
       const mine = await api.examples(id);
       existingExample = mine[0] ?? null;
@@ -692,6 +723,14 @@
     </p>
   {:else if program.status === "archived"}
     <p class="hint">Archived block — kept for history. Start a new block from the member page.</p>
+  {/if}
+
+  {#if editable}
+    <div class="goal-row">
+      <TrainingGoalPicker {goals} value={program.goalId ?? null} currentName={program.goalName} onchange={saveGoal} oncreate={roles.library ? addGoal : undefined} hint="saves when you pick" disabled={savingGoal} error={goalError} />
+    </div>
+  {:else if program.goalName}
+    <p class="goal-read">Training goal <Pill>{program.goalName}</Pill></p>
   {/if}
 
   {#if program.weeks.length > 1}
@@ -1046,6 +1085,8 @@
 {/if}
 
 <style>
+  .goal-row { max-width: 340px; margin: 4px 0 16px; }
+  .goal-read { display: flex; align-items: center; gap: 8px; margin: 4px 0 16px; font: 500 12px var(--font-ui); }
   h1 { display: flex; align-items: center; gap: 10px; }
   .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .lib-state { font-size: 13px; }

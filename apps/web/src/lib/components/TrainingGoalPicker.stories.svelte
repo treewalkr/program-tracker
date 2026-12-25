@@ -38,26 +38,26 @@
 </script>
 
 <Story name="No goal" asChild>
-  <div style="max-width: 340px; min-height: 380px"><TrainingGoalPicker {goals} bind:value={none} oncreate={create} /></div>
+  <div style="max-width: 340px; min-height: 380px"><TrainingGoalPicker {goals} value={none} onchange={(v) => (none = v)} oncreate={create} /></div>
 </Story>
 
 <Story name="Preset" asChild>
-  <div style="max-width: 340px; min-height: 380px"><TrainingGoalPicker {goals} bind:value={preset} oncreate={create} /></div>
+  <div style="max-width: 340px; min-height: 380px"><TrainingGoalPicker {goals} value={preset} onchange={(v) => (preset = v)} oncreate={create} /></div>
 </Story>
 
 <Story name="The trainer's own" asChild>
-  <div style="max-width: 340px; min-height: 380px"><TrainingGoalPicker {goals} bind:value={custom} oncreate={create} /></div>
+  <div style="max-width: 340px; min-height: 380px"><TrainingGoalPicker {goals} value={custom} onchange={(v) => (custom = v)} oncreate={create} /></div>
 </Story>
 
 <Story name="Archived, still on this program" asChild>
-  <div style="max-width: 340px; min-height: 380px"><TrainingGoalPicker {goals} bind:value={archived} oncreate={create} /></div>
+  <div style="max-width: 340px; min-height: 380px"><TrainingGoalPicker {goals} value={archived} onchange={(v) => (archived = v)} oncreate={create} /></div>
 </Story>
 
 <Story name="Goals couldn't be read" asChild>
   <!-- The picker keeps showing the program's goal by name, and can't be changed until the list loads. -->
-  <div style="max-width: 340px"><TrainingGoalPicker goals={null} value="hypertrophy" currentName="Hypertrophy" /></div>
+  <div style="max-width: 340px"><TrainingGoalPicker goals={null} value="hypertrophy" currentName="Hypertrophy" onchange={() => {}} /></div>
 </Story>
 
 <Story name="Not saved" asChild>
-  <div style="max-width: 340px"><TrainingGoalPicker {goals} value="hypertrophy" error="Couldn't save the goal. Try again." /></div>
+  <div style="max-width: 340px"><TrainingGoalPicker {goals} value="hypertrophy" onchange={() => {}} error="Couldn't save the goal. Try again." /></div>
 </Story>
