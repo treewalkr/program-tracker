@@ -1,4 +1,4 @@
-import { blockAnchorDate, blockWeekOfLog, logWeekIndex, sessionsByWeekday, type SessionKind, type SignalProgram } from "@pt/shared";
+import { blockAnchorDate, blockWeekOfLog, isSkippedCardio, logWeekIndex, sessionsByWeekday, type CardioLog, type SessionKind, type SignalProgram } from "@pt/shared";
 
 /**
  * The log page's date ↔ session link. Week windows are the block's 7-day
@@ -28,6 +28,8 @@ export interface DateLog {
   programId: string;
   date: string;
   programSessionId?: string | null;
+  /** Read only for its "not done" mark. */
+  cardio?: Pick<CardioLog, "skipped"> | null;
 }
 
 /** Why a session was picked for a date — the page turns it into the reason line. */
@@ -40,6 +42,8 @@ export type PickWhy =
   | "any-day"
   /** Placed on that weekday, but already logged. */
   | "logged"
+  /** Placed on that weekday: a cardio noted as not done. */
+  | "not-done"
   /** Nothing fits: the week's first session. */
   | "first"
   /** Opened from a link that named the session and date (the overview's training week). */
@@ -91,6 +95,18 @@ export function scheduledDate(program: DateProgram, logs: DateLog[], week: numbe
 const isLogged = (logs: DateLog[], sessionId: string) => logs.some((l) => l.programSessionId === sessionId);
 
 /**
+ * What the session picker says about a session: the newest day it was done, or the newest day it
+ * was noted as not done when it never was. Null = no log. Both leave the session dealt with
+ * (`isLogged`): neither is offered as open.
+ */
+export function sessionMark(logs: DateLog[], programId: string, sessionId: string): { date: string; done: boolean } | null {
+  const mine = logs.filter((l) => l.programId === programId && l.programSessionId === sessionId);
+  const done = mine.filter((l) => !isSkippedCardio(l.cardio));
+  const date = (done.length ? done : mine).map((l) => l.date.slice(0, 10)).sort().at(-1);
+  return date ? { date, done: done.length > 0 } : null;
+}
+
+/**
  * The session a date most likely logs. In the week holding the date: an open
  * session placed that weekday, else the most recent open one placed earlier in the
  * week, else an open "Any day" one, else the (logged) one placed that weekday,
@@ -102,6 +118,7 @@ export function sessionForDate(program: DateProgram, logs: DateLog[], date: stri
   if (sessions.length === 0) return null;
   const day = isoWeekday(date);
   const open = sessions.filter((s) => !isLogged(logs, s.id));
+  const placed = sessions.find((s) => s.weekday === day);
   const pick = (s: DateSession | undefined, why: PickWhy) => (s ? { week, sessionId: s.id, why } : null);
   return (
     pick(open.find((s) => s.weekday === day), "scheduled") ??
@@ -113,7 +130,7 @@ export function sessionForDate(program: DateProgram, logs: DateLog[], date: stri
       "earlier"
     ) ??
     pick(open.find((s) => !s.weekday), "any-day") ??
-    pick(sessions.find((s) => s.weekday === day), "logged") ??
+    pick(placed, placed && sessionMark(logs, program.id, placed.id)?.done === false ? "not-done" : "logged") ??
     pick(sessions[0], "first")
   );
 }

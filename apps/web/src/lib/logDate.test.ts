@@ -81,6 +81,15 @@ describe("sessionForDate", () => {
   });
 });
 
+describe("sessionForDate with a cardio noted as not done", () => {
+  test("it isn't called logged, and isn't offered as open either", () => {
+    const only = { ...program, weeks: [{ week: 1, sessions: [s("a1", 1, 1)] }] };
+    const skip: DateLog = { ...log("a1", "2026-11-02"), cardio: { skipped: { reason: "time" } } };
+    expect(sessionForDate(only, [skip], "2026-11-02")).toEqual({ week: 1, sessionId: "a1", why: "not-done" });
+    expect(sessionForDate(only, [skip, log("a1", "2026-11-03")], "2026-11-02")?.why).toBe("logged");
+  });
+});
+
 describe("dateForSession", () => {
   test("the scheduled day in its week", () => {
     expect(dateForSession(program, [], 1, "b1", "2026-11-20")).toEqual({ date: "2026-11-04", scheduled: "2026-11-04", capped: false });

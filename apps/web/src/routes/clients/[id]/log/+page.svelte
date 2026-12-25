@@ -30,7 +30,7 @@
   import { groupKind, logToInput, mainWork, type ProgramWeek, movementPrep, oneRepMaxKg, prepTag, sessionTag, sessionsByWeekday, timedExerciseIds, timedSlotIds, type Equipment, type ExerciseRole } from "@pt/shared";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { chipFor, coachSheet, historySets, suggestionNote, type Suggestion } from "$lib/logCoach";
-  import { dateForSession, linkedPick, openingPick, sessionForDate, weekMismatch, type SessionPick } from "$lib/logDate";
+  import { dateForSession, linkedPick, openingPick, sessionForDate, sessionMark, weekMismatch, type SessionPick } from "$lib/logDate";
   import Icon from "$lib/ui/Icon.svelte";
   import Button from "$lib/ui/Button.svelte";
   import ToggleChip from "$lib/ui/ToggleChip.svelte";
@@ -247,6 +247,8 @@
   );
   /** Warn about an earlier log, never about the one just saved here. */
   const loggedNote = $derived(sessionLogged && sessionLogged.id !== savedLogId ? sessionLogged : null);
+  /** False when that log is a cardio noted as not done. */
+  const loggedNoteDone = $derived(pastLogs.find((l) => l.id === loggedNote?.id)?.cardio?.skipped == null);
   const prefillable = $derived(rows.some((r) => !r.skipped && isBlank(r.reps) && r.rx));
   const labels = $derived(rowLabels(rows, nameOf));
   const blocks = $derived(blocksOf(rows));
@@ -268,8 +270,8 @@
         day,
         label: day === 0 ? "Any day" : DAY_NAMES[day - 1],
         items: (by.get(day) ?? []).map((s: ProgramSessionDto) => {
-          const done = logged.get(s.id)?.[0];
-          return { id: s.id, label: `${sessionTag(s)} · ${s.name}${done ? ` ✓ ${fmtDay(done.date)}` : ""}`, session: s };
+          const mark = program ? sessionMark(pastLogs, program.id, s.id) : null;
+          return { id: s.id, label: `${sessionTag(s)} · ${s.name}${mark ? ` ${mark.done ? "✓" : "· not done"} ${fmtDay(mark.date)}` : ""}`, session: s };
         }),
       }))
       .filter((g) => g.items.length > 0);
@@ -544,6 +546,8 @@
         return `Picked ${name}: an any-day session not logged yet — nothing else is open in week ${p.week}.`;
       case "logged":
         return `Picked ${name}: scheduled ${day}, already logged.`;
+      case "not-done":
+        return `Picked ${name}: scheduled ${day}, noted as not done.`;
       case "first":
         return `Picked ${name}: nothing scheduled on ${day}, so the first session of week ${p.week}.`;
       case "linked":
@@ -1617,7 +1621,7 @@
           {/if}
           {#if loggedNote}
             <Note tone="warn" role="note">
-              Already logged {fmtDay(loggedNote.date)}{isCardioSession ? "" : ` · ${loggedNote.setCount} sets`}{#if loggedNote.byClient}{" "}<span class="pill neutral by-client">by member</span>{/if}.
+              {loggedNoteDone ? "Already logged" : "Noted as not done"} {fmtDay(loggedNote.date)}{isCardioSession ? "" : ` · ${loggedNote.setCount} sets`}{#if loggedNote.byClient}{" "}<span class="pill neutral by-client">by member</span>{/if}.
               Saving again asks whether to replace it.
             </Note>
           {/if}
