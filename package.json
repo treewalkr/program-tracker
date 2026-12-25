@@ -36,6 +36,7 @@
     "db:studio": "bun run --filter @pt/db studio"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.0",
     "@types/bun": "^1.4.4",
     "concurrently": "^9.1.2",
     "typescript": "^5.8.3"
